@@ -14,7 +14,7 @@ Aroma is an Android app for Mealie, available in English and German. It's design
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/aroma-screens-dark-2.webp">
-  <img src="docs/assets/aroma-screens-light.webp" alt="Home, the recipes and the meal plan, a recipe and cooking mode" width="100%">
+  <img src="docs/assets/aroma-screens-light.webp" alt="Home, the meal plan, the shopping list, recipes and cooking mode" width="100%">
 </picture>
 
 <br>
