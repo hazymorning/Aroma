@@ -103,6 +103,9 @@ class FakeMealie : Closeable {
         val othersRatings: List<Double>,
         val createdAt: Instant,
         val lastMade: LocalDate?,
+        /** Its ingredient lines as written, or null for the recorded recipe's own. */
+        val ingredients: List<String>? = null,
+        val updatedAt: Instant = createdAt,
     )
 
     /** The signed-in user's own rating, 0.0 once taken back, as Mealie keeps it. */
@@ -144,6 +147,7 @@ class FakeMealie : Closeable {
         tags: List<String> = emptyList(),
         othersRatings: List<Double> = emptyList(),
         lastMade: LocalDate? = null,
+        ingredients: List<String>? = null,
     ): Recipe =
         synchronized(this) {
             val slug = slugOf(name)
@@ -160,7 +164,17 @@ class FakeMealie : Closeable {
                 // Apart in time, so the newest first is the last added first.
                 createdAt = FIRST_ADDED.plusSeconds((++serial).toLong()),
                 lastMade = lastMade,
+                ingredients = ingredients,
             ).also { recipes += it }
+        }
+
+    /** Gives [recipe] other [ingredients], as an edit in Mealie does, which marks it changed. */
+    fun change(recipe: Recipe, ingredients: List<String>): Recipe =
+        synchronized(this) {
+            val index = recipes.indexOfFirst { it.id == recipe.id }
+            recipes[index].copy(ingredients = ingredients, updatedAt = recipes[index].updatedAt.plusSeconds(CHANGED_AFTER)).also {
+                recipes[index] = it
+            }
         }
 
     fun rate(recipe: Recipe, stars: Double?, favorite: Boolean = false) =
@@ -421,7 +435,28 @@ class FakeMealie : Closeable {
 
     private fun summaryJson(recipe: Recipe): JsonObject = recipeFields(Recorded.summary, recipe)
 
-    private fun recipeJson(recipe: Recipe): JsonObject = recipeFields(Recorded.recipe, recipe)
+    private fun recipeJson(recipe: Recipe): JsonObject =
+        recipeFields(Recorded.recipe, recipe).let { json ->
+            recipe.ingredients?.let { lines -> json.with("recipeIngredient" to lines.map(::ingredientJson)) } ?: json
+        }
+
+    /** A line of text as Mealie 3 keeps one it has not parsed: its leading amount apart, the rest as the note. */
+    private fun ingredientJson(line: String): JsonObject {
+        val amount = LeadingAmount.find(line)
+        return Recorded.ingredient.with(
+            "quantity" to (
+                amount
+                    ?.groupValues
+                    ?.get(1)
+                    ?.replace(',', '.')
+                    ?.toDouble() ?: 0.0
+            ),
+            "note" to (amount?.let { line.substring(it.range.last + 1) } ?: line),
+            "display" to line,
+            "originalText" to line,
+            "referenceId" to UUID.nameUUIDFromBytes(line.toByteArray()).toString(),
+        )
+    }
 
     private fun recipeFields(template: JsonObject, recipe: Recipe): JsonObject {
         val stamp = recipe.createdAt.toString()
@@ -441,7 +476,7 @@ class FakeMealie : Closeable {
             "dateAdded" to LocalDate.ofInstant(recipe.createdAt, ZoneOffset.UTC).toString(),
             "dateUpdated" to stamp,
             "createdAt" to stamp,
-            "updatedAt" to stamp,
+            "updatedAt" to recipe.updatedAt.toString(),
         )
     }
 
@@ -528,6 +563,10 @@ class FakeMealie : Closeable {
         private val IdsFilter = Regex("""^id IN \[(.*)]$""")
         private val NamesFilter = Regex("""^recipe_category\.name IN \[(.*)] OR tags\.name IN \[.*]$""")
         private val MadeFilter = Regex("""^lastMade > "(.+)" AND lastMade < "(.+)"$""")
+        private val LeadingAmount = Regex("""^(\d+(?:[.,]\d+)?)\s+""")
+
+        /** How much later a recipe changed counts, in seconds. */
+        private const val CHANGED_AFTER = 60L
 
         private fun slugOf(name: String): String = name.lowercase().replace(Regex("[^a-z0-9äöüß]+"), "-").trim('-')
     }
@@ -550,6 +589,9 @@ private object Recorded {
     val page = load("recipes")
     val summary = page.first("items")
     val recipe = load("recipe")
+
+    /** A line of the recorded recipe that Mealie has not parsed and that opens no section. */
+    val ingredient = recipe.getValue("recipeIngredient").jsonArray[1].jsonObject
     val ratings = load("ratings")
     val rating = ratings.first("ratings")
     val organizer = load("categories").first("items")

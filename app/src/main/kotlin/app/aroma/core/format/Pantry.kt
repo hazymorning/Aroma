@@ -33,17 +33,18 @@ object Pantry {
         val text = line.text.ifBlank { ingredient.linkedRecipe?.name.orEmpty() }.trim()
         if (text.isEmpty() || (!ingredient.isParsed && text.endsWith(':'))) return emptyList()
         val whole = listOfNotNull(text, line.note).joinToString(" ")
+        val unit = line.unit ?: leadingUnit(text)
         val optional = optional(whole)
         val food = ingredient.food
         if (food != null && food.name.isNotBlank()) {
             val instead = OrFirst.matchEntire(line.note.orEmpty().trim())?.groupValues?.get(1)
             val options =
-                listOfNotNull(food.name, food.pluralName).distinct().mapNotNull { food(it, whole, line.unit) } +
-                    instead?.let { name(it).split(Or).mapNotNull { other -> food(other, whole, line.unit) } }.orEmpty()
+                listOfNotNull(food.name, food.pluralName).distinct().mapNotNull { food(it, whole, unit) } +
+                    instead?.let { name(it).split(Or).mapNotNull { other -> food(other, whole, unit) } }.orEmpty()
             return if (options.isEmpty()) emptyList() else listOf(PantryNeed(text, options, optional))
         }
         return name(text).split(And).mapNotNull { part ->
-            val options = part.split(Or).mapNotNull { food(it, whole, line.unit) }
+            val options = part.split(Or).mapNotNull { food(it, whole, unit) }
             if (options.isEmpty()) null else PantryNeed(part.trim(), options, optional)
         }
     }
@@ -282,9 +283,16 @@ object Pantry {
      */
     private fun name(text: String): String {
         val plain = text.withoutPictographs()
-        val named = (LeadingQuantityParser.parse(plain)?.rest ?: plain).substringBefore(',').substringBefore('(')
+        val rest = (LeadingQuantityParser.parse(plain)?.rest ?: plain).trim()
+        val named = (if (leadingUnit(rest) != null) rest.substringAfter(' ') else rest).substringBefore(',').substringBefore('(')
         val purpose = Purpose.find(named)?.takeIf { it.range.first > 0 }
         return (if (purpose != null) named.substring(0, purpose.range.first) else named).trim()
+    }
+
+    /** The unit a line starts with, as Mealie keeps "g rote Linsen" once it has taken the amount apart; null where there is none. */
+    private fun leadingUnit(text: String): String? {
+        val first = text.trim().substringBefore(' ', missingDelimiterValue = "")
+        return first.trimEnd('.').lowercase(Locale.ROOT).takeIf { it in IngredientFormatter.KNOWN_UNITS }
     }
 
     /** The words of [text] that name a food, in lower case, as [StepLinks] reads them; "Ei" and "Öl" too, which it finds too short. */

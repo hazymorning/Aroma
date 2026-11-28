@@ -706,8 +706,7 @@ class RecipeRepository(
      * so cookbooks open offline too.
      */
     suspend fun downloadAll() {
-        val listing = mealieCall { sessions.api().recipes(page = 1, perPage = -1, orderBy = "name", orderDirection = "asc") }.items
-        dao.upsertSummaries(listing.map { it.toEntity() })
+        val listing = listAll()
         val stored =
             withContext(Dispatchers.Default) {
                 dao.details().associate { it.slug to decodeRecipe(it.json)?.updatedAt }
@@ -737,6 +736,26 @@ class RecipeRepository(
     }
 
     fun offlineCount(): Flow<Int> = dao.detailCount()
+
+    /** Every recipe as Mealie lists it now, without ingredients; their summaries are kept for the offline copy. */
+    suspend fun listAll(): List<RecipeSummaryDto> {
+        val listing = mealieCall { sessions.api().recipes(page = 1, perPage = -1, orderBy = "name", orderDirection = "asc") }.items
+        dao.upsertSummaries(listing.map { it.toEntity() })
+        return listing
+    }
+
+    /**
+     * The recipe at [slug] with its ingredients: the phone's copy where it is as new as [updatedAt], which Mealie
+     * lists, or else Mealie's, kept from then on.
+     */
+    suspend fun copy(slug: String, updatedAt: String?): RecipeDto {
+        val stored = dao.detail(slug)?.let { withContext(Dispatchers.Default) { decodeRecipe(it.json) } }
+        if (stored != null && (updatedAt == null || stored.updatedAt == updatedAt)) return stored
+        return mealieCall { fetchAndStore(slug) }
+    }
+
+    /** Every recipe the phone keeps a copy of, with its ingredients. */
+    suspend fun copies(): List<RecipeDto> = withContext(Dispatchers.Default) { dao.details().mapNotNull { decodeRecipe(it.json) } }
 
     private fun RecipeSummaryDto.toEntity() =
         RecipeSummaryEntity(

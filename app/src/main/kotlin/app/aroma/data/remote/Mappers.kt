@@ -71,6 +71,31 @@ fun RecipeSummaryDto.toModel(serverUrl: String) =
         tags = tags.map { it.toModel() },
     )
 
+/** The recipe as Mealie lists it, without its ingredients and steps. */
+fun RecipeDto.toSummary() =
+    RecipeSummaryDto(
+        id = id,
+        slug = slug,
+        orgURL = orgURL,
+        name = name,
+        description = description,
+        image = image,
+        recipeServings = recipeServings,
+        recipeYield = recipeYield,
+        totalTime = totalTime,
+        prepTime = prepTime,
+        performTime = performTime,
+        cookTime = cookTime,
+        totalTimeSeconds = totalTimeSeconds,
+        prepTimeSeconds = prepTimeSeconds,
+        performTimeSeconds = performTimeSeconds,
+        rating = rating,
+        recipeCategory = recipeCategory,
+        tags = tags,
+        tools = tools,
+        updatedAt = updatedAt,
+    )
+
 fun RecipeDto.toModel(serverUrl: String) =
     Recipe(
         id = id,

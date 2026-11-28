@@ -80,6 +80,23 @@ class PantryTest {
     }
 
     @Test
+    fun `a line as Mealie keeps it, its amount taken apart, reads the same`() {
+        val lentils = Ingredient(null, null, 200.0, null, null, "g rote Linsen", "200 g rote Linsen", null)
+        val paprika = Ingredient(null, null, 1.0, null, null, "TL Paprika", "1 TL Paprika", null)
+
+        assertEquals(listOf("rote Linsen"), Pantry.needs(lentils).map { it.label })
+        assertEquals(
+            setOf(Staple.Spices),
+            Pantry
+                .needs(paprika)
+                .single()
+                .options
+                .flatMap { it.staples }
+                .toSet(),
+        )
+    }
+
+    @Test
     fun `und asks for two foods, oder for either, a heading for none`() {
         assertEquals(listOf("Salz", "Pfeffer"), Pantry.needs(text("Salz und Pfeffer")).map { it.label })
         val either = Pantry.needs(text("50 g Butter oder Margarine")).single()

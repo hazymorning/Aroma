@@ -21,6 +21,7 @@ import app.aroma.data.remote.MealieClientFactory
 import app.aroma.data.remote.SocialPosts
 import app.aroma.data.repository.AuthRepository
 import app.aroma.data.repository.MealPlanRepository
+import app.aroma.data.repository.PantryRepository
 import app.aroma.data.repository.RecipeRepository
 import app.aroma.data.repository.ShoppingRepository
 import app.aroma.data.repository.TimelineRepository
@@ -101,6 +102,7 @@ class AppContainer(
 
     val auth = AuthRepository(clients, sessions, database, deviceName = Build.MODEL, forgetOutsideDatabase = ::forgetAccount)
     val recipes = RecipeRepository(sessions, database.recipes(), cache, connection)
+    val pantry = PantryRepository(sessions, recipes, cache, connection)
     val mealPlans = MealPlanRepository(sessions, cache)
     val timeline = TimelineRepository(sessions)
     val shopping: ShoppingRepository =
@@ -188,6 +190,7 @@ class AppContainer(
      */
     private suspend fun forgetAccount() {
         OfflineRecipesWorker.schedule(appContext, enabled = false)
+        pantry.forget()
         timers.dismissAll()
         settings.forgetAccount()
         ratingReminder.clear()
