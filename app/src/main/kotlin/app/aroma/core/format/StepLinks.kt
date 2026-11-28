@@ -105,7 +105,7 @@ object StepLinks {
      * "knoblauchzehen" of "knoblauch", "tomatenscheiben" of "tomaten", "chilischote" of "chili". Only pieces count;
      * "Salatgurke" or "Tomatenmark" is another food.
      */
-    private fun piece(name: String, word: String): Boolean {
+    internal fun piece(name: String, word: String): Boolean {
         val whole = listOf(word, stem(word)).firstOrNull { it.length > MIN_WORD && name.length > it.length && name.startsWith(it) }
         return whole != null && stem(name.substring(whole.length)).let { rest -> Pieces.any { rest.endsWith(it) } }
     }
