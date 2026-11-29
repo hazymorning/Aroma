@@ -48,6 +48,18 @@ sealed class AromaError(message: String? = null, cause: Throwable? = null) : Exc
 
             /** Neither the phone nor Mealie could read the post, and no text of it was given. */
             PostUnreadable,
+
+            /** Mealie's AI did not answer, or asked to wait before the next request. */
+            AiBusy,
+
+            /** Mealie could not load the video of a post, as it is private or gone. */
+            VideoUnavailable,
+
+            /** Mealie has no AI set up for what the import needs. */
+            AiOff,
+
+            /** Something went wrong in Mealie that it does not explain. */
+            Failed,
         }
     }
 

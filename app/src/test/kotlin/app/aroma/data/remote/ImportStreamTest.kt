@@ -61,7 +61,7 @@ class ImportStreamTest {
     }
 
     @Test
-    fun `error codes become the app's own message, sentences are shown as Mealie wrote them`() {
+    fun `error codes and the sentences Aroma knows become its own message, others are shown as Mealie wrote them`() {
         val noRecipe = failure("event: error\ndata: {\"message\":\"BAD_RECIPE_DATA\"}\n\n")
         assertNull(noRecipe.detail)
         assertEquals(AromaError.ImportFailed.Reason.NoRecipe, noRecipe.reason)
@@ -69,8 +69,18 @@ class ImportStreamTest {
         val unreachable = failure("event: error\ndata: {\"message\":\"CONNECTION_ERROR\"}\n\n")
         assertEquals(AromaError.ImportFailed.Reason.PageUnreachable, unreachable.reason)
 
-        val sentence = failure("event: error\ndata: {\"message\":\"Es wurde kein Rezept in der angegebenen Quelle gefunden\"}\n\n")
-        assertEquals("Es wurde kein Rezept in der angegebenen Quelle gefunden", sentence.detail)
+        val known = failure("event: error\ndata: {\"message\":\"Es wurde kein Rezept in der angegebenen Quelle gefunden\"}\n\n")
+        assertNull(known.detail)
+        assertEquals(AromaError.ImportFailed.Reason.NoRecipe, known.reason)
+
+        val busy =
+            failure(
+                "event: error\ndata: {\"message\":\"Der KI-Anbieter begrenzt die Anfragen. Bitte warte einen Moment und versuche es erneut\"}\n\n",
+            )
+        assertEquals(AromaError.ImportFailed.Reason.AiBusy, busy.reason)
+
+        val sentence = failure("event: error\ndata: {\"message\":\"Das Kochbuch ist voll\"}\n\n")
+        assertEquals("Das Kochbuch ist voll", sentence.detail)
     }
 
     @Test

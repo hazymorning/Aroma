@@ -1031,7 +1031,9 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                     listOf(
                         ImportStep.ReadingPost,
                         ImportStep.Waiting,
+                        ImportStep.Server(t("Lese Quelle mit KI...", "Reading source with AI...")),
                         ImportStep.Server(t("Rezept erstellen...", "Creating recipe...")),
+                        ImportStep.Server("Adding step details..."),
                     ),
             )
         shoot("add_importing", content = add(addReady.copy(input = sample.importPost, import = job)))

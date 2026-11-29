@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.intl.LocaleList
 import app.aroma.data.settings.AppSettings
 import app.aroma.data.settings.ThemeMode
+import app.aroma.ui.components.ButtonHeight
 import app.aroma.ui.components.PressTint
 import java.util.Locale
 
@@ -46,6 +47,9 @@ class AromaShapes {
     val thumbnail = RoundedCornerShape(Radius.thumbnail)
     val sheet = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet)
     val round = RoundedCornerShape(percent = 50)
+
+    /** What takes a button's place and grows from it, an import's steps: as round as the button while it is one line tall. */
+    val grown = RoundedCornerShape(ButtonHeight / 2)
 }
 
 /** Material's shape slots, for the parts Aroma takes from Material. */

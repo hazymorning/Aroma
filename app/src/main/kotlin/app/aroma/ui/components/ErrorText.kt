@@ -64,6 +64,10 @@ fun AromaError.messageRes(): Int =
                 AromaError.ImportFailed.Reason.PageUnreachable -> R.string.error_import_unreachable
                 AromaError.ImportFailed.Reason.NoAnswer -> R.string.error_import_no_answer
                 AromaError.ImportFailed.Reason.PostUnreadable -> R.string.error_import_post_unreadable
+                AromaError.ImportFailed.Reason.AiBusy -> R.string.error_import_ai_busy
+                AromaError.ImportFailed.Reason.VideoUnavailable -> R.string.error_import_video
+                AromaError.ImportFailed.Reason.AiOff -> R.string.error_import_ai_off
+                AromaError.ImportFailed.Reason.Failed -> R.string.error_import_failed
             }
         }
 

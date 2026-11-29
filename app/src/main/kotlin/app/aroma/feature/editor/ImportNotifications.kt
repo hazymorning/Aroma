@@ -40,14 +40,14 @@ object ImportNotifications {
     }
 
     fun foreground(context: Context, id: UUID, startedAt: Long): ForegroundInfo =
-        foreground(id, importing(context.inAppLanguage(), id, startedAt, step = null))
+        foreground(id, importing(context.inAppLanguage(), id, startedAt, steps = emptyList()))
 
     /** The notification a rework runs under, which opens its recipe. */
     fun foreground(context: Context, job: ReworkJob): ForegroundInfo = foreground(job.id, reworking(context.inAppLanguage(), job))
 
     /** Shows the step [job] is at, for when its screen is not open. */
     fun running(context: Context, id: UUID, job: ImportJob) {
-        notify(context, null, id.hashCode(), importing(context.inAppLanguage(), id, job.startedAt, job.steps.lastOrNull()))
+        notify(context, null, id.hashCode(), importing(context.inAppLanguage(), id, job.startedAt, job.steps))
     }
 
     /** Shows the step [job] is at, for when its recipe's page is not open. */
@@ -125,8 +125,8 @@ object ImportNotifications {
             ForegroundInfo(id.hashCode(), notification)
         }
 
-    private fun importing(context: Context, id: UUID, startedAt: Long, step: ImportStep?): Notification =
-        running(context, id, context.getString(R.string.import_running), startedAt, step, LaunchRequest.ShowImport(id).intent(context))
+    private fun importing(context: Context, id: UUID, startedAt: Long, steps: List<ImportStep>): Notification =
+        running(context, id, context.getString(R.string.import_running), startedAt, steps, LaunchRequest.ShowImport(id).intent(context))
 
     private fun reworking(context: Context, job: ReworkJob): Notification =
         running(
@@ -134,7 +134,7 @@ object ImportNotifications {
             job.id,
             context.getString(R.string.recipe_rework_running),
             job.startedAt,
-            job.steps.lastOrNull(),
+            job.steps,
             LaunchRequest.Recipe(job.request.slug).intent(context),
         )
 
@@ -143,14 +143,14 @@ object ImportNotifications {
         id: UUID,
         title: String,
         startedAt: Long,
-        step: ImportStep?,
+        steps: List<ImportStep>,
         intent: Intent,
     ): Notification =
         NotificationCompat
             .Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_recipes)
             .setContentTitle(title)
-            .setContentText(step?.label(context.resources))
+            .setContentText(steps.doing(context.resources))
             .setProgress(0, 0, true)
             .setWhen(startedAt)
             .setUsesChronometer(true)

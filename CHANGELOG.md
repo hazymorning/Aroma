@@ -7,6 +7,10 @@
 
 **Better**
 - The German texts read more naturally.
+- While a recipe is imported, Aroma lists each step as it happens, in plain words.
+
+**Fixed**
+- With German chosen in Aroma, Mealie writes an imported recipe's times in German too.
 
 ## 1.0.0 – 2026-11-26
 
