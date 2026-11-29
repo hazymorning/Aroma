@@ -129,7 +129,14 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
-enum class Greeting { Morning, Midday, Afternoon, Evening, Night }
+/** The time of day Home greets for, and the meal its questions ask about, [asks], which a plan for today answers. */
+enum class Greeting(val asks: MealType?) {
+    Morning(MealType.Breakfast),
+    Midday(MealType.Lunch),
+    Afternoon(MealType.Dinner),
+    Evening(MealType.Dinner),
+    Night(null),
+}
 
 /** A recipe cooked lately that still waits for the user's rating; [stars] once tapped. */
 data class RateReminder(
@@ -172,6 +179,31 @@ data class HomeUiState(
 
     /** Today's meals, in the order of the day. */
     val todays: List<MealPlanEntry> get() = week.filter { it.date == date }.sortedBy { it.type.hour }
+
+    /**
+     * Whether the greeting may ask what there is to eat: today's plan has nothing for the meal the
+     * time of day asks about. While the plan is still on its way, nobody knows, and it asks nothing.
+     */
+    val mayAsk: Boolean
+        get() {
+            val meal = greeting.asks ?: return false
+            return (!isLoading || week.isNotEmpty()) && todays.none { it.type == meal }
+        }
+}
+
+/**
+ * Today's greeting: the day picks one of the [plain] greetings and those [asking] about a meal
+ * together, so it changes from day to day and not within one. A question it may not ask, as the
+ * plan has answered it, gives its place to a plain greeting; the plain ones stand whatever the plan.
+ */
+internal fun greetingOf(plain: List<String>, asking: List<String>, date: LocalDate, mayAsk: Boolean): String {
+    val day = date.toEpochDay()
+    val pick = Math.floorMod(day, (plain.size + asking.size).toLong()).toInt()
+    return when {
+        pick < plain.size -> plain[pick]
+        mayAsk -> asking[pick - plain.size]
+        else -> plain[Math.floorMod(day, plain.size.toLong()).toInt()]
+    }
 }
 
 data class HomeActions(
@@ -406,23 +438,27 @@ private const val SECTION_LEAST = 3
 
 /**
  * A greeting for the time of day, such as "Was gibt's heute Abend?", and today's date, with the
- * search and the profile as icon buttons. Each time of day has a few greetings; the day picks one,
- * so it changes from day to day, not within one.
+ * search and the profile as icon buttons. Each time of day has a few greetings, and some ask about
+ * a meal, which they do only while today's plan has none (see [greetingOf]).
  */
 @Composable
 private fun HomeHeader(state: HomeUiState, actions: HomeActions, modifier: Modifier = Modifier) {
     val name = state.firstName?.takeIf { it.isNotBlank() }
-    val greetings =
-        stringArrayResource(
-            when (state.greeting) {
-                Greeting.Morning -> R.array.greeting_morning
-                Greeting.Midday -> R.array.greeting_midday
-                Greeting.Afternoon -> R.array.greeting_afternoon
-                Greeting.Evening -> R.array.greeting_evening
-                Greeting.Night -> R.array.greeting_night
-            },
+    val (plain, asking) =
+        when (state.greeting) {
+            Greeting.Morning -> R.array.greeting_morning to R.array.greeting_morning_ask
+            Greeting.Midday -> R.array.greeting_midday to R.array.greeting_midday_ask
+            Greeting.Afternoon -> R.array.greeting_afternoon to R.array.greeting_afternoon_ask
+            Greeting.Evening -> R.array.greeting_evening to R.array.greeting_evening_ask
+            Greeting.Night -> R.array.greeting_night to null
+        }
+    val greeting =
+        greetingOf(
+            plain = stringArrayResource(plain).toList(),
+            asking = asking?.let { stringArrayResource(it).toList() }.orEmpty(),
+            date = state.date,
+            mayAsk = state.mayAsk,
         )
-    val greeting = greetings[Math.floorMod(state.date.toEpochDay(), greetings.size.toLong()).toInt()]
     val locale = currentLocale()
     val date = remember(state.date, locale) { longDate(state.date, locale) }
     val buttons: @Composable () -> Unit = {

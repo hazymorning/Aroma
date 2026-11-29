@@ -11,6 +11,7 @@
 
 **Fixed**
 - With German chosen in Aroma, Mealie writes an imported recipe's times in German too.
+- Home's greeting no longer asks about a meal that is already planned for today.
 
 ## 1.0.0 – 2026-11-26
 

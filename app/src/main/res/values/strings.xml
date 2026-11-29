@@ -79,20 +79,30 @@
     <string-array name="greeting_morning">
         <item>Good morning</item>
         <item>Had breakfast yet?</item>
+    </string-array>
+    <!-- Greetings that ask about the time of day's meal: Home shows them only while today's plan has none. -->
+    <string-array name="greeting_morning_ask">
         <item>What’s for breakfast?</item>
     </string-array>
     <string-array name="greeting_midday">
-        <item>What’s for lunch?</item>
         <item>Lunchtime</item>
         <item>Hungry yet?</item>
+    </string-array>
+    <string-array name="greeting_midday_ask">
+        <item>What’s for lunch?</item>
     </string-array>
     <string-array name="greeting_afternoon">
         <item>Good afternoon</item>
         <item>Time for coffee and cake?</item>
+    </string-array>
+    <string-array name="greeting_afternoon_ask">
         <item>Any ideas for dinner?</item>
     </string-array>
     <string-array name="greeting_evening">
         <item>Good evening</item>
+        <item>Ready to cook?</item>
+    </string-array>
+    <string-array name="greeting_evening_ask">
         <item>What’s for dinner?</item>
         <item>What are we cooking tonight?</item>
     </string-array>

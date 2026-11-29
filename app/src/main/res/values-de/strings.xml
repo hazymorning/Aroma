@@ -77,20 +77,29 @@
     <string-array name="greeting_morning">
         <item>Guten Morgen</item>
         <item>Gut geschlafen?</item>
+    </string-array>
+    <string-array name="greeting_morning_ask">
         <item>Was gibt’s zum Frühstück?</item>
     </string-array>
     <string-array name="greeting_midday">
         <item>Mahlzeit!</item>
-        <item>Was gibt’s heute Mittag?</item>
         <item>Schon Hunger?</item>
+    </string-array>
+    <string-array name="greeting_midday_ask">
+        <item>Was gibt’s heute Mittag?</item>
     </string-array>
     <string-array name="greeting_afternoon">
         <item>Guten Tag</item>
         <item>Zeit für Kaffee und Kuchen?</item>
+    </string-array>
+    <string-array name="greeting_afternoon_ask">
         <item>Schon eine Idee fürs Abendessen?</item>
     </string-array>
     <string-array name="greeting_evening">
         <item>Guten Abend</item>
+        <item>Bereit zum Kochen?</item>
+    </string-array>
+    <string-array name="greeting_evening_ask">
         <item>Was gibt’s heute Abend?</item>
         <item>Was kochen wir heute?</item>
     </string-array>
