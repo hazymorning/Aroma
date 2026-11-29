@@ -2,12 +2,17 @@ package app.aroma.ui.components
 
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -145,13 +150,23 @@ fun AromaBottomSheet(
         CompositionLocalProvider(LocalTonalFill provides colors.surfaceOnBar) {
             Row(Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s4, bottom = Space.s16)) {
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = titleStyle,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.semantics { heading() },
-                    )
+                    // A sheet that goes on to its next step, as planning does to the ingredients, changes its title in place.
+                    AnimatedContent(
+                        targetState = title,
+                        transitionSpec = {
+                            fadeIn(Motion.after()) togetherWith fadeOut(Motion.edge()) using
+                                SizeTransform(clip = false) { _, _ -> Motion.state() }
+                        },
+                        label = "sheetTitle",
+                    ) { text ->
+                        Text(
+                            text = text,
+                            style = titleStyle,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                    }
                     if (meta != null) Box(Modifier.padding(top = Space.s4)) { meta() }
                 }
                 if (titleAction != null) {

@@ -313,6 +313,10 @@
     <!-- Recipe -->
     <string name="recipe_added_to_list">Added to “%1$s”</string>
     <string name="recipe_planned">Planned for %1$s</string>
+    <string name="planned_tomorrow">Planned for tomorrow</string>
+    <!-- After planning a dish, the same sheet asks whether its ingredients go on the shopping list. -->
+    <string name="plan_offer_title">Add to the shopping list too?</string>
+    <string name="plan_offer_skip">Not now</string>
     <plurals name="add_ingredients">
         <item quantity="one">Add %1$d ingredient</item>
         <item quantity="other">Add %1$d ingredients</item>
@@ -566,6 +570,8 @@
     <string name="settings_amounts_in_steps_hint">“Cook\u00A0the\u00A0couscous” becomes “Cook\u00A075\u00A0g\u00A0couscous”.</string>
     <string name="settings_offline_all">Keep all recipes offline</string>
     <string name="settings_offline_all_hint">Also downloads the recipes you haven’t opened yet.</string>
+    <string name="settings_offer_shopping">Offer ingredients after planning</string>
+    <string name="settings_offer_shopping_hint">So you can put them on the shopping list as you plan.</string>
     <plurals name="settings_offline_count">
         <item quantity="one">%1$d recipe on this device</item>
         <item quantity="other">%1$d recipes on this device</item>

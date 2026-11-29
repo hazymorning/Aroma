@@ -91,6 +91,18 @@ object Pantry {
     private fun PantryNeed.answeredBy(staples: Set<Staple>): Boolean = options.any { food -> food.staples.any { it in staples } }
 
     /**
+     * Whether the line [ingredient] asks only for what is at hand: each food it names one of the [staples]
+     * or one of [have], so it need not be bought. A line that names no food Aroma can tell asks for
+     * something all the same.
+     */
+    fun atHand(ingredient: Ingredient, have: List<String>, staples: Set<Staple>): Boolean {
+        val needs = needs(ingredient)
+        if (needs.isEmpty()) return false
+        val picks = have.map(::Pick).filter { it.words.isNotEmpty() }
+        return needs.all { need -> need.answeredBy(staples) || need.options.any { food -> picks.any { covers(it, food) } } }
+    }
+
+    /**
      * Every food the [recipes] ask for that is not one of the [staples], as the user can say they have it:
      * named as the recipes most often write it, the most used first.
      */

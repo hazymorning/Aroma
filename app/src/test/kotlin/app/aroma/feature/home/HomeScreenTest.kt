@@ -80,13 +80,15 @@ class HomeScreenTest {
         val home = screen.home()
         val shown = screen.awaitState(home.state) { it.suggestions.isNotEmpty() }
 
-        home.planToday(shown.suggestions.single())
+        val soup = shown.suggestions.single()
+        home.planToday(soup)
         // Home shows the plan anew only once it has said so.
         screen.awaitState(home.state) { it.todays.isNotEmpty() }
         val messages = screen.collect(home.events)
         screen.until { messages.isNotEmpty() }
 
-        assertEquals(listOf(HomeEvent.Planned(MONDAY)), messages)
+        // As the settings have it unless the user turns it off, the soup's ingredients are offered next.
+        assertEquals(listOf(HomeEvent.Planned(MONDAY, soup, offerShopping = true)), messages)
     }
 
     private fun List<RecipeSummary>.names() = mapTo(mutableSetOf()) { it.name }

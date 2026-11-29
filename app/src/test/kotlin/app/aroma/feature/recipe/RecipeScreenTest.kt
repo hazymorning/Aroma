@@ -3,6 +3,7 @@ package app.aroma.feature.recipe
 import app.aroma.core.model.MealType
 import app.aroma.testing.ScreenTest
 import app.aroma.testing.TestApp
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -114,6 +115,18 @@ class RecipeScreenTest {
 
         assertEquals(listOf(RecipeEvent.Planned(WEDNESDAY)), messages)
         assertEquals(listOf(WEDNESDAY to soup.id), mealie.planned.map { it.date to it.recipeId })
+    }
+
+    @Test
+    fun `on the way to the list the staples and what was said today to be at hand start unticked`() {
+        val frittata = mealie.addRecipe("Frittata", ingredients = listOf("Salz und Pfeffer", "200 g Feta", "2 EL Olivenöl", "1 Zucchini"))
+        runBlocking { screen.container.settings.setPantry(listOf("Zucchini"), LocalDate.now()) }
+        val page = screen.recipe(frittata.slug)
+        // Worked out while a sheet shows it, as for anyone who listens.
+        val seen = screen.collect(page.atHand)
+        screen.until { seen.lastOrNull() != null }
+
+        assertEquals(setOf(0, 2, 3), seen.last())
     }
 
     private companion object {

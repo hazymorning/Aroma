@@ -39,6 +39,8 @@ data class AppSettings(
     val ingredientsInSteps: IngredientsInSteps = IngredientsInSteps.Used,
     val amountsInSteps: Boolean = false,
     val offlineRecipes: Boolean = false,
+    /** Whether planning a dish goes on to offer its ingredients for the shopping list. */
+    val offerShopping: Boolean = true,
     val lastShoppingList: String? = null,
     val importWithAi: Boolean = true,
     val translateImports: Boolean = false,
@@ -90,6 +92,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val allIngredientsInSteps = booleanPreferencesKey("ingredients_in_steps")
         val amountsInSteps = booleanPreferencesKey("amounts_in_steps")
         val offlineRecipes = booleanPreferencesKey("offline_recipes")
+        val offerShopping = booleanPreferencesKey("offer_shopping")
         val lastShoppingList = stringPreferencesKey("last_shopping_list")
         val importWithAi = booleanPreferencesKey("import_with_ai")
         val translateImports = booleanPreferencesKey("translate_imports")
@@ -119,6 +122,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
                         ?: if (prefs[Keys.allIngredientsInSteps] == true) IngredientsInSteps.All else IngredientsInSteps.Used,
                 amountsInSteps = prefs[Keys.amountsInSteps] ?: false,
                 offlineRecipes = prefs[Keys.offlineRecipes] ?: false,
+                offerShopping = prefs[Keys.offerShopping] ?: true,
                 lastShoppingList = prefs[Keys.lastShoppingList],
                 importWithAi = prefs[Keys.importWithAi] ?: true,
                 translateImports = prefs[Keys.translateImports] ?: false,
@@ -146,6 +150,8 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun setAmountsInSteps(enabled: Boolean) = dataStore.edit { it[Keys.amountsInSteps] = enabled }
 
     suspend fun setOfflineRecipes(enabled: Boolean) = dataStore.edit { it[Keys.offlineRecipes] = enabled }
+
+    suspend fun setOfferShopping(enabled: Boolean) = dataStore.edit { it[Keys.offerShopping] = enabled }
 
     suspend fun setCheckUpdatesAtStart(enabled: Boolean) = dataStore.edit { it[Keys.checkUpdatesAtStart] = enabled }
 

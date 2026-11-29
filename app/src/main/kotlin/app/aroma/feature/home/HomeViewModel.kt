@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -46,7 +47,8 @@ import java.time.LocalTime
 
 /** What became of planning a suggestion for today. */
 sealed interface HomeEvent {
-    data class Planned(val date: LocalDate) : HomeEvent
+    /** [recipe] is planned for [date]; where [offerShopping], its ingredients are offered for the shopping list. */
+    data class Planned(val date: LocalDate, val recipe: RecipeSummary, val offerShopping: Boolean) : HomeEvent
 
     data class Failed(val error: AromaError) : HomeEvent
 }
@@ -170,7 +172,7 @@ class HomeViewModel(
         viewModelScope.launch {
             try {
                 mealPlans.add(today, state.value.meal.mealType, recipe.id, "", "")
-                outbox.send(HomeEvent.Planned(today))
+                outbox.send(HomeEvent.Planned(today, recipe, settings.settings.first().offerShopping))
                 load(refreshing = false)
             } catch (error: AromaError) {
                 outbox.send(HomeEvent.Failed(error))

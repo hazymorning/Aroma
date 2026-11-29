@@ -71,6 +71,7 @@ import app.aroma.feature.pantry.PantryScreen
 import app.aroma.feature.pantry.PantryViewModel
 import app.aroma.feature.recipe.AddToListSheet
 import app.aroma.feature.recipe.CookbookSheet
+import app.aroma.feature.recipe.IngredientsToBuy
 import app.aroma.feature.recipe.OrganizerSheet
 import app.aroma.feature.recipe.PlanSheet
 import app.aroma.feature.recipe.RecipeActions
@@ -80,6 +81,7 @@ import app.aroma.feature.recipe.RecipeMenuSheet
 import app.aroma.feature.recipe.RecipeMenuState
 import app.aroma.feature.recipe.RecipeScreen
 import app.aroma.feature.recipe.RecipeViewModel
+import app.aroma.feature.recipe.plannedText
 import app.aroma.feature.recipes.CollectionActions
 import app.aroma.feature.recipes.CollectionKind
 import app.aroma.feature.recipes.CollectionScreen
@@ -137,8 +139,17 @@ fun HomeDestination(nav: NavController, snackbar: SnackbarHostState, planFocus: 
     LaunchedEffect(vm) {
         vm.events.collect { event ->
             when (event) {
-                is HomeEvent.Planned -> launch { snackbar.showSnackbar(resources.getString(R.string.home_planned_today)) }
-                is HomeEvent.Failed -> launch { snackbar.showSnackbar(resources.getString(event.error.titleRes())) }
+                is HomeEvent.Planned -> {
+                    if (event.offerShopping) {
+                        menu.offer(event.recipe, event.date)
+                    } else {
+                        launch { snackbar.showSnackbar(resources.getString(R.string.home_planned_today)) }
+                    }
+                }
+
+                is HomeEvent.Failed -> {
+                    launch { snackbar.showSnackbar(resources.getString(event.error.titleRes())) }
+                }
             }
         }
     }
@@ -282,10 +293,26 @@ fun RecipeMenu(menu: RecipeMenuState, nav: NavController, snackbar: SnackbarHost
     val state by vm.state.collectAsStateWithLifecycle()
     val lists by vm.shoppingLists.collectAsStateWithLifecycle()
     val preferredList by vm.preferredListId.collectAsStateWithLifecycle()
+    val atHand by vm.atHand.collectAsStateWithLifecycle()
+    val offers by vm.offersShopping.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
-    RecipeFeedback(vm, snackbar)
+    RecipeFeedback(
+        vm,
+        snackbar,
+        // Planned from the sheet that goes on to offer the ingredients, the sheet says so itself.
+        onPlan = { day ->
+            val offering = menu.planning
+            if (offering) {
+                menu.planning = false
+                menu.planned = day
+            }
+            offering
+        },
+        onFail = { if (menu.planning) menu.close() },
+    )
+    LaunchedEffect(menu.sheet, target.slug) { if (menu.sheet == RecipeMenuSheet.Shop) vm.loadShoppingLists() }
     when (menu.sheet) {
         RecipeMenuSheet.Actions -> {
             RecipeActionsSheet(
@@ -293,10 +320,7 @@ fun RecipeMenu(menu: RecipeMenuState, nav: NavController, snackbar: SnackbarHost
                 isFavorite = state.isFavorite,
                 onCook = { nav.navigate(CookRoute(target.slug, 1.0)) },
                 onPlan = { menu.sheet = RecipeMenuSheet.Plan },
-                onShop = {
-                    vm.loadShoppingLists()
-                    menu.sheet = RecipeMenuSheet.Shop
-                },
+                onShop = { menu.sheet = RecipeMenuSheet.Shop },
                 onCookbook = {
                     // Filing is saved in Mealie as it is chosen, so it waits for Mealie to answer.
                     if (state.isOffline) {
@@ -317,14 +341,38 @@ fun RecipeMenu(menu: RecipeMenuState, nav: NavController, snackbar: SnackbarHost
                 today = LocalDate.now(),
                 onPlan = { date, type ->
                     vm.plan(date, type)
-                    menu.sheet = null
+                    if (offers) {
+                        menu.planning = true
+                        vm.loadShoppingLists()
+                    } else {
+                        menu.sheet = null
+                    }
                 },
-                onDismiss = { menu.sheet = null },
+                onDismiss = menu::close,
+                planning = menu.planning,
+                planned = menu.planned,
+                offer = {
+                    state.recipe?.let { recipe ->
+                        IngredientsToBuy(
+                            recipe = recipe,
+                            scale = state.scale,
+                            lists = lists,
+                            onAdd = { list, indexes ->
+                                vm.addToList(list, indexes)
+                                menu.close()
+                            },
+                            preferredListId = preferredList,
+                            onScaleChange = vm::setScale,
+                            atHand = atHand,
+                        )
+                    }
+                },
             )
         }
 
         RecipeMenuSheet.Shop -> {
-            val recipe = state.recipe
+            // Offered for a recipe just planned elsewhere, the one shown before may still be there for a moment.
+            val recipe = state.recipe?.takeIf { it.slug == target.slug }
             if (recipe != null) {
                 AddToListSheet(
                     recipe = recipe,
@@ -334,13 +382,15 @@ fun RecipeMenu(menu: RecipeMenuState, nav: NavController, snackbar: SnackbarHost
                     onScaleChange = vm::setScale,
                     onAdd = { list, indexes ->
                         vm.addToList(list, indexes)
-                        menu.sheet = null
+                        menu.close()
                     },
-                    onDismiss = { menu.sheet = null },
+                    onDismiss = menu::close,
+                    atHand = atHand,
+                    planned = menu.planned,
                 )
             } else if (state.error != null) {
                 // A recipe that could not be loaded has nothing to add.
-                LaunchedEffect(state.error) { menu.sheet = null }
+                LaunchedEffect(state.error) { menu.close() }
             }
         }
 
@@ -353,13 +403,25 @@ fun RecipeMenu(menu: RecipeMenuState, nav: NavController, snackbar: SnackbarHost
     }
 }
 
-/** Says what became of an action on a recipe; [onDelete] leaves the recipe once it is gone. */
+/**
+ * Says what became of an action on a recipe; [onDelete] leaves the recipe once it is gone. A plan
+ * [onPlan] takes in, as a sheet that goes on to offer the ingredients says it, has no snackbar;
+ * [onFail] hears of any action that failed.
+ */
 @Composable
-private fun RecipeFeedback(vm: RecipeViewModel, snackbar: SnackbarHostState, onDelete: () -> Unit = {}) {
+private fun RecipeFeedback(
+    vm: RecipeViewModel,
+    snackbar: SnackbarHostState,
+    onDelete: () -> Unit = {},
+    onPlan: (LocalDate) -> Boolean = { false },
+    onFail: () -> Unit = {},
+) {
     val haptics = LocalHapticFeedback.current
     val resources = LocalResources.current
     val locale = currentLocale()
     val leave by rememberUpdatedState(onDelete)
+    val planned by rememberUpdatedState(onPlan)
+    val failed by rememberUpdatedState(onFail)
     LaunchedEffect(vm) {
         vm.events.collect { event ->
             when (event) {
@@ -370,8 +432,9 @@ private fun RecipeFeedback(vm: RecipeViewModel, snackbar: SnackbarHostState, onD
 
                 is RecipeEvent.Planned -> {
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    val day = event.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
-                    launch { snackbar.showSnackbar(resources.getString(R.string.recipe_planned, day)) }
+                    if (!planned(event.date)) {
+                        launch { snackbar.showSnackbar(plannedText(resources, event.date, LocalDate.now(), locale)) }
+                    }
                 }
 
                 RecipeEvent.Deleted -> {
@@ -383,6 +446,7 @@ private fun RecipeFeedback(vm: RecipeViewModel, snackbar: SnackbarHostState, onD
                 }
 
                 is RecipeEvent.Failed -> {
+                    failed()
                     launch { snackbar.showSnackbar(resources.getString(event.error.titleRes())) }
                 }
 
@@ -412,11 +476,34 @@ fun RecipeDestination(slug: String, nav: NavController, snackbar: SnackbarHostSt
     val preferredList by vm.preferredListId.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var sheet by rememberSaveable { mutableStateOf<RecipeMenuSheet?>(null) }
+    // Planned from the sheet, the day it is planned for while the sheet offers the ingredients; planning while on its way.
+    var planned by rememberSaveable { mutableStateOf<Long?>(null) }
+    var planning by remember { mutableStateOf(false) }
+    val atHand by vm.atHand.collectAsStateWithLifecycle()
+    val offers by vm.offersShopping.collectAsStateWithLifecycle()
     var organizing by rememberSaveable { mutableStateOf(false) }
     val organizers by vm.organizers.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
-    RecipeFeedback(vm, snackbar, onDelete = { nav.popBackStack() })
+    val closeSheet = {
+        sheet = null
+        planned = null
+        planning = false
+    }
+    RecipeFeedback(
+        vm,
+        snackbar,
+        onDelete = { nav.popBackStack() },
+        onPlan = { day ->
+            val offering = planning
+            if (offering) {
+                planning = false
+                planned = day.toEpochDay()
+            }
+            offering
+        },
+        onFail = { if (planning) closeSheet() },
+    )
     LaunchedEffect(sheet) {
         when (sheet) {
             RecipeMenuSheet.Shop -> {
@@ -503,6 +590,7 @@ fun RecipeDestination(slug: String, nav: NavController, snackbar: SnackbarHostSt
                     sheet = null
                 },
                 onDismiss = { sheet = null },
+                atHand = atHand,
             )
         }
 
@@ -511,9 +599,30 @@ fun RecipeDestination(slug: String, nav: NavController, snackbar: SnackbarHostSt
                 today = LocalDate.now(),
                 onPlan = { date, type ->
                     vm.plan(date, type)
-                    sheet = null
+                    if (offers) {
+                        planning = true
+                        vm.loadShoppingLists()
+                    } else {
+                        sheet = null
+                    }
                 },
-                onDismiss = { sheet = null },
+                onDismiss = closeSheet,
+                planning = planning,
+                planned = planned?.let(LocalDate::ofEpochDay),
+                offer = {
+                    IngredientsToBuy(
+                        recipe = recipe,
+                        scale = state.scale,
+                        lists = lists,
+                        onAdd = { list, indexes ->
+                            vm.addToList(list, indexes)
+                            closeSheet()
+                        },
+                        preferredListId = preferredList,
+                        onScaleChange = vm::setScale,
+                        atHand = atHand,
+                    )
+                },
             )
         }
 
@@ -582,9 +691,15 @@ fun MealPlanDestination(nav: NavController, snackbar: SnackbarHostState, focus: 
     val search by vm.search.collectAsStateWithLifecycle()
     val resources = LocalResources.current
     var addFor by rememberSaveable { mutableStateOf<Long?>(null) }
+    // A dish planned here goes on to offer its ingredients, in the sheet a long press on a recipe has.
+    val menu = remember { RecipeMenuState() }
     LaunchedEffect(vm) {
         vm.events.collect { event ->
             when (event) {
+                is MealPlanEvent.Planned -> {
+                    menu.offer(event.recipe, event.date)
+                }
+
                 is MealPlanEvent.AddedToList -> {
                     launch { snackbar.showSnackbar(resources.getString(R.string.recipe_added_to_list, event.listName)) }
                 }
@@ -642,6 +757,7 @@ fun MealPlanDestination(nav: NavController, snackbar: SnackbarHostState, focus: 
             onDismiss = { addFor = null },
         )
     }
+    RecipeMenu(menu, nav, snackbar)
 }
 
 /** The shopping tab; [request] asks once for a widget's list, and with its "+" for the field that adds to it. */
@@ -856,6 +972,7 @@ fun SettingsDestination(nav: NavController) {
                 onAmountsInStepsChange = { vm.setAmountsInSteps(it) },
                 onMeasuresChange = { vm.setMeasures(it) },
                 onOfflineRecipesChange = { vm.setOfflineRecipes(it) },
+                onOfferShoppingChange = { vm.setOfferShopping(it) },
                 onCheckForUpdates = vm::checkForUpdates,
                 onInstallUpdate = vm::installUpdate,
                 onCheckUpdatesAtStartChange = { vm.setCheckUpdatesAtStart(it) },

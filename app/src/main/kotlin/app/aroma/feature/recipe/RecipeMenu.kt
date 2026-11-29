@@ -20,23 +20,42 @@ import app.aroma.ui.components.hideThen
 import app.aroma.ui.components.rememberFullSheetState
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Space
+import java.time.LocalDate
 
 /** Which sheet a long press on a recipe card has open. */
 enum class RecipeMenuSheet { Actions, Plan, Shop, Cookbooks }
 
 /**
  * The recipe a long press was made on, and the sheet it has open. The recipe stays after the
- * sheets close, so word of what was done still arrives.
+ * sheets close, so word of what was done still arrives. Once the recipe is planned, the day it is
+ * [planned] for, while a sheet offers its ingredients for the shopping list; [planning] while the
+ * plan is on its way.
  */
 @Stable
 class RecipeMenuState {
     var recipe by mutableStateOf<RecipeSummary?>(null)
         private set
     var sheet by mutableStateOf<RecipeMenuSheet?>(null)
+    var planning by mutableStateOf(false)
+    var planned by mutableStateOf<LocalDate?>(null)
 
     fun open(recipe: RecipeSummary) {
         this.recipe = recipe
+        planned = null
         sheet = RecipeMenuSheet.Actions
+    }
+
+    /** Offers the ingredients of [recipe], just planned elsewhere for [day], as Home and the meal plan do. */
+    fun offer(recipe: RecipeSummary, day: LocalDate) {
+        this.recipe = recipe
+        planned = day
+        sheet = RecipeMenuSheet.Shop
+    }
+
+    fun close() {
+        sheet = null
+        planning = false
+        planned = null
     }
 }
 

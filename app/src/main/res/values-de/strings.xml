@@ -305,6 +305,9 @@
     <!-- Recipe -->
     <string name="recipe_added_to_list">Zu „%1$s“ hinzugefügt</string>
     <string name="recipe_planned">Für %1$s eingeplant</string>
+    <string name="planned_tomorrow">Für morgen eingeplant</string>
+    <string name="plan_offer_title">Auch auf die Einkaufsliste?</string>
+    <string name="plan_offer_skip">Nicht jetzt</string>
     <plurals name="add_ingredients">
         <item quantity="one">%1$d Zutat hinzufügen</item>
         <item quantity="other">%1$d Zutaten hinzufügen</item>
@@ -557,6 +560,8 @@
     <string name="settings_amounts_in_steps_hint">Aus „Couscous\u00A0kochen“ wird „75\u00A0g Couscous kochen“.</string>
     <string name="settings_offline_all">Alle Rezepte offline speichern</string>
     <string name="settings_offline_all_hint">Lädt auch die Rezepte, die du noch nicht geöffnet hast.</string>
+    <string name="settings_offer_shopping">Nach dem Einplanen Zutaten anbieten</string>
+    <string name="settings_offer_shopping_hint">Damit du sie gleich auf die Einkaufsliste setzen kannst.</string>
     <plurals name="settings_offline_count">
         <item quantity="one">%1$d Rezept auf diesem Gerät</item>
         <item quantity="other">%1$d Rezepte auf diesem Gerät</item>

@@ -84,6 +84,7 @@ data class SettingsUiState(
     val measures: MeasureSystem = MeasureSystem.AsWritten,
     val offlineRecipes: Boolean = false,
     val offlineCount: Int = 0,
+    val offerShopping: Boolean = true,
     val version: String = "",
     val update: UpdateState = UpdateState.Unknown,
     val checkUpdatesAtStart: Boolean = false,
@@ -101,6 +102,7 @@ data class SettingsActions(
     val onAmountsInStepsChange: (Boolean) -> Unit = {},
     val onMeasuresChange: (MeasureSystem) -> Unit = {},
     val onOfflineRecipesChange: (Boolean) -> Unit = {},
+    val onOfferShoppingChange: (Boolean) -> Unit = {},
     val onCheckForUpdates: () -> Unit = {},
     val onInstallUpdate: (UpdateState.Available) -> Unit = {},
     val onCheckUpdatesAtStartChange: (Boolean) -> Unit = {},
@@ -173,6 +175,14 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
                         },
                     checked = state.offlineRecipes,
                     onCheckedChange = actions.onOfflineRecipesChange,
+                )
+                Separator(start = SettingsTextEdge)
+                SwitchRow(
+                    title = stringResource(R.string.settings_offer_shopping),
+                    icon = R.drawable.ic_basket_add,
+                    description = stringResource(R.string.settings_offer_shopping_hint),
+                    checked = state.offerShopping,
+                    onCheckedChange = actions.onOfferShoppingChange,
                 )
             }
             Group(stringResource(R.string.settings_about)) {

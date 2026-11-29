@@ -4,6 +4,7 @@
 
 **New**
 - Home finds what you can cook with what you have and says what each dish still needs.
+- After planning a dish, Aroma offers its ingredients for the shopping list, with your staples already unticked.
 
 **Better**
 - The German texts read more naturally.

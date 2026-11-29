@@ -31,6 +31,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import app.aroma.core.format.MeasureSystem
+import app.aroma.core.format.Pantry
 import app.aroma.core.model.CookbookRule
 import app.aroma.core.model.Filing
 import app.aroma.core.model.Meal
@@ -87,6 +88,7 @@ import app.aroma.feature.pantry.PantryUiState
 import app.aroma.feature.recipe.AddToListSheet
 import app.aroma.feature.recipe.CookbookChoice
 import app.aroma.feature.recipe.CookbookSheet
+import app.aroma.feature.recipe.IngredientsToBuy
 import app.aroma.feature.recipe.OrganizerSheet
 import app.aroma.feature.recipe.PlanSheet
 import app.aroma.feature.recipe.RatingSheet
@@ -126,6 +128,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -499,6 +502,31 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                     ),
                 onAdd = { _, _ -> },
                 onDismiss = {},
+            )
+        }
+
+    /** Planned from its sheet, the same sheet goes on to the ingredients, the staples unticked. */
+    @Test
+    fun recipePlanned() =
+        shoot("recipe_planned") {
+            RecipeScreen(recipeState(sample.recipe), RecipeActions())
+            PlanSheet(
+                today = sample.today,
+                onPlan = { _, _ -> },
+                onDismiss = {},
+                planned = LocalDate.now().plusDays(2),
+                offer = {
+                    IngredientsToBuy(
+                        recipe = sample.recipe,
+                        scale = 1.0,
+                        lists = listOf(ShoppingListInfo("l1", t("Wocheneinkauf", "Weekly shop"))),
+                        onAdd = { _, _ -> },
+                        atHand =
+                            sample.recipe.ingredients.indices.filterTo(mutableSetOf()) {
+                                Pantry.atHand(sample.recipe.ingredients[it], emptyList(), Staple.DEFAULT)
+                            },
+                    )
+                },
             )
         }
 

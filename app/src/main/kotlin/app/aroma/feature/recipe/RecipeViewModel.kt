@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.aroma.core.format.MeasureSystem
+import app.aroma.core.format.Pantry
 import app.aroma.core.model.Cookbook
 import app.aroma.core.model.CookbookRule
 import app.aroma.core.model.Filing
@@ -26,6 +27,7 @@ import app.aroma.feature.editor.RecipeReworks
 import app.aroma.feature.editor.ReworkJob
 import app.aroma.feature.editor.ReworkOutcome
 import app.aroma.feature.editor.ReworkRequest
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -44,6 +46,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
@@ -126,6 +129,21 @@ class RecipeViewModel(
     /** The list used last, offered first. */
     private val mutablePreferredList = MutableStateFlow<String?>(null)
     val preferredListId: StateFlow<String?> = mutablePreferredList.asStateFlow()
+
+    /** Whether planning the recipe goes on to offer its ingredients for the shopping list, as the settings say. */
+    val offersShopping: StateFlow<Boolean> =
+        settings.settings.map { it.offerShopping }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    /**
+     * The ingredients, by their place in the recipe, that need not go on a list: the staples and what the
+     * user said today they have at hand. Null until the recipe and the settings are known.
+     */
+    val atHand: StateFlow<Set<Int>?> =
+        combine(mutableState.map { it.recipe }.distinctUntilChanged(), settings.settings) { recipe, app ->
+            val have = app.pantryOn(LocalDate.now())
+            recipe?.ingredients?.indices?.filterTo(mutableSetOf()) { Pantry.atHand(recipe.ingredients[it], have, app.staples) }
+        }.flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 
     /** The group's categories and tags to file the recipe under; null until asked for. */
     private val mutableOrganizers = MutableStateFlow<Organizers?>(null)

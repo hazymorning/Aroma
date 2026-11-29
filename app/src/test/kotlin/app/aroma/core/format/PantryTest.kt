@@ -264,4 +264,18 @@ class PantryTest {
         assertEquals(listOf("Crème fraîche"), Pantry.parse("creme fraiche", words))
         assertEquals(listOf("Quinoa"), Pantry.parse("quinoa", words))
     }
+
+    @Test
+    fun `a line is to buy unless the staples or what is at hand answer every food it names`() {
+        val staples = Staple.DEFAULT
+        assertTrue(Pantry.atHand(text("Salz und Pfeffer"), emptyList(), staples))
+        assertTrue(Pantry.atHand(text("2 EL Olivenöl"), emptyList(), staples))
+        assertFalse(Pantry.atHand(text("200 g Feta"), emptyList(), staples))
+        assertTrue(Pantry.atHand(text("200 g Feta"), listOf("Feta"), staples))
+        assertTrue(Pantry.atHand(parsed(2.0, "Zucchini"), listOf("Zucchini"), staples))
+        // Each food of the line has to be there, and a heading names none to have.
+        assertFalse(Pantry.atHand(text("Feta und Oliven"), listOf("Feta"), staples))
+        assertFalse(Pantry.atHand(text("Für die Soße:"), emptyList(), staples))
+        assertFalse(Pantry.atHand(text("4 Eier"), emptyList(), staples))
+    }
 }
