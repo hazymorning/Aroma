@@ -3,16 +3,16 @@
 ## 1.1.0 – 2026-11-29
 
 **New**
-- Home finds what you can cook with what you have and says what each dish still needs.
-- After planning a dish, Aroma offers its ingredients for the shopping list, with your staples already unticked.
+- "What can I cook?" on Home: tap the ingredients you have and see which recipes you can make, and what's missing for the others.
+- After you plan a dish, Aroma asks whether to add its ingredients to your shopping list. Basics like salt and oil are already unticked.
 
 **Better**
-- The German texts read more naturally.
-- While a recipe is imported, Aroma lists each step as it happens, in plain words.
+- More natural German throughout the app.
+- Importing a recipe shows each step with a check mark as it's done.
 
 **Fixed**
-- With German chosen in Aroma, Mealie writes an imported recipe's times in German too.
-- Home's greeting no longer asks about a meal that is already planned for today.
+- Imported recipes no longer get English cooking times when Aroma is set to German.
+- The greeting on Home no longer asks what's for dinner when dinner is already planned.
 
 ## 1.0.0 – 2026-11-26
 
