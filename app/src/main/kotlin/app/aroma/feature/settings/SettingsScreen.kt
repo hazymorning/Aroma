@@ -427,6 +427,7 @@ private fun HomeSection.labelRes(): Int =
         HomeSection.Today -> R.string.home_today
         HomeSection.Week -> R.string.home_this_week
         HomeSection.Shopping -> R.string.home_shopping_list
+        HomeSection.Pantry -> R.string.pantry_title
         HomeSection.Ideas -> R.string.home_ideas
         HomeSection.Quick -> R.string.home_quick
         HomeSection.Newest -> R.string.home_newest

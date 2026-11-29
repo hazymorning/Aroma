@@ -120,6 +120,51 @@
     <string name="search_recipes_hint">Rezepte durchsuchen</string>
     <string name="home_rate_dismiss">Ausblenden</string>
 
+    <!-- What can I cook: dishes from what is at hand -->
+    <string name="pantry_title">Was kann ich kochen?</string>
+    <string name="pantry_hint">Mit dem, was du da hast</string>
+    <string name="pantry_with">Mit %1$s</string>
+    <string name="pantry_start">Tippe an, was du da hast.</string>
+    <string name="pantry_add_hint">Zutat hinzufügen</string>
+    <string name="pantry_add">Hinzufügen</string>
+    <plurals name="pantry_staples">
+        <item quantity="one">%1$s ist immer da.</item>
+        <item quantity="other">%1$s sind immer da.</item>
+    </plurals>
+    <plurals name="pantry_staples_more">
+        <item quantity="one">%1$s und %2$d weitere</item>
+        <item quantity="other">%1$s und %2$d weitere</item>
+    </plurals>
+    <string name="pantry_staples_none">Nichts zählt als immer da.</string>
+    <string name="pantry_staples_change">Ändern</string>
+    <string name="pantry_staples_title">Immer da</string>
+    <string name="pantry_ready">Alles da</string>
+    <string name="pantry_almost">Fast alles da</string>
+    <string name="pantry_partly">Mit deinen Zutaten</string>
+    <plurals name="pantry_missing">
+        <item quantity="one">Fehlt noch: %1$s</item>
+        <item quantity="other">Fehlen noch: %1$s</item>
+    </plurals>
+    <string name="pantry_none">Kein Rezept mit diesen Zutaten</string>
+    <string name="pantry_reading">Aroma liest deine Rezepte</string>
+    <string name="pantry_read">%1$d von %2$d</string>
+    <string name="pantry_cleared">Zutaten entfernt</string>
+    <string name="list_last">%1$s und %2$s</string>
+    <string name="staple_salt">Salz</string>
+    <string name="staple_pepper">Pfeffer</string>
+    <string name="staple_oil">Öl</string>
+    <string name="staple_water">Wasser</string>
+    <string name="staple_spices">Gewürze</string>
+    <string name="staple_sugar">Zucker</string>
+    <string name="staple_flour">Mehl</string>
+    <string name="staple_butter">Butter</string>
+    <string name="staple_eggs">Eier</string>
+    <string name="staple_milk">Milch</string>
+    <string name="staple_vinegar">Essig</string>
+    <string name="staple_stock">Brühe</string>
+    <string name="staple_mustard">Senf</string>
+    <string name="staple_honey">Honig</string>
+
     <!-- Meal types -->
     <string name="meal_breakfast">Frühstück</string>
     <string name="meal_lunch">Mittagessen</string>

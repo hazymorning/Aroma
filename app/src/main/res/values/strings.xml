@@ -122,6 +122,55 @@
     <string name="search_recipes_hint">Search recipes</string>
     <string name="home_rate_dismiss">Dismiss</string>
 
+    <!-- What can I cook: dishes from what is at hand -->
+    <string name="pantry_title">What can I cook?</string>
+    <string name="pantry_hint">With what you have</string>
+    <!-- On Home, the ingredients said today, joined as a sentence joins them: "With zucchini, feta and rice". -->
+    <string name="pantry_with">With %1$s</string>
+    <string name="pantry_start">Tap what you have.</string>
+    <string name="pantry_add_hint">Add an ingredient</string>
+    <string name="pantry_add">Add</string>
+    <!-- The staples, joined as a sentence joins them: "Salt, pepper, oil, water and spices are always there." -->
+    <plurals name="pantry_staples">
+        <item quantity="one">%1$s is always there.</item>
+        <item quantity="other">%1$s are always there.</item>
+    </plurals>
+    <plurals name="pantry_staples_more">
+        <item quantity="one">%1$s and %2$d more</item>
+        <item quantity="other">%1$s and %2$d more</item>
+    </plurals>
+    <string name="pantry_staples_none">Nothing counts as always there.</string>
+    <string name="pantry_staples_change">Change</string>
+    <string name="pantry_staples_title">Always there</string>
+    <string name="pantry_ready">Ready to cook</string>
+    <string name="pantry_almost">Almost there</string>
+    <string name="pantry_partly">With your ingredients</string>
+    <plurals name="pantry_missing">
+        <item quantity="one">Still needs %1$s</item>
+        <item quantity="other">Still needs %1$s</item>
+    </plurals>
+    <string name="pantry_none">No recipe with these ingredients</string>
+    <string name="pantry_reading">Aroma is reading your recipes</string>
+    <string name="pantry_read">%1$d of %2$d</string>
+    <string name="pantry_cleared">Ingredients removed</string>
+    <!-- Joins the last two of a list, as "zucchini, feta and rice" does. -->
+    <string name="list_last">%1$s and %2$s</string>
+    <!-- Staples by name, as they stand within a sentence. -->
+    <string name="staple_salt">salt</string>
+    <string name="staple_pepper">pepper</string>
+    <string name="staple_oil">oil</string>
+    <string name="staple_water">water</string>
+    <string name="staple_spices">spices</string>
+    <string name="staple_sugar">sugar</string>
+    <string name="staple_flour">flour</string>
+    <string name="staple_butter">butter</string>
+    <string name="staple_eggs">eggs</string>
+    <string name="staple_milk">milk</string>
+    <string name="staple_vinegar">vinegar</string>
+    <string name="staple_stock">stock</string>
+    <string name="staple_mustard">mustard</string>
+    <string name="staple_honey">honey</string>
+
     <!-- Meal types -->
     <string name="meal_breakfast">Breakfast</string>
     <string name="meal_lunch">Lunch</string>
