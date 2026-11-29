@@ -5,6 +5,9 @@
 **New**
 - Home finds what you can cook with what you have and says what each dish still needs.
 
+**Better**
+- The German texts read more naturally.
+
 ## 1.0.0 – 2026-11-26
 
 This is the first proper version of Aroma. It's now the app it was meant to be.
