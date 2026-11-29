@@ -100,8 +100,11 @@ internal object ImportStream {
                 val message = payload.text("message")
                 throw when (message) {
                     UNREACHABLE -> AromaError.ImportFailed(AromaError.ImportFailed.Reason.PageUnreachable)
+
                     null, in ErrorCodes -> AromaError.ImportFailed()
-                    else -> AromaError.ImportFailed(detail = message)
+
+                    // Mealie's words where Aroma does not know them; its own where it does.
+                    else -> MealieWords.error(message)?.let { AromaError.ImportFailed(it) } ?: AromaError.ImportFailed(detail = message)
                 }
             }
 

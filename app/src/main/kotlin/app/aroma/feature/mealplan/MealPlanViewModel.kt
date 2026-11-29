@@ -40,6 +40,9 @@ data class PlanSearchState(val query: String = "", val results: List<RecipeSumma
 sealed interface MealPlanEvent {
     data class AddedToList(val listName: String) : MealPlanEvent
 
+    /** [recipe] is planned for [date], and its ingredients are to be offered for the shopping list. */
+    data class Planned(val date: LocalDate, val recipe: RecipeSummary) : MealPlanEvent
+
     /** [count] recipes of the week went onto [listName]. */
     data class WeekAddedToList(val count: Int, val listName: String) : MealPlanEvent
 
@@ -196,16 +199,20 @@ class MealPlanViewModel(
                 }
         }
 
+    /** Plans a meal; a recipe planned anew, not put back, goes on to offer its ingredients where the settings say so. */
     fun add(
         date: LocalDate,
         type: MealType,
         recipe: RecipeSummary?,
         title: String,
         note: String,
+        anew: Boolean = true,
     ) = viewModelScope.launch {
         attempt { mealPlans.add(date, type, recipe?.id, title, note) }
-            .onSuccess { load(refreshing = false) }
-            .onFailure { outbox.send(MealPlanEvent.Failed(it.toAromaError())) }
+            .onSuccess {
+                load(refreshing = false)
+                if (anew && recipe != null && settings.settings.first().offerShopping) outbox.send(MealPlanEvent.Planned(date, recipe))
+            }.onFailure { outbox.send(MealPlanEvent.Failed(it.toAromaError())) }
     }
 
     fun move(entry: MealPlanEntry, date: LocalDate, type: MealType) =
@@ -219,7 +226,7 @@ class MealPlanViewModel(
         }
 
     /** Undoes a removal; the server gives the entry a new id, everything else stays as it was. */
-    fun restore(entry: MealPlanEntry) = add(entry.date, entry.type, entry.recipe, entry.title, entry.note)
+    fun restore(entry: MealPlanEntry) = add(entry.date, entry.type, entry.recipe, entry.title, entry.note, anew = false)
 
     /** Puts all ingredients of a planned recipe on the most recently used shopping list. */
     fun shop(entry: MealPlanEntry) =

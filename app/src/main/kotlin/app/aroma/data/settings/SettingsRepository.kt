@@ -13,12 +13,17 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import app.aroma.core.format.MeasureSystem
+import app.aroma.core.model.Staple
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
+import java.time.LocalDate
 
 enum class ThemeMode { System, Light, Dark }
+
+/** What parts the foods kept as at hand; no food's name holds a line break. */
+private const val PANTRY_SEPARATOR = "\n"
 
 enum class AppLanguage(val tag: String?) { System(null), German("de"), English("en") }
 
@@ -34,26 +39,44 @@ data class AppSettings(
     val ingredientsInSteps: IngredientsInSteps = IngredientsInSteps.Used,
     val amountsInSteps: Boolean = false,
     val offlineRecipes: Boolean = false,
+    /** Whether planning a dish goes on to offer its ingredients for the shopping list. */
+    val offerShopping: Boolean = true,
     val lastShoppingList: String? = null,
     val importWithAi: Boolean = true,
     val translateImports: Boolean = false,
     val checkUpdatesAtStart: Boolean = false,
     val measureSystem: MeasureSystem = MeasureSystem.AsWritten,
     val homeSections: Set<HomeSection> = HomeSection.SHOWN_BY_DEFAULT,
-)
+    /** What always counts as there when the pantry holds what is at hand against the recipes. */
+    val staples: Set<Staple> = Staple.DEFAULT,
+    /** What the user said they have at hand, and on which day: it holds until that day ends. */
+    val pantry: List<String> = emptyList(),
+    val pantryDay: LocalDate? = null,
+) {
+    /** What the user said they have at hand on [today], in the order they said it. */
+    fun pantryOn(today: LocalDate): List<String> = if (pantryDay == today) pantry else emptyList()
+}
 
-/** What Home can show, in its order. The shopping list is left out until someone asks for it. */
+/**
+ * What Home can show, in its order. The shopping list is left out until someone asks for it. A new section
+ * shows for everyone, as the settings keep what is hidden, not what is shown.
+ */
 enum class HomeSection {
     Today,
     Week,
     Shopping,
+    Pantry,
     Ideas,
     Quick,
     Newest,
     ;
 
     companion object {
-        val SHOWN_BY_DEFAULT: Set<HomeSection> = entries.toSet() - Shopping
+        val HIDDEN_BY_DEFAULT: Set<HomeSection> = setOf(Shopping)
+        val SHOWN_BY_DEFAULT: Set<HomeSection> = entries.toSet() - HIDDEN_BY_DEFAULT
+
+        /** The sections there were while the settings kept the ones shown, up to Aroma 1.0. */
+        val FIRST: Set<HomeSection> = setOf(Today, Week, Shopping, Ideas, Quick, Newest)
     }
 }
 
@@ -69,12 +92,19 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val allIngredientsInSteps = booleanPreferencesKey("ingredients_in_steps")
         val amountsInSteps = booleanPreferencesKey("amounts_in_steps")
         val offlineRecipes = booleanPreferencesKey("offline_recipes")
+        val offerShopping = booleanPreferencesKey("offer_shopping")
         val lastShoppingList = stringPreferencesKey("last_shopping_list")
         val importWithAi = booleanPreferencesKey("import_with_ai")
         val translateImports = booleanPreferencesKey("translate_imports")
         val checkUpdatesAtStart = booleanPreferencesKey("check_updates_at_start")
         val measureSystem = stringPreferencesKey("measure_system")
-        val homeSections = stringSetPreferencesKey("home_sections")
+
+        /** The sections shown, as kept up to Aroma 1.0; what is hidden is kept since. */
+        val shownHomeSections = stringSetPreferencesKey("home_sections")
+        val hiddenHomeSections = stringSetPreferencesKey("home_sections_hidden")
+        val staples = stringSetPreferencesKey("staples")
+        val pantry = stringPreferencesKey("pantry")
+        val pantryDay = stringPreferencesKey("pantry_day")
 
         /** The language chosen here, kept for [restoreLanguage]. */
         val language = stringPreferencesKey("language")
@@ -92,12 +122,18 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
                         ?: if (prefs[Keys.allIngredientsInSteps] == true) IngredientsInSteps.All else IngredientsInSteps.Used,
                 amountsInSteps = prefs[Keys.amountsInSteps] ?: false,
                 offlineRecipes = prefs[Keys.offlineRecipes] ?: false,
+                offerShopping = prefs[Keys.offerShopping] ?: true,
                 lastShoppingList = prefs[Keys.lastShoppingList],
                 importWithAi = prefs[Keys.importWithAi] ?: true,
                 translateImports = prefs[Keys.translateImports] ?: false,
                 checkUpdatesAtStart = prefs[Keys.checkUpdatesAtStart] ?: false,
                 measureSystem = MeasureSystem.entries.firstOrNull { it.name == prefs[Keys.measureSystem] } ?: MeasureSystem.AsWritten,
                 homeSections = homeSections(prefs),
+                staples =
+                    prefs[Keys.staples]?.mapNotNullTo(mutableSetOf()) { name -> Staple.entries.firstOrNull { it.name == name } }
+                        ?: Staple.DEFAULT,
+                pantry = prefs[Keys.pantry]?.split(PANTRY_SEPARATOR)?.filter { it.isNotBlank() }.orEmpty(),
+                pantryDay = prefs[Keys.pantryDay]?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
             )
         }
 
@@ -115,6 +151,8 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
 
     suspend fun setOfflineRecipes(enabled: Boolean) = dataStore.edit { it[Keys.offlineRecipes] = enabled }
 
+    suspend fun setOfferShopping(enabled: Boolean) = dataStore.edit { it[Keys.offerShopping] = enabled }
+
     suspend fun setCheckUpdatesAtStart(enabled: Boolean) = dataStore.edit { it[Keys.checkUpdatesAtStart] = enabled }
 
     suspend fun setMeasureSystem(system: MeasureSystem) = dataStore.edit { it[Keys.measureSystem] = system.name }
@@ -122,18 +160,45 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun setHomeSection(section: HomeSection, shown: Boolean) =
         dataStore.edit { prefs ->
             val sections = homeSections(prefs).let { if (shown) it + section else it - section }
-            prefs[Keys.homeSections] = sections.map { it.name }.toSet()
+            prefs[Keys.hiddenHomeSections] = (HomeSection.entries - sections).mapTo(mutableSetOf()) { it.name }
+            prefs.remove(Keys.shownHomeSections)
         }
 
-    private fun homeSections(prefs: Preferences): Set<HomeSection> =
-        prefs[Keys.homeSections]?.mapNotNull { name -> HomeSection.entries.firstOrNull { it.name == name } }?.toSet()
-            ?: HomeSection.SHOWN_BY_DEFAULT
+    /**
+     * The sections Home shows: all but the hidden ones. Where the shown ones are kept, as up to Aroma 1.0, those
+     * of then that were not shown are the hidden ones, so a section added since shows.
+     */
+    private fun homeSections(prefs: Preferences): Set<HomeSection> {
+        fun Set<String>.sections() = mapNotNullTo(mutableSetOf()) { name -> HomeSection.entries.firstOrNull { it.name == name } }
+        val hidden =
+            prefs[Keys.hiddenHomeSections]?.sections()
+                ?: prefs[Keys.shownHomeSections]?.sections()?.let { shown -> HomeSection.FIRST - shown }
+                ?: HomeSection.HIDDEN_BY_DEFAULT
+        return HomeSection.entries.toSet() - hidden
+    }
+
+    suspend fun setStaples(staples: Set<Staple>) =
+        dataStore.edit { prefs -> prefs[Keys.staples] = staples.mapTo(mutableSetOf()) { it.name } }
+
+    /** Keeps what the user has at hand [today]; nothing to keep forgets it. */
+    suspend fun setPantry(picks: List<String>, today: LocalDate) =
+        dataStore.edit { prefs ->
+            if (picks.isEmpty()) {
+                prefs.remove(Keys.pantry)
+                prefs.remove(Keys.pantryDay)
+            } else {
+                prefs[Keys.pantry] = picks.joinToString(PANTRY_SEPARATOR)
+                prefs[Keys.pantryDay] = today.toString()
+            }
+        }
 
     /** Forgets what belonged to the signed-out account; look and feel stay as they are. */
     suspend fun forgetAccount() =
         dataStore.edit {
             it.remove(Keys.offlineRecipes)
             it.remove(Keys.lastShoppingList)
+            it.remove(Keys.pantry)
+            it.remove(Keys.pantryDay)
         }
 
     suspend fun setImportWithAi(enabled: Boolean) = dataStore.edit { it[Keys.importWithAi] = enabled }

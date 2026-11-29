@@ -46,10 +46,10 @@
     <string name="error_host_title">Server nicht gefunden</string>
     <string name="error_host_message">Unter dieser Adresse ist nichts zu finden. Prüfe sie auf Tippfehler.</string>
     <string name="error_certificate_title">Verbindung nicht vertrauenswürdig</string>
-    <string name="error_certificate_message">Das Zertifikat des Servers ließ sich nicht prüfen. Falls du ein eigenes Zertifikat nutzt, installiere es zuerst auf diesem Gerät.</string>
+    <string name="error_certificate_message">Das Zertifikat des Servers konnte nicht geprüft werden. Wenn du ein eigenes Zertifikat nutzt, installiere es zuerst auf diesem Gerät.</string>
     <string name="error_auth_title">Abgemeldet</string>
     <string name="error_session_message">Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.</string>
-    <string name="error_credentials_message">Benutzername oder Passwort stimmt nicht.</string>
+    <string name="error_credentials_message">Benutzername oder Passwort ist falsch.</string>
     <string name="error_forbidden_title">Nicht erlaubt</string>
     <string name="error_forbidden_message">Dein Mealie-Konto hat dafür keine Berechtigung.</string>
     <string name="error_not_found_title">Nicht gefunden</string>
@@ -58,40 +58,53 @@
     <string name="error_not_mealie_message">Unter dieser Adresse antwortet zwar ein Server, aber nicht Mealie.</string>
     <string name="error_version_title">Mealie ist zu alt</string>
     <string name="error_version_message">Aroma braucht Mealie 2.0 oder neuer. Bitte aktualisiere deinen Server.</string>
-    <string name="error_import_title">Import hat nicht geklappt</string>
+    <string name="error_import_title">Der Import hat nicht geklappt</string>
     <string name="error_import_message">Mealie hat auf dieser Seite kein Rezept gefunden.</string>
     <string name="error_import_unreachable">Mealie konnte diese Seite nicht öffnen. Prüfe den Link oder versuche es später noch einmal.</string>
-    <string name="error_import_no_answer">Mealie hat zu lange nicht geantwortet. Kommt das Rezept noch an, findest du es unter Rezepte.</string>
-    <string name="error_import_post_unreadable">Weder Aroma noch dein Mealie-Server konnten den Beitrag lesen, vielleicht ist er nur angemeldet zu sehen. Kopiere seinen Text, füge ihn unter dem Link ein und importiere noch einmal.</string>
+    <string name="error_import_no_answer">Mealie hat zu lange nicht geantwortet. Wenn das Rezept doch noch ankommt, findest du es unter Rezepte.</string>
+    <string name="error_import_post_unreadable">Weder Aroma noch dein Mealie-Server konnten den Beitrag lesen. Vielleicht sieht man ihn nur, wenn man angemeldet ist. Kopiere den Text des Beitrags, füge ihn unter dem Link ein und versuche es noch einmal.</string>
+    <string name="error_import_ai_busy">Die KI von Mealie hat gerade nicht geantwortet. Versuche es gleich noch einmal.</string>
+    <string name="error_import_video">Mealie konnte das Video nicht laden. Vielleicht ist es privat oder gelöscht.</string>
+    <string name="error_import_ai_off">In Mealie ist dafür keine KI eingerichtet.</string>
+    <string name="error_import_failed">In Mealie ist dabei etwas schiefgelaufen. Versuche es noch einmal.</string>
     <string name="error_generic_title">Da ist etwas schiefgelaufen</string>
     <string name="error_generic_message">Der Server hat mit einem Fehler geantwortet. Versuche es gleich noch einmal.</string>
 
-    <string name="offline_notice">Offline. Du siehst deine gespeicherte Kopie.</string>
+    <string name="offline_notice">Offline. Du siehst den zuletzt gespeicherten Stand.</string>
 
     <!-- Home -->
     <!-- What Home greets with, by the time of day: one of them each day. -->
     <string-array name="greeting_morning">
         <item>Guten Morgen</item>
         <item>Gut geschlafen?</item>
+    </string-array>
+    <string-array name="greeting_morning_ask">
         <item>Was gibt’s zum Frühstück?</item>
     </string-array>
     <string-array name="greeting_midday">
         <item>Mahlzeit!</item>
-        <item>Was gibt’s heute Mittag?</item>
         <item>Schon Hunger?</item>
+    </string-array>
+    <string-array name="greeting_midday_ask">
+        <item>Was gibt’s heute Mittag?</item>
     </string-array>
     <string-array name="greeting_afternoon">
         <item>Guten Tag</item>
         <item>Zeit für Kaffee und Kuchen?</item>
+    </string-array>
+    <string-array name="greeting_afternoon_ask">
         <item>Schon eine Idee fürs Abendessen?</item>
     </string-array>
     <string-array name="greeting_evening">
         <item>Guten Abend</item>
+        <item>Bereit zum Kochen?</item>
+    </string-array>
+    <string-array name="greeting_evening_ask">
         <item>Was gibt’s heute Abend?</item>
         <item>Was kochen wir heute?</item>
     </string-array>
     <string-array name="greeting_night">
-        <item>Na, was gibt’s als Snack?</item>
+        <item>Lust auf einen Snack?</item>
         <item>Noch Hunger?</item>
         <item>Lust auf eine Kleinigkeit?</item>
     </string-array>
@@ -120,6 +133,52 @@
     <string name="search_recipes_hint">Rezepte durchsuchen</string>
     <string name="home_rate_dismiss">Ausblenden</string>
 
+    <!-- What can I cook: dishes from what is at hand -->
+    <string name="pantry_title">Was kann ich kochen?</string>
+    <string name="pantry_hint">Mit dem, was du da hast</string>
+    <string name="pantry_with">Du hast %1$s</string>
+    <string name="pantry_start">Tippe an, was du da hast.</string>
+    <string name="pantry_add_hint">Zutat hinzufügen</string>
+    <string name="pantry_add">Hinzufügen</string>
+    <string name="pantry_yours">Deine Zutaten</string>
+    <plurals name="pantry_staples">
+        <item quantity="one">%1$s hast du immer da.</item>
+        <item quantity="other">%1$s hast du immer da.</item>
+    </plurals>
+    <plurals name="pantry_staples_more">
+        <item quantity="one">%1$s und %2$d weitere</item>
+        <item quantity="other">%1$s und %2$d weitere</item>
+    </plurals>
+    <string name="pantry_staples_none">Keine Grundzutaten gewählt.</string>
+    <string name="pantry_staples_change">Ändern</string>
+    <string name="pantry_staples_title">Grundzutaten</string>
+    <string name="pantry_ready">Alles da</string>
+    <string name="pantry_almost">Fast alles da</string>
+    <string name="pantry_partly">Fehlt noch einiges</string>
+    <plurals name="pantry_missing">
+        <item quantity="one">Fehlt noch: %1$s</item>
+        <item quantity="other">Fehlen noch: %1$s</item>
+    </plurals>
+    <string name="pantry_none">Kein Rezept mit diesen Zutaten</string>
+    <string name="pantry_reading">Aroma lädt deine Rezepte</string>
+    <string name="pantry_read">%1$d von %2$d</string>
+    <string name="pantry_cleared">Zutaten entfernt</string>
+    <string name="list_last">%1$s und %2$s</string>
+    <string name="staple_salt">Salz</string>
+    <string name="staple_pepper">Pfeffer</string>
+    <string name="staple_oil">Öl</string>
+    <string name="staple_water">Wasser</string>
+    <string name="staple_spices">Gewürze</string>
+    <string name="staple_sugar">Zucker</string>
+    <string name="staple_flour">Mehl</string>
+    <string name="staple_butter">Butter</string>
+    <string name="staple_eggs">Eier</string>
+    <string name="staple_milk">Milch</string>
+    <string name="staple_vinegar">Essig</string>
+    <string name="staple_stock">Brühe</string>
+    <string name="staple_mustard">Senf</string>
+    <string name="staple_honey">Honig</string>
+
     <!-- Meal types -->
     <string name="meal_breakfast">Frühstück</string>
     <string name="meal_lunch">Mittagessen</string>
@@ -136,24 +195,24 @@
     <string name="recipe_delete_title">Rezept löschen?</string>
     <string name="recipe_delete_message">„%1$s“ wird für alle in deinem Haushalt aus Mealie entfernt.</string>
     <string name="recipe_rework">Mit KI überarbeiten</string>
-    <string name="recipe_rework_hint">Mealies KI liest das Rezept noch einmal, ordnet Zutaten, Schritte und Abschnitte und verknüpft jeden Schritt mit seinen Zutaten. Foto, Bewertung und Link bleiben.</string>
+    <string name="recipe_rework_hint">Die KI von Mealie liest das Rezept noch einmal, sortiert Zutaten, Schritte und Abschnitte und ordnet jedem Schritt seine Zutaten zu. Foto, Bewertung und Link bleiben erhalten.</string>
     <string name="recipe_rework_start">Überarbeiten</string>
     <string name="recipe_rework_running">Rezept wird überarbeitet</string>
-    <string name="recipe_rework_progress_hint">Das dauert meist eine halbe Minute. Du kannst Aroma derweil verlassen.</string>
+    <string name="recipe_rework_progress_hint">Das dauert meist eine halbe Minute. Du kannst Aroma ruhig verlassen.</string>
     <string name="recipe_reworked">Rezept überarbeitet</string>
-    <string name="recipe_rework_failed">Überarbeiten hat nicht geklappt</string>
-    <string name="recipe_rework_failed_because">Überarbeiten hat nicht geklappt: %1$s</string>
-    <string name="recipe_rework_no_recipe">Mealies KI hat kein Rezept zurückgegeben</string>
+    <string name="recipe_rework_failed">Das Überarbeiten hat nicht geklappt</string>
+    <string name="recipe_rework_failed_because">Das Überarbeiten hat nicht geklappt: %1$s</string>
+    <string name="recipe_rework_no_recipe">Die KI von Mealie hat kein Rezept geliefert</string>
     <string name="recipe_ingredients">Zutaten</string>
     <string name="recipe_steps">Zubereitung</string>
     <string name="recipe_notes">Notizen</string>
     <string name="recipe_nutrition">Nährwerte</string>
     <string name="recipe_prep_time">Vorbereitung</string>
-    <string name="recipe_cook_time">Kochen</string>
-    <string name="recipe_bake_time">Backen</string>
+    <string name="recipe_cook_time">Kochzeit</string>
+    <string name="recipe_bake_time">Backzeit</string>
     <string name="recipe_total_time">Gesamt</string>
     <string name="recipe_add_to_list">Auf die Einkaufsliste</string>
-    <string name="recipe_add_to_cookbook">Zu Kochbuch hinzufügen</string>
+    <string name="recipe_add_to_cookbook">Zu einem Kochbuch hinzufügen</string>
     <string name="recipe_tools">Utensilien</string>
     <string name="recipe_rate">Rezept bewerten</string>
     <string name="recipe_multiplier">Menge ×%1$s</string>
@@ -162,7 +221,7 @@
         <item quantity="other">%1$s Portionen</item>
     </plurals>
 
-    <string name="rating_description">Bewertet mit %1$.1f von 5</string>
+    <string name="rating_description">Mit %1$.1f von 5 Sternen bewertet</string>
     <string name="rating_none">Noch nicht bewertet</string>
     <string name="rating_remove">Bewertung entfernen</string>
     <string name="rating_removed">Bewertung entfernt</string>
@@ -193,29 +252,29 @@
 
     <!-- Login -->
     <string name="login_tagline">Deine Mealie-Rezepte, schön aufgeräumt.</string>
-    <string name="login_server_label">Server-Adresse</string>
+    <string name="login_server_label">Serveradresse</string>
     <string name="login_server_hint">Die Adresse, unter der du Mealie im Browser öffnest.</string>
     <string name="login_server_found">Mealie %1$s gefunden</string>
-    <string name="login_unencrypted">Unverschlüsselte Verbindung (http). Im Heimnetz in Ordnung, nicht in öffentlichen Netzen.</string>
+    <string name="login_unencrypted">Unverschlüsselte Verbindung (http). Im Heimnetz ist das in Ordnung, in öffentlichen Netzen nicht.</string>
     <string name="login_change_server">Ändern</string>
     <string name="login_username_label">E-Mail oder Benutzername</string>
     <string name="login_password_label">Passwort</string>
     <string name="login_token_label">API-Token</string>
-    <string name="login_token_hint">Erstellst du in Mealie unter Profil, API-Tokens.</string>
+    <string name="login_token_hint">Erstelle es in deinem Mealie-Profil unter API-Tokens.</string>
     <string name="login_sign_in">Anmelden</string>
     <string name="login_use_token">Stattdessen mit API-Token anmelden</string>
     <string name="login_use_password">Stattdessen mit Passwort anmelden</string>
-    <string name="login_password_disabled">Auf diesem Server ist die Anmeldung per Passwort abgeschaltet, daher brauchst du ein API-Token.</string>
+    <string name="login_password_disabled">Auf diesem Server ist die Anmeldung mit Passwort ausgeschaltet. Melde dich mit einem API-Token an.</string>
     <string name="login_show_secret">Anzeigen</string>
-    <string name="login_hide_secret">Verbergen</string>
-    <string name="login_http_hint">Läuft dein Server ohne https, gib die Adresse mit http:// davor ein.</string>
+    <string name="login_hide_secret">Ausblenden</string>
+    <string name="login_http_hint">Wenn dein Server kein https nutzt, gib die Adresse mit http:// am Anfang ein.</string>
 
     <!-- Recipe library -->
     <string name="recipes_cookbooks">Kochbücher</string>
     <string name="recipes_add">Rezept hinzufügen</string>
     <string name="recipes_filter">Filter</string>
     <string name="recipes_all_kinds">Alle</string>
-    <string name="recipes_narrow">Eingrenzen auf</string>
+    <string name="recipes_narrow">Nur anzeigen</string>
     <string name="recipes_saved">Gemerkt</string>
     <string name="recipes_long_ago">Lange nicht gekocht</string>
     <string name="recipes_quick">Schnell</string>
@@ -224,14 +283,14 @@
     <string name="recipes_clear_filters">Filter zurücksetzen</string>
     <string name="recipes_reset">Zurücksetzen</string>
     <string name="recipes_all">Alle Rezepte</string>
-    <string name="recipes_show_all">Rezepte zeigen</string>
+    <string name="recipes_show_all">Rezepte anzeigen</string>
     <plurals name="recipes_show">
-        <item quantity="one">%1$d Rezept zeigen</item>
-        <item quantity="other">%1$d Rezepte zeigen</item>
+        <item quantity="one">%1$d Rezept anzeigen</item>
+        <item quantity="other">%1$d Rezepte anzeigen</item>
     </plurals>
     <string name="recipes_empty_title">Noch keine Rezepte</string>
     <string name="recipes_no_results_title">Nichts gefunden</string>
-    <string name="recipes_meal_empty_title">Noch keine Rezepte für diese Mahlzeit</string>
+    <string name="recipes_meal_empty_title">Noch keine Rezepte dieser Art</string>
     <plurals name="recipe_count">
         <item quantity="one">%1$d Rezept</item>
         <item quantity="other">%1$d Rezepte</item>
@@ -244,15 +303,18 @@
     <string name="sort_random">Überrasch mich</string>
 
     <!-- Recipe -->
-    <string name="recipe_added_to_list">Auf „%1$s“ gesetzt</string>
+    <string name="recipe_added_to_list">Zu „%1$s“ hinzugefügt</string>
     <string name="recipe_planned">Für %1$s eingeplant</string>
+    <string name="planned_tomorrow">Für morgen eingeplant</string>
+    <string name="plan_offer_title">Auch auf die Einkaufsliste?</string>
+    <string name="plan_offer_skip">Nicht jetzt</string>
     <plurals name="add_ingredients">
         <item quantity="one">%1$d Zutat hinzufügen</item>
         <item quantity="other">%1$d Zutaten hinzufügen</item>
     </plurals>
 
     <!-- Cooking mode -->
-    <string name="cook_close">Kochmodus verlassen</string>
+    <string name="cook_close">Kochmodus beenden</string>
     <string name="cook_step_of">Schritt %1$d von %2$d</string>
     <string name="cook_of_count">von %1$d</string>
     <string name="cook_next_step">Als Nächstes</string>
@@ -271,7 +333,7 @@
     <string name="cook_mark_cooked">Als heute gekocht markieren</string>
     <string name="cook_marked">Heute gekocht</string>
     <string name="cook_mark_failed">Das hat nicht geklappt. Versuche es bitte noch einmal.</string>
-    <string name="cook_exact_alarm_hint">Erlaube genaue Wecker, damit Timer auch bei ausgeschaltetem Bildschirm pünktlich klingeln.</string>
+    <string name="cook_exact_alarm_hint">Erlaube Aroma, Wecker zu stellen, damit Timer auch bei ausgeschaltetem Bildschirm pünktlich klingeln.</string>
     <string name="cook_exact_alarm_allow">Erlauben</string>
     <string name="timer_channel">Timer</string>
     <string name="timer_channel_description">Klingelt, wenn ein Koch-Timer abgelaufen ist.</string>
@@ -286,7 +348,7 @@
     <string name="plan_add_for">Mahlzeit für %1$s planen</string>
     <string name="plan_dish">Gericht planen</string>
     <string name="plan_nothing_planned">Nichts geplant</string>
-    <string name="plan_show_past">Vergangene Tage zeigen</string>
+    <string name="plan_show_past">Vergangene Tage anzeigen</string>
     <string name="plan_remove">Aus dem Plan entfernen</string>
     <string name="plan_removed">Aus dem Plan entfernt</string>
     <string name="plan_week_ingredients">Zutaten der Woche</string>
@@ -294,12 +356,12 @@
     <string name="plan_move">Verschieben</string>
     <string name="plan_shop_week_confirm">Hinzufügen</string>
     <plurals name="plan_shop_week_message">
-        <item quantity="one">Die Zutaten des %1$d Rezepts, das diese Woche geplant ist, kommen auf deine Einkaufsliste.</item>
-        <item quantity="other">Die Zutaten der %1$d Rezepte, die diese Woche geplant sind, kommen auf deine Einkaufsliste.</item>
+        <item quantity="one">%1$d Rezept ist diese Woche geplant. Seine Zutaten kommen auf deine Einkaufsliste.</item>
+        <item quantity="other">%1$d Rezepte sind diese Woche geplant. Ihre Zutaten kommen auf deine Einkaufsliste.</item>
     </plurals>
     <plurals name="plan_week_added">
-        <item quantity="one">%1$d Rezept auf „%2$s“ gesetzt</item>
-        <item quantity="other">%1$d Rezepte auf „%2$s“ gesetzt</item>
+        <item quantity="one">Zutaten für %1$d Rezept zu „%2$s“ hinzugefügt</item>
+        <item quantity="other">Zutaten für %1$d Rezepte zu „%2$s“ hinzugefügt</item>
     </plurals>
     <string name="plan_tomorrow">Morgen</string>
     <string name="plan_day">Tag</string>
@@ -326,7 +388,7 @@
     <string name="shopping_rename_list">Liste umbenennen</string>
     <string name="shopping_delete_list">Liste löschen</string>
     <string name="shopping_delete_list_title">Liste löschen?</string>
-    <string name="shopping_delete_list_message">„%1$s“ und alle Einträge werden für deinen ganzen Haushalt gelöscht.</string>
+    <string name="shopping_delete_list_message">„%1$s“ wird mit allen Einträgen für deinen ganzen Haushalt gelöscht.</string>
     <string name="shopping_edit_item">Artikel bearbeiten</string>
     <string name="shopping_item_deleted">Artikel entfernt</string>
     <string name="shopping_other">Sonstiges</string>
@@ -348,10 +410,10 @@
     <string name="shopping_check_all">Alles abhaken</string>
     <string name="shopping_put_back_all">Alles zurücklegen</string>
     <string name="shopping_order_aisles">Gänge sortieren</string>
-    <string name="shopping_order_aisles_hint">Zieh sie in die Reihenfolge deines Ladens.</string>
+    <string name="shopping_order_aisles_hint">Zieh sie in die Reihenfolge, in der du durch den Laden gehst.</string>
     <string name="shopping_share">Liste teilen</string>
     <string name="shopping_aisle">Gang</string>
-    <string name="shopping_aisle_hint">Aroma merkt sich den Gang für das nächste Mal, wenn du den Artikel hinzufügst.</string>
+    <string name="shopping_aisle_hint">Wenn du den Artikel wieder hinzufügst, landet er gleich in diesem Gang.</string>
     <string name="shopping_all_in_basket">Alles ist im Korb.</string>
     <string name="shopping_in_basket">%1$d von %2$d im Korb</string>
     <string name="shopping_move_up">Nach oben</string>
@@ -375,15 +437,15 @@
     <string name="cookbook_empty_title">Dieses Kochbuch ist leer</string>
     <string name="cookbooks_none">Noch keine Kochbücher</string>
     <string name="cookbook_holds_all">Enthält alle Rezepte</string>
-    <string name="cookbook_by_rule">Mealie füllt es nach seinen Regeln</string>
-    <string name="cookbooks_offline">Kochbücher lassen sich ändern, sobald Mealie wieder antwortet.</string>
+    <string name="cookbook_by_rule">Mealie füllt es automatisch</string>
+    <string name="cookbooks_offline">Kochbücher kannst du ändern, sobald Mealie wieder erreichbar ist.</string>
 
     <!-- Timeline -->
     <string name="timeline_made_this">%1$s hat das gekocht</string>
 
     <!-- Add and edit -->
     <string name="add_input_label">Link oder Rezepttext</string>
-    <string name="add_input_hint">Füge einen Link ein, den Text eines Rezepts oder beides</string>
+    <string name="add_input_hint">Füge einen Link, einen Rezepttext oder beides ein</string>
     <string name="add_paste_link">Kopierten Link einfügen</string>
     <string name="add_paste_text">Kopierten Text einfügen</string>
     <string name="add_import">Importieren</string>
@@ -391,29 +453,50 @@
     <string name="add_ai_translate">Ins Deutsche übersetzen</string>
     <string name="add_retry_with_ai">Schalte „Mit KI auslesen“ ein und versuche es noch einmal.</string>
     <string name="add_retry_with_text">Füge den Rezepttext unter dem Link ein und versuche es noch einmal.</string>
-    <string name="add_other_ways">Andere Wege</string>
+    <string name="add_other_ways">Weitere Möglichkeiten</string>
     <string name="add_photos">Aus Fotos</string>
     <string name="add_photos_hint">Kochbuchseite oder Rezeptkarte</string>
     <string name="add_photos_choose">Fotos hinzufügen</string>
     <string name="add_photos_take">Foto aufnehmen</string>
     <string name="add_photos_remove">Foto %1$d entfernen</string>
-    <string name="add_photos_unreadable">Dein Mealie-Server kann noch keine Fotos lesen. Dafür braucht es in Mealie einen KI-Anbieter für Bilder.</string>
+    <string name="add_photos_unreadable">Dein Mealie-Server kann noch keine Fotos lesen. Dafür muss in Mealie ein KI-Anbieter für Bilder eingerichtet sein.</string>
     <plurals name="add_photos_first">
-        <item quantity="one">Ein Import nimmt höchstens %1$d Foto, hier ist das erste.</item>
-        <item quantity="other">Ein Import nimmt höchstens %1$d Fotos, hier sind die ersten %1$d.</item>
+        <item quantity="one">Pro Import ist höchstens %1$d Foto möglich. Hier ist das erste.</item>
+        <item quantity="other">Pro Import sind höchstens %1$d Fotos möglich. Hier sind die ersten %1$d.</item>
     </plurals>
-    <string name="add_photos_no_recipe">Mealie hat auf den Fotos kein Rezept gefunden. Am besten klappen scharfe Fotos der ganzen Seite.</string>
+    <string name="add_photos_no_recipe">Mealie hat auf den Fotos kein Rezept gefunden. Am besten klappt es mit scharfen Fotos der ganzen Seite.</string>
     <string name="add_progress_waiting">Mealie liest das Rezept</string>
     <string name="add_progress_still_working">Mealie arbeitet noch</string>
-    <string name="add_progress_reading_post">Beitrag lesen</string>
-    <string name="add_progress_saving">Rezept anlegen</string>
-    <string name="add_progress_photo">Foto übernehmen</string>
-    <string name="add_progress_hint">Du kannst Aroma derweil verlassen, der Import läuft weiter.</string>
+    <string name="add_progress_reading_post">Beitrag wird gelesen</string>
+    <string name="add_progress_saving">Rezept wird angelegt</string>
+    <string name="add_progress_photo">Foto wird hinzugefügt</string>
+    <string name="add_progress_reading_post_done">Beitrag gelesen</string>
+    <string name="add_progress_page">Seite wird geöffnet</string>
+    <string name="add_progress_page_done">Seite geöffnet</string>
+    <string name="add_progress_video">Video wird geladen</string>
+    <string name="add_progress_video_done">Video geladen</string>
+    <string name="add_progress_listening">Video wird angehört</string>
+    <string name="add_progress_listening_done">Video angehört</string>
+    <string name="add_progress_reading">Rezept wird gelesen</string>
+    <string name="add_progress_reading_done">Rezept gelesen</string>
+    <string name="add_progress_photos">Fotos werden gelesen</string>
+    <string name="add_progress_photos_done">Fotos gelesen</string>
+    <string name="add_progress_composing">Rezept wird zusammengestellt</string>
+    <string name="add_progress_composing_done">Rezept zusammengestellt</string>
+    <string name="add_progress_translating">Rezept wird übersetzt</string>
+    <string name="add_progress_translating_done">Rezept übersetzt</string>
+    <string name="add_progress_linking">Zutaten werden den Schritten zugeordnet</string>
+    <string name="add_progress_linking_done">Zutaten den Schritten zugeordnet</string>
+    <string name="add_progress_filing">Rezept wird einsortiert</string>
+    <string name="add_progress_filing_done">Rezept einsortiert</string>
+    <string name="add_progress_saving_done">Rezept angelegt</string>
+    <string name="add_progress_photo_done">Foto hinzugefügt</string>
+    <string name="add_progress_hint">Du kannst Aroma ruhig verlassen, der Import läuft weiter.</string>
     <string name="import_channel">Rezeptimporte</string>
-    <string name="import_channel_description">Wie weit ein Import ist und wann sein Rezept fertig ist</string>
+    <string name="import_channel_description">Zeigt, wie weit ein Import ist und wann das Rezept fertig ist</string>
     <string name="import_running">Rezept wird importiert</string>
     <string name="import_added">Rezept hinzugefügt</string>
-    <string name="add_progress_ai_hint">Mit KI dauert das meist eine halbe Minute, bei Videos länger. Du kannst Aroma derweil verlassen.</string>
+    <string name="add_progress_ai_hint">Mit KI dauert das meist eine halbe Minute, bei Videos länger. Du kannst Aroma ruhig verlassen.</string>
     <string name="add_untitled">Importiertes Rezept</string>
     <string name="add_manual">Selbst schreiben</string>
     <string name="add_manual_hint">Beginne mit einem Namen</string>
@@ -425,8 +508,8 @@
     <string name="editor_servings">Portionen</string>
     <string name="editor_prep_minutes">Vorbereitung (Min.)</string>
     <string name="editor_cook_minutes">Kochzeit (Min.)</string>
-    <string name="editor_total_minutes">Gesamt (Min.)</string>
-    <string name="editor_ingredients_hint">Beginnt eine Zeile mit #, wird sie zur Zwischenüberschrift.</string>
+    <string name="editor_total_minutes">Gesamtzeit (Min.)</string>
+    <string name="editor_ingredients_hint">Eine Zeile, die mit # beginnt, wird zur Zwischenüberschrift.</string>
     <string name="editor_ingredient_hint">z. B. 200 g Mehl</string>
     <string name="editor_add_ingredient">Zutat hinzufügen</string>
     <string name="editor_remove_ingredient">Zutat %1$d entfernen</string>
@@ -434,7 +517,7 @@
     <string name="editor_step">Schritt %1$d</string>
     <string name="editor_remove_step">Schritt %1$d entfernen</string>
     <string name="editor_add_step">Schritt hinzufügen</string>
-    <string name="editor_pick_photo">Foto wählen</string>
+    <string name="editor_pick_photo">Foto auswählen</string>
     <string name="editor_change_photo">Foto ändern</string>
     <string name="organizers_meal">Art des Gerichts</string>
     <string name="organizers_meal_hint">Mealie speichert sie als Kategorie. So weiß die Startseite, was zu welcher Tageszeit passt.</string>
@@ -442,7 +525,7 @@
     <string name="organizers_new_category">Neue Kategorie</string>
     <string name="organizers_new_tag">Neues Schlagwort</string>
     <string name="organizers_add">%1$s hinzufügen</string>
-    <string name="organizers_offline">Kategorien und Schlagwörter lassen sich ändern, sobald Mealie wieder antwortet.</string>
+    <string name="organizers_offline">Kategorien und Schlagwörter kannst du ändern, sobald Mealie wieder erreichbar ist.</string>
 
     <!-- Settings -->
     <string name="settings_title">Einstellungen</string>
@@ -466,7 +549,7 @@
     <string name="settings_cooking">Kochen</string>
     <string name="settings_keep_screen_on">Bildschirm anlassen</string>
     <string name="settings_keep_screen_on_hint">Solange der Kochmodus geöffnet ist.</string>
-    <string name="settings_next_step">Nächsten Schritt zeigen</string>
+    <string name="settings_next_step">Nächsten Schritt anzeigen</string>
     <string name="settings_next_step_hint">Im Kochmodus unter jedem Schritt.</string>
     <string name="settings_ingredients_in_steps">Zutaten bei den Schritten</string>
     <string name="settings_ingredients_in_steps_hint">Im Kochmodus und auf der Rezeptseite.</string>
@@ -477,6 +560,8 @@
     <string name="settings_amounts_in_steps_hint">Aus „Couscous\u00A0kochen“ wird „75\u00A0g Couscous kochen“.</string>
     <string name="settings_offline_all">Alle Rezepte offline speichern</string>
     <string name="settings_offline_all_hint">Lädt auch die Rezepte, die du noch nicht geöffnet hast.</string>
+    <string name="settings_offer_shopping">Nach dem Einplanen Zutaten anbieten</string>
+    <string name="settings_offer_shopping_hint">Damit du sie gleich auf die Einkaufsliste setzen kannst.</string>
     <plurals name="settings_offline_count">
         <item quantity="one">%1$d Rezept auf diesem Gerät</item>
         <item quantity="other">%1$d Rezepte auf diesem Gerät</item>
@@ -485,13 +570,13 @@
     <string name="settings_version">Version %1$s</string>
     <string name="settings_updates_check">Tippe, um nach Updates zu suchen.</string>
     <string name="settings_updates_checking">Suche nach Updates …</string>
-    <string name="settings_updates_current">Das ist die neueste Version.</string>
-    <string name="settings_updates_failed">GitHub ist nicht erreichbar. Versuch es gleich noch einmal.</string>
+    <string name="settings_updates_current">Du hast die neueste Version.</string>
+    <string name="settings_updates_failed">GitHub ist nicht erreichbar. Versuche es gleich noch einmal.</string>
     <string name="settings_updates_available">Aroma %1$s ist da.</string>
     <string name="settings_updates_downloading">Aroma %1$s wird geladen … %2$d\u00A0%%</string>
     <string name="settings_updates_install">Installieren</string>
     <string name="settings_updates_at_start">Beim Start nach Updates suchen</string>
-    <string name="settings_updates_at_start_hint">Fragt GitHub einmal bei jedem Start, nie im Hintergrund.</string>
+    <string name="settings_updates_at_start_hint">Fragt bei jedem Start einmal bei GitHub nach, nie im Hintergrund.</string>
     <string name="settings_licenses">Open-Source-Lizenzen</string>
     <string name="settings_repository">Aroma auf GitHub</string>
     <string name="settings_sign_out">Abmelden</string>
@@ -501,7 +586,7 @@
     <!-- Updates -->
     <string name="update_found">Aroma %1$s ist da</string>
     <string name="update_not_downloaded">Aroma %1$s konnte nicht geladen werden</string>
-    <string name="update_not_aroma">Der Download ist kein Aroma und wurde nicht installiert</string>
+    <string name="update_not_aroma">Der Download ist kein Aroma-Update und wurde nicht installiert</string>
     <string name="update_no_installer">Kein Installationsprogramm auf diesem Gerät gefunden</string>
     <string name="measures_title">Maßeinheiten</string>
     <string name="measures_link">Einheiten: %1$s</string>
@@ -518,7 +603,7 @@
     <string name="widget_today_name">Heute</string>
     <string name="widget_today_description">Die nächste Mahlzeit aus deinem Plan, dazu der Rest des Tages und die Tage danach.</string>
     <string name="widget_shopping_name">Einkaufsliste</string>
-    <string name="widget_shopping_description">Hak Artikel direkt auf dem Startbildschirm ab, nach Abteilungen sortiert.</string>
+    <string name="widget_shopping_description">Hake Artikel direkt auf dem Startbildschirm ab, nach Gängen sortiert.</string>
     <string name="widget_meal_plan">Wochenplan</string>
     <string name="widget_today">Heute</string>
     <string name="widget_tomorrow">Morgen</string>
@@ -534,9 +619,9 @@
     <string name="widget_unreachable_title">Keine Verbindung</string>
     <string name="widget_unreachable_message">Aroma erreicht deinen Mealie-Server gerade nicht.</string>
     <string name="widget_retry">Erneut versuchen</string>
-    <string name="widget_error">Aroma kann das gerade nicht zeigen.</string>
+    <string name="widget_error">Aroma kann das gerade nicht anzeigen.</string>
     <string name="widget_no_lists_title">Noch keine Einkaufsliste</string>
-    <string name="widget_no_lists_message">Leg in Aroma eine an.</string>
+    <string name="widget_no_lists_message">Lege in Aroma eine an.</string>
     <string name="widget_list_empty">Die Liste ist leer</string>
     <string name="widget_list_done">Alles erledigt</string>
     <string name="widget_aisle_other">Sonstiges</string>
@@ -552,7 +637,7 @@
         <item quantity="other">%2$s: noch %1$d Artikel</item>
     </plurals>
     <string name="widget_config_title">Welche Liste?</string>
-    <string name="widget_config_hint">Das Widget zeigt diese Liste, und du kannst dort gleich abhaken.</string>
+    <string name="widget_config_hint">Das Widget zeigt diese Liste. Du kannst Artikel direkt dort abhaken.</string>
     <string name="widget_config_signed_out">Melde dich bei Aroma an, um eine deiner Listen zu wählen.</string>
     <string name="widget_config_follow">Die Liste, die in Aroma offen ist</string>
     <string name="widget_config_follow_hint">Wechselt mit, wenn du in der App die Liste wechselst.</string>

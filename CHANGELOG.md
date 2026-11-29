@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0 – 2026-11-29
+
+**New**
+- "What can I cook?" on Home: tap the ingredients you have and see which recipes you can make, and what's missing for the others.
+- After you plan a dish, Aroma asks whether to add its ingredients to your shopping list. Basics like salt and oil are already unticked.
+
+**Better**
+- More natural German throughout the app.
+- Importing a recipe shows each step with a check mark as it's done.
+
+**Fixed**
+- Imported recipes no longer get English cooking times when Aroma is set to German.
+- The greeting on Home no longer asks what's for dinner when dinner is already planned.
+
 ## 1.0.0 – 2026-11-26
 
 This is the first proper version of Aroma. It's now the app it was meant to be.

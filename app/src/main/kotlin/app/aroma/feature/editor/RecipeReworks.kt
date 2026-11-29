@@ -14,6 +14,7 @@ import androidx.work.workDataOf
 import app.aroma.R
 import app.aroma.data.AromaError
 import app.aroma.data.toAromaError
+import app.aroma.ui.components.messageRes
 import app.aroma.ui.components.titleRes
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,11 +51,13 @@ sealed interface ReworkOutcome {
     data class Failed(val error: AromaError) : ReworkOutcome
 }
 
-/** Why a rework failed, in a few words: Mealie's own, where it gave some. */
+/** Why a rework failed, in a few words: Mealie's own, where it gave some Aroma does not know. */
 internal fun AromaError.reworkReason(resources: Resources): String =
-    when (this) {
-        is AromaError.ImportFailed -> detail ?: resources.getString(R.string.recipe_rework_no_recipe)
-        else -> resources.getString(titleRes())
+    when {
+        this !is AromaError.ImportFailed -> resources.getString(titleRes())
+        detail != null -> detail
+        reason == AromaError.ImportFailed.Reason.NoRecipe -> resources.getString(R.string.recipe_rework_no_recipe)
+        else -> resources.getString(messageRes())
     }
 
 /**

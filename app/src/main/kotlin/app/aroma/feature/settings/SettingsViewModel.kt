@@ -68,6 +68,7 @@ class SettingsViewModel(
                 measures = app.measureSystem,
                 offlineRecipes = app.offlineRecipes,
                 offlineCount = offline,
+                offerShopping = app.offerShopping,
                 version = BuildConfig.VERSION_NAME,
                 update = update,
                 checkUpdatesAtStart = app.checkUpdatesAtStart,
@@ -97,6 +98,8 @@ class SettingsViewModel(
         }
 
     fun setCheckUpdatesAtStart(enabled: Boolean) = viewModelScope.launch { settings.setCheckUpdatesAtStart(enabled) }
+
+    fun setOfferShopping(enabled: Boolean) = viewModelScope.launch { settings.setOfferShopping(enabled) }
 
     fun checkForUpdates() = updates.checkNow()
 

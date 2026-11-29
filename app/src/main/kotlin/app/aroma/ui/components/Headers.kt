@@ -3,10 +3,13 @@ package app.aroma.ui.components
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -147,15 +150,25 @@ fun LargeHeader(
             Spacer(Modifier.height(HeaderTop))
         }
         Row(Modifier.padding(start = PageMargin, end = PageMargin - IconButtonReach)) {
-            Text(
-                text = title,
-                style = AromaTheme.type.display,
+            // A title that changes in its place, as Home's greeting may once today's plan is known, fades
+            // out before the new one fades in.
+            AnimatedContent(
+                targetState = title,
+                transitionSpec = {
+                    fadeIn(Motion.after()) togetherWith fadeOut(Motion.edge()) using SizeTransform(clip = false) { _, _ -> Motion.state() }
+                },
+                label = "headerTitle",
                 modifier =
                     Modifier
                         .weight(1f)
-                        .then(if (state != null) Modifier.collapsesInto(state) else Modifier)
-                        .semantics { heading() },
-            )
+                        .then(if (state != null) Modifier.collapsesInto(state) else Modifier),
+            ) { text ->
+                Text(
+                    text = text,
+                    style = AromaTheme.type.display,
+                    modifier = Modifier.semantics { heading() },
+                )
+            }
             // The buttons centre on the title's first line, whatever it runs to.
             Row(
                 Modifier

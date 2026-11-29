@@ -17,6 +17,7 @@ import app.aroma.feature.home.HomeViewModel
 import app.aroma.feature.login.LoginStep
 import app.aroma.feature.login.LoginViewModel
 import app.aroma.feature.mealplan.MealPlanViewModel
+import app.aroma.feature.pantry.PantryViewModel
 import app.aroma.feature.recipe.RecipeViewModel
 import app.aroma.feature.recipes.RecipesViewModel
 import app.aroma.feature.shopping.ShoppingViewModel
@@ -112,6 +113,8 @@ class ScreenTest : TestRule {
     fun home() = open { HomeViewModel(recipes, mealPlans, shopping, settings, sessions, auth, ratingReminder, connection, clock) }
 
     fun recipes() = open { RecipesViewModel(recipes, connection, withCookbooks = true) }
+
+    fun pantry() = open { PantryViewModel(pantry, recipes, settings, connection, SavedStateHandle(), clock) }
 
     fun recipe(slug: String) =
         open { RecipeViewModel(slug, recipes, reworks, shopping, mealPlans, sessions, settings, connection, SavedStateHandle()) }

@@ -65,6 +65,10 @@
     <string name="error_import_unreachable">Mealie couldn’t open this page. Check the link or try again later.</string>
     <string name="error_import_no_answer">Mealie took too long to answer. If the recipe still arrives, you’ll find it under Recipes.</string>
     <string name="error_import_post_unreadable">Neither Aroma nor your Mealie server could read the post; it may only be visible when signed in. Copy its text, paste it below the link and import again.</string>
+    <string name="error_import_ai_busy">Mealie’s AI didn’t answer just now. Try again in a moment.</string>
+    <string name="error_import_video">Mealie couldn’t load the video. It may be private or gone.</string>
+    <string name="error_import_ai_off">Mealie has no AI set up for this.</string>
+    <string name="error_import_failed">Something went wrong in Mealie. Please try again.</string>
     <string name="error_generic_title">Something went wrong</string>
     <string name="error_generic_message">The server answered with an error. Please try again in a moment.</string>
 
@@ -75,20 +79,30 @@
     <string-array name="greeting_morning">
         <item>Good morning</item>
         <item>Had breakfast yet?</item>
+    </string-array>
+    <!-- Greetings that ask about the time of day's meal: Home shows them only while today's plan has none. -->
+    <string-array name="greeting_morning_ask">
         <item>What’s for breakfast?</item>
     </string-array>
     <string-array name="greeting_midday">
-        <item>What’s for lunch?</item>
         <item>Lunchtime</item>
         <item>Hungry yet?</item>
+    </string-array>
+    <string-array name="greeting_midday_ask">
+        <item>What’s for lunch?</item>
     </string-array>
     <string-array name="greeting_afternoon">
         <item>Good afternoon</item>
         <item>Time for coffee and cake?</item>
+    </string-array>
+    <string-array name="greeting_afternoon_ask">
         <item>Any ideas for dinner?</item>
     </string-array>
     <string-array name="greeting_evening">
         <item>Good evening</item>
+        <item>Ready to cook?</item>
+    </string-array>
+    <string-array name="greeting_evening_ask">
         <item>What’s for dinner?</item>
         <item>What are we cooking tonight?</item>
     </string-array>
@@ -121,6 +135,56 @@
     <string name="home_planned_today">Planned for today</string>
     <string name="search_recipes_hint">Search recipes</string>
     <string name="home_rate_dismiss">Dismiss</string>
+
+    <!-- What can I cook: dishes from what is at hand -->
+    <string name="pantry_title">What can I cook?</string>
+    <string name="pantry_hint">With what you have</string>
+    <!-- On Home, the ingredients said today, joined as a sentence joins them: "With zucchini, feta and rice". -->
+    <string name="pantry_with">With %1$s</string>
+    <string name="pantry_start">Tap what you have.</string>
+    <string name="pantry_add_hint">Add an ingredient</string>
+    <string name="pantry_add">Add</string>
+    <string name="pantry_yours">Your ingredients</string>
+    <!-- The staples, joined as a sentence joins them: "Salt, pepper, oil, water and spices are always there." -->
+    <plurals name="pantry_staples">
+        <item quantity="one">%1$s is always there.</item>
+        <item quantity="other">%1$s are always there.</item>
+    </plurals>
+    <plurals name="pantry_staples_more">
+        <item quantity="one">%1$s and %2$d more</item>
+        <item quantity="other">%1$s and %2$d more</item>
+    </plurals>
+    <string name="pantry_staples_none">Nothing counts as always there.</string>
+    <string name="pantry_staples_change">Change</string>
+    <string name="pantry_staples_title">Always there</string>
+    <string name="pantry_ready">Ready to cook</string>
+    <string name="pantry_almost">Almost there</string>
+    <string name="pantry_partly">With your ingredients</string>
+    <plurals name="pantry_missing">
+        <item quantity="one">Still needs %1$s</item>
+        <item quantity="other">Still needs %1$s</item>
+    </plurals>
+    <string name="pantry_none">No recipe with these ingredients</string>
+    <string name="pantry_reading">Aroma is reading your recipes</string>
+    <string name="pantry_read">%1$d of %2$d</string>
+    <string name="pantry_cleared">Ingredients removed</string>
+    <!-- Joins the last two of a list, as "zucchini, feta and rice" does. -->
+    <string name="list_last">%1$s and %2$s</string>
+    <!-- Staples by name, as they stand within a sentence. -->
+    <string name="staple_salt">salt</string>
+    <string name="staple_pepper">pepper</string>
+    <string name="staple_oil">oil</string>
+    <string name="staple_water">water</string>
+    <string name="staple_spices">spices</string>
+    <string name="staple_sugar">sugar</string>
+    <string name="staple_flour">flour</string>
+    <string name="staple_butter">butter</string>
+    <string name="staple_eggs">eggs</string>
+    <string name="staple_milk">milk</string>
+    <string name="staple_vinegar">vinegar</string>
+    <string name="staple_stock">stock</string>
+    <string name="staple_mustard">mustard</string>
+    <string name="staple_honey">honey</string>
 
     <!-- Meal types -->
     <string name="meal_breakfast">Breakfast</string>
@@ -249,6 +313,10 @@
     <!-- Recipe -->
     <string name="recipe_added_to_list">Added to “%1$s”</string>
     <string name="recipe_planned">Planned for %1$s</string>
+    <string name="planned_tomorrow">Planned for tomorrow</string>
+    <!-- After planning a dish, the same sheet asks whether its ingredients go on the shopping list. -->
+    <string name="plan_offer_title">Add to the shopping list too?</string>
+    <string name="plan_offer_skip">Not now</string>
     <plurals name="add_ingredients">
         <item quantity="one">Add %1$d ingredient</item>
         <item quantity="other">Add %1$d ingredients</item>
@@ -411,6 +479,28 @@
     <string name="add_progress_reading_post">Reading the post</string>
     <string name="add_progress_saving">Saving the recipe</string>
     <string name="add_progress_photo">Adding the photo</string>
+    <!-- The steps of an import, in the progress and its notification: while one runs, and once it is done. -->
+    <string name="add_progress_reading_post_done">Read the post</string>
+    <string name="add_progress_page">Opening the page</string>
+    <string name="add_progress_page_done">Opened the page</string>
+    <string name="add_progress_video">Loading the video</string>
+    <string name="add_progress_video_done">Loaded the video</string>
+    <string name="add_progress_listening">Listening to the video</string>
+    <string name="add_progress_listening_done">Listened to the video</string>
+    <string name="add_progress_reading">Reading the recipe</string>
+    <string name="add_progress_reading_done">Read the recipe</string>
+    <string name="add_progress_photos">Reading the photos</string>
+    <string name="add_progress_photos_done">Read the photos</string>
+    <string name="add_progress_composing">Putting the recipe together</string>
+    <string name="add_progress_composing_done">Put the recipe together</string>
+    <string name="add_progress_translating">Translating the recipe</string>
+    <string name="add_progress_translating_done">Translated the recipe</string>
+    <string name="add_progress_linking">Matching ingredients to steps</string>
+    <string name="add_progress_linking_done">Matched ingredients to steps</string>
+    <string name="add_progress_filing">Filing the recipe</string>
+    <string name="add_progress_filing_done">Filed the recipe</string>
+    <string name="add_progress_saving_done">Saved the recipe</string>
+    <string name="add_progress_photo_done">Added the photo</string>
     <string name="add_progress_hint">You can leave Aroma meanwhile; the import carries on.</string>
     <string name="import_channel">Recipe imports</string>
     <string name="import_channel_description">How far an import has come, and when its recipe is ready</string>
@@ -480,6 +570,8 @@
     <string name="settings_amounts_in_steps_hint">“Cook\u00A0the\u00A0couscous” becomes “Cook\u00A075\u00A0g\u00A0couscous”.</string>
     <string name="settings_offline_all">Keep all recipes offline</string>
     <string name="settings_offline_all_hint">Also downloads the recipes you haven’t opened yet.</string>
+    <string name="settings_offer_shopping">Offer ingredients after planning</string>
+    <string name="settings_offer_shopping_hint">So you can put them on the shopping list as you plan.</string>
     <plurals name="settings_offline_count">
         <item quantity="one">%1$d recipe on this device</item>
         <item quantity="other">%1$d recipes on this device</item>

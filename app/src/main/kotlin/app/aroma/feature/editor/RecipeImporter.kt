@@ -46,7 +46,7 @@ sealed interface ImportStep {
     /** Mealie works on the recipe; until it reports more, or on servers that do not report at all. */
     data object Waiting : ImportStep
 
-    /** Mealie's own words for what it is doing, already in the app's language. */
+    /** Mealie's words for what it is doing; the progress tells it in Aroma's own (see [phase]). */
     data class Server(val message: String) : ImportStep
 
     /** Aroma saves the recipe it read from a text itself. */

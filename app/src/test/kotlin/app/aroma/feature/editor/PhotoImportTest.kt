@@ -103,7 +103,9 @@ class PhotoImportTest {
                 importer().import(ImportRequest(post, text = "Kein Rezept", photos = listOf(photo("photo-1.jpg", 1))), onSending = {}) { }
                 fail("The photos hold no recipe")
             } catch (failure: AromaError.ImportFailed) {
-                assertEquals("Es wurde kein Rezept in der angegebenen Quelle gefunden", failure.detail)
+                // Mealie's words, which Aroma knows, become its own: the imports tell it for photos.
+                assertEquals(AromaError.ImportFailed.Reason.NoRecipe, failure.reason)
+                assertEquals(null, failure.detail)
             }
             assertEquals(listOf("/api/recipes/create/ai/stream"), creations())
             assertFalse(requests.any { it.method == "POST" && it.url.encodedPath == "/api/recipes" })

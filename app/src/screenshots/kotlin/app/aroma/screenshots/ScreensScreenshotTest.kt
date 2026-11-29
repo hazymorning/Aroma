@@ -31,15 +31,18 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import app.aroma.core.format.MeasureSystem
+import app.aroma.core.format.Pantry
 import app.aroma.core.model.CookbookRule
 import app.aroma.core.model.Filing
 import app.aroma.core.model.Meal
 import app.aroma.core.model.Organizer
 import app.aroma.core.model.Organizers
+import app.aroma.core.model.PantryMatch
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.ServerInfo
 import app.aroma.core.model.ShoppingList
 import app.aroma.core.model.ShoppingListInfo
+import app.aroma.core.model.Staple
 import app.aroma.core.model.User
 import app.aroma.data.AromaError
 import app.aroma.data.settings.IngredientsInSteps
@@ -78,9 +81,14 @@ import app.aroma.feature.mealplan.MealPlanActions
 import app.aroma.feature.mealplan.MealPlanScreen
 import app.aroma.feature.mealplan.MealPlanUiState
 import app.aroma.feature.mealplan.PlanSearchState
+import app.aroma.feature.pantry.OfferedFood
+import app.aroma.feature.pantry.PantryActions
+import app.aroma.feature.pantry.PantryScreen
+import app.aroma.feature.pantry.PantryUiState
 import app.aroma.feature.recipe.AddToListSheet
 import app.aroma.feature.recipe.CookbookChoice
 import app.aroma.feature.recipe.CookbookSheet
+import app.aroma.feature.recipe.IngredientsToBuy
 import app.aroma.feature.recipe.OrganizerSheet
 import app.aroma.feature.recipe.PlanSheet
 import app.aroma.feature.recipe.RatingSheet
@@ -120,6 +128,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -213,6 +222,170 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                     toRate = Extremes.recipes[5].let { RateReminder(it.id, it.slug, it.name, it.image) },
                 )
             TabFrame(Tab.Home) { HomeScreen(state, HomeActions()) }
+        }
+
+    /** Home with what was said today to be at hand, in the box that finds what to cook with it. */
+    @Test
+    fun homePantry() =
+        shoot("home_pantry") {
+            TabFrame(Tab.Home) { HomeScreen(homeFull.copy(pantry = listOf("Zucchini", "Feta", t("Reis", "Rice"))), HomeActions()) }
+        }
+
+    /** The foods of the sample recipes, the most used first, as the pantry offers them. */
+    private val pantryWords
+        get() =
+            listOf(
+                t("Zwiebeln", "Onions"),
+                t("Eier", "Eggs"),
+                t("Tomaten", "Tomatoes"),
+                t("Nudeln", "Pasta"),
+                t("Reis", "Rice"),
+                t("Kartoffeln", "Potatoes"),
+                "Feta",
+                t("Hähnchen", "Chicken"),
+                "Zucchini",
+                t("Sahne", "Cream"),
+                t("Mehl", "Flour"),
+                t("Knoblauch", "Garlic"),
+            )
+
+    private val pantryHave get() = listOf("Zucchini", "Feta", t("Eier", "Eggs"))
+
+    private val pantryMatches
+        get() =
+            listOf(
+                PantryMatch(sample.recipes[0], uses = 3, missing = emptyList()),
+                PantryMatch(sample.recipes[2], uses = 2, missing = emptyList()),
+                PantryMatch(sample.recipes[3], uses = 2, missing = listOf(t("Pinienkerne", "pine nuts"))),
+                PantryMatch(sample.recipes[4], uses = 2, missing = listOf(t("Lachs", "salmon"), t("Sesam", "sesame"))),
+                PantryMatch(
+                    sample.recipes[1],
+                    uses = 1,
+                    missing = listOf(t("Kokosmilch", "coconut milk"), t("rote Currypaste", "red curry paste"), "Limette"),
+                ),
+                PantryMatch(
+                    sample.recipes[5],
+                    uses = 1,
+                    missing = listOf(t("Hähnchen", "chicken"), "Mozzarella", t("rote Zwiebeln", "red onions")),
+                ),
+            )
+
+    private val pantryFound
+        get() =
+            PantryUiState(
+                have = pantryHave,
+                words = pantryWords.map { OfferedFood(it, chosen = it in pantryHave) },
+                meals = listOf(Meal.Breakfast, Meal.Dinner, Meal.Dessert),
+                matches = pantryMatches,
+                recipes = 6,
+                read = 6,
+                total = 6,
+                isLoaded = true,
+            )
+
+    private fun pantry(state: PantryUiState): @Composable () -> Unit = { PantryScreen(state, PantryActions()) }
+
+    /** Nothing said yet: the foods of the recipes to tap, and what always counts as there. */
+    @Test
+    fun pantry() =
+        shoot(
+            "pantry",
+            content = pantry(PantryUiState(words = pantryWords.map { OfferedFood(it, chosen = false) }, recipes = 6, isLoaded = true)),
+        )
+
+    /** The first time: pills stand in for the words until every recipe has been read, and the head says how far. */
+    @Test
+    fun pantryGathering() =
+        shoot(
+            "pantry_gathering",
+            content = pantry(PantryUiState(isGathering = true, recipes = 120, read = 120, total = 340, isLoaded = true)),
+        )
+
+    @Test
+    fun pantryFound() = shoot("pantry_found", content = pantry(pantryFound))
+
+    @Test
+    fun pantryFoundWhole() = shootWhole("pantry_found", pantry(pantryFound))
+
+    /** A kind of dish chosen. */
+    @Test
+    fun pantryDinner() = shoot("pantry_dinner", content = pantry(pantryFound.copy(meal = Meal.Dinner)))
+
+    @Test
+    fun pantryTyping() =
+        shoot(
+            "pantry_typing",
+            content =
+                pantry(
+                    pantryFound.copy(
+                        query = "zuc",
+                        words = listOf(t("Zucker", "Sugar"), t("Zuckerschoten", "Sugar snap peas")).map { OfferedFood(it, chosen = false) },
+                    ),
+                ),
+        )
+
+    /** Read anew: the recipes read so far go with what is at hand while the rest still come. */
+    @Test
+    fun pantryReading() =
+        shoot("pantry_reading", content = pantry(pantryFound.copy(matches = pantryMatches.take(2), read = 120, total = 340)))
+
+    @Test
+    fun pantryNothing() =
+        shoot(
+            "pantry_nothing",
+            content =
+                pantry(
+                    pantryFound.copy(
+                        have = listOf("Quinoa"),
+                        words = listOf(OfferedFood("Quinoa", chosen = true)) + pantryWords.map { OfferedFood(it, chosen = false) },
+                        matches = emptyList(),
+                    ),
+                ),
+        )
+
+    @Test
+    fun pantryOffline() = shoot("pantry_offline", content = pantry(pantryFound.copy(isOffline = true)))
+
+    /** What always counts as there, a level down, with flour added to the first choice. */
+    @Test
+    fun pantryStaples() =
+        shoot(
+            "pantry_staples",
+            interact = { composeRule.onNodeWithWords(t("Ändern", "Change")).performClick() },
+            content = pantry(pantryFound.copy(staples = pantryFound.staples + Staple.Flour)),
+        )
+
+    /** Long compound words to tap and long names to break, all of the page. */
+    @Test
+    fun pantryExtreme() =
+        shootWhole("pantry_extreme") {
+            val words =
+                listOf(
+                    "Frühlingszwiebeln",
+                    "Rinderhackfleisch",
+                    "Crème fraîche",
+                    "Kichererbsen",
+                    "Kirschtomaten",
+                    "Mozzarella",
+                    "Ei",
+                )
+            val matches =
+                Extremes.recipes.mapIndexed { index, recipe ->
+                    PantryMatch(recipe, uses = 1, missing = listOf("Zitronenabrieb", "Baiserpulver", "Erdbeerkonfitüre").take(index % 4))
+                }
+            PantryScreen(
+                PantryUiState(
+                    have = words.take(3),
+                    words = words.mapIndexed { index, word -> OfferedFood(word, chosen = index < 3) },
+                    meals = Meal.entries,
+                    matches = matches,
+                    recipes = 7,
+                    read = 7,
+                    total = 7,
+                    isLoaded = true,
+                ),
+                PantryActions(),
+            )
         }
 
     private fun recipe(state: RecipeUiState): @Composable () -> Unit = { RecipeScreen(state, RecipeActions()) }
@@ -329,6 +502,31 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                     ),
                 onAdd = { _, _ -> },
                 onDismiss = {},
+            )
+        }
+
+    /** Planned from its sheet, the same sheet goes on to the ingredients, the staples unticked. */
+    @Test
+    fun recipePlanned() =
+        shoot("recipe_planned") {
+            RecipeScreen(recipeState(sample.recipe), RecipeActions())
+            PlanSheet(
+                today = sample.today,
+                onPlan = { _, _ -> },
+                onDismiss = {},
+                planned = LocalDate.now().plusDays(2),
+                offer = {
+                    IngredientsToBuy(
+                        recipe = sample.recipe,
+                        scale = 1.0,
+                        lists = listOf(ShoppingListInfo("l1", t("Wocheneinkauf", "Weekly shop"))),
+                        onAdd = { _, _ -> },
+                        atHand =
+                            sample.recipe.ingredients.indices.filterTo(mutableSetOf()) {
+                                Pantry.atHand(sample.recipe.ingredients[it], emptyList(), Staple.DEFAULT)
+                            },
+                    )
+                },
             )
         }
 
@@ -861,7 +1059,9 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                     listOf(
                         ImportStep.ReadingPost,
                         ImportStep.Waiting,
+                        ImportStep.Server(t("Lese Quelle mit KI...", "Reading source with AI...")),
                         ImportStep.Server(t("Rezept erstellen...", "Creating recipe...")),
+                        ImportStep.Server("Adding step details..."),
                     ),
             )
         shoot("add_importing", content = add(addReady.copy(input = sample.importPost, import = job)))

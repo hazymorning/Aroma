@@ -105,6 +105,7 @@ import app.aroma.ui.components.recipeTime
 import app.aroma.ui.components.rememberTitleLines
 import app.aroma.ui.components.scrolledBeneath
 import app.aroma.ui.components.skeletonRow
+import app.aroma.ui.components.spokenList
 import app.aroma.ui.components.weekdayShort
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.BoxGap
@@ -128,7 +129,14 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
-enum class Greeting { Morning, Midday, Afternoon, Evening, Night }
+/** The time of day Home greets for, and the meal its questions ask about, [asks], which a plan for today answers. */
+enum class Greeting(val asks: MealType?) {
+    Morning(MealType.Breakfast),
+    Midday(MealType.Lunch),
+    Afternoon(MealType.Dinner),
+    Evening(MealType.Dinner),
+    Night(null),
+}
 
 /** A recipe cooked lately that still waits for the user's rating; [stars] once tapped. */
 data class RateReminder(
@@ -157,6 +165,8 @@ data class HomeUiState(
     val recent: List<RecipeSummary> = emptyList(),
     /** What is still to buy on the shopping list in use. */
     val openItems: Int = 0,
+    /** What the user said today they have at hand, for the box that finds what to cook with it. */
+    val pantry: List<String> = emptyList(),
     /** What Home shows, as chosen in the settings. */
     val sections: Set<HomeSection> = HomeSection.SHOWN_BY_DEFAULT,
     val toRate: RateReminder? = null,
@@ -169,6 +179,31 @@ data class HomeUiState(
 
     /** Today's meals, in the order of the day. */
     val todays: List<MealPlanEntry> get() = week.filter { it.date == date }.sortedBy { it.type.hour }
+
+    /**
+     * Whether the greeting may ask what there is to eat: today's plan has nothing for the meal the
+     * time of day asks about. While the plan is still on its way, nobody knows, and it asks nothing.
+     */
+    val mayAsk: Boolean
+        get() {
+            val meal = greeting.asks ?: return false
+            return (!isLoading || week.isNotEmpty()) && todays.none { it.type == meal }
+        }
+}
+
+/**
+ * Today's greeting: the day picks one of the [plain] greetings and those [asking] about a meal
+ * together, so it changes from day to day and not within one. A question it may not ask, as the
+ * plan has answered it, gives its place to a plain greeting; the plain ones stand whatever the plan.
+ */
+internal fun greetingOf(plain: List<String>, asking: List<String>, date: LocalDate, mayAsk: Boolean): String {
+    val day = date.toEpochDay()
+    val pick = Math.floorMod(day, (plain.size + asking.size).toLong()).toInt()
+    return when {
+        pick < plain.size -> plain[pick]
+        mayAsk -> asking[pick - plain.size]
+        else -> plain[Math.floorMod(day, plain.size.toLong()).toInt()]
+    }
 }
 
 data class HomeActions(
@@ -185,6 +220,8 @@ data class HomeActions(
     /** Plans a suggestion for today's meal. */
     val onPlanToday: (RecipeSummary) -> Unit = {},
     val onOpenShopping: () -> Unit = {},
+    /** What can I cook: the recipes that go with what is at hand. */
+    val onOpenPantry: () -> Unit = {},
     val onRefresh: () -> Unit = {},
     val onRateCooked: (Int) -> Unit = {},
     val onDismissReminder: () -> Unit = {},
@@ -266,7 +303,8 @@ fun HomeScreen(state: HomeUiState, actions: HomeActions, modifier: Modifier = Mo
                             )
                         }
                     }
-                    if (HomeSection.Shopping in sections && state.openItems > 0) {
+                    val shopping = HomeSection.Shopping in sections && state.openItems > 0
+                    if (shopping) {
                         item(key = "shopping") {
                             ShoppingBox(
                                 open = state.openItems,
@@ -276,6 +314,31 @@ fun HomeScreen(state: HomeUiState, actions: HomeActions, modifier: Modifier = Mo
                                         .animateRow(this)
                                         .measure()
                                         .padding(start = PageMargin, end = PageMargin, top = if (today || week) BoxGap else 0.dp),
+                            )
+                        }
+                    }
+                    // Only for a collection that has recipes to find.
+                    if (HomeSection.Pantry in sections && state.recent.isNotEmpty()) {
+                        item(key = "pantry") {
+                            PantryBox(
+                                have = state.pantry,
+                                onOpen = actions.onOpenPantry,
+                                modifier =
+                                    Modifier
+                                        .animateRow(this)
+                                        .measure()
+                                        .padding(
+                                            start = PageMargin,
+                                            end = PageMargin,
+                                            top =
+                                                if (today || week ||
+                                                    shopping
+                                                ) {
+                                                    BoxGap
+                                                } else {
+                                                    0.dp
+                                                },
+                                        ),
                             )
                         }
                     }
@@ -375,23 +438,27 @@ private const val SECTION_LEAST = 3
 
 /**
  * A greeting for the time of day, such as "Was gibt's heute Abend?", and today's date, with the
- * search and the profile as icon buttons. Each time of day has a few greetings; the day picks one,
- * so it changes from day to day, not within one.
+ * search and the profile as icon buttons. Each time of day has a few greetings, and some ask about
+ * a meal, which they do only while today's plan has none (see [greetingOf]).
  */
 @Composable
 private fun HomeHeader(state: HomeUiState, actions: HomeActions, modifier: Modifier = Modifier) {
     val name = state.firstName?.takeIf { it.isNotBlank() }
-    val greetings =
-        stringArrayResource(
-            when (state.greeting) {
-                Greeting.Morning -> R.array.greeting_morning
-                Greeting.Midday -> R.array.greeting_midday
-                Greeting.Afternoon -> R.array.greeting_afternoon
-                Greeting.Evening -> R.array.greeting_evening
-                Greeting.Night -> R.array.greeting_night
-            },
+    val (plain, asking) =
+        when (state.greeting) {
+            Greeting.Morning -> R.array.greeting_morning to R.array.greeting_morning_ask
+            Greeting.Midday -> R.array.greeting_midday to R.array.greeting_midday_ask
+            Greeting.Afternoon -> R.array.greeting_afternoon to R.array.greeting_afternoon_ask
+            Greeting.Evening -> R.array.greeting_evening to R.array.greeting_evening_ask
+            Greeting.Night -> R.array.greeting_night to null
+        }
+    val greeting =
+        greetingOf(
+            plain = stringArrayResource(plain).toList(),
+            asking = asking?.let { stringArrayResource(it).toList() }.orEmpty(),
+            date = state.date,
+            mayAsk = state.mayAsk,
         )
-    val greeting = greetings[Math.floorMod(state.date.toEpochDay(), greetings.size.toLong()).toInt()]
     val locale = currentLocale()
     val date = remember(state.date, locale) { longDate(state.date, locale) }
     val buttons: @Composable () -> Unit = {
@@ -715,6 +782,45 @@ private fun ShoppingBox(open: Int, onOpen: () -> Unit, modifier: Modifier = Modi
             ) {
                 Text(stringResource(R.string.home_shopping_list), style = AromaTheme.type.label)
                 RollingText(pluralStringResource(R.plurals.home_shopping_open, open, open), style = AromaTheme.type.meta)
+            }
+            Icon(
+                painterResource(R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = AromaTheme.colors.inkSecondary,
+                modifier = Modifier.size(Glyph.control),
+            )
+        }
+    }
+}
+
+/**
+ * What can I cook: a narrow box like the shopping list's, its jar at the head. Under its name, what the user
+ * said today they have, "Mit Zucchini, Feta und Reis", or else what it is for.
+ */
+@Composable
+private fun PantryBox(have: List<String>, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    TonalBox(modifier, onClick = onOpen) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconCircleMark(R.drawable.ic_pantry)
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(start = Space.s12),
+            ) {
+                Text(stringResource(R.string.pantry_title), style = AromaTheme.type.label)
+                Text(
+                    text =
+                        if (have.isEmpty()) {
+                            stringResource(
+                                R.string.pantry_hint,
+                            )
+                        } else {
+                            stringResource(R.string.pantry_with, spokenList(have))
+                        },
+                    style = AromaTheme.type.meta,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
             }
             Icon(
                 painterResource(R.drawable.ic_chevron_right),

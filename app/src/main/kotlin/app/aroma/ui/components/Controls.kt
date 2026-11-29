@@ -1,10 +1,15 @@
 package app.aroma.ui.components
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -285,12 +290,27 @@ private fun Modifier.sideFades(width: Dp, before: () -> Float, beyond: () -> Flo
 
 /**
  * One choice among others that may be chosen together, on its own soft sage pill while chosen:
- * kinds of dish, categories, tags, days.
+ * kinds of dish, categories, tags, days. Where such words stand open on a page rather than on a
+ * sheet, as the foods to tap do, they are [filled]: each one not chosen stands on the tonal fill where
+ * it stands, in ink, so it reads as one to tap, and a chosen one carries a check before its word, so
+ * it reads as chosen whatever its colour. The check opens its room as it fades in.
  */
 @Composable
-fun Segment(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val pill by animateColorAsState(if (selected) AromaTheme.colors.accentSoft else Color.Transparent, Motion.state(), label = "segment")
-    SegmentWord(text, selected, onClick, modifier, pill)
+fun Segment(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    filled: Boolean = false,
+) {
+    val ground =
+        when {
+            selected -> AromaTheme.colors.accentSoft
+            filled -> AromaTheme.tonalFill
+            else -> Color.Transparent
+        }
+    val pill by animateColorAsState(ground, Motion.state(), label = "segment")
+    SegmentWord(text, selected, onClick, modifier, pill, filled)
 }
 
 @Composable
@@ -300,9 +320,10 @@ private fun SegmentWord(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     pill: Color = Color.Transparent,
+    filled: Boolean = false,
 ) {
     val colors = AromaTheme.colors
-    val color by animateColorAsState(if (selected) colors.ink else colors.inkSecondary, Motion.state(), label = "segmentText")
+    val color by animateColorAsState(if (selected || filled) colors.ink else colors.inkSecondary, Motion.state(), label = "segmentText")
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier =
@@ -320,7 +341,26 @@ private fun SegmentWord(
                 .padding(horizontal = SegmentPadding),
             contentAlignment = Alignment.Center,
         ) {
-            Text(text, style = AromaTheme.type.label, color = color, maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (filled) {
+                    AnimatedVisibility(
+                        visible = selected,
+                        enter = expandHorizontally(Motion.state()) + fadeIn(Motion.state()),
+                        exit = fadeOut(Motion.edge()) + shrinkHorizontally(Motion.state()),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                painterResource(R.drawable.ic_check),
+                                contentDescription = null,
+                                tint = colors.ink,
+                                modifier = Modifier.size(Glyph.meta),
+                            )
+                            Spacer(Modifier.width(Space.s4))
+                        }
+                    }
+                }
+                Text(text, style = AromaTheme.type.label, color = color, maxLines = 1)
+            }
         }
     }
 }

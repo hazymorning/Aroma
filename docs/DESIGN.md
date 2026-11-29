@@ -115,20 +115,30 @@ For every text people read: the README, the changelog, release notes, commit mes
 requests and the app's own words.
 
 - **Facts.** Every claim is checked in the code first, not taken from memory or the changelog.
-- **Content.** What Aroma does for the user, not how it works. No numbers, no lists of examples, no
-  technical detail. Only what Aroma adds: what Mealie does by itself is neither listed as Aroma's
-  nor explained. As of Mealie 3.31 that is scaling, the meal planner (also adding a week to a
-  list), shopping lists sorted by aisle, a cook view that keeps the screen on, importing links (also
-  through the share menu of its web app), AI imports from text and photos, categories, tags,
-  cookbooks, a random recipe and app shortcuts.
-- **Tone.** Calm, modest and plain, for readers who aren't technical. Short sentences and common
-  words. No sales tone, no lists whose every line starts with a verb, no ", with X and Y" tacked
-  onto a line, no filler such as "right in", "seamless" or "only ever", no dashes or semicolons
-  where two sentences would do, and no jokes that need explaining.
-- **Length.** As short as it can be. In the README, details go into toggles, and only if a reader
-  needs them. The owner's own sentences stay as they are.
+- **Content.** What Aroma does for the user, not how it works. No numbers and no technical detail.
+  Only what Aroma adds: what Mealie does by itself is neither listed as Aroma's nor explained. As
+  of Mealie 3.31 that is scaling, the meal planner (also adding a week to a list), shopping lists
+  sorted by aisle, a cook view that keeps the screen on, importing links (also through the share
+  menu of its web app), AI imports from text and photos, categories, tags, cookbooks, a random
+  recipe and app shortcuts.
+- **Voice.** Written from the reader's side: what they do and what they get, not what the app does
+  by itself. A feature goes by the name the app shows. One short example is welcome where it makes
+  a line clear, such as "basics like salt and oil", but a list of them is not.
+  - Not: Home finds what you can cook with what you have and says what each dish still needs.
+  - But: "What can I cook?" on Home: tap the ingredients you have and see which recipes you can
+    make, and what's missing for the others.
+- **Tone.** Calm, modest and plain, for readers who aren't technical. Short sentences, common words
+  and one thing to a sentence. No sales tone, no lists whose every line starts with a verb, no
+  ", with X and Y" tacked onto a line, no filler such as "right in", "seamless" or "only ever", no
+  dashes or semicolons where two sentences would do, and no jokes that need explaining. The German
+  texts say "du" and read the way people talk at home, never like a translation. The terse style of
+  the code's comments stays in the code.
+- **Length.** As short as it can be while it still reads at first glance. A clear sentence beats a
+  short one. In the README, details go into toggles, and only if a reader needs them. The owner's
+  own sentences stay as they are.
 - **Review.** Before a text is shown, every line is checked: is it about Aroma, is it true, does a
-  reader need it? Then the whole text is read again. It is shown in full before it is merged.
+  reader need it, and would they get it on first reading? Then the whole text is read again. It is
+  shown in full before it is merged or released, release notes included.
 - **Commits and pull requests.** Commit messages are short plain English in the imperative and say
   what changes, as in `git log`. No prefixes, no trailers, no tool signatures such as "Generated
   with". Pull request descriptions are in English and at most 300 characters.
