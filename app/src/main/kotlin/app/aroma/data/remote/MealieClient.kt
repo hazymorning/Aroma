@@ -1,5 +1,7 @@
 package app.aroma.data.remote
 
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
 import app.aroma.data.isConnectivity
 import app.aroma.data.toAromaError
 import kotlinx.serialization.json.Json
@@ -36,6 +38,8 @@ class MealieClientFactory(
     private val answers: (Boolean) -> Unit = {},
     /** How long a request waits for Mealie to answer; a test's Mealie that never does need not hold one a minute. */
     answerTimeout: Duration = ANSWER_TIMEOUT,
+    /** The language Mealie is to answer in, as [mealieLanguage] names it; read on every request, as the user may change it. */
+    private val language: () -> String = { mealieLanguage(appLocales()) },
     private val credentials: () -> Credentials?,
 ) {
     /**
@@ -88,7 +92,7 @@ class MealieClientFactory(
                 request
                     .newBuilder()
                     .header("User-Agent", userAgent)
-                    .header("Accept-Language", Locale.getDefault().toLanguageTag())
+                    .header("Accept-Language", language())
             val current = credentials()
             if (current != null && request.header("Authorization") == null && request.url.belongsTo(current.server)) {
                 builder.header("Authorization", "Bearer ${current.token}")
@@ -100,6 +104,25 @@ class MealieClientFactory(
     companion object {
         val ANSWER_TIMEOUT = 60.seconds
     }
+}
+
+/**
+ * The language Mealie answers in, with the steps of an import, its errors and the times it writes
+ * into a recipe: the first of [preferred] that Aroma's screens speak, named as Mealie names its
+ * translations. Mealie takes only such a name, "de-DE", and answers in English to anything else,
+ * also to "de" or "de-DE-u-fw-mon", as Android names German chosen in the app or with Monday first.
+ */
+internal fun mealieLanguage(preferred: List<Locale>): String = preferred.firstNotNullOfOrNull { MealieLanguages[it.language] } ?: ENGLISH
+
+/** The languages Aroma's screens speak, Mealie's name for each, and the one they fall back to. */
+private val MealieLanguages = mapOf("de" to "de-DE", "en" to "en-US")
+private const val ENGLISH = "en-US"
+
+/** The languages chosen for Aroma in its settings, or else the system's, in the order they are preferred. */
+private fun appLocales(): List<Locale> {
+    val chosen = AppCompatDelegate.getApplicationLocales()
+    val locales = if (chosen.isEmpty) LocaleListCompat.getAdjustedDefault() else chosen
+    return (0 until locales.size()).mapNotNull { locales[it] }
 }
 
 /** An import can wait minutes for an AI provider; every other request keeps the short timeouts. */

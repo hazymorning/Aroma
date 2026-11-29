@@ -1,0 +1,26 @@
+package app.aroma.data.remote
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.util.Locale
+
+class MealieLanguageTest {
+    private fun language(vararg tags: String) = mealieLanguage(tags.map(Locale::forLanguageTag))
+
+    @Test
+    fun `German as Android names it is German as Mealie names it`() {
+        assertEquals("de-DE", language("de"))
+        assertEquals("de-DE", language("de-DE"))
+        assertEquals("de-DE", language("de-AT"))
+        // Monday first and degrees Celsius, as Android 14 adds them to the language.
+        assertEquals("de-DE", language("de-DE-u-fw-mon-mu-celsius"))
+    }
+
+    @Test
+    fun `the first language Aroma speaks wins, and English stands in for the rest`() {
+        assertEquals("de-DE", language("fr-FR", "de-DE", "en-US"))
+        assertEquals("en-US", language("en-GB", "de-DE"))
+        assertEquals("en-US", language("fr-FR"))
+        assertEquals("en-US", language())
+    }
+}
