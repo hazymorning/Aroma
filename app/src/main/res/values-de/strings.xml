@@ -127,6 +127,7 @@
     <string name="pantry_start">Tippe an, was du da hast.</string>
     <string name="pantry_add_hint">Zutat hinzufügen</string>
     <string name="pantry_add">Hinzufügen</string>
+    <string name="pantry_yours">Deine Zutaten</string>
     <plurals name="pantry_staples">
         <item quantity="one">%1$s ist immer da.</item>
         <item quantity="other">%1$s sind immer da.</item>

@@ -108,13 +108,14 @@ object Pantry {
         }
         val byName = Collator.getInstance(locale)
         // Of two ways to write a food equally often, the longer, which is the plural as a rule: "Eier" rather than "Ei".
-        return tallies.values
-            .map { tally ->
+        return tallies
+            .map { (key, tally) ->
                 PantryWord(
                     tally.names.entries
                         .maxWith(compareBy({ it.value }, { it.key.length }))
                         .key,
                     tally.recipes.size,
+                    key,
                 )
             }.sortedWith(compareByDescending<PantryWord> { it.recipes }.thenBy(byName) { it.name })
     }
@@ -128,7 +129,7 @@ object Pantry {
      */
     fun suggestions(vocabulary: List<PantryWord>, query: String, has: List<String>, limit: Int): List<PantryWord> {
         val had = has.mapTo(mutableSetOf()) { key(Pick(it).identity) }
-        val open = vocabulary.filter { key(Pick(it.name).identity) !in had }
+        val open = vocabulary.filter { it.key !in had }
         val typed = fold(query.trim().lowercase(Locale.ROOT))
         if (typed.isEmpty()) return open.take(limit)
         return open
@@ -184,7 +185,7 @@ object Pantry {
      */
     fun parse(text: String, vocabulary: List<PantryWord>): List<String> {
         val byWords = vocabulary.associateBy { key(Pick(it.name).words) }
-        val byIdentity = vocabulary.associateBy { key(Pick(it.name).identity) }
+        val byIdentity = vocabulary.associateBy { it.key }
 
         fun known(part: String): PantryWord? = Pick(part).let { byWords[key(it.words)] ?: byIdentity[key(it.identity)] }
         return text

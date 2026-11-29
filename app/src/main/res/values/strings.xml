@@ -130,6 +130,7 @@
     <string name="pantry_start">Tap what you have.</string>
     <string name="pantry_add_hint">Add an ingredient</string>
     <string name="pantry_add">Add</string>
+    <string name="pantry_yours">Your ingredients</string>
     <!-- The staples, joined as a sentence joins them: "Salt, pepper, oil, water and spices are always there." -->
     <plurals name="pantry_staples">
         <item quantity="one">%1$s is always there.</item>

@@ -190,6 +190,7 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
                 pushed(entry) { CookDestination(route.slug, route.scale, nav) }
             }
             composable<CollectionRoute> { entry -> pushed(entry) { CollectionDestination(entry.toRoute(), nav, snackbar) } }
+            composable<PantryRoute> { entry -> pushed(entry) { PantryDestination(nav, snackbar) } }
             composable<AddRecipeRoute> { entry ->
                 pushed(entry) { AddRecipeDestination(entry.toRoute(), nav, sharedRecipe.value) { sharedRecipe.value = null } }
             }

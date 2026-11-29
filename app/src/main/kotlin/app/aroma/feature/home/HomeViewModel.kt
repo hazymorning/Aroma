@@ -98,6 +98,11 @@ class HomeViewModel(
                 mutableState.update { it.copy(sections = sections) }
             }
         }
+        viewModelScope.launch {
+            settings.settings.map { it.pantryOn(LocalDate.now(clock)) }.distinctUntilChanged().collect { have ->
+                mutableState.update { it.copy(pantry = have) }
+            }
+        }
     }
 
     // The recipe being rated from the card, which the card itself puts away once that is saved.

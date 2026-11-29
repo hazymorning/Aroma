@@ -105,6 +105,7 @@ import app.aroma.ui.components.recipeTime
 import app.aroma.ui.components.rememberTitleLines
 import app.aroma.ui.components.scrolledBeneath
 import app.aroma.ui.components.skeletonRow
+import app.aroma.ui.components.spokenList
 import app.aroma.ui.components.weekdayShort
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.BoxGap
@@ -157,6 +158,8 @@ data class HomeUiState(
     val recent: List<RecipeSummary> = emptyList(),
     /** What is still to buy on the shopping list in use. */
     val openItems: Int = 0,
+    /** What the user said today they have at hand, for the box that finds what to cook with it. */
+    val pantry: List<String> = emptyList(),
     /** What Home shows, as chosen in the settings. */
     val sections: Set<HomeSection> = HomeSection.SHOWN_BY_DEFAULT,
     val toRate: RateReminder? = null,
@@ -185,6 +188,8 @@ data class HomeActions(
     /** Plans a suggestion for today's meal. */
     val onPlanToday: (RecipeSummary) -> Unit = {},
     val onOpenShopping: () -> Unit = {},
+    /** What can I cook: the recipes that go with what is at hand. */
+    val onOpenPantry: () -> Unit = {},
     val onRefresh: () -> Unit = {},
     val onRateCooked: (Int) -> Unit = {},
     val onDismissReminder: () -> Unit = {},
@@ -266,7 +271,8 @@ fun HomeScreen(state: HomeUiState, actions: HomeActions, modifier: Modifier = Mo
                             )
                         }
                     }
-                    if (HomeSection.Shopping in sections && state.openItems > 0) {
+                    val shopping = HomeSection.Shopping in sections && state.openItems > 0
+                    if (shopping) {
                         item(key = "shopping") {
                             ShoppingBox(
                                 open = state.openItems,
@@ -276,6 +282,31 @@ fun HomeScreen(state: HomeUiState, actions: HomeActions, modifier: Modifier = Mo
                                         .animateRow(this)
                                         .measure()
                                         .padding(start = PageMargin, end = PageMargin, top = if (today || week) BoxGap else 0.dp),
+                            )
+                        }
+                    }
+                    // Only for a collection that has recipes to find.
+                    if (HomeSection.Pantry in sections && state.recent.isNotEmpty()) {
+                        item(key = "pantry") {
+                            PantryBox(
+                                have = state.pantry,
+                                onOpen = actions.onOpenPantry,
+                                modifier =
+                                    Modifier
+                                        .animateRow(this)
+                                        .measure()
+                                        .padding(
+                                            start = PageMargin,
+                                            end = PageMargin,
+                                            top =
+                                                if (today || week ||
+                                                    shopping
+                                                ) {
+                                                    BoxGap
+                                                } else {
+                                                    0.dp
+                                                },
+                                        ),
                             )
                         }
                     }
@@ -715,6 +746,45 @@ private fun ShoppingBox(open: Int, onOpen: () -> Unit, modifier: Modifier = Modi
             ) {
                 Text(stringResource(R.string.home_shopping_list), style = AromaTheme.type.label)
                 RollingText(pluralStringResource(R.plurals.home_shopping_open, open, open), style = AromaTheme.type.meta)
+            }
+            Icon(
+                painterResource(R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = AromaTheme.colors.inkSecondary,
+                modifier = Modifier.size(Glyph.control),
+            )
+        }
+    }
+}
+
+/**
+ * What can I cook: a narrow box like the shopping list's, its jar at the head. Under its name, what the user
+ * said today they have, "Mit Zucchini, Feta und Reis", or else what it is for.
+ */
+@Composable
+private fun PantryBox(have: List<String>, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    TonalBox(modifier, onClick = onOpen) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconCircleMark(R.drawable.ic_pantry)
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(start = Space.s12),
+            ) {
+                Text(stringResource(R.string.pantry_title), style = AromaTheme.type.label)
+                Text(
+                    text =
+                        if (have.isEmpty()) {
+                            stringResource(
+                                R.string.pantry_hint,
+                            )
+                        } else {
+                            stringResource(R.string.pantry_with, spokenList(have))
+                        },
+                    style = AromaTheme.type.meta,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
             }
             Icon(
                 painterResource(R.drawable.ic_chevron_right),

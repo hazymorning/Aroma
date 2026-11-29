@@ -26,6 +26,10 @@ data class CookRoute(val slug: String, val scale: Double)
 @Serializable
 data class ShoppingModeRoute(val listId: String)
 
+/** What can I cook: the recipes that go with what is at hand. */
+@Serializable
+data object PantryRoute
+
 /** Recipes that belong together, on a page of their own; [id] names the cookbook or the meal. */
 @Serializable
 data class CollectionRoute(

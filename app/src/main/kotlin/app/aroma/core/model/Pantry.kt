@@ -49,8 +49,11 @@ data class PantryMatch(val recipe: RecipeSummary, val uses: Int, val missing: Li
     }
 }
 
-/** A food the user can say they have: [name] as their recipes write it most often, in how many [recipes] it is. */
-data class PantryWord(val name: String, val recipes: Int)
+/**
+ * A food the user can say they have: [name] as their recipes write it most often, in how many [recipes] it is,
+ * and the [key] that tells it from other foods, as the pantry compares them.
+ */
+data class PantryWord(val name: String, val recipes: Int, val key: String = "")
 
 /**
  * One food an ingredient line asks for: [label] in the recipe's words, the [words] that name it, those of them

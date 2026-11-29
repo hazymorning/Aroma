@@ -65,6 +65,10 @@ import app.aroma.feature.mealplan.MealPlanActions
 import app.aroma.feature.mealplan.MealPlanEvent
 import app.aroma.feature.mealplan.MealPlanScreen
 import app.aroma.feature.mealplan.MealPlanViewModel
+import app.aroma.feature.pantry.PantryActions
+import app.aroma.feature.pantry.PantryEvent
+import app.aroma.feature.pantry.PantryScreen
+import app.aroma.feature.pantry.PantryViewModel
 import app.aroma.feature.recipe.AddToListSheet
 import app.aroma.feature.recipe.CookbookSheet
 import app.aroma.feature.recipe.OrganizerSheet
@@ -155,6 +159,7 @@ fun HomeDestination(nav: NavController, snackbar: SnackbarHostState, planFocus: 
                 },
                 onPlanToday = vm::planToday,
                 onOpenShopping = { nav.navigateToTab(Tab.Shopping) },
+                onOpenPantry = { nav.navigate(PantryRoute) },
                 onRefresh = vm::refresh,
                 onRateCooked = vm::rateCooked,
                 onDismissReminder = vm::dismissReminder,
@@ -225,6 +230,40 @@ fun CollectionDestination(route: CollectionRoute, nav: NavController, snackbar: 
                 onLoadMore = vm::loadMore,
                 onRefresh = vm::refresh,
                 onRetry = vm::reload,
+            ),
+    )
+    RecipeMenu(menu, nav, snackbar)
+}
+
+/** What can I cook: the recipes that go with what is at hand, each opening its page. */
+@Composable
+fun PantryDestination(nav: NavController, snackbar: SnackbarHostState) {
+    val vm = aromaViewModel { PantryViewModel(pantry, recipes, settings, connection, it) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    val menu = remember { RecipeMenuState() }
+    val resources = LocalResources.current
+    LaunchedEffect(vm) {
+        vm.events.collect { event ->
+            when (event) {
+                is PantryEvent.Cleared -> showUndo(snackbar, resources, R.string.pantry_cleared) { vm.restore(event.before) }
+            }
+        }
+    }
+    PantryScreen(
+        state = state,
+        actions =
+            PantryActions(
+                onBack = { nav.popBackStack() },
+                onQueryChange = vm::onQueryChange,
+                onAdd = vm::add,
+                onToggle = vm::toggle,
+                onClear = vm::clear,
+                onChooseMeal = vm::chooseMeal,
+                onOpenRecipe = { nav.navigate(RecipeRoute(it.slug)) },
+                onRecipeMenu = menu::open,
+                onToggleStaple = vm::toggleStaple,
+                onResetStaples = vm::resetStaples,
+                onRefresh = vm::refresh,
             ),
     )
     RecipeMenu(menu, nav, snackbar)
