@@ -26,6 +26,7 @@ Aroma is an Android app for Mealie, available in English and German. It's design
 <br>
 
 - Home shows what's planned and ideas that suit the time of day
+- Dishes from what you have at hand, and what each still needs
 - Cooking mode goes one step at a time in large type and shows what each step needs
 - Timers start from a step and ring even when the screen is off
 - Shopping mode keeps every row in place while you tick things off
