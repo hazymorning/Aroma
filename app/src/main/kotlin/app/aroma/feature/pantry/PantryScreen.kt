@@ -1,11 +1,14 @@
 package app.aroma.feature.pantry
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateBounds
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -29,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,6 +53,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.core.model.Fit
@@ -98,17 +104,24 @@ import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.SectionTitleGap
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.ThumbnailSize
+import app.aroma.ui.theme.TouchTarget
+
+/** A food to tap, [name], and whether the user said they have it. */
+data class OfferedFood(val name: String, val chosen: Boolean)
 
 /**
  * What the user has at hand, [have], in the order they said it, and the recipes it goes into, [matches], the
- * best first. [suggestions] are foods to tap: the most used of the recipes, or those that fit what is typed,
- * [query]. [meals] are the kinds of dish the household files recipes under, [meal] the one chosen. The index
- * of the recipes has [read] of [total] while it fills; [recipes] is how many it holds.
+ * best first. [words] are the foods to tap: before anything is typed, the most used of the recipes, in places
+ * they keep, and what was typed besides; while something is typed, [query], those that fit it. While the
+ * recipes are read for the first time, what is most used is not known yet: the page is [isGathering] them.
+ * [meals] are the kinds of dish the household files recipes under, [meal] the one chosen. The index of the
+ * recipes has [read] of [total] while it fills; [recipes] is how many it holds.
  */
 data class PantryUiState(
     val have: List<String> = emptyList(),
     val query: String = "",
-    val suggestions: List<String> = emptyList(),
+    val words: List<OfferedFood> = emptyList(),
+    val isGathering: Boolean = false,
     val meals: List<Meal> = emptyList(),
     val meal: Meal? = null,
     val matches: List<PantryMatch> = emptyList(),
@@ -232,46 +245,94 @@ private fun Header(state: PantryUiState, actions: PantryActions, header: HeaderS
 }
 
 /**
- * The foods as words to tap: those the user has first, on the sage pill, then those offered; a tap takes one
- * or gives it back, with a tick the phone gives. A word glides to its new place as the others make room. While
- * something is chosen, "Leeren" stands at the end of the group's head. Under the words, what always counts as
- * there, with the way to change it.
+ * The foods as words to tap, a tap taking one or giving it back where it stands, with a tick the phone gives.
+ * While the recipes are read for the first time, pills in the shape of words stand in their place, so the words
+ * do not change places as recipes come in; they come once, all at once. What was typed besides comes in at the
+ * front as the others make room. While something is typed, the words that fit it take the place of the others.
+ * While something is chosen, "Leeren" stands at the end of the group's head. Under the words, what always
+ * counts as there, with the way to change it.
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun Words(state: PantryUiState, actions: PantryActions, onChooseStaples: () -> Unit, modifier: Modifier = Modifier) {
-    val haptics = LocalHapticFeedback.current
-    val glide = BoundsTransform { _, _ -> Motion.state() }
+    val typing = state.query.isNotBlank()
     Column(modifier.padding(top = Space.s12)) {
-        AnimatedVisibility(visible = state.have.isNotEmpty(), enter = fadeIn(Motion.edge()), exit = fadeOut(Motion.edge())) {
+        AnimatedVisibility(visible = !typing && state.have.isNotEmpty(), enter = fadeIn(Motion.edge()), exit = fadeOut(Motion.edge())) {
             Row(Modifier.padding(start = PageMargin, end = PageMargin), verticalAlignment = Alignment.CenterVertically) {
                 GroupHead(stringResource(R.string.pantry_yours), Modifier.weight(1f))
                 TextAction(stringResource(R.string.action_clear), actions.onClear)
             }
         }
-        LookaheadScope {
-            FlowRow(Modifier.padding(horizontal = PageMargin), horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-                (state.have.map { it to true } + state.suggestions.map { it to false }).forEach { (name, chosen) ->
-                    key(name) {
-                        Segment(
-                            text = name,
-                            selected = chosen,
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                actions.onToggle(name)
-                            },
-                            modifier = Modifier.animateBounds(this@LookaheadScope, boundsTransform = glide),
-                            filled = true,
-                        )
-                    }
-                }
+        val shown =
+            when {
+                typing -> Cloud.Typed
+                state.isGathering -> Cloud.Gathering
+                else -> Cloud.Offered
             }
+        // Each kind of cloud fades into the next; within one, the words change where they stand.
+        AnimatedContent(
+            targetState = shown to state.words,
+            contentKey = { it.first },
+            transitionSpec = { fadeIn(Motion.after()) togetherWith fadeOut(Motion.edge()) using SizeTransform(clip = false) },
+            label = "words",
+        ) { (cloud, words) ->
+            WordCloud(cloud, words, actions.onToggle)
         }
         Staples(state.staples, onChooseStaples, Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s4))
     }
 }
 
-/** "Salz, Pfeffer, Öl, Wasser und Gewürze sind immer da.", and the way to change it at its end. */
+/** What the words show: the ones offered, pills standing in for them while they are gathered, or those that fit what is typed. */
+private enum class Cloud { Offered, Gathering, Typed }
+
+/** The words of one [cloud]; only the offered ones make room for a word that comes, the typed ones simply change. */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun WordCloud(cloud: Cloud, words: List<OfferedFood>, onToggle: (String) -> Unit, modifier: Modifier = Modifier) {
+    val haptics = LocalHapticFeedback.current
+    val glide = BoundsTransform { _, _ -> Motion.state() }
+    LookaheadScope {
+        FlowRow(modifier.padding(horizontal = PageMargin), horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+            words.forEach { word ->
+                key(word.name) {
+                    Segment(
+                        text = word.name,
+                        selected = word.chosen,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            onToggle(word.name)
+                        },
+                        modifier =
+                            if (cloud ==
+                                Cloud.Offered
+                            ) {
+                                Modifier.animateBounds(this@LookaheadScope, boundsTransform = glide)
+                            } else {
+                                Modifier
+                            },
+                        filled = true,
+                    )
+                }
+            }
+            if (cloud == Cloud.Gathering) GatheringWords.forEach { width -> WordSkeleton(width) }
+        }
+    }
+}
+
+/** A pill in the shape of a word, in a word's target. */
+@Composable
+private fun WordSkeleton(width: Dp) {
+    Box(Modifier.height(TouchTarget), contentAlignment = Alignment.Center) {
+        Skeleton(Modifier.size(width, WordHeight), shape = CircleShape)
+    }
+}
+
+/** The widths of the pills standing in for words while they are gathered, three lines' worth. */
+private val GatheringWords = listOf(96.dp, 64.dp, 104.dp, 80.dp, 72.dp, 112.dp, 88.dp, 60.dp, 100.dp, 76.dp)
+
+/** As tall as a word's pill. */
+private val WordHeight = 36.dp
+
+/** "Salz, Pfeffer, Öl, Wasser und Gewürze hast du immer da.", and the way to change it at its end. */
 @Composable
 private fun Staples(staples: Set<Staple>, onChange: () -> Unit, modifier: Modifier = Modifier) {
     val locale = currentLocale()

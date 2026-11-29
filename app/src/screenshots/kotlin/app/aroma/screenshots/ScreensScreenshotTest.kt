@@ -80,6 +80,7 @@ import app.aroma.feature.mealplan.MealPlanActions
 import app.aroma.feature.mealplan.MealPlanScreen
 import app.aroma.feature.mealplan.MealPlanUiState
 import app.aroma.feature.mealplan.PlanSearchState
+import app.aroma.feature.pantry.OfferedFood
 import app.aroma.feature.pantry.PantryActions
 import app.aroma.feature.pantry.PantryScreen
 import app.aroma.feature.pantry.PantryUiState
@@ -270,7 +271,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
         get() =
             PantryUiState(
                 have = pantryHave,
-                suggestions = pantryWords - pantryHave.toSet(),
+                words = pantryWords.map { OfferedFood(it, chosen = it in pantryHave) },
                 meals = listOf(Meal.Breakfast, Meal.Dinner, Meal.Dessert),
                 matches = pantryMatches,
                 recipes = 6,
@@ -284,7 +285,18 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     /** Nothing said yet: the foods of the recipes to tap, and what always counts as there. */
     @Test
     fun pantry() =
-        shoot("pantry", content = pantry(PantryUiState(suggestions = pantryWords, recipes = 6, read = 6, total = 6, isLoaded = true)))
+        shoot(
+            "pantry",
+            content = pantry(PantryUiState(words = pantryWords.map { OfferedFood(it, chosen = false) }, recipes = 6, isLoaded = true)),
+        )
+
+    /** The first time: pills stand in for the words until every recipe has been read, and the head says how far. */
+    @Test
+    fun pantryGathering() =
+        shoot(
+            "pantry_gathering",
+            content = pantry(PantryUiState(isGathering = true, recipes = 120, read = 120, total = 340, isLoaded = true)),
+        )
 
     @Test
     fun pantryFound() = shoot("pantry_found", content = pantry(pantryFound))
@@ -302,11 +314,14 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             "pantry_typing",
             content =
                 pantry(
-                    pantryFound.copy(query = "zuc", suggestions = listOf(t("Zucker", "Sugar"), t("Zuckerschoten", "Sugar snap peas"))),
+                    pantryFound.copy(
+                        query = "zuc",
+                        words = listOf(t("Zucker", "Sugar"), t("Zuckerschoten", "Sugar snap peas")).map { OfferedFood(it, chosen = false) },
+                    ),
                 ),
         )
 
-    /** The first time: the recipes read so far go with what is at hand while the rest still come. */
+    /** Read anew: the recipes read so far go with what is at hand while the rest still come. */
     @Test
     fun pantryReading() =
         shoot("pantry_reading", content = pantry(pantryFound.copy(matches = pantryMatches.take(2), read = 120, total = 340)))
@@ -315,7 +330,14 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     fun pantryNothing() =
         shoot(
             "pantry_nothing",
-            content = pantry(pantryFound.copy(have = listOf("Quinoa"), suggestions = pantryWords, matches = emptyList())),
+            content =
+                pantry(
+                    pantryFound.copy(
+                        have = listOf("Quinoa"),
+                        words = listOf(OfferedFood("Quinoa", chosen = true)) + pantryWords.map { OfferedFood(it, chosen = false) },
+                        matches = emptyList(),
+                    ),
+                ),
         )
 
     @Test
@@ -351,7 +373,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             PantryScreen(
                 PantryUiState(
                     have = words.take(3),
-                    suggestions = words.drop(3),
+                    words = words.mapIndexed { index, word -> OfferedFood(word, chosen = index < 3) },
                     meals = Meal.entries,
                     matches = matches,
                     recipes = 7,

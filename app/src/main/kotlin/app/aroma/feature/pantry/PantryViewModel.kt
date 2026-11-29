@@ -72,6 +72,10 @@ class PantryViewModel(
 
     private var reading: Job? = null
 
+    /** The foods offered before anything is typed, and the staples they were chosen without; see [offeredOf]. */
+    @Volatile
+    private var offered: Pair<Set<Staple>, List<String>>? = null
+
     /** The vocabulary last worked out, and what it was worked out of: it changes only with the recipes or the staples. */
     @Volatile
     private var vocabulary: Triple<List<PantryRecipe>, Set<Staple>, List<PantryWord>>? = null
@@ -133,18 +137,24 @@ class PantryViewModel(
             }
         val names = choices.meal?.namesIn(known.organizers)
         val pool = if (names == null) all else all.filter { it.filedUnder(names) }
-        val words = vocabularyOf(all, choices.staples)
+        val vocabulary = vocabularyOf(all, choices.staples)
+        // What is most used is known once every recipe has been read, or once there is no reading more of them.
+        val settled = index.isLoaded && (index.isComplete || index.isOffline || index.error != null)
+        val offered = offeredOf(vocabulary, choices.staples, settled)
+        val words =
+            if (choices.query.isBlank()) {
+                // What was typed, and is none of the words offered, comes first; the offered ones keep their places.
+                val typed = choices.have.filter { name -> offered.orEmpty().none { Pantry.sameFood(it, name) } }
+                typed.map { OfferedFood(it, chosen = true) } +
+                    offered.orEmpty().map { name -> OfferedFood(name, chosen = choices.have.any { Pantry.sameFood(it, name) }) }
+            } else {
+                Pantry.suggestions(vocabulary, choices.query, choices.have, OFFERED).map { OfferedFood(it.name, chosen = false) }
+            }
         return PantryUiState(
             have = choices.have,
             query = choices.query,
-            suggestions =
-                Pantry
-                    .suggestions(
-                        words,
-                        choices.query,
-                        choices.have,
-                        if (choices.query.isBlank()) QUICK_PICKS else OFFERED,
-                    ).map { it.name },
+            words = words,
+            isGathering = choices.query.isBlank() && offered == null,
             meals = filed,
             meal = choices.meal,
             matches = Pantry.matches(pool, choices.have, choices.staples, known.saved),
@@ -157,6 +167,17 @@ class PantryViewModel(
             isOffline = index.isOffline,
             error = index.error,
         )
+    }
+
+    /**
+     * The foods offered before anything is typed: the most used, once that is known, and from then on in the
+     * places they first stood, as long as the page is open, also as recipes change meanwhile. Chosen or not, a
+     * food keeps its place, so a tap changes it where it stands. Other staples offer others anew.
+     */
+    private fun offeredOf(vocabulary: List<PantryWord>, staples: Set<Staple>, settled: Boolean): List<String>? {
+        offered?.let { (forStaples, names) -> if (forStaples == staples) return names }
+        if (!settled) return null
+        return vocabulary.take(QUICK_PICKS).map { it.name }.also { offered = staples to it }
     }
 
     private fun vocabularyOf(recipes: List<PantryRecipe>, staples: Set<Staple>): List<PantryWord> {

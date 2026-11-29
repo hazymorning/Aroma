@@ -32,13 +32,16 @@ import kotlinx.serialization.Serializable
 
 /**
  * The recipes as the pantry reads them, [read] of [total] while the index fills; [total] is null until Mealie
- * has listed them. [isLoaded] once what the phone keeps has been read; [isOffline] while Mealie is out of reach.
+ * has listed them. [isLoaded] once what the phone keeps has been read; [isComplete] once every recipe Mealie
+ * lists has been read at least once, so that what is most used among them is known; [isOffline] while Mealie
+ * is out of reach.
  */
 data class PantryIndex(
     val recipes: List<PantryRecipe> = emptyList(),
     val read: Int = 0,
     val total: Int? = null,
     val isLoaded: Boolean = false,
+    val isComplete: Boolean = false,
     val isOffline: Boolean = false,
     val error: AromaError? = null,
 ) {
@@ -123,15 +126,21 @@ class PantryRepository(
         readFor = session
         val cached = cache.read(KEY, IndexCopy.serializer())?.takeIf { it.format == FORMAT }?.recipes
         entries = cached ?: withContext(Dispatchers.Default) { recipes.copies().map(::entry) }
+        // Only a whole reading is kept in the cache: what it holds is complete, the copies of recipes opened so far are not.
         state.value =
-            PantryIndex(recipes = withContext(Dispatchers.Default) { entries.map { it.toModel(session.serverUrl) } }, isLoaded = true)
+            PantryIndex(
+                recipes = withContext(Dispatchers.Default) { entries.map { it.toModel(session.serverUrl) } },
+                isLoaded = true,
+                isComplete = cached != null,
+            )
     }
 
     private suspend fun publish(session: Session, read: List<Entry>, total: Int, readCount: Int) {
         if (sessions.current?.token != session.token) return
         entries = read
         val models = withContext(Dispatchers.Default) { read.map { it.toModel(session.serverUrl) } }
-        state.value = PantryIndex(models, read = readCount.coerceAtMost(total), total = total, isLoaded = true)
+        val complete = state.value.isComplete || readCount >= total
+        state.value = PantryIndex(models, read = readCount.coerceAtMost(total), total = total, isLoaded = true, isComplete = complete)
     }
 
     private fun entry(recipe: RecipeDto): Entry = Entry(recipe.toSummary(), Pantry.needs(recipe.toModel(serverUrl = "")).map(NeedCopy::of))
