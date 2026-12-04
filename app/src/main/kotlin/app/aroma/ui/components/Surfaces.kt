@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,6 +56,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +76,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -536,6 +542,39 @@ fun AromaAlertDialog(
                 ?: text?.let { { Text(it, style = AromaTheme.type.body, color = colors.inkSecondary) } },
         confirmButton = { DialogAction(confirmLabel, onConfirm, if (destructive) colors.error else colors.accent, confirmEnabled) },
         dismissButton = dismissLabel?.let { { DialogAction(it, onDismissRequest, colors.accent, enabled = true) } },
+    )
+}
+
+/**
+ * A dialog that asks for a name, [initial] at first, such as a list's or a cookbook's: what is typed is
+ * kept with [confirmLabel], also from the keyboard, as soon as it says anything.
+ */
+@Composable
+fun NameDialog(
+    title: String,
+    initial: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+    confirmLabel: String = stringResource(R.string.action_save),
+) {
+    var text by rememberSaveable { mutableStateOf(initial) }
+    val confirm = { if (text.isNotBlank()) onConfirm(text.trim()) }
+    AromaAlertDialog(
+        onDismissRequest = onDismiss,
+        title = title,
+        confirmLabel = confirmLabel,
+        onConfirm = confirm,
+        dismissLabel = stringResource(R.string.action_cancel),
+        confirmEnabled = text.isNotBlank(),
+        content = {
+            LabeledTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = null,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { confirm() }),
+            )
+        },
     )
 }
 

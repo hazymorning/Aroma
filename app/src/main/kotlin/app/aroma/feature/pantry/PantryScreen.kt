@@ -61,17 +61,13 @@ import app.aroma.core.model.Meal
 import app.aroma.core.model.PantryMatch
 import app.aroma.core.model.RecipeSummary
 import app.aroma.core.model.Staple
-import app.aroma.data.AromaError
 import app.aroma.ui.components.AromaBottomSheet
-import app.aroma.ui.components.AromaPullToRefreshBox
 import app.aroma.ui.components.BackButton
 import app.aroma.ui.components.EmptyState
-import app.aroma.ui.components.ErrorState
 import app.aroma.ui.components.GroupHead
 import app.aroma.ui.components.HeaderState
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.LargeHeader
-import app.aroma.ui.components.OfflineNotice
 import app.aroma.ui.components.PillField
 import app.aroma.ui.components.RecipeRow
 import app.aroma.ui.components.RollingText
@@ -128,13 +124,10 @@ data class PantryUiState(
     val staples: Set<Staple> = Staple.DEFAULT,
     val recipes: Int = 0,
     val read: Int = 0,
-    val total: Int? = null,
+    val total: Int = 0,
     val isLoaded: Boolean = false,
-    val isRefreshing: Boolean = false,
-    val isOffline: Boolean = false,
-    val error: AromaError? = null,
 ) {
-    val isReading: Boolean get() = total != null && read < total
+    val isReading: Boolean get() = read < total
 }
 
 data class PantryActions(
@@ -148,7 +141,6 @@ data class PantryActions(
     val onRecipeMenu: (RecipeSummary) -> Unit = {},
     val onToggleStaple: (Staple) -> Unit = {},
     val onResetStaples: () -> Unit = {},
-    val onRefresh: () -> Unit = {},
 )
 
 /**
@@ -163,7 +155,7 @@ fun PantryScreen(state: PantryUiState, actions: PantryActions, modifier: Modifie
     val header = rememberHeaderState()
     val navigationInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(modifier.fillMaxSize()) {
-        AromaPullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = actions.onRefresh, modifier = Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
             LazyColumn(
                 state = list,
                 modifier =
@@ -178,12 +170,12 @@ fun PantryScreen(state: PantryUiState, actions: PantryActions, modifier: Modifie
                 item(key = "words") { Words(state, actions, onChooseStaples = { choosingStaples = true }, Modifier.measure()) }
                 // From the first moment, also before anything is chosen: the words to tap come as the recipes do.
                 if (state.isReading) {
-                    item(key = "reading") { Reading(state.read, state.total ?: 0, Modifier.animateOpenRow(this).measure()) }
+                    item(key = "reading") { Reading(state.read, state.total, Modifier.animateOpenRow(this).measure()) }
                 }
                 if (state.have.isNotEmpty() && state.meals.isNotEmpty()) {
                     item(key = "meals") { Meals(state, actions, Modifier.animateOpenRow(this).measure()) }
                 }
-                if (state.have.isNotEmpty()) results(state, actions) else status(state, actions)
+                if (state.have.isNotEmpty()) results(state, actions) else status(state)
             }
         }
         TopBar(
@@ -240,7 +232,6 @@ private fun Header(state: PantryUiState, actions: PantryActions, header: HeaderS
                     null
                 },
         )
-        if (state.isOffline) OfflineNotice(Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s12))
     }
 }
 
@@ -386,29 +377,17 @@ private fun Meals(state: PantryUiState, actions: PantryActions, modifier: Modifi
 private fun LazyListScope.results(state: PantryUiState, actions: PantryActions) {
     when {
         !state.isLoaded -> loading()
-        state.error != null && state.recipes == 0 -> status(state, actions)
-        state.recipes == 0 && !state.isReading -> status(state, actions)
+        state.recipes == 0 && !state.isReading -> status(state)
         state.matches.isEmpty() -> if (state.isReading) loading() else nothing(state, actions)
         else -> groups(state, actions)
     }
 }
 
-/**
- * What stands in for the recipes where there are none to go by: Mealie could not be asked and the phone has
- * none, or the collection has none yet. Out of reach, the quiet line in the head says so already.
- */
-private fun LazyListScope.status(state: PantryUiState, actions: PantryActions) {
-    when {
-        state.error != null && state.recipes == 0 -> {
-            item(key = "error") {
-                ErrorState(state.error, onRetry = actions.onRefresh, modifier = Modifier.animateOpenRow(this).padding(top = HeaderGap))
-            }
-        }
-
-        state.isLoaded && state.recipes == 0 && !state.isReading && !state.isOffline -> {
-            item(key = "empty") {
-                EmptyState(stringResource(R.string.recipes_empty_title), Modifier.animateOpenRow(this).padding(top = HeaderGap))
-            }
+/** What stands in for the recipes where there are none to go by: the collection has none yet. */
+private fun LazyListScope.status(state: PantryUiState) {
+    if (state.isLoaded && state.recipes == 0 && !state.isReading) {
+        item(key = "empty") {
+            EmptyState(stringResource(R.string.recipes_empty_title), Modifier.animateOpenRow(this).padding(top = HeaderGap))
         }
     }
 }
@@ -458,7 +437,7 @@ private fun Match(match: PantryMatch, actions: PantryActions, modifier: Modifier
     } else {
         RecipeRow(
             title = recipe.name,
-            image = recipe.image,
+            image = recipe.photo,
             onClick = { actions.onOpenRecipe(recipe) },
             onLongClick = { actions.onRecipeMenu(recipe) },
             meta = listOf(pluralStringResource(R.plurals.pantry_missing, match.missing.size, spokenList(match.missing))),

@@ -24,8 +24,8 @@ sealed interface LaunchRequest {
     data class Shared(val text: String = "", val photos: List<Uri> = emptyList()) : LaunchRequest
 
     /** A recipe an import added, or a planned one tapped in a widget. */
-    data class Recipe(val slug: String) : LaunchRequest {
-        fun intent(context: Context): Intent = Intent(OPEN_RECIPE, null, context, MainActivity::class.java).putExtra(EXTRA, slug)
+    data class Recipe(val id: String) : LaunchRequest {
+        fun intent(context: Context): Intent = Intent(OPEN_RECIPE, null, context, MainActivity::class.java).putExtra(EXTRA, id)
     }
 
     /** An import as its screen shows it, running or ended. */

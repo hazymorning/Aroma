@@ -36,7 +36,7 @@ class HomeGreetingTest {
             HomeUiState(
                 greeting = Greeting.Evening,
                 date = today,
-                week = types.mapIndexed { index, type -> MealPlanEntry(index, today, type, "Couscous-Taler", "", null) },
+                week = types.mapIndexed { index, type -> MealPlanEntry(index.toString(), today, type, "Couscous-Taler", "", null) },
                 isLoading = loading,
             )
 

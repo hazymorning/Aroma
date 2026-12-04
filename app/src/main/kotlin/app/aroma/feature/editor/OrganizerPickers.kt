@@ -53,7 +53,7 @@ fun MealChips(chosen: Set<Meal>, onToggle: (Meal, String) -> Unit, modifier: Mod
 
 /**
  * The group's [options] as chips, the [selected] ones on the sage wash, over a field that names a new
- * one, chosen at once; Mealie makes it when the recipe is saved. Those named for a kind of dish are
+ * one, chosen at once; it is made when the recipe is saved. Those named for a kind of dish are
  * left to [MealChips], so nothing shows twice.
  */
 @Composable

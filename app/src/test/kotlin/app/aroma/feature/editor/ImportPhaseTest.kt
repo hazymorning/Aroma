@@ -1,5 +1,6 @@
 package app.aroma.feature.editor
 
+import app.aroma.data.importer.ImportStep
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -10,10 +11,10 @@ class ImportPhaseTest {
             listOf(
                 ImportStep.ReadingPost,
                 ImportStep.Waiting,
-                ImportStep.Server("Lese Quelle mit KI..."),
-                ImportStep.Server("Rezept erstellen..."),
-                ImportStep.Server("Adding step details..."),
-                ImportStep.Server("Rezept organisieren..."),
+                ImportStep.ReadingRecipe,
+                ImportStep.Composing,
+                ImportStep.Linking,
+                ImportStep.Organizing,
                 ImportStep.AddingPhoto,
             )
         assertEquals(
@@ -34,19 +35,18 @@ class ImportPhaseTest {
         assertEquals(listOf(ImportPhase.Post, ImportPhase.Waiting), progressOf(listOf(ImportStep.ReadingPost, ImportStep.Waiting)))
         assertEquals(
             listOf(ImportPhase.Composing, ImportPhase.Saving),
-            progressOf(listOf(ImportStep.Server("Creating recipe..."), ImportStep.StillWorking, ImportStep.Saving)),
+            progressOf(listOf(ImportStep.Composing, ImportStep.StillWorking, ImportStep.Saving)),
         )
     }
 
     @Test
-    fun `steps of one kind in a row make one line, and words Aroma does not know none`() {
+    fun `steps of one kind in a row make one line`() {
         val steps =
             listOf(
-                ImportStep.Server("Webseite wird abgerufen..."),
-                ImportStep.Server("Entpacken von Rezeptdaten..."),
-                ImportStep.Server("Lese Quelle mit KI..."),
-                ImportStep.Server("Rezept wird gewürzt..."),
-                ImportStep.Server("Bild wird heruntergeladen..."),
+                ImportStep.LoadingPage,
+                ImportStep.LoadingPage,
+                ImportStep.ReadingRecipe,
+                ImportStep.ReadingRecipe,
                 ImportStep.AddingPhoto,
             )
         assertEquals(listOf(ImportPhase.Page, ImportPhase.Reading, ImportPhase.Photo), progressOf(steps))

@@ -89,7 +89,7 @@ import app.aroma.core.format.StepAmount
 import app.aroma.core.format.StepMention
 import app.aroma.core.format.StyledText
 import app.aroma.core.format.ingredientsByStep
-import app.aroma.core.model.ImageSize
+import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.Step
 import app.aroma.data.AromaError
@@ -186,7 +186,6 @@ data class CookActions(
     val onMarkCooked: () -> Unit = {},
     val onFinished: () -> Unit = {},
     val onAllowExactAlarms: () -> Unit = {},
-    val onRetry: () -> Unit = {},
 )
 
 /** The step bar's segments, and the line under a duration in a step. */
@@ -252,7 +251,7 @@ fun CookScreen(state: CookUiState, actions: CookActions, modifier: Modifier = Mo
             )
             when {
                 state.error != null -> {
-                    ErrorState(state.error, onRetry = actions.onRetry)
+                    ErrorState(state.error)
                 }
 
                 state.isLoading -> {
@@ -540,8 +539,8 @@ private fun DonePage(state: CookUiState, actions: CookActions) {
     ) {
         Spacer(Modifier.weight(1f))
         RecipeImage(
-            image = state.recipe?.image,
-            size = ImageSize.Medium,
+            image = state.recipe?.photo,
+            size = PhotoSize.Small,
             shape = AromaTheme.shapes.cardImage,
             modifier = Modifier.size(DonePhotoSize),
         )

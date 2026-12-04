@@ -2,8 +2,6 @@ package app.aroma.feature.mealplan
 
 import app.aroma.core.model.MealPlanEntry
 import app.aroma.core.model.MealType
-import app.aroma.core.model.RecipeSummary
-import app.aroma.testing.FakeMealie
 import app.aroma.testing.ScreenTest
 import app.aroma.testing.TestApp
 import kotlinx.coroutines.runBlocking
@@ -21,27 +19,27 @@ class MealPlanScreenTest {
     @get:Rule
     val screen = ScreenTest()
 
-    private val mealie get() = screen.mealie
+    private fun planned() = screen.now(screen.container.mealPlans.range(WEDNESDAY.minusDays(2), DAYS))
 
     @Test
     fun `removing a meal says so even to a page that starts listening only afterwards`() {
-        mealie.plan(WEDNESDAY, mealie.addRecipe("Linsensuppe"))
+        screen.plan(WEDNESDAY, screen.addRecipe("Linsensuppe"))
         val plan = screen.plan()
         val shown = screen.awaitState(plan.state) { state -> state.days.any { it.entries.isNotEmpty() } }
         val meal = shown.days.flatMap { it.entries }.single()
 
         plan.delete(meal)
-        // The plan is read anew only once the page has said so.
-        screen.until { mealie.planned.isEmpty() && mealie.requests("GET", "/api/households/mealplans").size == 2 }
+        screen.awaitState(plan.state) { state -> state.days.all { it.entries.isEmpty() } }
         val messages = screen.collect(plan.events)
         screen.until { messages.isNotEmpty() }
 
         assertEquals(listOf(MealPlanEvent.Removed(meal)), messages)
+        assertEquals(emptyList<MealPlanEntry>(), planned())
     }
 
     @Test
     fun `a dish planned here goes on to offer its ingredients`() {
-        val dish = summary(mealie.addRecipe("Linsensuppe"))
+        val dish = screen.addRecipe("Linsensuppe").summary
         val plan = screen.plan()
         val messages = screen.collect(plan.events)
 
@@ -53,38 +51,27 @@ class MealPlanScreenTest {
 
     @Test
     fun `a dish put back after removing it offers nothing, nor one planned with the offer turned off`() {
-        val dish = summary(mealie.addRecipe("Linsensuppe"))
+        val dish = screen.addRecipe("Linsensuppe").summary
         val plan = screen.plan()
         val messages = screen.collect(plan.events)
-        screen.until { mealie.requests("GET", "/api/households/mealplans").isNotEmpty() }
+        screen.awaitState(plan.state) { !it.isLoading }
 
-        plan.restore(MealPlanEntry(1, WEDNESDAY, MealType.Dinner, "", "", dish))
-        // The plan is read anew right before anything would be offered.
-        screen.until { mealie.planned.size == 1 && mealie.requests("GET", "/api/households/mealplans").size == 2 }
+        plan.restore(MealPlanEntry("put-back", WEDNESDAY, MealType.Dinner, "", "", dish))
+        screen.until { planned().size == 1 }
         runBlocking { screen.container.settings.setOfferShopping(false) }
         plan.add(THURSDAY, MealType.Dinner, dish, "", "")
-        screen.until { mealie.planned.size == 2 && mealie.requests("GET", "/api/households/mealplans").size == 3 }
+        screen.until { planned().size == 2 }
+        // Long enough for an offer to have come, had there been one.
+        screen.advanceBy(OFFER_WAIT_MILLIS)
 
         assertEquals(emptyList<MealPlanEvent>(), messages)
+        assertEquals(listOf("put-back"), planned().filter { it.date == WEDNESDAY }.map { it.id })
     }
 
-    private fun summary(recipe: FakeMealie.Recipe) =
-        RecipeSummary(
-            id = recipe.id,
-            slug = recipe.slug,
-            name = recipe.name,
-            description = "",
-            image = null,
-            totalTime = null,
-            prepTime = null,
-            cookTime = null,
-            servings = 4.0,
-            rating = null,
-            categories = emptyList(),
-            tags = emptyList(),
-        )
-
     private companion object {
+        const val DAYS = 7L
+        const val OFFER_WAIT_MILLIS = 1_000L
+
         val WEDNESDAY: LocalDate = LocalDate.of(2026, 11, 25)
         val THURSDAY: LocalDate = WEDNESDAY.plusDays(1)
     }

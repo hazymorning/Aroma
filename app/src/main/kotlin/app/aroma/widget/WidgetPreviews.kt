@@ -3,11 +3,11 @@ package app.aroma.widget
 import android.content.Context
 import androidx.annotation.StringRes
 import app.aroma.R
+import app.aroma.core.model.Aisle
 import app.aroma.core.model.MealPlanEntry
 import app.aroma.core.model.MealType
 import app.aroma.core.model.RecipeSummary
 import app.aroma.core.model.ShoppingItem
-import app.aroma.core.model.ShoppingLabel
 import app.aroma.core.model.ShoppingList
 import java.time.LocalDate
 import java.time.LocalTime
@@ -21,7 +21,14 @@ internal fun previewToday(context: Context): TodayState {
         date: LocalDate,
         type: MealType,
         @StringRes name: Int,
-    ) = MealPlanEntry(id, date, type, title = "", note = "", recipe = recipe(context.getString(name)))
+    ) = MealPlanEntry(
+        id.toString(),
+        date,
+        type,
+        title = "",
+        note = "",
+        recipe = RecipeSummary(id = "preview-$id", name = context.getString(name)),
+    )
     val entries =
         listOf(
             meal(1, today, MealType.Lunch, R.string.widget_preview_lunch),
@@ -34,26 +41,15 @@ internal fun previewToday(context: Context): TodayState {
 
 /** A sample list for the launcher's picker, in the app's language, in three aisles. */
 internal fun previewShoppingList(context: Context): ShoppingList {
-    val produce = ShoppingLabel("produce", context.getString(R.string.widget_preview_produce))
-    val dairy = ShoppingLabel("dairy", context.getString(R.string.widget_preview_dairy))
-    val baking = ShoppingLabel("baking", context.getString(R.string.widget_preview_baking))
+    val produce = Aisle("produce", context.getString(R.string.widget_preview_produce))
+    val dairy = Aisle("dairy", context.getString(R.string.widget_preview_dairy))
+    val baking = Aisle("baking", context.getString(R.string.widget_preview_baking))
 
     fun item(
         position: Int,
         @StringRes name: Int,
-        label: ShoppingLabel,
-    ) = ShoppingItem(
-        id = "preview-$position",
-        listId = PREVIEW_LIST,
-        quantity = 0.0,
-        unit = null,
-        food = null,
-        note = context.getString(name),
-        checked = false,
-        position = position,
-        label = label,
-        recipeNames = emptyList(),
-    )
+        aisle: Aisle,
+    ) = ShoppingItem(id = "preview-$position", listId = PREVIEW_LIST, note = context.getString(name), position = position, aisle = aisle)
     return ShoppingList(
         id = PREVIEW_LIST,
         name = context.getString(R.string.widget_preview_list),
@@ -65,25 +61,9 @@ internal fun previewShoppingList(context: Context): ShoppingList {
                 item(3, R.string.widget_preview_butter, dairy),
                 item(4, R.string.widget_preview_flour, baking),
             ),
-        labelOrder = listOf(produce.id, dairy.id, baking.id),
+        aisles = listOf(produce, dairy, baking),
     )
 }
-
-private fun recipe(name: String) =
-    RecipeSummary(
-        id = name,
-        slug = name,
-        name = name,
-        description = "",
-        image = null,
-        totalTime = null,
-        prepTime = null,
-        cookTime = null,
-        servings = 0.0,
-        rating = null,
-        categories = emptyList(),
-        tags = emptyList(),
-    )
 
 private val PREVIEW_TIME: LocalTime = LocalTime.of(15, 0)
 private const val PREVIEW_LIST = "preview"

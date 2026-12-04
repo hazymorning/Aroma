@@ -18,9 +18,6 @@ fun Resources.formatDuration(seconds: Int): String {
     return formatMinutes((seconds + 30) / 60)
 }
 
-/** [formatDuration] for text that goes to Mealie, which keeps plain spaces. */
-fun Resources.formatDurationPlain(seconds: Int): String = formatDuration(seconds).replace(NARROW_NO_BREAK_SPACE, " ")
-
 private fun Resources.formatMinutes(totalMinutes: Int): String {
     val hours = totalMinutes / 60
     val minutes = totalMinutes % 60
@@ -45,9 +42,9 @@ fun Resources.formatReadTime(time: ReadTime): String {
 }
 
 /**
- * A recipe's time as every page writes it, or null where it has none: seconds from Mealie, or its
- * text read into minutes. Text that says something else stays as written; nothing at all, or no
- * time at all ("0 min"), is null, so the time is left out rather than shown as nothing.
+ * A recipe's time as every page writes it, or null where it has none: its minutes, or its text read
+ * into minutes. Text that says something else stays as written; nothing at all, or no time at all
+ * ("0 min"), is null, so the time is left out rather than shown as nothing.
  */
 @Composable
 @ReadOnlyComposable
@@ -55,26 +52,27 @@ fun recipeTimeText(time: RecipeTime?): String? = LocalResources.current.recipeTi
 
 fun Resources.recipeTimeText(time: RecipeTime?): String? {
     if (time == null || time.isEmpty) return null
-    val seconds = time.seconds
-    if (seconds != null && seconds > 0) return formatDuration(seconds)
+    time.minutes?.takeIf { it > 0 }?.let { return formatDuration(it * SECONDS_PER_MINUTE) }
     val text = time.text?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     val read = TimeText.read(text) ?: return text
     return if (read.minutes == 0 && read.upTo == null) null else formatReadTime(read)
 }
 
-/** The minutes of [time] where it is one plain time, read from its seconds or its text; null for a span or text. */
-fun RecipeTime.minutes(): Int? {
-    seconds?.takeIf { it > 0 }?.let { return (it + 30) / 60 }
+/** The minutes of [this] time where it is one plain time, its own or read from its text; null for a span or text. */
+private fun RecipeTime.plainMinutes(): Int? {
+    minutes?.takeIf { it > 0 }?.let { return it }
     return text?.let(TimeText::read)?.takeIf { it.upTo == null && it.prefix.isEmpty() && it.minutes > 0 }?.minutes
 }
 
 /** The total time, or prep and cook added up where the total is missing and both are known. */
 fun totalTime(total: RecipeTime?, prep: RecipeTime?, cook: RecipeTime?): RecipeTime? {
     if (total != null && !total.isEmpty) return total
-    val prepMinutes = prep?.minutes() ?: return null
-    val cookMinutes = cook?.minutes() ?: return null
-    return RecipeTime((prepMinutes + cookMinutes) * 60, null)
+    val prepMinutes = prep?.plainMinutes() ?: return null
+    val cookMinutes = cook?.plainMinutes() ?: return null
+    return RecipeTime(minutes = prepMinutes + cookMinutes)
 }
+
+private const val SECONDS_PER_MINUTE = 60
 
 /** Short countdown text such as "4:05" or "1:02:30". */
 fun formatClock(seconds: Long): String {

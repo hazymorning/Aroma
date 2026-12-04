@@ -1,0 +1,113 @@
+package app.aroma.data.sync.mealie
+
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Upsert
+
+/*
+ * What the sync with Mealie keeps for itself, apart from the phone's own data: which of the phone's
+ * things is which of Mealie's, how each looked when the two last agreed, and changes still to send.
+ * A link outlives what it links on the phone: a link whose thing is gone is a removal still to send.
+ */
+
+/**
+ * A recipe of the phone's and the one of Mealie's it is: Mealie's [mealieId] and [slug], Mealie's
+ * [serverVersion] of it and the phone's [localVersion] and [userVersion] when the two last agreed, and
+ * Mealie's JSON of it then, [base], which tells what each side changed since. [complete] is false while
+ * [base] holds only what Mealie lists of a recipe, without its ingredients and steps. [photoVersion] is
+ * Mealie's version of the photo the phone's photo is a copy of.
+ */
+@Entity(
+    tableName = "mealie_recipe",
+    indices = [Index(value = ["mealieId"], unique = true)],
+)
+data class MealieRecipeLink(
+    @PrimaryKey val localId: String,
+    val mealieId: String,
+    val slug: String,
+    val serverVersion: String?,
+    val localVersion: Long,
+    val userVersion: Long,
+    val base: String,
+    val complete: Boolean,
+    val photoVersion: String?,
+)
+
+/** What a [MealieLink] links. */
+enum class MealieKind { Category, Tag, Tool, Cookbook, Plan, List, Aisle, Cooked }
+
+/**
+ * One of the phone's things of [kind] and the one of Mealie's it is, with the phone's [localVersion]
+ * and Mealie's JSON, [base], when the two last agreed.
+ */
+@Entity(
+    tableName = "mealie_link",
+    primaryKeys = ["kind", "localId"],
+    indices = [Index(value = ["kind", "mealieId"], unique = true)],
+)
+data class MealieLink(
+    val kind: MealieKind,
+    val localId: String,
+    val mealieId: String,
+    val localVersion: Long,
+    val base: String?,
+)
+
+/** An item of a shopping list and the one of Mealie's it is, as [MealieLink] keeps other things. */
+@Entity(
+    tableName = "mealie_item",
+    indices = [Index(value = ["mealieId"], unique = true), Index("listId")],
+)
+data class MealieItemLink(
+    @PrimaryKey val localId: String,
+    val listId: String,
+    val mealieId: String,
+    val localVersion: Long,
+    val base: String,
+)
+
+/**
+ * A change to a shopping list still to send to Mealie, as Mealie takes it: in the order they were
+ * made, by Mealie's ids of the list and the item, with the [payload] Mealie is sent.
+ */
+@Entity(tableName = "mealie_queue")
+data class MealieQueuedChange(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val listId: String,
+    val itemId: String,
+    val kind: String,
+    val payload: String,
+    val createdAt: Long,
+)
+
+@Dao
+abstract class MealieDao {
+    @Upsert
+    abstract suspend fun upsertRecipeLinks(links: List<MealieRecipeLink>)
+
+    @Upsert
+    abstract suspend fun upsertLinks(links: List<MealieLink>)
+
+    @Upsert
+    abstract suspend fun upsertItemLinks(links: List<MealieItemLink>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    abstract suspend fun queue(changes: List<MealieQueuedChange>)
+
+    @Query("SELECT * FROM mealie_recipe")
+    abstract suspend fun recipeLinks(): List<MealieRecipeLink>
+
+    @Query("SELECT * FROM mealie_link WHERE kind = :kind")
+    abstract suspend fun links(kind: MealieKind): List<MealieLink>
+
+    @Query("SELECT * FROM mealie_item")
+    abstract suspend fun itemLinks(): List<MealieItemLink>
+
+    @Query("SELECT * FROM mealie_queue ORDER BY id")
+    abstract suspend fun queued(): List<MealieQueuedChange>
+}

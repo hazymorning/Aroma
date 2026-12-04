@@ -24,16 +24,16 @@ class RatingReminderTest {
     @Test
     fun `the last recipe cooked is asked about until it is rated or a few days have passed`() =
         runBlocking {
-            reminder.cooked(sampleRecipe("Linsensuppe"), userId = "mara")
-            reminder.cooked(sampleRecipe("Gnocchi"), userId = "mara")
+            reminder.cooked(sampleRecipe("Linsensuppe"))
+            reminder.cooked(sampleRecipe("Gnocchi"))
             reminder.clear("id-linsensuppe")
-            assertEquals("gnocchi", reminder.pending.first()?.slug)
+            assertEquals("id-gnocchi", reminder.pending.first()?.recipeId)
             reminder.clear("id-gnocchi")
             assertNull(reminder.pending.first())
 
-            reminder.cooked(sampleRecipe("Gnocchi"), userId = "mara")
+            reminder.cooked(sampleRecipe("Gnocchi"))
             now += 47.hours.inWholeMilliseconds
-            assertEquals("gnocchi", reminder.pending.first()?.slug)
+            assertEquals("id-gnocchi", reminder.pending.first()?.recipeId)
             now += 2.days.inWholeMilliseconds
             assertNull(reminder.pending.first())
         }

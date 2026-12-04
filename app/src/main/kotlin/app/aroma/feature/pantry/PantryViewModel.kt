@@ -9,22 +9,19 @@ import app.aroma.core.model.Organizers
 import app.aroma.core.model.PantryRecipe
 import app.aroma.core.model.PantryWord
 import app.aroma.core.model.Staple
-import app.aroma.data.attempt
-import app.aroma.data.network.ServerConnection
+import app.aroma.data.repository.OrganizerRepository
 import app.aroma.data.repository.PantryIndex
 import app.aroma.data.repository.PantryRepository
-import app.aroma.data.repository.RecipeRepository
 import app.aroma.data.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
@@ -32,6 +29,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -48,21 +46,20 @@ sealed interface PantryEvent {
 /**
  * What the user has at hand and the recipes it goes into, as they tap it: each change holds it against every
  * recipe at once, off the main thread, the newest change only. What they have holds for the day, also across
- * a new start, and the index of the recipes reads what changed in Mealie as the page opens.
+ * a new start, and the recipes not read yet, or changed since, are read as the page shows.
  */
 class PantryViewModel(
     private val pantry: PantryRepository,
-    private val recipes: RecipeRepository,
+    organizers: OrganizerRepository,
     private val settings: SettingsRepository,
-    connection: ServerConnection,
     private val saved: SavedStateHandle,
     private val clock: Clock = Clock.systemDefaultZone(),
 ) : ViewModel() {
     private val have = MutableStateFlow(saved.get<ArrayList<String>>(HAVE)?.toList().orEmpty())
     private val query = MutableStateFlow("")
     private val meal = MutableStateFlow(saved.get<String>(MEAL)?.let { name -> Meal.entries.firstOrNull { it.name == name } })
-    private val refreshing = MutableStateFlow(false)
     private val staples = settings.settings.map { it.staples }.distinctUntilChanged()
+    private val organizers = organizers.organizers()
 
     private val mutableState = MutableStateFlow(PantryUiState())
     val state: StateFlow<PantryUiState> = mutableState.asStateFlow()
@@ -70,11 +67,13 @@ class PantryViewModel(
     private val outbox = Channel<PantryEvent>(Channel.BUFFERED)
     val events: Flow<PantryEvent> = outbox.receiveAsFlow()
 
-    private var reading: Job? = null
-
     /** The foods offered before anything is typed, and the staples they were chosen without; see [offeredOf]. */
     @Volatile
     private var offered: Pair<Set<Staple>, List<String>>? = null
+
+    /** The recipes as the pantry read them last, for what is typed to be looked up in. */
+    @Volatile
+    private var latest = PantryIndex()
 
     /** The vocabulary last worked out, and what it was worked out of: it changes only with the recipes or the staples. */
     @Volatile
@@ -92,29 +91,22 @@ class PantryViewModel(
             }
         }
         observe()
-        read()
-        viewModelScope.launch { attempt { recipes.loadRatings() } }
-        viewModelScope.launch { recipes.changes.collect { read() } }
+        // Whenever a recipe is not read yet, or changed since, it is read: at once, and again as long as
+        // recipes come or change, also while it reads.
         viewModelScope.launch {
-            connection.isReachable
-                .drop(1)
-                .filter { it }
-                .collect { read() }
+            pantry.index
+                .filter { !it.isComplete }
+                .conflate()
+                .collect { pantry.fill() }
         }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun observe() {
         val choices = combine(have, query, meal, staples) { have, query, meal, staples -> Choices(have, query, meal, staples) }
-        val organizers =
-            recipes
-                .organizers()
-                .map { it.data }
-                .catch { emit(Organizers()) }
-                .onStart { emit(Organizers()) }
         val known =
-            combine(pantry.index, organizers, recipes.ratings, refreshing) { index, organizers, ratings, refreshing ->
-                Known(index, organizers, ratings.filterValues { it.isFavorite }.keys, refreshing)
+            combine(pantry.index.onEach { latest = it }, organizers.onStart { emit(Organizers()) }) { index, organizers ->
+                Known(index, organizers, index.recipes.filter { it.summary.isFavorite }.mapTo(mutableSetOf()) { it.summary.id })
             }
         viewModelScope.launch {
             combine(choices, known) { choices, known -> choices to known }
@@ -138,8 +130,8 @@ class PantryViewModel(
         val names = choices.meal?.namesIn(known.organizers)
         val pool = if (names == null) all else all.filter { it.filedUnder(names) }
         val vocabulary = vocabularyOf(all, choices.staples)
-        // What is most used is known once every recipe has been read, or once there is no reading more of them.
-        val settled = index.isLoaded && (index.isComplete || index.isOffline || index.error != null)
+        // What is most used is known once every recipe has been read.
+        val settled = known.loaded && index.isComplete
         val offered = offeredOf(vocabulary, choices.staples, settled)
         val words =
             if (choices.query.isBlank()) {
@@ -159,13 +151,10 @@ class PantryViewModel(
             meal = choices.meal,
             matches = Pantry.matches(pool, choices.have, choices.staples, known.saved),
             staples = choices.staples,
-            recipes = all.size,
+            recipes = index.total,
             read = index.read,
             total = index.total,
-            isLoaded = index.isLoaded,
-            isRefreshing = known.refreshing,
-            isOffline = index.isOffline,
-            error = index.error,
+            isLoaded = known.loaded,
         )
     }
 
@@ -200,7 +189,7 @@ class PantryViewModel(
     fun add() {
         val typed = query.value.trim()
         if (typed.isEmpty()) return
-        val words = vocabularyOf(pantry.index.value.recipes, state.value.staples)
+        val words = vocabularyOf(latest.recipes, state.value.staples)
         val parts = Pantry.parse(typed, words)
         val chosen =
             parts
@@ -251,25 +240,6 @@ class PantryViewModel(
         viewModelScope.launch { settings.setStaples(Staple.DEFAULT) }
     }
 
-    /** Pull to refresh: reads what changed in Mealie, and says so until it has. */
-    fun refresh() {
-        refreshing.value = true
-        reading =
-            viewModelScope.launch {
-                try {
-                    pantry.refresh()
-                } finally {
-                    refreshing.value = false
-                }
-            }
-    }
-
-    /** Reads what changed in Mealie, unless a reading is under way. */
-    private fun read() {
-        if (reading?.isActive == true) return
-        reading = viewModelScope.launch { pantry.refresh() }
-    }
-
     private data class Choices(
         val have: List<String>,
         val query: String,
@@ -281,7 +251,7 @@ class PantryViewModel(
         val index: PantryIndex,
         val organizers: Organizers,
         val saved: Set<String>,
-        val refreshing: Boolean,
+        val loaded: Boolean = true,
     )
 
     private companion object {

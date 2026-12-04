@@ -8,72 +8,68 @@ import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
-import androidx.room.Room
-import androidx.work.ExistingWorkPolicy
-import app.aroma.data.JsonCache
+import androidx.work.WorkManager
 import app.aroma.data.attempt
+import app.aroma.data.importer.RecipeImporter
+import app.aroma.data.importer.SocialPosts
 import app.aroma.data.local.AromaDatabase
-import app.aroma.data.network.ConnectivityNetworkMonitor
-import app.aroma.data.network.NetworkMonitor
-import app.aroma.data.network.ServerConnection
+import app.aroma.data.photo.PhotoStore
 import app.aroma.data.reminder.RatingReminder
-import app.aroma.data.remote.MealieClientFactory
-import app.aroma.data.remote.SocialPosts
-import app.aroma.data.repository.AuthRepository
+import app.aroma.data.repository.CookbookRepository
 import app.aroma.data.repository.MealPlanRepository
+import app.aroma.data.repository.OrganizerRepository
 import app.aroma.data.repository.PantryRepository
 import app.aroma.data.repository.RecipeRepository
 import app.aroma.data.repository.ShoppingRepository
-import app.aroma.data.repository.TimelineRepository
-import app.aroma.data.session.KeystoreCipher
-import app.aroma.data.session.SecretCipher
-import app.aroma.data.session.SessionManager
-import app.aroma.data.session.SessionState
-import app.aroma.data.session.SessionStore
+import app.aroma.data.secret.KeystoreCipher
+import app.aroma.data.secret.SecretCipher
 import app.aroma.data.settings.AppSettings
 import app.aroma.data.settings.SettingsRepository
 import app.aroma.data.settings.inAppLanguage
-import app.aroma.data.sync.OfflineRecipesWorker
-import app.aroma.data.sync.ShoppingSyncWorker
+import app.aroma.data.sync.mealie.MealieLegacyImport
+import app.aroma.data.sync.mealie.SessionStore
 import app.aroma.data.update.Updates
-import app.aroma.feature.editor.RecipeImporter
 import app.aroma.feature.editor.RecipeImports
-import app.aroma.feature.editor.RecipeReworker
-import app.aroma.feature.editor.RecipeReworks
 import app.aroma.feature.editor.forgetCameraPhotos
 import app.aroma.timer.CookingTimers
+import app.aroma.widget.Widgets
+import app.aroma.widget.moveChosenLists
 import coil3.SingletonImageLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 import java.io.File
-import kotlin.time.Duration
+import java.time.Clock
+import java.util.concurrent.TimeUnit
 
 /**
  * Creates and holds the app's long-lived objects. A test's app replaces what only a phone has: the
- * Keystore behind [cipher], the phone's [networks] and the file behind [database]; its fake Mealie
- * answers within [answerTimeout] or not at all.
+ * Keystore behind [cipher] and the file behind [database]; and the [clock] the data is kept by, so
+ * what a test makes one after another is apart in time.
  */
 class AppContainer(
     context: Context,
     cipher: SecretCipher = KeystoreCipher(),
-    networks: NetworkMonitor = ConnectivityNetworkMonitor(context.applicationContext),
-    private val database: AromaDatabase = Room.databaseBuilder(context.applicationContext, AromaDatabase::class.java, DATABASE).build(),
-    answerTimeout: Duration = MealieClientFactory.ANSWER_TIMEOUT,
+    private val database: AromaDatabase = AromaDatabase.open(context.applicationContext),
+    clock: Clock = Clock.systemUTC(),
 ) {
     private val appContext = context.applicationContext
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    // A file that cannot be read any more starts over empty, which signs out, rather than crashing every start.
+    // A file that cannot be read any more starts over empty rather than crashing every start.
     private val dataStore =
         PreferenceDataStoreFactory.create(corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }) {
             appContext.preferencesDataStoreFile("aroma")
@@ -85,30 +81,35 @@ class AppContainer(
     val appSettings: StateFlow<AppSettings?> = settings.settings.stateIn(scope, SharingStarted.Eagerly, null)
     val ratingReminder = RatingReminder(dataStore)
 
-    /** How Aroma names itself: to Mealie, and to a platform whose embed shows a post only to apps, not to browsers. */
+    /** How Aroma names itself to a platform whose embed shows a post only to apps, not to browsers. */
     private val appUserAgent = "Aroma/${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.RELEASE})"
 
-    // The client reads the session, and tells the connection what became of a request, only when it
-    // sends one, after all three exist.
-    val clients: MealieClientFactory =
-        MealieClientFactory(appUserAgent, answers = { if (it) connection.answered() else connection.unanswered() }, answerTimeout) {
-            sessions.credentials()
-        }
-    val sessions: SessionManager = SessionManager(SessionStore(dataStore, cipher), clients)
+    /**
+     * For the web, where the user asks for it: the pages they import and the update check. A page that
+     * answers at all opens a connection within seconds, even over a slow mobile network.
+     */
+    private val web: OkHttpClient =
+        OkHttpClient
+            .Builder()
+            .connectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(READ_SECONDS, TimeUnit.SECONDS)
+            .build()
 
-    /** Whether Mealie answers, as the phone's networks and every request tell. */
-    val connection = ServerConnection(networks, scope) { sessions.api().about() }
-    private val cache = JsonCache(database.cache(), connection, sessions)
-
-    val auth = AuthRepository(clients, sessions, database, deviceName = Build.MODEL, forgetOutsideDatabase = ::forgetAccount)
-    val recipes = RecipeRepository(sessions, database.recipes(), cache, connection)
-    val pantry = PantryRepository(sessions, recipes, cache, connection)
-    val mealPlans = MealPlanRepository(sessions, cache)
-    val timeline = TimelineRepository(sessions)
-    val shopping: ShoppingRepository =
-        ShoppingRepository(sessions, database.cache(), cache, database.pendingChanges(), connection, ::syncShopping)
+    val photos = PhotoStore(appContext.filesDir.resolve(PHOTOS))
+    val recipes = RecipeRepository(database, clock)
+    val organizers = OrganizerRepository(database, clock)
+    val cookbooks = CookbookRepository(database, recipes, clock)
+    val mealPlans = MealPlanRepository(database, recipes, clock)
+    val shopping =
+        ShoppingRepository(
+            database,
+            defaultListName = { words().getString(R.string.shopping_default_list) },
+            defaultAisles = { words().getStringArray(R.array.shopping_default_aisles).toList() },
+            clock = clock,
+        )
+    val pantry = PantryRepository(database, recipes)
     val timers = CookingTimers(appContext, scope)
-    val updates = Updates(clients.httpClient, BuildConfig.VERSION_NAME, appContext.cacheDir.resolve("update"), scope, appContext::isAroma)
+    val updates = Updates(web, BuildConfig.VERSION_NAME, appContext.cacheDir.resolve("update"), scope, appContext::isAroma)
 
     /** The phone's own browser, as social media platforms show link previews to browsers. */
     private val browserUserAgent by lazy {
@@ -123,92 +124,109 @@ class AppContainer(
     val imports =
         RecipeImports(
             appContext,
-            recipes,
-            RecipeImporter(recipes, SocialPosts(clients.httpClient, appUserAgent) { browserUserAgent }, untitled = {
-                appContext.inAppLanguage().getString(R.string.add_untitled)
+            RecipeImporter(recipes, photos, SocialPosts(web, appUserAgent) { browserUserAgent }, untitled = {
+                words().getString(R.string.add_untitled)
             }),
         )
 
-    val reworks = RecipeReworks(appContext, RecipeReworker(recipes, resources = { appContext.inAppLanguage().resources }))
+    private val legacy = MealieLegacyImport(database, photos, imageCache = appContext.cacheDir.resolve(LEGACY_IMAGES), clock = clock)
+    private val mealieSession = SessionStore(dataStore, cipher)
+
+    private val generation = MutableStateFlow(0)
+
+    /** Counts up as all data is deleted, so every screen starts over on the empty data. */
+    val dataGeneration: StateFlow<Int> = generation.asStateFlow()
+
+    private val deleting = Mutex()
+
+    private val readiness = MutableStateFlow(false)
+
+    /** Whether the data can be read; see [ready]. */
+    val isReady: StateFlow<Boolean> = readiness.asStateFlow()
+
+    /**
+     * What must be done before the data is read: bringing over what Aroma 1.1 kept, once, after the
+     * update. Should it fail, the app starts on what there is, and it is tried again at the next start.
+     */
+    private val start =
+        scope.async {
+            attempt { bringOverLegacy() }
+            readiness.value = true
+        }
+
+    /** Waits until the data can be read. */
+    suspend fun ready() = start.await()
 
     init {
-        // Another account's server is taken to answer until a request finds otherwise.
+        // Photos no recipe shows any more, as when one was replaced, go once the data is ready.
         scope.launch {
-            sessions.state
-                .map { (it as? SessionState.SignedIn)?.session?.serverUrl }
-                .distinctUntilChanged()
-                .drop(1)
-                .collect { connection.reset() }
-        }
-        // Changes made to a shopping list while Mealie was out of reach go out as soon as it answers.
-        scope.launch {
-            connection.isReachable
-                .drop(1)
-                .filter { it }
-                .collect { syncShopping() }
+            ready()
+            attempt { photos.keepOnly(recipes.photoIds()) }
         }
     }
 
-    /** Sends the shopping list changes waiting for Mealie, or has Android send them once it answers. */
-    private fun syncShopping() {
-        // Out of reach, a try would only wait out the connect timeout on every edit, and a sync queued anew
-        // would start over at once; Mealie answering again sends the changes anyway.
-        if (!connection.isReachable.value) {
-            ShoppingSyncWorker.enqueue(appContext, ExistingWorkPolicy.KEEP)
-            return
-        }
-        scope.launch {
-            val done = attempt { shopping.sync() }.getOrDefault(false)
-            if (!done) ShoppingSyncWorker.enqueue(appContext)
-        }
+    /** The app's words, in the language chosen in it. */
+    private fun words() = appContext.inAppLanguage().resources
+
+    /**
+     * Brings 1.1's copy of Mealie into the phone's data. Where it does, 1.1's background work goes:
+     * there are no offline copies to refresh and no changes to send any more. The shopping list open
+     * in the app, and the one each widget shows, are the same lists under their new ids.
+     */
+    private suspend fun bringOverLegacy() {
+        val result = legacy.run() ?: return
+        val work = WorkManager.getInstance(appContext)
+        LEGACY_WORK.forEach(work::cancelUniqueWork)
+        settings.settings
+            .first()
+            .lastShoppingList
+            ?.let { result.lists[it] }
+            ?.let { settings.setLastShoppingList(it) }
+        attempt { moveChosenLists(appContext, result.lists) }
+        attempt { legacy.copyPhotos(mealieSession.load()?.serverUrl) }
+        attempt { Widgets.updateAll(appContext) }
     }
 
     /**
-     * Reads the session kept from the last run. Without one, what an account may have left is removed:
-     * a sign-out the app was ended during, or a session that could not be read any more, would leave
-     * it to the next account. Then the tokens earlier sign-outs could not revoke are tried again.
+     * Deletes everything Aroma keeps on the phone: recipes and their photos, cookbooks, plans and lists,
+     * what is at hand, imports and their photos, timers, the rating reminder, notifications and the
+     * images in memory. How the app looks and cooks stays as it is set.
      */
-    fun restore() =
-        scope.launch {
-            sessions.restore()
-            // Every account keeps something in the database: without its file, none was ever here.
-            if (sessions.current == null && appContext.getDatabasePath(DATABASE).exists()) auth.forgetLocal()
-            auth.revokeEndedTokens()
-        }
+    fun deleteAllData() {
+        scope.launch { deleteAll() }
+    }
 
-    /**
-     * Signs out and removes the account's traces from this device; see [forgetAccount].
-     * Runs in the app's scope: the screen that asked goes away as soon as the session ends.
-     */
-    fun signOut() = scope.launch { auth.signOut() }
-
-    /**
-     * Removes what an account leaves on this device besides the database, as the sign-out dialog
-     * promises: offline copies, imports and their photos, timers, notifications, cached photos and
-     * the rating reminder. [AuthRepository.forgetLocal] runs it with the database once the session
-     * has ended, when no widget loads a photo any more.
-     */
-    private suspend fun forgetAccount() {
-        OfflineRecipesWorker.schedule(appContext, enabled = false)
-        pantry.forget()
-        timers.dismissAll()
-        settings.forgetAccount()
-        ratingReminder.clear()
-        withContext(Dispatchers.IO) {
+    private suspend fun deleteAll() =
+        deleting.withLock {
+            ready()
             imports.cancelAll()
-            reworks.forgetAll()
-            forgetCameraPhotos(appContext)
-            SingletonImageLoader.get(appContext).run {
-                memoryCache?.clear()
-                diskCache?.clear()
+            timers.dismissAll()
+            withContext(Dispatchers.IO) {
+                database.clearAllTables()
+                photos.clear()
+                forgetCameraPhotos(appContext)
             }
+            settings.forgetData()
+            mealieSession.clear()
+            ratingReminder.clear()
+            SingletonImageLoader.get(appContext).memoryCache?.clear()
+            // Import results and finished timers name the recipes.
+            NotificationManagerCompat.from(appContext).cancelAll()
+            generation.update { it + 1 }
         }
-        // Import results and finished timers name the account's recipes.
-        NotificationManagerCompat.from(appContext).cancelAll()
+
+    private companion object {
+        const val PHOTOS = "photos"
+        const val CONNECT_SECONDS = 10L
+        const val READ_SECONDS = 30L
+
+        /** Where 1.1's image loader kept the photos it had shown. */
+        const val LEGACY_IMAGES = "images"
+
+        /** 1.1's background work: offline copies of the recipes, the widgets' refresh and sending shopping changes. */
+        val LEGACY_WORK = listOf("offline-recipes", "widget-refresh", "shopping-sync")
     }
 }
-
-private const val DATABASE = "aroma.db"
 
 /** Whether [apk] is this app; Android's installer then checks that it carries the same signing key. */
 @Suppress("DEPRECATION") // The flags as an Int still work; the replacement needs Android 13.

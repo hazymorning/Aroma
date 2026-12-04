@@ -37,7 +37,7 @@ class FieldsTest(private val fontScale: Float) {
                     state = rememberTextFieldState("geheim"),
                     label = "Passwort",
                     fieldModifier = Modifier.testTag(FIELD),
-                    trailingIcon = { IconButton(R.drawable.ic_visibility, "Zeigen", onClick = {}, modifier = Modifier.testTag(BUTTON)) },
+                    trailingIcon = { IconButton(R.drawable.ic_edit, "Zeigen", onClick = {}, modifier = Modifier.testTag(BUTTON)) },
                 )
             }
         }

@@ -15,7 +15,7 @@ class TodayPlanTest {
     private val tomorrow: LocalDate = today.plusDays(1)
 
     private fun meal(type: MealType, date: LocalDate = today) =
-        MealPlanEntry(type.ordinal + 10 * date.dayOfMonth, date, type, type.name, "", null)
+        MealPlanEntry("${type.ordinal + 10 * date.dayOfMonth}", date, type, type.name, "", null)
 
     private fun planAt(hour: Int, minute: Int, vararg entries: MealPlanEntry) = todayPlan(entries.toList(), today.atTime(hour, minute))
 

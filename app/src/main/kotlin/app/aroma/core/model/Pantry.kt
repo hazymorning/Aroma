@@ -69,5 +69,5 @@ data class PantryFood(
 /** What one line of a recipe's ingredients asks for: any one of its [options]. An [optional] one is never missing. */
 data class PantryNeed(val label: String, val options: List<PantryFood>, val optional: Boolean = false)
 
-/** A recipe as the pantry reads it: its [summary] to show it, what it [needs], and when it last changed in Mealie. */
-data class PantryRecipe(val summary: RecipeSummary, val needs: List<PantryNeed>, val updatedAt: String? = null)
+/** A recipe as the pantry reads it: its [summary] to show it, and what it [needs]. */
+data class PantryRecipe(val summary: RecipeSummary, val needs: List<PantryNeed>)

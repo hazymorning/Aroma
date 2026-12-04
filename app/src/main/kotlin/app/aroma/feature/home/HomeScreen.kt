@@ -57,27 +57,23 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import app.aroma.R
-import app.aroma.core.model.ImageSize
 import app.aroma.core.model.Meal
 import app.aroma.core.model.MealPlanEntry
 import app.aroma.core.model.MealType
-import app.aroma.core.model.RecipeImage
+import app.aroma.core.model.Photo
+import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.RecipeSummary
-import app.aroma.data.AromaError
 import app.aroma.data.settings.HomeSection
-import app.aroma.ui.components.AromaPullToRefreshBox
 import app.aroma.ui.components.BoxHeader
 import app.aroma.ui.components.CarouselCardWidth
-import app.aroma.ui.components.ErrorState
+import app.aroma.ui.components.EmptyState
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.IconButtonReach
 import app.aroma.ui.components.IconCircleMark
 import app.aroma.ui.components.LargeHeader
 import app.aroma.ui.components.LocalBottomBarInset
 import app.aroma.ui.components.MetaLine
-import app.aroma.ui.components.OfflineNotice
 import app.aroma.ui.components.PrimaryButton
-import app.aroma.ui.components.ProfileButton
 import app.aroma.ui.components.RatingStars
 import app.aroma.ui.components.RecipeCard
 import app.aroma.ui.components.RecipeImage
@@ -141,9 +137,8 @@ enum class Greeting(val asks: MealType?) {
 /** A recipe cooked lately that still waits for the user's rating; [stars] once tapped. */
 data class RateReminder(
     val recipeId: String,
-    val slug: String,
     val name: String,
-    val image: RecipeImage?,
+    val photo: Photo?,
     val stars: Int? = null,
 )
 
@@ -154,8 +149,6 @@ data class RateReminder(
  */
 data class HomeUiState(
     val greeting: Greeting = Greeting.Afternoon,
-    /** For the greeting and the initial on the profile button. */
-    val firstName: String? = null,
     val date: LocalDate = LocalDate.now(),
     val week: List<MealPlanEntry> = emptyList(),
     val meal: Meal = Meal.Dinner,
@@ -170,10 +163,9 @@ data class HomeUiState(
     /** What Home shows, as chosen in the settings. */
     val sections: Set<HomeSection> = HomeSection.SHOWN_BY_DEFAULT,
     val toRate: RateReminder? = null,
+    /** Whether there is any recipe at all; without one, Home invites to the first. */
+    val hasRecipes: Boolean = true,
     val isLoading: Boolean = true,
-    val isRefreshing: Boolean = false,
-    val isOffline: Boolean = false,
-    val error: AromaError? = null,
 ) {
     val weekStart: LocalDate get() = date.with(DayOfWeek.MONDAY)
 
@@ -222,7 +214,7 @@ data class HomeActions(
     val onOpenShopping: () -> Unit = {},
     /** What can I cook: the recipes that go with what is at hand. */
     val onOpenPantry: () -> Unit = {},
-    val onRefresh: () -> Unit = {},
+    val onAddRecipe: () -> Unit = {},
     val onRateCooked: (Int) -> Unit = {},
     val onDismissReminder: () -> Unit = {},
 )
@@ -248,11 +240,7 @@ fun HomeScreen(state: HomeUiState, actions: HomeActions, modifier: Modifier = Mo
     val listState = rememberLazyListState()
     ScrollToTopOnReselect(listState)
     val inspiration = remember(state.week, state.date, state.suggestions, state.quick, state.recent, state.sections) { state.inspiration() }
-    AromaPullToRefreshBox(
-        isRefreshing = state.isRefreshing,
-        onRefresh = actions.onRefresh,
-        modifier = modifier.fillMaxSize(),
-    ) {
+    Box(modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -265,9 +253,14 @@ fun HomeScreen(state: HomeUiState, actions: HomeActions, modifier: Modifier = Mo
                     item(key = "loading") { HomeLoading(Modifier.skeletonRow(this).measure()) }
                 }
 
-                state.error != null && state.recent.isEmpty() && state.week.isEmpty() -> {
-                    item(key = "error") {
-                        ErrorState(state.error, onRetry = actions.onRefresh, modifier = Modifier.animateOpenRow(this).measure())
+                !state.hasRecipes -> {
+                    item(key = "first") {
+                        EmptyState(
+                            text = stringResource(R.string.home_first_recipe),
+                            actionLabel = stringResource(R.string.recipes_add),
+                            onAction = actions.onAddRecipe,
+                            modifier = Modifier.animateOpenRow(this).measure(),
+                        )
                     }
                 }
 
@@ -443,7 +436,6 @@ private const val SECTION_LEAST = 3
  */
 @Composable
 private fun HomeHeader(state: HomeUiState, actions: HomeActions, modifier: Modifier = Modifier) {
-    val name = state.firstName?.takeIf { it.isNotBlank() }
     val (plain, asking) =
         when (state.greeting) {
             Greeting.Morning -> R.array.greeting_morning to R.array.greeting_morning_ask
@@ -463,7 +455,7 @@ private fun HomeHeader(state: HomeUiState, actions: HomeActions, modifier: Modif
     val date = remember(state.date, locale) { longDate(state.date, locale) }
     val buttons: @Composable () -> Unit = {
         IconButton(R.drawable.ic_search, stringResource(R.string.search_recipes_hint), actions.onSearch)
-        ProfileButton(name, stringResource(R.string.home_open_profile), actions.onOpenSettings)
+        IconButton(R.drawable.ic_settings, stringResource(R.string.settings_title), actions.onOpenSettings)
     }
     Column(modifier.padding(bottom = HeaderGap)) {
         // Beside the buttons the greeting may take two lines. Where it would take three, as a long
@@ -499,7 +491,6 @@ private fun HomeHeader(state: HomeUiState, actions: HomeActions, modifier: Modif
                 )
             }
         }
-        if (state.isOffline) OfflineNotice(Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s12))
     }
 }
 
@@ -540,8 +531,8 @@ private fun PlannedToday(next: MealPlanEntry, others: List<MealPlanEntry>, actio
     TonalBox(modifier, contentPadding = PaddingValues()) {
         if (recipe != null) {
             RecipeImage(
-                image = recipe.image,
-                size = ImageSize.Medium,
+                image = recipe.photo,
+                size = PhotoSize.Small,
                 modifier =
                     Modifier
                         .fillMaxWidth()
@@ -549,7 +540,7 @@ private fun PlannedToday(next: MealPlanEntry, others: List<MealPlanEntry>, actio
                         .clickable(
                             role = Role.Button,
                             onClickLabel = stringResource(R.string.home_open_recipe),
-                        ) { actions.onOpenRecipe(recipe.slug) }
+                        ) { actions.onOpenRecipe(recipe.id) }
                         // The photo is a button: TalkBack names it by its recipe.
                         .semantics { contentDescription = recipe.name },
             )
@@ -586,11 +577,11 @@ private fun PlannedToday(next: MealPlanEntry, others: List<MealPlanEntry>, actio
                 ) {
                     PrimaryButton(
                         stringResource(R.string.recipe_start_cooking),
-                        { actions.onCook(recipe.slug) },
+                        { actions.onCook(recipe.id) },
                         compact = true,
                         icon = R.drawable.ic_cooking,
                     )
-                    SecondaryButton(stringResource(R.string.home_recipe), { actions.onOpenRecipe(recipe.slug) }, compact = true)
+                    SecondaryButton(stringResource(R.string.home_recipe), { actions.onOpenRecipe(recipe.id) }, compact = true)
                 }
             }
         }
@@ -611,8 +602,8 @@ private fun PlannedRow(entry: MealPlanEntry, actions: HomeActions) {
     val recipe = entry.recipe
     RecipeRow(
         title = recipe?.name ?: entry.title,
-        image = recipe?.image,
-        onClick = { if (recipe != null) actions.onOpenRecipe(recipe.slug) else actions.onOpenPlan(entry.date) },
+        image = recipe?.photo,
+        onClick = { if (recipe != null) actions.onOpenRecipe(recipe.id) else actions.onOpenPlan(entry.date) },
         meta = listOfNotNull(mealTypeLabel(entry.type), recipe?.let { recipeTime(it) }),
         fallbackIcon = if (recipe == null) R.drawable.ic_notes else R.drawable.ic_plate,
     )
@@ -641,7 +632,7 @@ private fun NothingPlanned(suggestions: List<RecipeSummary>, actions: HomeAction
                 suggestions.forEach { recipe ->
                     RecipeRow(
                         recipe = recipe,
-                        onClick = { actions.onOpenRecipe(recipe.slug) },
+                        onClick = { actions.onOpenRecipe(recipe.id) },
                         onLongClick = { actions.onRecipeMenu(recipe) },
                         trailing = {
                             TextAction(stringResource(R.string.recipe_action_plan), {
@@ -850,7 +841,7 @@ private fun Ideas(recipes: List<RecipeSummary>, actions: HomeActions, onShowAll:
             items(recipes, key = { it.id }) { recipe ->
                 RecipeCard(
                     recipe = recipe,
-                    onClick = { actions.onOpenRecipe(recipe.slug) },
+                    onClick = { actions.onOpenRecipe(recipe.id) },
                     onLongClick = { actions.onRecipeMenu(recipe) },
                     titleLines = lines,
                     modifier = Modifier.width(CarouselCardWidth),
@@ -867,7 +858,7 @@ private fun Quick(recipes: List<RecipeSummary>, actions: HomeActions, modifier: 
         SectionTitle(stringResource(R.string.home_quick), Modifier.padding(bottom = SectionTitleGap))
         Column(Modifier.padding(horizontal = PageMargin), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
             recipes.forEach { recipe ->
-                RecipeRow(recipe = recipe, onClick = { actions.onOpenRecipe(recipe.slug) }, onLongClick = { actions.onRecipeMenu(recipe) })
+                RecipeRow(recipe = recipe, onClick = { actions.onOpenRecipe(recipe.id) }, onLongClick = { actions.onRecipeMenu(recipe) })
             }
         }
     }
@@ -884,11 +875,11 @@ private fun Newest(recipe: RecipeSummary, actions: HomeActions, modifier: Modifi
                 .clickable(
                     role = Role.Button,
                     onClickLabel = stringResource(R.string.home_open_recipe),
-                ) { actions.onOpenRecipe(recipe.slug) },
+                ) { actions.onOpenRecipe(recipe.id) },
         ) {
             RecipeImage(
-                image = recipe.image,
-                size = ImageSize.Medium,
+                image = recipe.photo,
+                size = PhotoSize.Small,
                 shape = AromaTheme.shapes.cardImage,
                 modifier =
                     Modifier
@@ -951,8 +942,8 @@ private fun RatePrompt(toRate: RateReminder, actions: HomeActions) {
             // As much room under the stars' ink as above the photo; their own targets take most of it.
             Row(Modifier.padding(start = BoxPadding, top = Space.s12, bottom = Space.s16 - ratingTouchInset(RateStarSize))) {
                 RecipeImage(
-                    image = toRate.image,
-                    size = ImageSize.Thumbnail,
+                    image = toRate.photo,
+                    size = PhotoSize.Small,
                     shape = AromaTheme.shapes.thumbnail,
                     fallbackIconSize = Glyph.control,
                     modifier =
@@ -960,7 +951,7 @@ private fun RatePrompt(toRate: RateReminder, actions: HomeActions) {
                             .padding(top = Space.s4)
                             .size(app.aroma.ui.theme.ThumbnailSize)
                             .clip(AromaTheme.shapes.thumbnail)
-                            .clickable(onClickLabel = stringResource(R.string.home_open_recipe)) { actions.onOpenRecipe(toRate.slug) }
+                            .clickable(onClickLabel = stringResource(R.string.home_open_recipe)) { actions.onOpenRecipe(toRate.recipeId) }
                             .semantics { contentDescription = toRate.name },
                 )
                 Spacer(Modifier.width(Space.s16))

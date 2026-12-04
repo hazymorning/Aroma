@@ -97,7 +97,9 @@ data class AddRecipeUiState(
     val isImporting: Boolean get() = starting || (import != null && import.outcome == null)
 
     val canImport: Boolean
-        get() = !isImporting && !creating && photos.all { it.file != null } && (input.isNotBlank() || photos.isNotEmpty())
+        get() =
+            !isImporting && !creating && photos.all { it.file != null } &&
+                (input.isNotBlank() || (photosAvailable && photos.isNotEmpty()))
 
     val importError: AromaError? get() = (import?.outcome as? ImportOutcome.Failed)?.error
 

@@ -64,13 +64,13 @@ class SettingsRepositoryTest {
     }
 
     @Test
-    fun `the staples start as salt, pepper, oil, water and spices, and signing out keeps a change`() {
+    fun `the staples start as salt, pepper, oil, water and spices, and deleting all data keeps a change`() {
         assertEquals(setOf(Staple.Salt, Staple.Pepper, Staple.Oil, Staple.Water, Staple.Spices), now().staples)
         val today = LocalDate.of(2026, 11, 23)
         runBlocking {
             settings.setStaples(Staple.DEFAULT + Staple.Flour)
             settings.setPantry(listOf("Zucchini"), today)
-            settings.forgetAccount()
+            settings.forgetData()
         }
 
         assertEquals(Staple.DEFAULT + Staple.Flour, now().staples)

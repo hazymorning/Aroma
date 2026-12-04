@@ -20,25 +20,19 @@ class RecipeScreenTest {
     @get:Rule
     val screen = ScreenTest()
 
-    private val mealie get() = screen.mealie
+    private fun kept(id: String) = screen.now(screen.container.recipes.recipe(id))
 
     @Test
-    fun `your own stars show rather than the average, and taking them back leaves none of yours`() {
-        val soup = mealie.addRecipe("Linsensuppe", othersRatings = listOf(5.0))
-        mealie.rate(soup, 4.0)
-        val page = screen.recipe(soup.slug)
-        val shown = screen.awaitState(page.state) { it.recipe != null && it.userRating != null }
+    fun `stars taken back leave the recipe unrated, and the page offers to put them back`() {
+        val soup = screen.addRecipe("Linsensuppe", rating = 4.0)
+        val page = screen.recipe(soup.id)
+        val shown = screen.awaitState(page.state) { it.recipe != null }
         assertEquals(4.0, shown.userRating)
-        assertEquals(4.5, shown.recipe?.rating)
 
         page.rate(0)
-        // Mealie works out the average anew, without the rating taken back.
-        val unrated = screen.awaitState(page.state) { it.recipe?.rating == 5.0 }
-        assertNull(unrated.userRating)
-        assertEquals(
-            listOf("""{"rating":0.0}"""),
-            mealie.requests("POST", "/api/users/${mealie.userId}/ratings/${soup.slug}").map { it.body },
-        )
+        val unrated = screen.awaitState(page.state) { it.userRating == null }
+        assertNull(unrated.recipe?.rating)
+        assertNull(kept(soup.id)?.rating)
 
         // The offer to put the stars back reaches a page that starts listening only now.
         val messages = screen.collect(page.events)
@@ -47,62 +41,55 @@ class RecipeScreenTest {
     }
 
     @Test
-    fun `the menu keeps the recipe pressed last when the one pressed before answers late`() {
-        val gnocchi = mealie.addRecipe("Gnocchi")
-        val soup = mealie.addRecipe("Linsensuppe")
-        val late = mealie.hold("/api/recipes/${gnocchi.slug}")
-        val menu = screen.recipe(gnocchi.slug)
-        screen.until { late.waiting == 1 }
+    fun `the menu shows the recipe pressed last`() {
+        val gnocchi = screen.addRecipe("Gnocchi")
+        val soup = screen.addRecipe("Linsensuppe")
+        val menu = screen.recipe(gnocchi.id)
+        screen.awaitState(menu.state) { it.recipe?.id == gnocchi.id }
 
-        menu.show(soup.slug)
-        // Shown, and the answer for the gnocchi no longer awaited.
-        screen.awaitState(menu.state) { it.recipe?.slug == soup.slug && screen.networkIdle }
-        late.release()
-        val shown = screen.awaitState(menu.state) { screen.networkIdle }
+        menu.show(soup.id)
 
-        assertEquals(soup.slug, shown.recipe?.slug)
+        assertEquals("Linsensuppe", screen.awaitState(menu.state) { it.recipe?.id == soup.id }.recipe?.name)
     }
 
     @Test
     fun `deleting from the menu removes the recipe pressed last, not the one pressed before`() {
-        val gnocchi = mealie.addRecipe("Gnocchi")
-        val soup = mealie.addRecipe("Linsensuppe")
-        val menu = screen.recipe(gnocchi.slug)
-        screen.awaitState(menu.state) { it.recipe?.slug == gnocchi.slug }
-        menu.show(soup.slug)
-        screen.awaitState(menu.state) { it.recipe?.slug == soup.slug }
+        val gnocchi = screen.addRecipe("Gnocchi")
+        val soup = screen.addRecipe("Linsensuppe")
+        val menu = screen.recipe(gnocchi.id)
+        screen.awaitState(menu.state) { it.recipe?.id == gnocchi.id }
+        menu.show(soup.id)
+        screen.awaitState(menu.state) { it.recipe?.id == soup.id }
 
         menu.delete()
-        screen.until { mealie.recipeNamed("Linsensuppe") == null }
+        screen.until { kept(soup.id) == null }
 
-        assertEquals(listOf("/api/recipes/${soup.slug}"), mealie.requests.filter { it.method == "DELETE" }.map { it.path })
-        assertNotNull(mealie.recipeNamed("Gnocchi"))
+        assertNotNull(kept(gnocchi.id))
     }
 
     @Test
     fun `undoing an unsave saves that recipe again, even once the menu shows another`() {
-        val gnocchi = mealie.addRecipe("Gnocchi")
-        mealie.rate(gnocchi, null, favorite = true)
-        val soup = mealie.addRecipe("Linsensuppe")
-        val menu = screen.recipe(gnocchi.slug)
+        val gnocchi = screen.addRecipe("Gnocchi", favorite = true)
+        val soup = screen.addRecipe("Linsensuppe")
+        val menu = screen.recipe(gnocchi.id)
         screen.awaitState(menu.state) { it.isFavorite }
         menu.toggleFavorite()
-        screen.until { mealie.ratingOf(gnocchi)?.isFavorite == false }
-        menu.show(soup.slug)
-        screen.awaitState(menu.state) { it.recipe?.slug == soup.slug }
+        screen.until { kept(gnocchi.id)?.isFavorite == false }
+        menu.show(soup.id)
+        screen.awaitState(menu.state) { it.recipe?.id == soup.id }
 
         val messages = screen.collect(menu.events)
         screen.until { messages.isNotEmpty() }
         menu.resave((messages.single() as RecipeEvent.Unsaved).recipe)
 
-        screen.until { mealie.ratingOf(gnocchi)?.isFavorite == true }
-        assertNull(mealie.ratingOf(soup))
+        screen.until { kept(gnocchi.id)?.isFavorite == true }
+        assertEquals(false, kept(soup.id)?.isFavorite)
     }
 
     @Test
     fun `planning says so even to a page that starts listening only afterwards`() {
-        val soup = mealie.addRecipe("Linsensuppe")
-        val page = screen.recipe(soup.slug)
+        val soup = screen.addRecipe("Linsensuppe")
+        val page = screen.recipe(soup.id)
         screen.awaitState(page.state) { it.recipe != null }
 
         page.plan(WEDNESDAY, MealType.Dinner)
@@ -114,19 +101,38 @@ class RecipeScreenTest {
         screen.awaitState(page.state) { it.confirmed == null }
 
         assertEquals(listOf(RecipeEvent.Planned(WEDNESDAY)), messages)
-        assertEquals(listOf(WEDNESDAY to soup.id), mealie.planned.map { it.date to it.recipeId })
+        val planned = screen.now(screen.container.mealPlans.range(WEDNESDAY, 1))
+        assertEquals(listOf(WEDNESDAY to soup.id), planned.map { it.date to it.recipe?.id })
     }
 
     @Test
     fun `on the way to the list the staples and what was said today to be at hand start unticked`() {
-        val frittata = mealie.addRecipe("Frittata", ingredients = listOf("Salz und Pfeffer", "200 g Feta", "2 EL Olivenöl", "1 Zucchini"))
+        val frittata = screen.addRecipe("Frittata", ingredients = listOf("Salz und Pfeffer", "200 g Feta", "2 EL Olivenöl", "1 Zucchini"))
         runBlocking { screen.container.settings.setPantry(listOf("Zucchini"), LocalDate.now()) }
-        val page = screen.recipe(frittata.slug)
+        val page = screen.recipe(frittata.id)
         // Worked out while a sheet shows it, as for anyone who listens.
         val seen = screen.collect(page.atHand)
         screen.until { seen.lastOrNull() != null }
 
         assertEquals(setOf(0, 2, 3), seen.last())
+    }
+
+    @Test
+    fun `with no list yet, the ingredients go onto one made for them, and a new cookbook takes the recipe in`() {
+        val soup = screen.addRecipe("Linsensuppe", ingredients = listOf("200 g rote Linsen", "1 Zwiebel"))
+        val page = screen.recipe(soup.id)
+        screen.awaitState(page.state) { it.recipe != null }
+
+        page.addToList(null, setOf(0, 1))
+        page.addToNewCookbook("Suppen")
+
+        val books = screen.collect(page.cookbooks)
+        screen.until { books.lastOrNull()?.any { it.held == true } == true }
+        assertEquals(listOf("Suppen"), books.last()?.map { it.cookbook.name })
+        assertEquals(listOf("Suppen"), kept(soup.id)?.tags?.map { it.name })
+        val lists = screen.now(screen.container.shopping.lists())
+        assertEquals(listOf("Shopping list"), lists.map { it.name })
+        assertEquals(2, screen.now(screen.container.shopping.list(lists.single().id))?.items?.size)
     }
 
     private companion object {

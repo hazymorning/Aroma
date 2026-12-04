@@ -22,27 +22,25 @@ class PantryScreenTest {
     @get:Rule
     val screen = ScreenTest()
 
-    private val mealie get() = screen.mealie
-
     private fun addRecipes() {
-        mealie.addRecipe(
+        screen.addRecipe(
             "Frittata",
             categories = listOf("Abendessen"),
             ingredients = listOf("4 Eier", "1 Zucchini", "100 g Feta", "Salz und Pfeffer"),
         )
-        mealie.addRecipe("Puffer", categories = listOf("Abendessen"), ingredients = listOf("2 Zucchini", "1 Ei", "3 EL Mehl", "2 EL Öl"))
-        mealie.addRecipe(
+        screen.addRecipe("Puffer", categories = listOf("Abendessen"), ingredients = listOf("2 Zucchini", "1 Ei", "3 EL Mehl", "2 EL Öl"))
+        screen.addRecipe(
             "Zucchinikuchen",
             categories = listOf("Nachtisch"),
             ingredients = listOf("2 Zucchini", "3 Eier", "200 g Zucker", "250 g Mehl"),
         )
-        mealie.addRecipe("Linsensuppe", ingredients = listOf("200 g rote Linsen", "1 Zwiebel"))
+        screen.addRecipe("Linsensuppe", ingredients = listOf("200 g rote Linsen", "1 Zwiebel"))
     }
 
     /** The page once it has read every recipe. */
     private fun opened(): PantryViewModel {
         val pantry = screen.pantry()
-        screen.awaitState(pantry.state) { it.isLoaded && it.total != null && !it.isReading }
+        screen.awaitState(pantry.state) { it.isLoaded && it.total > 0 && !it.isReading }
         return pantry
     }
 
@@ -108,9 +106,8 @@ class PantryScreenTest {
             pantry.state.value.words
                 .map { it.name }
         // Three recipes more with onions would make them the most used, were the words worked out anew.
-        repeat(3) { mealie.addRecipe("Zwiebelkuchen $it", ingredients = listOf("4 Zwiebeln", "200 g Speck")) }
-        pantry.refresh()
-        screen.awaitState(pantry.state) { it.recipes == 7 && !it.isRefreshing }
+        repeat(3) { screen.addRecipe("Zwiebelkuchen $it", ingredients = listOf("4 Zwiebeln", "200 g Speck")) }
+        screen.awaitState(pantry.state) { it.recipes == 7 && !it.isReading }
 
         assertEquals(
             offered,

@@ -71,17 +71,13 @@ import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.core.model.MealPlanEntry
 import app.aroma.core.model.MealType
-import app.aroma.data.AromaError
 import app.aroma.feature.recipe.PlanSheet
 import app.aroma.ui.components.AromaAlertDialog
 import app.aroma.ui.components.AromaBottomSheet
-import app.aroma.ui.components.AromaPullToRefreshBox
-import app.aroma.ui.components.ErrorState
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.IconButtonReach
 import app.aroma.ui.components.LargeHeader
 import app.aroma.ui.components.LocalBottomBarInset
-import app.aroma.ui.components.OfflineNotice
 import app.aroma.ui.components.PressTint
 import app.aroma.ui.components.RecipeRow
 import app.aroma.ui.components.SEPARATOR
@@ -138,9 +134,6 @@ data class MealPlanUiState(
     val days: List<MealPlanDay> = emptyList(),
     val weekItems: Int? = null,
     val isLoading: Boolean = true,
-    val isRefreshing: Boolean = false,
-    val isOffline: Boolean = false,
-    val error: AromaError? = null,
 ) {
     val weekEnd: LocalDate get() = weekStart.plusDays(6)
 
@@ -160,7 +153,6 @@ data class MealPlanActions(
     val onShopEntry: (MealPlanEntry) -> Unit = {},
     val onShopWeek: () -> Unit = {},
     val onMoveEntry: (MealPlanEntry, LocalDate, MealType) -> Unit = { _, _, _ -> },
-    val onRefresh: () -> Unit = {},
 )
 
 /**
@@ -178,8 +170,8 @@ fun MealPlanScreen(
     onFocusConsume: () -> Unit = {},
 ) {
     // By id, so the sheets survive rotation and close by themselves once their entry is gone.
-    var sheetEntryId by rememberSaveable { mutableStateOf<Int?>(null) }
-    var movingEntryId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var sheetEntryId by rememberSaveable { mutableStateOf<String?>(null) }
+    var movingEntryId by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmShopping by rememberSaveable { mutableStateOf(false) }
     // A swipe across the page turns the week: to the left the next, to the right the one before. The
     // week under the finger follows it, held back, with a tick once letting go would turn it; let go
@@ -191,7 +183,7 @@ fun MealPlanScreen(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val pull = remember { WeekPull() }
-    AromaPullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = actions.onRefresh, modifier = modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize()) {
         // Another week drifts in a little from the side it comes from.
         // With the system's animations off, the weeks only cross-fade.
         val quiet = reducedMotion()
@@ -399,12 +391,6 @@ private fun WeekList(
                 item(key = "loading") { Loading(Modifier.skeletonRow(this).measure()) }
             }
 
-            state.error != null && state.days.all { it.entries.isEmpty() } -> {
-                item(key = "error") {
-                    ErrorState(state.error, onRetry = actions.onRefresh, modifier = Modifier.animateOpenRow(this).measure())
-                }
-            }
-
             else -> {
                 if (folded) {
                     item(key = "past") {
@@ -475,7 +461,6 @@ private fun Header(state: MealPlanUiState, actions: MealPlanActions, modifier: M
                 }
             },
         ) { WeekSwitcher(actions.onPreviousWeek, actions.onNextWeek) }
-        if (state.isOffline) OfflineNotice(Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s12))
     }
 }
 
@@ -779,7 +764,7 @@ private fun EntryRow(entry: MealPlanEntry, past: Boolean, actions: MealPlanActio
     val time = recipe?.let { recipeTime(it) }
     RecipeRow(
         title = recipe?.name ?: entry.title,
-        image = recipe?.image,
+        image = recipe?.photo,
         onClick = { if (recipe != null) actions.onOpenEntry(entry) else onMore(entry) },
         onLongClick = { onMore(entry) },
         meta = listOfNotNull(mealTypeLabel(entry.type), time ?: entry.note.takeIf { it.isNotBlank() }),
@@ -945,7 +930,7 @@ private const val LOADING_DAYS = 4
 private const val NAME_SHARE = 0.7f
 private const val META_SHARE = 0.4f
 
-private fun MealPlanUiState.entry(id: Int?): MealPlanEntry? =
+private fun MealPlanUiState.entry(id: String?): MealPlanEntry? =
     id?.let {
         days.firstNotNullOfOrNull { day ->
             day.entries.firstOrNull {

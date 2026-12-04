@@ -14,7 +14,7 @@ import org.junit.Test
 import java.util.Locale
 
 class PantryTest {
-    private fun text(line: String) = Ingredient(null, null, 0.0, null, null, line, line, null)
+    private fun text(line: String) = Ingredient(id = line, note = line)
 
     private fun parsed(
         quantity: Double,
@@ -22,25 +22,11 @@ class PantryTest {
         plural: String? = null,
         unit: IngredientUnit? = null,
         note: String = "",
-    ) = Ingredient(null, null, quantity, unit, IngredientFood(null, food, plural), note, "", null)
+    ) = Ingredient(id = food, quantity = quantity, unit = unit, food = IngredientFood(food, plural), note = note)
 
-    private val teaspoon = IngredientUnit(null, "Teelöffel", null, "TL", null, useAbbreviation = true, useFraction = true)
+    private val teaspoon = IngredientUnit("Teelöffel", null, "TL", null, useAbbreviation = true, useFraction = true)
 
-    private fun summary(name: String) =
-        RecipeSummary(
-            id = "id-$name",
-            slug = name.lowercase(),
-            name = name,
-            description = "",
-            image = null,
-            totalTime = null,
-            prepTime = null,
-            cookTime = null,
-            servings = 4.0,
-            rating = null,
-            categories = emptyList(),
-            tags = emptyList(),
-        )
+    private fun summary(name: String) = RecipeSummary(id = "id-$name", name = name, servings = 4.0)
 
     private fun recipe(name: String, vararg lines: String) = PantryRecipe(summary(name), lines.flatMap { Pantry.needs(text(it)) })
 
@@ -81,8 +67,8 @@ class PantryTest {
 
     @Test
     fun `a line as Mealie keeps it, its amount taken apart, reads the same`() {
-        val lentils = Ingredient(null, null, 200.0, null, null, "g rote Linsen", "200 g rote Linsen", null)
-        val paprika = Ingredient(null, null, 1.0, null, null, "TL Paprika", "1 TL Paprika", null)
+        val lentils = Ingredient("i", null, 200.0, null, null, "g rote Linsen")
+        val paprika = Ingredient("i", null, 1.0, null, null, "TL Paprika")
 
         assertEquals(listOf("rote Linsen"), Pantry.needs(lentils).map { it.label })
         assertEquals(

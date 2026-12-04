@@ -3,12 +3,12 @@ package app.aroma.core.format
 import app.aroma.core.model.Recipe
 import java.util.Locale
 
-/** A word of a step, from [start] to before [end], that names the recipe's ingredient [ingredient]: a tap on it ticks the ingredient off. */
+/** A word of a step, from [start] to before [end], that names the recipe's ingredient [ingredient]: a tap on it ticks it off. */
 data class StepMention(val start: Int, val end: Int, val ingredient: Int)
 
 /**
  * For each of [steps], the words that name exactly one of the recipe's ingredients. A word that
- * could name more than one names the one Mealie links to the step, if it links exactly one of them,
+ * could name more than one names the one the recipe links to the step, if it links exactly one of them,
  * or else the one it names in full: "Zucker" the sugar rather than the "Vanille-Zucker",
  * "Vanillezucker" the vanilla sugar. Otherwise it names none, as a wrong tick is worse than none.
  */

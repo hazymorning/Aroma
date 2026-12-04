@@ -15,8 +15,10 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.pressBack
+import app.aroma.core.model.FilingChoice
 import app.aroma.testing.ScreenTest
 import app.aroma.testing.TestApp
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,16 +37,24 @@ class AppTourTest {
     val compose = createEmptyComposeRule()
 
     @Test
-    fun `a tour of every tab, a recipe and cooking ends signed out on the login screen`() {
-        val mealie = screen.mealie
-        val soup = mealie.addRecipe("Linsensuppe", totalTime = "PT20M", categories = listOf("Abendessen"))
-        repeat(RECIPES) { mealie.addRecipe("Rezept $it", totalTime = if (it % 2 == 0) "PT25M" else "PT1H") }
-        mealie.addCookbook("Suppen", soup)
-        mealie.plan(LocalDate.now(), soup)
-        mealie.addList("Wocheneinkauf", "Milch", "Eier")
+    fun `a tour of every tab, a recipe, cooking and the settings ends with all data deleted, on an empty Home`() {
+        val soup =
+            screen.addRecipe(
+                "Linsensuppe",
+                totalTime = "20 min",
+                categories = listOf("Abendessen"),
+                ingredients = listOf("200 g rote Linsen"),
+                steps = listOf("Die Linsen weich kochen."),
+            )
+        repeat(RECIPES) { screen.addRecipe("Rezept $it", totalTime = if (it % 2 == 0) "25 min" else "1 h") }
+        runBlocking { screen.container.cookbooks.create("Suppen", "", FilingChoice(categoryIds = soup.categories.map { it.id })) }
+        screen.plan(LocalDate.now(), soup)
+        screen.addList("Wocheneinkauf", "Milch", "Eier")
 
         ActivityScenario.launch(MainActivity::class.java).use {
             tap("Recipes")
+            // The cookbooks lead the library while nothing narrows it.
+            shows(reads("Suppen"))
             tap(hasContentDescription("Filter"))
             tap("Quick")
             pressBack()
@@ -62,11 +72,11 @@ class AppTourTest {
             shows(reads("Milch"))
 
             tap("Home")
-            tap(hasContentDescription("Profile and settings"))
-            tap("Sign out")
-            tap(reads("Sign out") and hasAnyAncestor(isDialog()))
-            // The login screen, asking for Mealie's address.
-            shows(reads("Continue"))
+            tap(hasContentDescription("Settings"))
+            tap("Delete all data")
+            tap(reads("Delete") and hasAnyAncestor(isDialog()))
+            // Home again, with nothing on the phone, inviting the first recipe.
+            shows(reads("Add your first recipe: from a link, a text you have, or by hand."))
         }
     }
 

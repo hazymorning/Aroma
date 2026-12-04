@@ -52,7 +52,7 @@ fun Recipe.stepAmounts(steps: List<String>, scale: Double, locale: Locale, syste
 object StepAmounts {
     /**
      * For each of [steps], the amounts to write into it, in the order of its text. [uses] holds the ingredients
-     * Mealie links to each step, or is null where the recipe links none and any step may name any ingredient.
+     * the recipe links to each step, or is null where it links none and any step may name any ingredient.
      */
     fun of(
         ingredients: List<Ingredient>,
@@ -250,7 +250,6 @@ private class Food(
             LeadingQuantityParser
                 .parse(
                     ingredient.note
-                        .ifBlank { ingredient.display }
                         .withoutPictographs()
                         .trim(),
                 )?.value

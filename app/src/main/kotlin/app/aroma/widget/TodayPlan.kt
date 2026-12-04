@@ -62,7 +62,7 @@ private val DINNER_OVER: LocalTime = LocalTime.of(21, 0)
 private val ByTimeOfDay = compareBy<MealPlanEntry>({ it.type.over }, { it.type.ordinal })
 
 /** The day the widget looks at and the six after it: a week, which the cached plan always covers. */
-private const val SHOWN_DAYS = 7
+internal const val SHOWN_DAYS = 7
 
 /**
  * How the Today widget arranges itself at a size. A cell of a phone is 57 to about 100 dp wide and

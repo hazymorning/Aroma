@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.aroma.core.format.SharedLink
 import app.aroma.data.AromaError
+import app.aroma.data.importer.ImportRequest
 import app.aroma.data.repository.RecipeRepository
 import app.aroma.data.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineStart
@@ -74,7 +75,7 @@ class AddRecipeViewModel(
 
     private val outbox = Channel<String>(Channel.BUFFERED)
 
-    /** Slugs of recipes created by hand, to open in the editor. */
+    /** Ids of recipes created by hand, to open in the editor. */
     val created: Flow<String> = outbox.receiveAsFlow()
 
     /** The clip on the clipboard as last told. */
@@ -92,14 +93,11 @@ class AddRecipeViewModel(
         viewModelScope.launch {
             val preferences = settings.settings.first()
             form.update { it.copy(useAi = preferences.importWithAi, translate = preferences.translateImports) }
-            // A link shared from another app starts right away, with the user's usual import settings;
-            // whether the server has AI the import asks itself, so leaving the screen at once loses nothing.
+            // A link shared from another app starts right away, with the user's usual import settings,
+            // so leaving the screen at once loses nothing.
             if (importsSharedLink) start()
-            val aiAvailable = recipes.canImportWithAi()
-            val photosAvailable = recipes.canImportPhotosWithAi()
-            form.update { it.copy(aiAvailable = aiAvailable, photosAvailable = photosAvailable) }
-            // Shared photos wait aside where Mealie cannot read them, and the screen says why.
-            if (!photosAvailable && sharedPhotos.isNotEmpty()) setPhotosAside()
+            // Shared photos wait aside where nothing can read them, and the screen says why.
+            if (!form.value.photosAvailable && sharedPhotos.isNotEmpty()) setPhotosAside()
         }
     }
 

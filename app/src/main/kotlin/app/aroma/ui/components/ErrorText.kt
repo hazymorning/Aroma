@@ -16,6 +16,7 @@ fun AromaError.titleRes(): Int =
         is AromaError.NotMealie -> R.string.error_not_mealie_title
         is AromaError.UnsupportedVersion -> R.string.error_version_title
         is AromaError.ImportFailed -> R.string.error_import_title
+        is AromaError.PhotoUnreadable -> R.string.error_photo_title
         is AromaError.Server, is AromaError.Unknown -> R.string.error_generic_title
     }
 
@@ -69,6 +70,10 @@ fun AromaError.messageRes(): Int =
                 AromaError.ImportFailed.Reason.AiOff -> R.string.error_import_ai_off
                 AromaError.ImportFailed.Reason.Failed -> R.string.error_import_failed
             }
+        }
+
+        is AromaError.PhotoUnreadable -> {
+            R.string.error_photo_message
         }
 
         is AromaError.Server, is AromaError.Unknown -> {

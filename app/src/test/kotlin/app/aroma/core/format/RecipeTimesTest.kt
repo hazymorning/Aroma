@@ -1,15 +1,14 @@
 package app.aroma.core.format
 
+import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeSummary
 import app.aroma.core.model.RecipeTime
-import app.aroma.feature.editor.RecipeDraft
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
+import app.aroma.feature.editor.RecipeForms
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.util.Locale
 
-/** A recipe's time as Mealie keeps it, in text, reads the same on its page, in the quick filter and in the editor. */
+/** A recipe's time as it is written, in text, reads the same on its page, in the quick filter and in the editor. */
 class RecipeTimesTest {
     @Test
     fun `a time reads the same on the recipe's page, in the quick filter and in the editor`() {
@@ -26,19 +25,14 @@ class RecipeTimesTest {
             assertEquals(text, onThePage, TimeText.read(text))
             // A span takes as long as its end, also in the quick filter and in the editor's one figure.
             val minutes = onThePage.upTo ?: onThePage.minutes
-            assertEquals(text, minutes * SECONDS_PER_MINUTE, summary(text).readySeconds())
+            assertEquals(text, minutes, summary(text).readyMinutes())
             assertEquals(
                 text,
                 minutes.toString(),
-                RecipeDraft.formFrom(JsonObject(mapOf("totalTime" to JsonPrimitive(text))), Locale.GERMANY).totalMinutes,
+                RecipeForms.formFrom(Recipe(id = "id", name = "Name", totalTime = RecipeTime(text = text)), Locale.GERMANY).totalMinutes,
             )
         }
     }
 
-    private fun summary(total: String) =
-        RecipeSummary("id", "slug", "Name", "", null, RecipeTime(null, total), null, null, 2.0, null, emptyList(), emptyList())
-
-    private companion object {
-        const val SECONDS_PER_MINUTE = 60
-    }
+    private fun summary(total: String) = RecipeSummary("id", "Name", totalTime = RecipeTime(text = total), servings = 2.0)
 }

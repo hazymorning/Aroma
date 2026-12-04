@@ -101,7 +101,7 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
             }
 
             is LaunchRequest.Recipe -> {
-                nav.navigate(RecipeRoute(launch.slug)) { popUpTo<AddRecipeRoute> { inclusive = true } }
+                nav.navigate(RecipeRoute(launch.id)) { popUpTo<AddRecipeRoute> { inclusive = true } }
             }
 
             LaunchRequest.Search -> {
@@ -182,20 +182,21 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
             composable<RecipeRoute> { entry ->
                 pushed(entry) {
                     // As soon as another page is on top, the recipe gives the status bar back.
-                    RecipeDestination(entry.toRoute<RecipeRoute>().slug, nav, snackbar, onTop = backStack?.id == entry.id)
+                    RecipeDestination(entry.toRoute<RecipeRoute>().id, nav, snackbar, onTop = backStack?.id == entry.id)
                 }
             }
             composable<CookRoute> { entry ->
                 val route = entry.toRoute<CookRoute>()
-                pushed(entry) { CookDestination(route.slug, route.scale, nav) }
+                pushed(entry) { CookDestination(route.id, route.scale, nav) }
             }
             composable<CollectionRoute> { entry -> pushed(entry) { CollectionDestination(entry.toRoute(), nav, snackbar) } }
             composable<PantryRoute> { entry -> pushed(entry) { PantryDestination(nav, snackbar) } }
             composable<AddRecipeRoute> { entry ->
                 pushed(entry) { AddRecipeDestination(entry.toRoute(), nav, sharedRecipe.value) { sharedRecipe.value = null } }
             }
-            composable<EditorRoute> { entry -> pushed(entry) { EditorDestination(entry.toRoute<EditorRoute>().slug, nav) } }
+            composable<EditorRoute> { entry -> pushed(entry) { EditorDestination(entry.toRoute<EditorRoute>().id, nav) } }
             composable<SettingsRoute> { entry -> pushed(entry) { SettingsDestination(nav) } }
+            composable<OrganizersRoute> { entry -> pushed(entry) { OrganizersDestination(nav, snackbar) } }
             composable<LicensesRoute> { entry -> pushed(entry) { LicensesDestination(nav) } }
         }
         // The bar is there while a tab page is, and shows as much as that page does: it leaves with

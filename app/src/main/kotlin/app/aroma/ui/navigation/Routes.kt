@@ -17,10 +17,10 @@ data object MealPlanRoute
 data object ShoppingRoute
 
 @Serializable
-data class RecipeRoute(val slug: String)
+data class RecipeRoute(val id: String)
 
 @Serializable
-data class CookRoute(val slug: String, val scale: Double)
+data class CookRoute(val id: String, val scale: Double)
 
 /** Shopping mode for one list, over everything else, as cook mode is for a recipe. */
 @Serializable
@@ -44,10 +44,14 @@ data class CollectionRoute(
 data class AddRecipeRoute(val sharedUrl: String? = null, val job: String? = null)
 
 @Serializable
-data class EditorRoute(val slug: String)
+data class EditorRoute(val id: String)
 
 @Serializable
 data object SettingsRoute
+
+/** The categories and tags, to name, rename and remove. */
+@Serializable
+data object OrganizersRoute
 
 @Serializable
 data object LicensesRoute

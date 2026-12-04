@@ -73,7 +73,7 @@ class StepIngredientsTest {
 
     @Test
     fun `a recipe whose steps link and name none of its ingredients shows none in any step`() {
-        val unlinked = soup.copy(steps = soup.steps.map { it.copy(text = "Stir.", ingredientReferences = emptyList()) })
+        val unlinked = soup.copy(steps = soup.steps.map { it.copy(text = "Stir.", ingredientIds = emptyList()) })
         val shown = unlinked.ingredientsByStep(Locale.ENGLISH).map { stepIngredients(rows(unlinked), it, IngredientsInSteps.Used).rows }
         assertEquals(List(unlinked.steps.size) { emptyList<IngredientRow>() }, shown)
     }
@@ -93,27 +93,16 @@ class StepIngredientsTest {
 
     private companion object {
         fun ingredient(reference: String, quantity: Double, food: String, plural: String? = null) =
-            Ingredient(reference, null, quantity, null, IngredientFood(null, food, plural), "", "", null)
+            Ingredient(id = reference, quantity = quantity, food = IngredientFood(food, plural))
 
-        fun step(text: String, vararg uses: String) = Step(null, null, text, uses.toList(), null)
+        fun step(text: String, vararg uses: String) = Step(id = text, text = text, ingredientIds = uses.toList())
 
-        /** A soup whose four steps use two, four, none and one of its six ingredients, linked as Mealie links them. */
+        /** A soup whose four steps use two, four, none and one of its six ingredients, each linked to the steps that use it. */
         val soup =
             Recipe(
                 id = "soup",
-                slug = "soup",
                 name = "Coconut soup",
-                description = "",
-                image = null,
-                totalTime = null,
-                prepTime = null,
-                cookTime = null,
                 servings = 4.0,
-                rating = null,
-                categories = emptyList(),
-                tags = emptyList(),
-                tools = emptyList(),
-                sourceUrl = null,
                 ingredients =
                     listOf(
                         ingredient("oil", 1.0, "spoon of oil", "spoons of oil"),
@@ -130,8 +119,6 @@ class StepIngredientsTest {
                         step("Simmer for 20 minutes."),
                         step("Season with lime.", "lime"),
                     ),
-                notes = emptyList(),
-                nutrition = emptyList(),
             )
     }
 }

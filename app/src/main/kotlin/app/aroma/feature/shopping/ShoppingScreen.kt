@@ -47,28 +47,24 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import app.aroma.R
+import app.aroma.core.model.Aisle
 import app.aroma.core.model.ShoppingItem
-import app.aroma.core.model.ShoppingLabel
 import app.aroma.core.model.ShoppingList
 import app.aroma.core.model.ShoppingListInfo
-import app.aroma.data.AromaError
 import app.aroma.ui.components.AromaAlertDialog
 import app.aroma.ui.components.AromaDropdownMenu
 import app.aroma.ui.components.AromaMenuItem
-import app.aroma.ui.components.AromaPullToRefreshBox
 import app.aroma.ui.components.AromaSnackbarHost
 import app.aroma.ui.components.CheckSize
 import app.aroma.ui.components.ChoiceSheet
 import app.aroma.ui.components.EmptyState
-import app.aroma.ui.components.ErrorState
 import app.aroma.ui.components.HeaderState
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.LabeledTextField
 import app.aroma.ui.components.LargeHeader
 import app.aroma.ui.components.ListReorder
 import app.aroma.ui.components.LocalBottomBarInset
-import app.aroma.ui.components.MetaLine
-import app.aroma.ui.components.OfflineNotice
+import app.aroma.ui.components.NameDialog
 import app.aroma.ui.components.PillField
 import app.aroma.ui.components.SEPARATOR
 import app.aroma.ui.components.ScrollToTopOnReselect
@@ -97,10 +93,6 @@ data class ShoppingUiState(
     val list: ShoppingList? = null,
     val newItem: String = "",
     val isLoading: Boolean = true,
-    val isRefreshing: Boolean = false,
-    val isOffline: Boolean = false,
-    val pendingChanges: Int = 0,
-    val error: AromaError? = null,
     /** Checks already shown on rows that have not moved yet, by item id. */
     val settlingChecks: Map<String, Boolean> = emptyMap(),
 ) {
@@ -113,11 +105,14 @@ data class ShoppingActions(
     val onToggle: (ShoppingItem) -> Unit = {},
     val onDelete: (ShoppingItem) -> Unit = {},
     /** New text for an item, where it changed, and the aisle it belongs in, or none. */
-    val onEditItem: (ShoppingItem, String?, ShoppingLabel?) -> Unit = { _, _, _ -> },
+    val onEditItem: (ShoppingItem, String?, Aisle?) -> Unit = { _, _, _ -> },
     /** The open items of one aisle, by id, in the order they were moved into. */
     val onReorder: (List<String>) -> Unit = {},
     /** The list's aisles, by id, in the order of the shop. */
     val onOrderAisles: (List<String>) -> Unit = {},
+    val onCreateAisle: (String) -> Unit = {},
+    val onRenameAisle: (Aisle, String) -> Unit = { _, _ -> },
+    val onDeleteAisle: (Aisle) -> Unit = {},
     val onCheckAll: () -> Unit = {},
     val onPutAllBack: () -> Unit = {},
     val onClearChecked: () -> Unit = {},
@@ -130,7 +125,6 @@ data class ShoppingActions(
     val onRenameList: (String) -> Unit = {},
     val onDeleteList: () -> Unit = {},
     val onAddFromPlan: () -> Unit = {},
-    val onRefresh: () -> Unit = {},
 )
 
 private enum class ShoppingDialog { Create, Rename, Delete, Lists, Aisles }
@@ -227,7 +221,7 @@ fun ShoppingScreen(
                         canSwitch = state.lists.size > 1,
                         canCheckAll = groups?.sections?.isNotEmpty() == true,
                         canPutBack = groups?.checked?.isNotEmpty() == true,
-                        canOrderAisles = list.labels.size > 1,
+                        canOrderAisles = true,
                     ),
                 onCheckAll = actions.onCheckAll,
                 onPutBack = actions.onPutAllBack,
@@ -238,7 +232,7 @@ fun ShoppingScreen(
         }
     }
     Box(modifier.fillMaxSize()) {
-        AromaPullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = actions.onRefresh, modifier = Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(bottom = barInset + EndSpace),
@@ -256,9 +250,6 @@ fun ShoppingScreen(
                 // aside as they come and back as they go.
                 if (state.list != null && (adding || state.newItem.isNotEmpty())) {
                     item(key = "add") { AddField(state, addFocus, actions, Modifier.animateRow(this)) }
-                }
-                if (state.isOffline || state.pendingChanges > 0) {
-                    item(key = "sync") { SyncStatus(state.isOffline, state.pendingChanges, Modifier.animateRow(this)) }
                 }
                 item(key = "headGap") { Spacer(Modifier.animateRow(this).height(HeaderGap)) }
                 body(
@@ -300,7 +291,7 @@ fun ShoppingScreen(
         list.items.firstOrNull { it.id == editingId }?.let { item ->
             ItemSheet(
                 item = item,
-                aisles = list.labels,
+                aisles = list.aisles,
                 onSave = { text, aisle -> actions.onEditItem(item, text, aisle) },
                 onDismiss = { editingId = null },
             )
@@ -393,7 +384,14 @@ private fun ShoppingDialogs(dialog: ShoppingDialog?, state: ShoppingUiState, act
         }
 
         ShoppingDialog.Aisles -> {
-            AislesSheet(aisles = state.list?.labels.orEmpty(), onOrder = actions.onOrderAisles, onDismiss = onDismiss)
+            AislesSheet(
+                aisles = state.list?.aisles.orEmpty(),
+                onOrder = actions.onOrderAisles,
+                onCreate = actions.onCreateAisle,
+                onRename = actions.onRenameAisle,
+                onDelete = actions.onDeleteAisle,
+                onDismiss = onDismiss,
+            )
         }
 
         null -> {}
@@ -414,10 +412,6 @@ private fun LazyListScope.body(
     when {
         state.isLoading -> {
             item(key = "loading") { Loading(Modifier.skeletonRow(this)) }
-        }
-
-        groups == null && state.error != null -> {
-            item(key = "error") { ErrorState(state.error, onRetry = actions.onRefresh, modifier = Modifier.animateOpenRow(this)) }
         }
 
         groups == null -> {
@@ -475,18 +469,6 @@ private fun AddField(state: ShoppingUiState, addFocus: FocusRequester, actions: 
                 null
             },
     )
-}
-
-/** That the list is the offline copy, and how many changes wait to be sent, in quiet lines 12 dp under the head, as on every page. */
-@Composable
-private fun SyncStatus(offline: Boolean, pendingChanges: Int, modifier: Modifier = Modifier) {
-    Column(
-        modifier.padding(start = PageMargin, end = PageMargin, top = Space.s12),
-        verticalArrangement = Arrangement.spacedBy(Space.s4),
-    ) {
-        if (offline) OfflineNotice()
-        if (pendingChanges > 0) MetaLine(listOf(pluralStringResource(R.plurals.shopping_pending, pendingChanges, pendingChanges)))
-    }
 }
 
 /** Which of the list's changes its menu offers: only those that would change something. */
@@ -562,30 +544,6 @@ private fun ListMenu(
             )
         }
     }
-}
-
-/** A name for a list, typed into one field. Saving needs something to save. */
-@Composable
-private fun NameDialog(title: String, initial: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
-    var text by rememberSaveable { mutableStateOf(initial) }
-    val confirm = { if (text.isNotBlank()) onConfirm(text.trim()) }
-    AromaAlertDialog(
-        onDismissRequest = onDismiss,
-        title = title,
-        confirmLabel = stringResource(R.string.action_save),
-        onConfirm = confirm,
-        dismissLabel = stringResource(R.string.action_cancel),
-        confirmEnabled = text.isNotBlank(),
-        content = {
-            LabeledTextField(
-                value = text,
-                onValueChange = { text = it },
-                label = null,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { confirm() }),
-            )
-        },
-    )
 }
 
 /** How long the skeleton's lines are: an aisle's name, then its items. */

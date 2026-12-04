@@ -94,14 +94,13 @@ class ShoppingModeLargeTextTest {
         const val IDLE_SECONDS = 5L
 
         fun item(id: Int, note: String, checked: Boolean = false) =
-            ShoppingItem(id.toString(), "list", 0.0, null, null, note, checked, id, null, emptyList())
+            ShoppingItem(id.toString(), "list", note = note, checked = checked, position = id)
 
         val LIST =
             ShoppingList(
                 id = "list",
                 name = "Wocheneinkauf",
                 items = listOf(item(1, "2 Avocados"), item(2, "300 ml Milch"), item(3, "6 Eier"), item(4, "Küchenrolle", checked = true)),
-                labelOrder = emptyList(),
             )
     }
 }

@@ -29,8 +29,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.aroma.R
-import app.aroma.core.model.ImageSize
-import app.aroma.core.model.RecipeImage
+import app.aroma.core.model.Photo
+import app.aroma.core.model.PhotoSize
+import app.aroma.data.photo.PhotoFetcher
+import app.aroma.data.photo.PhotoRequest
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Motion
 import coil3.compose.AsyncImage
@@ -47,13 +49,13 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun RecipeImage(
-    image: RecipeImage?,
-    size: ImageSize,
+    image: Photo?,
+    size: PhotoSize,
     modifier: Modifier = Modifier,
     shape: Shape = RectangleShape,
     fallbackIconSize: Dp = 28.dp,
     @DrawableRes fallbackIcon: Int = R.drawable.ic_plate,
-    placeholder: ImageSize? = null,
+    placeholder: PhotoSize? = null,
 ) {
     var failed by remember(image) { mutableStateOf(false) }
     val colors = AromaTheme.colors
@@ -95,10 +97,10 @@ fun RecipeImage(
                 model =
                     ImageRequest
                         .Builder(LocalContext.current)
-                        .data(image.url(size))
-                        // Keyed by URL alone, so a card's copy can stand in on the next screen.
-                        .memoryCacheKey(image.url(size))
-                        .placeholderMemoryCacheKey(placeholder?.let(image::url))
+                        .data(PhotoRequest(image, size))
+                        // Keyed by photo and size alone, so a card's copy can stand in on the next screen.
+                        .memoryCacheKey(PhotoFetcher.memoryKey(image, size))
+                        .placeholderMemoryCacheKey(placeholder?.let { PhotoFetcher.memoryKey(image, it) })
                         .crossfade(fadeIn)
                         .build(),
                 contentDescription = null,

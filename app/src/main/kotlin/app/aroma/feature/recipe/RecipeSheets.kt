@@ -91,7 +91,7 @@ fun AddToListSheet(
     recipe: Recipe,
     scale: Double,
     lists: List<ShoppingListInfo>?,
-    onAdd: (ShoppingListInfo, Set<Int>) -> Unit,
+    onAdd: (ShoppingListInfo?, Set<Int>) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     preferredListId: String? = null,
@@ -113,13 +113,14 @@ fun AddToListSheet(
 /**
  * The ingredients to put on a list, each to untick, with the list and the servings to choose; what
  * is [atHand] starts unticked. Null while that is still worked out, which the button waits for.
+ * Where there is no list yet, [onAdd] is told none, and one is made for them.
  */
 @Composable
 fun ColumnScope.IngredientsToBuy(
     recipe: Recipe,
     scale: Double,
     lists: List<ShoppingListInfo>?,
-    onAdd: (ShoppingListInfo, Set<Int>) -> Unit,
+    onAdd: (ShoppingListInfo?, Set<Int>) -> Unit,
     modifier: Modifier = Modifier,
     preferredListId: String? = null,
     onScaleChange: (Double) -> Unit = {},
@@ -132,7 +133,7 @@ fun ColumnScope.IngredientsToBuy(
     val list = lists?.firstOrNull { it.id == (listId ?: preferredListId) } ?: lists?.firstOrNull()
     val shown =
         remember(recipe.ingredients) {
-            recipe.ingredients.withIndex().filter { (_, it) -> it.note.isNotBlank() || it.isParsed || it.display.isNotBlank() }
+            recipe.ingredients.withIndex().filter { (_, it) -> it.note.isNotBlank() || it.isParsed }
         }
     val allSelected = selected.size == recipe.ingredients.size
     // One column that takes the room the sheet leaves, so the list scrolls and the button stays in view.
@@ -179,19 +180,11 @@ fun ColumnScope.IngredientsToBuy(
                 )
             }
         }
-        if (lists != null && lists.isEmpty()) {
-            Text(
-                text = stringResource(R.string.shopping_no_lists_message),
-                style = AromaTheme.type.bodySmall,
-                color = AromaTheme.colors.inkSecondary,
-                modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s16),
-            )
-        }
         SheetFooter {
             PrimaryButton(
                 text = pluralStringResource(R.plurals.add_ingredients, selected.size, selected.size),
-                onClick = { list?.let { onAdd(it, selected) } },
-                enabled = list != null && selected.isNotEmpty(),
+                onClick = { onAdd(list, selected) },
+                enabled = selected.isNotEmpty(),
                 loading = lists == null || atHand == null,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -397,49 +390,6 @@ internal fun RatingSheet(rating: Double?, onRate: (Int) -> Unit, onDismiss: () -
                 style = AromaTheme.type.bodySmall,
                 color = AromaTheme.colors.inkSecondary,
                 modifier = Modifier.padding(start = PageMargin, end = PageMargin, bottom = Space.s24),
-            )
-        }
-    }
-}
-
-/**
- * What a rework with Mealie's AI does and what it leaves alone, the choice to translate the recipe as
- * well, starting from the choice made last, and the button that starts it once the sheet has gone.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun ReworkSheet(translate: Boolean, onRework: (translate: Boolean) -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-    val sheetState = rememberFullSheetState()
-    val scope = rememberCoroutineScope()
-    var translated by rememberSaveable { mutableStateOf(translate) }
-    AromaBottomSheet(
-        onDismissRequest = onDismiss,
-        title = stringResource(R.string.recipe_rework),
-        modifier = modifier,
-        sheetState = sheetState,
-    ) {
-        Text(
-            text = stringResource(R.string.recipe_rework_hint),
-            style = AromaTheme.type.body,
-            color = AromaTheme.colors.inkSecondary,
-            modifier = Modifier.padding(horizontal = PageMargin),
-        )
-        SettingsRow(
-            title = stringResource(R.string.add_ai_translate),
-            checked = translated,
-            onClick = { translated = !translated },
-            modifier = Modifier.padding(top = Space.s12, start = PageMargin - BoxPadding, end = PageMargin - BoxPadding),
-        )
-        SheetFooter {
-            PrimaryButton(
-                text = stringResource(R.string.recipe_rework_start),
-                onClick = {
-                    scope.hideThen(sheetState) {
-                        onDismiss()
-                        onRework(translated)
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

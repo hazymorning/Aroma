@@ -17,9 +17,10 @@
     <!-- Common actions -->
     <string name="action_back">Back</string>
     <string name="action_cancel">Cancel</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_add">Add</string>
     <string name="action_close">Close</string>
     <string name="sheet_handle">Drag handle</string>
-    <string name="action_continue">Continue</string>
     <string name="action_decrease">Less</string>
     <string name="action_delete">Delete</string>
     <string name="action_done">Done</string>
@@ -69,10 +70,10 @@
     <string name="error_import_video">Mealie couldn’t load the video. It may be private or gone.</string>
     <string name="error_import_ai_off">Mealie has no AI set up for this.</string>
     <string name="error_import_failed">Something went wrong in Mealie. Please try again.</string>
+    <string name="error_photo_title">Photo can’t be opened</string>
+    <string name="error_photo_message">Aroma can’t open this file as a photo. Try another one.</string>
     <string name="error_generic_title">Something went wrong</string>
     <string name="error_generic_message">The server answered with an error. Please try again in a moment.</string>
-
-    <string name="offline_notice">Offline. Showing your saved copy.</string>
 
     <!-- Home -->
     <!-- What Home greets with, by the time of day: one of them each day. -->
@@ -111,7 +112,6 @@
         <item>Still hungry?</item>
         <item>A little something?</item>
     </string-array>
-    <string name="home_open_profile">Profile and settings</string>
     <string name="home_today">Today</string>
     <string name="home_today_breakfast">This morning</string>
     <string name="home_today_lunch">Lunch today</string>
@@ -128,6 +128,7 @@
     <string name="home_week_day_free">%1$s %2$d</string>
     <string name="home_shopping_list">Shopping list</string>
     <string name="home_today_empty">Nothing planned for today yet</string>
+    <string name="home_first_recipe">Add your first recipe: from a link, a text you have, or by hand.</string>
     <string name="home_today_plan">Plan a meal</string>
     <string name="home_ideas">Ideas for today</string>
     <string name="home_quick">Quick to make</string>
@@ -199,17 +200,9 @@
     <string name="recipe_start_cooking">Start cooking</string>
     <string name="recipe_add_to_plan">Add to meal plan</string>
     <string name="recipe_open_source">Open original</string>
+    <string name="recipe_share_source">Source: %1$s</string>
     <string name="recipe_delete_title">Delete recipe?</string>
     <string name="recipe_delete_message">“%1$s” will be removed from Mealie for everyone in your household.</string>
-    <string name="recipe_rework">Rework with AI</string>
-    <string name="recipe_rework_hint">Mealie’s AI reads the recipe again, puts ingredients, steps and sections in order and links each step to its ingredients. Photo, rating and link stay.</string>
-    <string name="recipe_rework_start">Rework</string>
-    <string name="recipe_rework_running">Reworking the recipe</string>
-    <string name="recipe_rework_progress_hint">This usually takes half a minute. You can leave Aroma meanwhile.</string>
-    <string name="recipe_reworked">Recipe reworked</string>
-    <string name="recipe_rework_failed">Couldn’t rework the recipe</string>
-    <string name="recipe_rework_failed_because">Couldn’t rework the recipe: %1$s</string>
-    <string name="recipe_rework_no_recipe">Mealie’s AI sent no recipe back</string>
     <string name="recipe_ingredients">Ingredients</string>
     <string name="recipe_steps">Method</string>
     <string name="recipe_notes">Notes</string>
@@ -258,24 +251,6 @@
     <string name="recipe_action_shop">Shop</string>
 
     <!-- Login -->
-    <string name="login_tagline">Your Mealie recipes, beautifully organized.</string>
-    <string name="login_server_label">Server address</string>
-    <string name="login_server_placeholder" translatable="false">https://mealie.example.com</string>
-    <string name="login_server_hint">The address you use to open Mealie in your browser.</string>
-    <string name="login_server_found">Mealie %1$s found</string>
-    <string name="login_unencrypted">Unencrypted connection (http). Fine at home, not on public networks.</string>
-    <string name="login_change_server">Change</string>
-    <string name="login_username_label">Email or username</string>
-    <string name="login_password_label">Password</string>
-    <string name="login_token_label">API token</string>
-    <string name="login_token_hint">Create one in Mealie under Profile, API tokens.</string>
-    <string name="login_sign_in">Sign in</string>
-    <string name="login_use_token">Sign in with an API token instead</string>
-    <string name="login_use_password">Sign in with a password instead</string>
-    <string name="login_password_disabled">Password sign-in is turned off on this server, so an API token is needed.</string>
-    <string name="login_show_secret">Show</string>
-    <string name="login_hide_secret">Hide</string>
-    <string name="login_http_hint">If your server has no https, enter its address with http:// in front.</string>
 
     <!-- Recipe library -->
     <string name="recipes_cookbooks">Cookbooks</string>
@@ -411,15 +386,28 @@
     <string name="shopping_add_from_plan">Add ingredients from the meal plan</string>
     <string name="shopping_done_title">All done</string>
     <string name="shopping_no_lists_title">No shopping list yet</string>
-    <string name="shopping_no_lists_message">Create a list to start adding items.</string>
-    <plurals name="shopping_pending">
-        <item quantity="one">%1$d change will sync once you’re online.</item>
-        <item quantity="other">%1$d changes will sync once you’re online.</item>
-    </plurals>
     <string name="shopping_check_all">Check off everything</string>
     <string name="shopping_put_back_all">Put everything back</string>
     <string name="shopping_order_aisles">Order the aisles</string>
     <string name="shopping_order_aisles_hint">Drag them into the order of your shop.</string>
+    <string name="shopping_aisles">Aisles</string>
+    <string name="shopping_add_aisle">New aisle</string>
+    <string name="shopping_rename_aisle">Rename aisle</string>
+    <string name="shopping_delete_aisle">Delete aisle</string>
+    <string name="shopping_delete_aisle_title">Delete aisle?</string>
+    <string name="shopping_delete_aisle_message">What is filed under “%1$s” stays on your lists, without an aisle.</string>
+    <string name="shopping_default_list">Shopping list</string>
+    <string-array name="shopping_default_aisles">
+        <item>Fruit and vegetables</item>
+        <item>Bread and bakery</item>
+        <item>Dairy and eggs</item>
+        <item>Meat and fish</item>
+        <item>Pantry</item>
+        <item>Baking and spices</item>
+        <item>Frozen</item>
+        <item>Drinks</item>
+        <item>Household</item>
+    </string-array>
     <string name="shopping_share">Share the list</string>
     <string name="shopping_aisle">Aisle</string>
     <string name="shopping_aisle_hint">Aroma remembers the aisle for the next time you add it.</string>
@@ -447,10 +435,17 @@
     <string name="cookbooks_none">No cookbooks yet</string>
     <string name="cookbook_holds_all">Holds every recipe</string>
     <string name="cookbook_by_rule">Mealie fills it by its rules</string>
-    <string name="cookbooks_offline">Cookbooks can be changed once Mealie answers again.</string>
+    <string name="cookbook_new">New cookbook</string>
+    <string name="cookbook_edit">Edit cookbook</string>
+    <string name="cookbook_delete">Delete cookbook</string>
+    <string name="cookbook_delete_title">Delete cookbook?</string>
+    <string name="cookbook_delete_message">The cookbook goes; its recipes stay.</string>
+    <string name="cookbook_categories">From these categories</string>
+    <string name="cookbook_tags">With these tags</string>
+    <string name="cookbook_rule_hint">Choose none, and the cookbook gets a tag of its own name: what you add to it is tagged with it.</string>
+    <string name="cookbook_rule_both">With both, a recipe needs one of each.</string>
 
     <!-- Timeline -->
-    <string name="timeline_made_this">%1$s made this</string>
 
     <!-- Add and edit -->
     <string name="add_input_label">Link or recipe text</string>
@@ -530,17 +525,19 @@
     <string name="editor_pick_photo">Choose a photo</string>
     <string name="editor_change_photo">Change photo</string>
     <string name="organizers_meal">Type of dish</string>
-    <string name="organizers_meal_hint">Mealie keeps it as a category. That’s how Home knows what suits the time of day.</string>
+    <string name="organizers_meal_hint">It’s kept as a category. That’s how Home knows what suits the time of day.</string>
     <string name="organizers_title">Categories and tags</string>
     <string name="organizers_new_category">New category</string>
     <string name="organizers_new_tag">New tag</string>
     <string name="organizers_add">Add %1$s</string>
-    <string name="organizers_offline">Categories and tags can be changed once Mealie answers again.</string>
+    <string name="organizers_delete_message">“%1$s” comes off every recipe filed under it. The recipes stay.</string>
+    <string name="organizers_delete_tag_title">Delete tag?</string>
+    <string name="organizers_delete_category_title">Delete category?</string>
+    <string name="organizers_rename_tag">Rename tag</string>
+    <string name="organizers_rename_category">Rename category</string>
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>
-    <string name="settings_server_connected">Connected\u00A0· Mealie\u00A0%1$s</string>
-    <string name="settings_server_offline">Not connected\u00A0· Mealie\u00A0%1$s</string>
     <string name="settings_appearance">Appearance</string>
     <string name="settings_theme">Theme</string>
     <string name="settings_theme_system">System</string>
@@ -568,15 +565,14 @@
     <string name="ingredients_in_steps_all">All</string>
     <string name="settings_amounts_in_steps">Amounts in the steps</string>
     <string name="settings_amounts_in_steps_hint">“Cook\u00A0the\u00A0couscous” becomes “Cook\u00A075\u00A0g\u00A0couscous”.</string>
-    <string name="settings_offline_all">Keep all recipes offline</string>
-    <string name="settings_offline_all_hint">Also downloads the recipes you haven’t opened yet.</string>
     <string name="settings_offer_shopping">Offer ingredients after planning</string>
     <string name="settings_offer_shopping_hint">So you can put them on the shopping list as you plan.</string>
-    <plurals name="settings_offline_count">
-        <item quantity="one">%1$d recipe on this device</item>
-        <item quantity="other">%1$d recipes on this device</item>
-    </plurals>
     <string name="settings_about">About</string>
+    <string name="settings_organizers">Categories and tags</string>
+    <string name="settings_organizers_hint">Rename them, remove them or add new ones.</string>
+    <string name="settings_delete_all">Delete all data</string>
+    <string name="settings_delete_all_title">Delete all data?</string>
+    <string name="settings_delete_all_message">All recipes, photos, plans and shopping lists are removed from this phone. Your settings stay.</string>
     <string name="settings_version">Version %1$s</string>
     <string name="settings_updates_check">Tap to look for updates.</string>
     <string name="settings_updates_checking">Looking for updates…</string>
@@ -589,9 +585,6 @@
     <string name="settings_updates_at_start_hint">Asks GitHub once at each start, never in the background.</string>
     <string name="settings_licenses">Open source licenses</string>
     <string name="settings_repository">Aroma on GitHub</string>
-    <string name="settings_sign_out">Sign out</string>
-    <string name="settings_sign_out_title">Sign out?</string>
-    <string name="settings_sign_out_message">Saved recipes and unsynced shopping changes are removed from this device.</string>
 
     <!-- Updates -->
     <string name="update_found">Aroma %1$s is out</string>
@@ -622,13 +615,6 @@
     <string name="widget_tomorrow_empty">Nothing planned for tomorrow</string>
     <string name="widget_day_empty">Nothing planned</string>
     <string name="widget_plan_meal">Plan a meal</string>
-    <string name="widget_signed_out">Not signed in</string>
-    <string name="widget_today_signed_out">Sign in to Aroma to see your meal plan here.</string>
-    <string name="widget_shopping_signed_out">Sign in to Aroma to see your shopping list here.</string>
-    <string name="widget_sign_in">Sign in</string>
-    <string name="widget_unreachable_title">No connection</string>
-    <string name="widget_unreachable_message">Aroma can’t reach your Mealie server right now.</string>
-    <string name="widget_retry">Try again</string>
     <string name="widget_error">Aroma can’t show this right now.</string>
     <string name="widget_no_lists_title">No shopping list yet</string>
     <string name="widget_no_lists_message">Create one in Aroma.</string>
@@ -648,7 +634,6 @@
     </plurals>
     <string name="widget_config_title">Which list?</string>
     <string name="widget_config_hint">The widget shows this list, and you can check items off right there.</string>
-    <string name="widget_config_signed_out">Sign in to Aroma to choose one of your lists.</string>
     <string name="widget_config_follow">The list open in Aroma</string>
     <string name="widget_config_follow_hint">Changes along when you switch lists in the app.</string>
     <string name="widget_preview_lunch">Lentil soup</string>

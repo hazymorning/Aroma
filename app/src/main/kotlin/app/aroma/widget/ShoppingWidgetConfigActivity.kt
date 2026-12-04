@@ -36,7 +36,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import app.aroma.R
 import app.aroma.core.model.ShoppingListInfo
-import app.aroma.data.session.SessionState
 import app.aroma.ui.components.DetailPage
 import app.aroma.ui.components.Separator
 import app.aroma.ui.components.Text
@@ -48,8 +47,6 @@ import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.RowHeight
 import app.aroma.ui.theme.Space
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -76,18 +73,11 @@ class ShoppingWidgetConfigActivity : AppCompatActivity() {
             val chosen = getAppWidgetState(this@ShoppingWidgetConfigActivity, PreferencesGlanceStateDefinition, glanceId)[ChosenList]
             setContent {
                 val settings = container.appSettings.collectAsStateWithLifecycle().value ?: return@setContent
-                val session by container.sessions.state.collectAsStateWithLifecycle()
-                val lists by remember {
-                    container.shopping
-                        .lists()
-                        .map { it.data }
-                        .catch { emit(emptyList()) }
-                }.collectAsStateWithLifecycle(emptyList())
+                val lists by remember { container.shopping.lists() }.collectAsStateWithLifecycle(emptyList())
                 AromaActivityTheme(settings) {
                     ListChoice(
                         lists = lists,
                         chosen = chosen,
-                        signedIn = session is SessionState.SignedIn,
                         onChoose = { choose(glanceId, it, result) },
                         onBack = ::finish,
                     )
@@ -108,12 +98,11 @@ class ShoppingWidgetConfigActivity : AppCompatActivity() {
     }
 }
 
-/** The list open in the app first, as it is the default, then every list of the household, on one card. */
+/** The list open in the app first, as it is the default, then every list, on one card. */
 @Composable
 private fun ListChoice(
     lists: List<ShoppingListInfo>,
     chosen: String?,
-    signedIn: Boolean,
     onChoose: (String?) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -124,7 +113,7 @@ private fun ListChoice(
         modifier = modifier.background(AromaTheme.colors.background),
     ) {
         Text(
-            text = stringResource(if (signedIn) R.string.widget_config_hint else R.string.widget_config_signed_out),
+            text = stringResource(R.string.widget_config_hint),
             style = AromaTheme.type.body,
             color = AromaTheme.colors.inkSecondary,
             modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s8),

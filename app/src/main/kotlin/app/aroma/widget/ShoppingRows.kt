@@ -1,8 +1,8 @@
 package app.aroma.widget
 
 import androidx.compose.ui.unit.DpSize
+import app.aroma.core.model.Aisle
 import app.aroma.core.model.ShoppingItem
-import app.aroma.core.model.ShoppingLabel
 import app.aroma.core.model.ShoppingList
 import app.aroma.core.model.ShoppingListInfo
 import app.aroma.feature.shopping.grouped
@@ -14,9 +14,9 @@ internal sealed interface ShoppingRow {
     /** Stable across changes to the list, so a tap on a row the launcher still shows reaches that row. */
     val id: Long
 
-    /** An aisle's name: one of Mealie's labels, or none for the items without one. */
-    data class Aisle(val label: ShoppingLabel?) : ShoppingRow {
-        override val id: Long get() = "aisle:${label?.id}".hashCode().toLong()
+    /** An aisle's name, or none for the items without one. */
+    data class Heading(val aisle: Aisle?) : ShoppingRow {
+        override val id: Long get() = "aisle:${aisle?.id}".hashCode().toLong()
     }
 
     data class Item(val item: ShoppingItem) : ShoppingRow {
@@ -32,7 +32,7 @@ internal fun shoppingRows(list: ShoppingList, lingering: Set<String>): List<Shop
     val items = list.items.associateBy { it.id }
     val shown = list.copy(items = list.items.map { if (it.id in lingering) it.copy(checked = false) else it })
     return shown.grouped().sections.flatMap { section ->
-        listOf(ShoppingRow.Aisle(section.label)) + section.items.map { ShoppingRow.Item(items.getValue(it.id)) }
+        listOf(ShoppingRow.Heading(section.aisle)) + section.items.map { ShoppingRow.Item(items.getValue(it.id)) }
     }
 }
 

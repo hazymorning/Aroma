@@ -38,10 +38,10 @@ object IngredientFormatter {
         if (ingredient.isParsed) {
             parsed(ingredient.quantity, ingredient.unit, ingredient.food, ingredient.note, scale, locale, system)
         } else {
-            freeText(ingredient.note.ifBlank { ingredient.display }, ingredient.quantity, scale, locale, system)
+            freeText(ingredient.note, ingredient.quantity, scale, locale, system)
         }
 
-    /** Mirrors Mealie's own display rules for structured ingredients and shopping items, leaving out emoji in the note. */
+    /** Lays out a structured ingredient or shopping item as Mealie does, leaving out emoji in the note. */
     fun parsed(
         quantity: Double,
         unit: IngredientUnit?,
@@ -92,7 +92,7 @@ object IngredientFormatter {
         )
     }
 
-    /** An amount of a Mealie unit in [system], unless the [note] gives an amount too. */
+    /** An amount of [unit] in [system], unless the [note] gives an amount too. */
     private fun parsedConversion(
         amount: Double,
         unit: IngredientUnit,

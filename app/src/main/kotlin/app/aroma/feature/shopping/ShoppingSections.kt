@@ -65,8 +65,8 @@ import androidx.compose.ui.zIndex
 import app.aroma.R
 import app.aroma.core.format.IngredientFormatter
 import app.aroma.core.format.IngredientLine
+import app.aroma.core.model.Aisle
 import app.aroma.core.model.ShoppingItem
-import app.aroma.core.model.ShoppingLabel
 import app.aroma.core.model.ShoppingList
 import app.aroma.ui.components.BoxPart
 import app.aroma.ui.components.CheckCircle
@@ -95,8 +95,8 @@ import app.aroma.ui.theme.layeredShadow
 import java.util.Locale
 import kotlin.math.abs
 
-/** Open items grouped by label, in the order chosen in Mealie; unlabeled items come last. */
-data class ShoppingSection(val label: ShoppingLabel?, val items: List<ShoppingItem>)
+/** Open items grouped by aisle, in the list's order of the aisles; items in no aisle come last. */
+data class ShoppingSection(val aisle: Aisle?, val items: List<ShoppingItem>)
 
 data class ShoppingGroups(val sections: List<ShoppingSection>, val checked: List<ShoppingItem>)
 
@@ -111,16 +111,16 @@ fun ShoppingList.grouped(): ShoppingGroups {
  */
 fun ShoppingList.shoppingAisles(session: Set<String>): List<ShoppingSection> = aisles(items.filter { it.id in session || !it.checked })
 
-/** [shown] by aisle, in the order chosen in Mealie, each by its place; what has no aisle comes last. */
+/** [shown] by aisle, in the list's order of the aisles, each by its place; what has no aisle comes last. */
 private fun ShoppingList.aisles(shown: List<ShoppingItem>): List<ShoppingSection> {
-    val order = labelOrder.withIndex().associate { (index, id) -> id to index }
+    val order = aisles.withIndex().associate { (index, aisle) -> aisle.id to index }
     return shown
-        .groupBy { it.label?.id }
-        .map { (_, groupItems) -> ShoppingSection(groupItems.first().label, groupItems.sortedBy { it.position }) }
+        .groupBy { it.aisle?.id }
+        .map { (_, groupItems) -> ShoppingSection(groupItems.first().aisle, groupItems.sortedBy { it.position }) }
         .sortedWith(
-            compareBy<ShoppingSection> { it.label == null }
-                .thenBy { section -> section.label?.let { order[it.id] } ?: Int.MAX_VALUE }
-                .thenBy { it.label?.name?.lowercase() },
+            compareBy<ShoppingSection> { it.aisle == null }
+                .thenBy { section -> section.aisle?.let { order[it.id] } ?: Int.MAX_VALUE }
+                .thenBy { it.aisle?.name?.lowercase() },
         )
 }
 
@@ -162,9 +162,9 @@ internal fun LazyListScope.shoppingSections(
         }
     }
     groups.sections.forEachIndexed { index, section ->
-        item(key = "label-${section.label?.id ?: "none"}", contentType = "label") {
+        item(key = "label-${section.aisle?.id ?: "none"}", contentType = "label") {
             GroupHead(
-                text = section.label?.name ?: stringResource(R.string.shopping_other),
+                text = section.aisle?.name ?: stringResource(R.string.shopping_other),
                 modifier =
                     Modifier
                         .animateRow(this)

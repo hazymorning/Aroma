@@ -38,7 +38,6 @@ data class AppSettings(
     val showNextStep: Boolean = true,
     val ingredientsInSteps: IngredientsInSteps = IngredientsInSteps.Used,
     val amountsInSteps: Boolean = false,
-    val offlineRecipes: Boolean = false,
     /** Whether planning a dish goes on to offer its ingredients for the shopping list. */
     val offerShopping: Boolean = true,
     val lastShoppingList: String? = null,
@@ -91,7 +90,6 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         /** The switch that showed all ingredients under every step, before there was a choice. */
         val allIngredientsInSteps = booleanPreferencesKey("ingredients_in_steps")
         val amountsInSteps = booleanPreferencesKey("amounts_in_steps")
-        val offlineRecipes = booleanPreferencesKey("offline_recipes")
         val offerShopping = booleanPreferencesKey("offer_shopping")
         val lastShoppingList = stringPreferencesKey("last_shopping_list")
         val importWithAi = booleanPreferencesKey("import_with_ai")
@@ -121,7 +119,6 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
                     IngredientsInSteps.entries.firstOrNull { it.name == prefs[Keys.ingredientsInSteps] }
                         ?: if (prefs[Keys.allIngredientsInSteps] == true) IngredientsInSteps.All else IngredientsInSteps.Used,
                 amountsInSteps = prefs[Keys.amountsInSteps] ?: false,
-                offlineRecipes = prefs[Keys.offlineRecipes] ?: false,
                 offerShopping = prefs[Keys.offerShopping] ?: true,
                 lastShoppingList = prefs[Keys.lastShoppingList],
                 importWithAi = prefs[Keys.importWithAi] ?: true,
@@ -148,8 +145,6 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun setIngredientsInSteps(shown: IngredientsInSteps) = dataStore.edit { it[Keys.ingredientsInSteps] = shown.name }
 
     suspend fun setAmountsInSteps(enabled: Boolean) = dataStore.edit { it[Keys.amountsInSteps] = enabled }
-
-    suspend fun setOfflineRecipes(enabled: Boolean) = dataStore.edit { it[Keys.offlineRecipes] = enabled }
 
     suspend fun setOfferShopping(enabled: Boolean) = dataStore.edit { it[Keys.offerShopping] = enabled }
 
@@ -192,10 +187,9 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             }
         }
 
-    /** Forgets what belonged to the signed-out account; look and feel stay as they are. */
-    suspend fun forgetAccount() =
+    /** Forgets what belonged to the data that was deleted; look and feel, and the way of cooking, stay as they are. */
+    suspend fun forgetData() =
         dataStore.edit {
-            it.remove(Keys.offlineRecipes)
             it.remove(Keys.lastShoppingList)
             it.remove(Keys.pantry)
             it.remove(Keys.pantryDay)

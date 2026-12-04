@@ -14,6 +14,7 @@ import androidx.work.ForegroundInfo
 import app.aroma.R
 import app.aroma.checkNotificationPermission
 import app.aroma.data.AromaError
+import app.aroma.data.importer.ImportStep
 import app.aroma.data.settings.inAppLanguage
 import app.aroma.ui.components.messageRes
 import app.aroma.ui.components.titleRes
@@ -21,9 +22,8 @@ import app.aroma.ui.navigation.LaunchRequest
 import java.util.UUID
 
 /**
- * The notifications of recipe imports, and of reworks, which run the same way: one while it runs,
- * which also keeps it running when Aroma is left, and one that tells how it ended if its screen was
- * not open to show it.
+ * The notifications of recipe imports: one while it runs, which also keeps it running when Aroma is
+ * left, and one that tells how it ended if its screen was not open to show it.
  */
 object ImportNotifications {
     private const val CHANNEL = "imports"
@@ -42,17 +42,9 @@ object ImportNotifications {
     fun foreground(context: Context, id: UUID, startedAt: Long): ForegroundInfo =
         foreground(id, importing(context.inAppLanguage(), id, startedAt, steps = emptyList()))
 
-    /** The notification a rework runs under, which opens its recipe. */
-    fun foreground(context: Context, job: ReworkJob): ForegroundInfo = foreground(job.id, reworking(context.inAppLanguage(), job))
-
     /** Shows the step [job] is at, for when its screen is not open. */
     fun running(context: Context, id: UUID, job: ImportJob) {
         notify(context, null, id.hashCode(), importing(context.inAppLanguage(), id, job.startedAt, job.steps))
-    }
-
-    /** Shows the step [job] is at, for when its recipe's page is not open. */
-    fun running(context: Context, job: ReworkJob) {
-        notify(context, null, job.id.hashCode(), reworking(context.inAppLanguage(), job))
     }
 
     /**
@@ -66,7 +58,7 @@ object ImportNotifications {
         val notification =
             when (val outcome = job.outcome) {
                 is ImportOutcome.Added -> {
-                    val recipe = LaunchRequest.Recipe(outcome.slug).intent(context)
+                    val recipe = LaunchRequest.Recipe(outcome.recipeId).intent(context)
                     ended(localized, id, localized.getString(R.string.import_added), outcome.name, recipe)
                 }
 
@@ -88,32 +80,7 @@ object ImportNotifications {
         notify(context, id.toString(), ENDED, notification)
     }
 
-    /** As for an import: tells how the rework ended unless its recipe's page [seen] it, and opens the recipe. */
-    fun ended(context: Context, job: ReworkJob, seen: Boolean) {
-        NotificationManagerCompat.from(context).cancel(job.id.hashCode())
-        if (seen) return
-        val localized = context.inAppLanguage()
-        val notification =
-            when (val outcome = job.outcome) {
-                is ReworkOutcome.Reworked -> {
-                    val recipe = LaunchRequest.Recipe(outcome.slug).intent(context)
-                    ended(localized, job.id, localized.getString(R.string.recipe_reworked), job.request.name, recipe)
-                }
-
-                is ReworkOutcome.Failed -> {
-                    val reason = outcome.error.reworkReason(localized.resources)
-                    val recipe = LaunchRequest.Recipe(job.request.slug).intent(context)
-                    ended(localized, job.id, localized.getString(R.string.recipe_rework_failed), reason, recipe)
-                }
-
-                null -> {
-                    return
-                }
-            }
-        notify(context, job.id.toString(), ENDED, notification)
-    }
-
-    /** The screen showed how the import or rework ended. */
+    /** The screen showed how the import ended. */
     fun dismiss(context: Context, id: UUID) {
         NotificationManagerCompat.from(context).cancel(id.toString(), ENDED)
     }
@@ -127,16 +94,6 @@ object ImportNotifications {
 
     private fun importing(context: Context, id: UUID, startedAt: Long, steps: List<ImportStep>): Notification =
         running(context, id, context.getString(R.string.import_running), startedAt, steps, LaunchRequest.ShowImport(id).intent(context))
-
-    private fun reworking(context: Context, job: ReworkJob): Notification =
-        running(
-            context,
-            job.id,
-            context.getString(R.string.recipe_rework_running),
-            job.startedAt,
-            job.steps,
-            LaunchRequest.Recipe(job.request.slug).intent(context),
-        )
 
     private fun running(
         context: Context,
@@ -161,7 +118,7 @@ object ImportNotifications {
             .setContentIntent(open(context, id, intent))
             .build()
 
-    /** How an import or rework ended; a tap opens [intent]. */
+    /** How an import ended; a tap opens [intent]. */
     private fun ended(
         context: Context,
         id: UUID,

@@ -36,8 +36,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import app.aroma.R
-import app.aroma.data.remote.MealieStep
-import app.aroma.data.remote.MealieWords
+import app.aroma.data.importer.ImportStep
 import app.aroma.ui.components.ButtonProgress
 import app.aroma.ui.components.Text
 import app.aroma.ui.theme.AromaTheme
@@ -59,10 +58,9 @@ internal fun ImportProgress(job: ImportJob?, modifier: Modifier = Modifier) =
     WorkProgress(job?.steps.orEmpty(), job?.startedAt, stringResource(R.string.import_running), modifier)
 
 /**
- * The same for any work of Mealie's AI on the way, such as reworking a recipe: its [steps] in Aroma's
- * words, [waiting] until the first is reported, and the time since [startedAt] at the end of the first
- * line. It starts one line tall, as large as the button it takes the place of, and grows a line for
- * each step that follows.
+ * The same for any work on the way: its [steps] in Aroma's words, [waiting] until the first is
+ * reported, and the time since [startedAt] at the end of the first line. It starts one line tall, as
+ * large as the button it takes the place of, and grows a line for each step that follows.
  */
 @Composable
 internal fun WorkProgress(steps: List<ImportStep>, startedAt: Long?, waiting: String, modifier: Modifier = Modifier) {
@@ -192,10 +190,10 @@ internal enum class ImportPhase(
     Saving(R.string.add_progress_saving, R.string.add_progress_saving_done),
     Photo(R.string.add_progress_photo, R.string.add_progress_photo_done),
 
-    /** Mealie works on the recipe and has not said on what yet. */
+    /** Work goes on elsewhere and has not said on what yet. */
     Waiting(R.string.add_progress_waiting, R.string.add_progress_waiting),
 
-    /** The connection dropped while Mealie worked; Aroma waits for the recipe to turn up. */
+    /** The connection dropped while work went on elsewhere; Aroma waits for the recipe to turn up. */
     StillWorking(R.string.add_progress_still_working, R.string.add_progress_still_working),
     ;
 
@@ -203,31 +201,24 @@ internal enum class ImportPhase(
     val waits: Boolean get() = this == Waiting || this == StillWorking
 }
 
-/** The phase [this] step is in; null for words of Mealie's that Aroma does not know, which leave the phase as it was. */
-internal fun ImportStep.phase(): ImportPhase? =
+/** The phase [this] step is in. */
+internal fun ImportStep.phase(): ImportPhase =
     when (this) {
         ImportStep.ReadingPost -> ImportPhase.Post
-        ImportStep.Waiting -> ImportPhase.Waiting
-        is ImportStep.Server -> MealieWords.step(message)?.phase
+        ImportStep.LoadingPage -> ImportPhase.Page
+        ImportStep.ReadingRecipe -> ImportPhase.Reading
+        ImportStep.ReadingPhotos -> ImportPhase.Photos
+        ImportStep.DownloadingVideo -> ImportPhase.Video
+        ImportStep.Transcribing -> ImportPhase.Listening
+        ImportStep.Composing -> ImportPhase.Composing
+        ImportStep.Translating -> ImportPhase.Translating
+        ImportStep.Linking -> ImportPhase.Linking
+        ImportStep.Organizing -> ImportPhase.Filing
         ImportStep.Saving -> ImportPhase.Saving
-        ImportStep.StillWorking -> ImportPhase.StillWorking
         ImportStep.AddingPhoto -> ImportPhase.Photo
+        ImportStep.Waiting -> ImportPhase.Waiting
+        ImportStep.StillWorking -> ImportPhase.StillWorking
     }
-
-private val MealieStep.phase: ImportPhase
-    get() =
-        when (this) {
-            MealieStep.FetchingPage -> ImportPhase.Page
-            MealieStep.ReadingRecipe -> ImportPhase.Reading
-            MealieStep.ReadingPhotos -> ImportPhase.Photos
-            MealieStep.DownloadingVideo -> ImportPhase.Video
-            MealieStep.Transcribing -> ImportPhase.Listening
-            MealieStep.Building -> ImportPhase.Composing
-            MealieStep.Translating -> ImportPhase.Translating
-            MealieStep.LinkingSteps -> ImportPhase.Linking
-            MealieStep.Organizing -> ImportPhase.Filing
-            MealieStep.DownloadingImage -> ImportPhase.Photo
-        }
 
 /**
  * The lines the progress shows for [steps], in order, the last one under way: a step reported again
@@ -235,7 +226,7 @@ private val MealieStep.phase: ImportPhase
  */
 internal fun progressOf(steps: List<ImportStep>): List<ImportPhase> {
     val lines = mutableListOf<ImportPhase>()
-    steps.mapNotNull { it.phase() }.forEach { phase ->
+    steps.map { it.phase() }.forEach { phase ->
         when {
             lines.lastOrNull() == phase -> Unit
             lines.lastOrNull()?.waits == true -> lines[lines.lastIndex] = phase

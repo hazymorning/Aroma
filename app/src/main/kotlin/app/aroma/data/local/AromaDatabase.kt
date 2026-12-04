@@ -1,124 +1,65 @@
 package app.aroma.data.local
 
-import androidx.room.Dao
+import android.content.Context
 import androidx.room.Database
-import androidx.room.Entity
-import androidx.room.Insert
-import androidx.room.PrimaryKey
-import androidx.room.Query
+import androidx.room.Room
 import androidx.room.RoomDatabase
-import androidx.room.Upsert
-import kotlinx.coroutines.flow.Flow
-
-@Entity(tableName = "recipe_summary")
-data class RecipeSummaryEntity(
-    @PrimaryKey val id: String,
-    val slug: String,
-    val name: String,
-    val json: String,
-    val addedOn: String,
-)
-
-@Entity(tableName = "recipe_detail")
-data class RecipeDetailEntity(
-    @PrimaryKey val slug: String,
-    val id: String,
-    val json: String,
-    val cachedAt: Long,
-)
-
-@Entity(tableName = "cache")
-data class CacheEntity(
-    @PrimaryKey val key: String,
-    val json: String,
-    val cachedAt: Long,
-)
-
-@Entity(tableName = "pending_change")
-data class PendingChangeEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val listId: String,
-    val itemId: String,
-    val kind: String,
-    val payload: String,
-    val createdAt: Long,
-)
-
-@Dao
-interface RecipeDao {
-    @Upsert
-    suspend fun upsertSummaries(items: List<RecipeSummaryEntity>)
-
-    @Query("SELECT * FROM recipe_summary WHERE name LIKE '%' || :query || '%' ORDER BY addedOn DESC, name LIMIT :limit")
-    suspend fun search(query: String, limit: Int): List<RecipeSummaryEntity>
-
-    @Upsert
-    suspend fun upsertDetail(item: RecipeDetailEntity)
-
-    @Query("SELECT * FROM recipe_detail WHERE slug = :slug")
-    suspend fun detail(slug: String): RecipeDetailEntity?
-
-    @Query("SELECT COUNT(*) FROM recipe_detail")
-    fun detailCount(): Flow<Int>
-
-    @Query("DELETE FROM recipe_detail WHERE slug = :slug")
-    suspend fun deleteDetail(slug: String)
-
-    @Query("DELETE FROM recipe_summary WHERE slug = :slug")
-    suspend fun deleteSummary(slug: String)
-
-    @Query("SELECT * FROM recipe_detail")
-    suspend fun details(): List<RecipeDetailEntity>
-
-    @Query("SELECT id FROM recipe_summary")
-    suspend fun summaryIds(): List<String>
-
-    @Query("DELETE FROM recipe_summary WHERE id = :id")
-    suspend fun deleteSummaryById(id: String)
-}
-
-@Dao
-interface CacheDao {
-    @Query("SELECT * FROM cache WHERE `key` = :key")
-    suspend fun get(key: String): CacheEntity?
-
-    @Query("SELECT * FROM cache WHERE `key` = :key")
-    fun observe(key: String): Flow<CacheEntity?>
-
-    @Upsert
-    suspend fun put(entry: CacheEntity)
-
-    @Query("DELETE FROM cache WHERE `key` = :key")
-    suspend fun delete(key: String)
-}
-
-@Dao
-interface PendingChangeDao {
-    @Insert
-    suspend fun insert(change: PendingChangeEntity)
-
-    @Query("SELECT * FROM pending_change ORDER BY id")
-    suspend fun all(): List<PendingChangeEntity>
-
-    @Query("SELECT COUNT(*) FROM pending_change WHERE listId = :listId")
-    fun countFor(listId: String): Flow<Int>
-
-    @Query("SELECT EXISTS(SELECT 1 FROM pending_change WHERE listId = :listId)")
-    suspend fun hasAny(listId: String): Boolean
-
-    @Query("DELETE FROM pending_change WHERE id = :id")
-    suspend fun delete(id: Long)
-}
+import app.aroma.data.sync.mealie.MealieDao
+import app.aroma.data.sync.mealie.MealieItemLink
+import app.aroma.data.sync.mealie.MealieLink
+import app.aroma.data.sync.mealie.MealieQueuedChange
+import app.aroma.data.sync.mealie.MealieRecipeLink
 
 @Database(
-    entities = [RecipeSummaryEntity::class, RecipeDetailEntity::class, CacheEntity::class, PendingChangeEntity::class],
-    version = 1,
+    entities = [
+        RecipeEntity::class,
+        IngredientEntity::class,
+        StepEntity::class,
+        NoteEntity::class,
+        NutritionEntity::class,
+        OrganizerEntity::class,
+        RecipeOrganizerEntity::class,
+        CookbookEntity::class,
+        CookbookRecipeEntity::class,
+        CookedEntity::class,
+        MealPlanEntity::class,
+        ShoppingListEntity::class,
+        AisleEntity::class,
+        ListAisleEntity::class,
+        ShoppingItemEntity::class,
+        ItemRecipeEntity::class,
+        AisleMemoryEntity::class,
+        RecipeSearchEntity::class,
+        PantryNeedsEntity::class,
+        MealieRecipeLink::class,
+        MealieLink::class,
+        MealieItemLink::class,
+        MealieQueuedChange::class,
+    ],
+    version = 2,
     exportSchema = true,
 )
 abstract class AromaDatabase : RoomDatabase() {
     abstract fun recipes(): RecipeDao
 
-    abstract fun cache(): CacheDao
+    abstract fun organizers(): OrganizerDao
 
-    abstract fun pendingChanges(): PendingChangeDao
+    abstract fun cookbooks(): CookbookDao
+
+    abstract fun mealPlan(): MealPlanDao
+
+    abstract fun shopping(): ShoppingDao
+
+    abstract fun mealie(): MealieDao
+
+    companion object {
+        const val NAME = "aroma.db"
+
+        /** The database in its file, brought up to date from any version of Aroma before. */
+        fun open(context: Context): AromaDatabase =
+            Room
+                .databaseBuilder(context, AromaDatabase::class.java, NAME)
+                .addMigrations(*Migrations.All)
+                .build()
+    }
 }

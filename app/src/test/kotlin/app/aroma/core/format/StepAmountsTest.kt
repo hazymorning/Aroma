@@ -8,10 +8,10 @@ import org.junit.Test
 import java.util.Locale
 
 class StepAmountsTest {
-    private fun text(line: String) = Ingredient(null, null, 0.0, null, null, line, line, null)
+    private fun text(line: String) = Ingredient(id = line, note = line)
 
     private fun parsed(quantity: Double, food: String, plural: String? = null, unit: IngredientUnit? = null) =
-        Ingredient(null, null, quantity, unit, IngredientFood(null, food, plural), "", "", null)
+        Ingredient(id = food, quantity = quantity, unit = unit, food = IngredientFood(food, plural))
 
     /** The [steps] with the amounts of [ingredients] written in. */
     private fun written(
@@ -237,7 +237,7 @@ class StepAmountsTest {
             listOf("Warm 1 cup milk."),
             written(listOf(text("250 ml milk")), listOf("Warm the milk."), system = MeasureSystem.US, locale = Locale.US),
         )
-        val tablespoon = IngredientUnit("u", "Esslöffel", null, "EL", null, useAbbreviation = true, useFraction = true)
+        val tablespoon = IngredientUnit("Esslöffel", null, "EL", null, useAbbreviation = true, useFraction = true)
         assertEquals(
             listOf("1 ½ EL Senf unterrühren."),
             written(listOf(parsed(1.0, "Senf", unit = tablespoon)), listOf("Senf unterrühren."), scale = 1.5),

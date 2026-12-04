@@ -1,5 +1,7 @@
 package app.aroma.core.model
 
+import java.time.LocalDate
+
 enum class RecipeSort { Newest, Name, Rating, LastMade, Random }
 
 enum class OrganizerKind { Category, Tag }
@@ -7,31 +9,28 @@ enum class OrganizerKind { Category, Tag }
 /** What counts as quick: on the table in this many minutes or less, all in; the titles that name it say so too. */
 const val QUICK_MINUTES = 30
 
+/**
+ * Which recipes to list, and in what order. Within [categories] and within [tags] any one will do; a
+ * recipe must meet every kind of filter that is set.
+ */
 data class RecipeQuery(
     val search: String = "",
     val favoritesOnly: Boolean = false,
+    /** Ids of categories. */
     val categories: List<String> = emptyList(),
+    /** Ids of tags. */
     val tags: List<String> = emptyList(),
+    /** The id of the cookbook whose recipes to list. */
     val cookbook: String? = null,
     /** Names of the categories and tags of one meal; a recipe in any of them matches. */
     val mealNames: List<String> = emptyList(),
-    /** The most minutes a recipe may take all in. Mealie keeps times as text, so the phone picks these. */
+    /** The most minutes a recipe may take all in. */
     val readyWithin: Int? = null,
     /** Only recipes cooked before, but not since, this day. */
-    val cookedBefore: java.time.LocalDate? = null,
+    val cookedBefore: LocalDate? = null,
     val sort: RecipeSort = RecipeSort.Newest,
+    /** Orders [RecipeSort.Random] the same way for as long as it stays the same. */
     val seed: String? = null,
 )
 
-data class RecipePage(
-    val items: List<RecipeSummary>,
-    /** How many recipes match in all; null where the phone picks them page by page and cannot know. */
-    val total: Int?,
-    val page: Int,
-    val hasMore: Boolean,
-    val isOffline: Boolean,
-)
-
 data class Organizers(val categories: List<Organizer> = emptyList(), val tags: List<Organizer> = emptyList())
-
-data class UserRating(val rating: Double?, val isFavorite: Boolean)

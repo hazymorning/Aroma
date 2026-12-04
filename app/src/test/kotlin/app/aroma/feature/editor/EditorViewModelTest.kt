@@ -1,162 +1,107 @@
 package app.aroma.feature.editor
 
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import app.aroma.core.model.Filing
 import app.aroma.core.model.Meal
 import app.aroma.core.model.Organizer
-import app.aroma.data.TestEnvironment
-import app.aroma.data.session.Session
-import app.aroma.testing.address
-import app.aroma.testing.json
-import app.aroma.testing.mealieServer
-import app.aroma.testing.until
+import app.aroma.core.model.PhotoSize
+import app.aroma.testing.ScreenTest
+import app.aroma.testing.TestApp
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import mockwebserver3.MockResponse
-import mockwebserver3.RecordedRequest
-import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.ByteArrayOutputStream
 import java.util.Locale
-import java.util.concurrent.CopyOnWriteArrayList
 
 @RunWith(RobolectricTestRunner::class)
+@Config(application = TestApp::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class EditorViewModelTest {
-    private val requests = CopyOnWriteArrayList<RecordedRequest>()
-    private lateinit var env: TestEnvironment
+    @get:Rule
+    val screen = ScreenTest()
 
-    /** Mealie moves a renamed recipe to a new slug; the old one is gone. */
-    @Volatile
-    private var renamed = false
-
-    @Volatile
-    private var uploadsWork = false
-
-    private val server =
-        mealieServer { request ->
-            requests += request
-            val path = request.url.encodedPath
-            when {
-                path == "/api/recipes/gnocchi" && !renamed && request.method == "GET" -> {
-                    json(recipe("gnocchi", "Gnocchi"))
-                }
-
-                path == "/api/recipes/gnocchi" && !renamed && request.method == "PATCH" -> {
-                    renamed = true
-                    json(recipe("tomaten-gnocchi", "Tomaten-Gnocchi"))
-                }
-
-                path == "/api/organizers/categories" && request.method == "GET" -> {
-                    json("""{"items":[{"id":"c1","name":"Abendessen","slug":"abendessen"}]}""")
-                }
-
-                path == "/api/organizers/categories" && request.method == "POST" -> {
-                    json("""{"id":"c2","name":"Nachtisch","slug":"nachtisch"}""")
-                }
-
-                path == "/api/organizers/tags" && request.method == "POST" -> {
-                    json("""{"id":"t2","name":"Schnell","slug":"schnell"}""")
-                }
-
-                path == "/api/organizers/tags" || path == "/api/organizers/tools" -> {
-                    json("""{"items":[]}""")
-                }
-
-                path == "/api/recipes/tomaten-gnocchi/image" -> {
-                    MockResponse.Builder().code(if (uploadsWork) 200 else 500).build()
-                }
-
-                else -> {
-                    MockResponse.Builder().code(404).build()
-                }
-            }
-        }
-
-    @Before
-    fun setUp() {
-        env = TestEnvironment()
-        runBlocking {
-            env.sessions.start(Session(serverUrl = server.address, token = "t", userId = "u", username = "mara"))
-        }
-    }
-
-    @After
-    fun tearDown() {
-        env.close()
-        server.close()
-    }
+    private fun kept(id: String) = checkNotNull(screen.now(screen.container.recipes.recipe(id)))
 
     @Test
-    fun `saving again after the photo failed uploads it under the new slug and sends nothing else twice`() {
-        val editor = open(SavedStateHandle())
+    fun `saving keeps the changes and the new photo, in both sizes the phone shows it in`() {
+        val gnocchi = screen.addRecipe("Gnocchi")
+        val editor = open(gnocchi.id, SavedStateHandle())
         editor.update { it.copy(name = "Tomaten-Gnocchi") }
-        editor.setImage(Uri.parse("content://photos/1"), byteArrayOf(1, 2, 3), "jpg")
-        editor.save { "" }
-        until { !editor.state.value.isSaving }
-        assertNotNull(editor.state.value.error)
+        editor.setImage(Uri.parse("content://photos/1"), jpeg())
+        editor.save()
 
-        uploadsWork = true
-        editor.save { "" }
-        until { !editor.state.value.isSaving }
-
-        assertEquals("tomaten-gnocchi", runBlocking { withTimeout(1_000) { editor.saved.first() } })
-        assertEquals(1, requests.count { it.method == "PATCH" })
-        assertEquals(2, requests.count { it.method == "PUT" && it.url.encodedPath == "/api/recipes/tomaten-gnocchi/image" })
+        screen.until { !editor.state.value.isSaving }
+        runBlocking { withTimeout(TIMEOUT_MILLIS) { editor.saved.first() } }
+        val saved = kept(gnocchi.id)
+        assertEquals("Tomaten-Gnocchi", saved.name)
+        val photo = checkNotNull(saved.photo)
+        assertTrue(PhotoSize.entries.all { screen.container.photos.has(photo, it) })
     }
 
     @Test
     fun `changes come back when Android brings the editor back after ending the app`() {
+        val gnocchi = screen.addRecipe("Gnocchi")
         val saved = SavedStateHandle()
-        val editor = open(saved)
-        editor.update { it.copy(name = "Tomaten-Gnocchi", tags = listOf(Organizer("t1", "Schnell", "schnell"))) }
+        val editor = open(gnocchi.id, saved)
+        editor.update { it.copy(name = "Tomaten-Gnocchi", tags = listOf(Organizer.new("Schnell"))) }
 
-        val restored = open(saved)
+        val restored = open(gnocchi.id, saved)
 
         assertEquals(editor.state.value.form, restored.state.value.form)
     }
 
     @Test
-    fun `a kind of dish and new names are made in Mealie once, and what the group has is taken as it is`() {
-        val editor = open(SavedStateHandle())
-        until {
-            editor.state.value.allCategories
-                .isNotEmpty()
-        }
+    fun `a kind of dish and new names are made once, and what is there is taken as it is`() {
+        val known = screen.addRecipe("Linsensuppe", categories = listOf("Abendessen")).categories.single()
+        val gnocchi = screen.addRecipe("Gnocchi")
+        val editor = open(gnocchi.id, SavedStateHandle())
+        screen.awaitState(editor.state) { it.allCategories.isNotEmpty() }
         editor.update { form ->
             form
                 .filedAs(Filing(form.categories, form.tags).toggle(Meal.Dessert, editor.state.value.allCategories, "Nachtisch"))
                 .let { it.copy(categories = it.categories + Organizer.new("abendessen"), tags = listOf(Organizer.new("Schnell"))) }
         }
-        editor.save { "" }
-        until { !editor.state.value.isSaving }
+        editor.save()
+        screen.until { !editor.state.value.isSaving }
 
-        val made = requests.filter { it.method == "POST" }.map { it.url.encodedPath to it.body!!.utf8() }
-        assertEquals(
-            listOf("/api/organizers/categories" to """{"name":"Nachtisch"}""", "/api/organizers/tags" to """{"name":"Schnell"}"""),
-            made,
-        )
-        val patch = requests.single { it.method == "PATCH" }.body!!.utf8()
-        assertTrue(patch, patch.contains(""""recipeCategory":[{"id":"c2","name":"Nachtisch","slug":"nachtisch"},{"id":"c1",""""))
-        assertTrue(patch, patch.contains(""""tags":[{"id":"t2","""))
-        assertEquals(
-            listOf("c2", "c1"),
-            editor.state.value.form.categories
-                .map { it.id },
-        )
+        val saved = kept(gnocchi.id)
+        assertEquals(listOf("Nachtisch", "Abendessen"), saved.categories.map { it.name })
+        assertEquals("the one there is, as it is", known, saved.categories.last())
+        assertEquals(listOf("Schnell"), saved.tags.map { it.name })
+        val organizers = screen.now(screen.container.organizers.organizers())
+        assertEquals(listOf("Abendessen", "Nachtisch"), organizers.categories.map { it.name })
+        assertNotEquals("", saved.tags.single().id)
     }
 
-    private fun open(saved: SavedStateHandle): EditorViewModel {
-        val editor = EditorViewModel("gnocchi", env.recipes, server.address, Locale.GERMANY, saved)
-        until { !editor.state.value.isLoading }
+    private fun open(id: String, saved: SavedStateHandle): EditorViewModel {
+        val container = screen.container
+        val editor = EditorViewModel(id, container.recipes, container.organizers, container.photos, Locale.GERMANY, saved)
+        screen.awaitState(editor.state) { !it.isLoading }
         return editor
     }
 
-    private fun recipe(slug: String, name: String) = """{"id":"r1","slug":"$slug","name":"$name"}"""
+    /** A photo as a camera takes one, small. */
+    private fun jpeg(): ByteArray {
+        val out = ByteArrayOutputStream()
+        Bitmap.createBitmap(PHOTO_WIDTH, PHOTO_HEIGHT, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, QUALITY, out)
+        return out.toByteArray()
+    }
+
+    private companion object {
+        const val TIMEOUT_MILLIS = 5_000L
+        const val PHOTO_WIDTH = 64
+        const val PHOTO_HEIGHT = 48
+        const val QUALITY = 90
+    }
 }

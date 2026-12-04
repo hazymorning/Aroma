@@ -12,7 +12,7 @@ class MeasureConversionTest {
     private val german = Locale.GERMANY
 
     private fun line(text: String, system: MeasureSystem, scale: Double = 1.0, locale: Locale = english) =
-        IngredientFormatter.format(Ingredient(null, null, 0.0, null, null, text, "", null), scale, locale, system)
+        IngredientFormatter.format(Ingredient("i", null, 0.0, null, null, text), scale, locale, system)
 
     private fun free(text: String, system: MeasureSystem, scale: Double = 1.0, locale: Locale = english) =
         line(text, system, scale, locale).toPlainText()
@@ -24,7 +24,7 @@ class MeasureConversionTest {
 
     /** A unit as Mealie 3.13 and newer sends it, with its standard; without one it is an older server's. */
     private fun unit(name: String, quantity: Double? = null, standard: String? = null) =
-        IngredientUnit("u-$name", name, null, "", null, useAbbreviation = false, useFraction = true, quantity, standard)
+        IngredientUnit(name, null, "", null, useAbbreviation = false, useFraction = true, quantity, standard)
 
     private fun parsed(
         quantity: Double,
@@ -32,9 +32,9 @@ class MeasureConversionTest {
         food: IngredientFood,
         system: MeasureSystem,
         note: String = "",
-    ) = IngredientFormatter.format(Ingredient(null, null, quantity, unit, food, note, "", null), 1.0, english, system).toPlainText()
+    ) = IngredientFormatter.format(Ingredient("i", null, quantity, unit, food, note), 1.0, english, system).toPlainText()
 
-    private fun food(name: String, plural: String? = null) = IngredientFood("f-$name", name, plural)
+    private fun food(name: String, plural: String? = null) = IngredientFood(name, plural)
 
     @Test
     fun `cups, ounces and pounds become grams and millilitres in the steps a scale or jug shows`() =

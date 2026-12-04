@@ -1,9 +1,9 @@
 package app.aroma.widget
 
+import app.aroma.core.model.Aisle
 import app.aroma.core.model.IngredientFood
 import app.aroma.core.model.IngredientUnit
 import app.aroma.core.model.ShoppingItem
-import app.aroma.core.model.ShoppingLabel
 import app.aroma.core.model.ShoppingList
 import app.aroma.core.model.ShoppingListInfo
 import org.junit.Assert.assertEquals
@@ -12,28 +12,28 @@ import org.junit.Test
 import java.util.Locale
 
 class ShoppingRowsTest {
-    private val produce = ShoppingLabel("produce", "Produce")
-    private val dairy = ShoppingLabel("dairy", "Dairy")
-    private val bakery = ShoppingLabel("bakery", "Bakery")
-    private val household = ShoppingLabel("household", "Household")
+    private val produce = Aisle("produce", "Produce")
+    private val dairy = Aisle("dairy", "Dairy")
+    private val bakery = Aisle("bakery", "Bakery")
+    private val household = Aisle("household", "Household")
 
-    private fun item(id: String, label: ShoppingLabel?, position: Int, checked: Boolean = false) =
-        ShoppingItem(id, "list", 0.0, null, null, id, checked, position, label, emptyList())
+    private fun item(id: String, aisle: Aisle?, position: Int, checked: Boolean = false) =
+        ShoppingItem(id, "list", note = id, checked = checked, position = position, aisle = aisle)
 
     private fun list(vararg items: ShoppingItem) =
-        ShoppingList("list", "Weekly shop", items.toList(), labelOrder = listOf("produce", "dairy"))
+        ShoppingList("list", "Weekly shop", items.toList(), aisles = listOf(produce, dairy, bakery, household))
 
     /** The rows as the widget reads, aisles marked with "#". */
     private fun List<ShoppingRow>.names() =
         joinToString(" ") { row ->
             when (row) {
-                is ShoppingRow.Aisle -> "# ${row.label?.name ?: "Other"}"
+                is ShoppingRow.Heading -> "# ${row.aisle?.name ?: "Other"}"
                 is ShoppingRow.Item -> row.item.id
             }
         }
 
     @Test
-    fun `aisles follow the label order set in Mealie, then by name, with unlabelled items last, each in its position`() {
+    fun `aisles follow the list's order of them, with items in no aisle last, each in its position`() {
         val rows =
             shoppingRows(
                 list(
@@ -72,8 +72,8 @@ class ShoppingRowsTest {
 
     @Test
     fun `an item reads as in the app's list`() {
-        val gram = IngredientUnit("g", "gram", "grams", "g", null, useAbbreviation = true, useFraction = false)
-        val flour = IngredientFood("flour", "flour", null)
+        val gram = IngredientUnit("gram", "grams", "g", null, useAbbreviation = true, useFraction = false)
+        val flour = IngredientFood("flour", null)
         val parsed = item("flour", null, 0).copy(quantity = 500.0, unit = gram, food = flour, note = "sifted")
 
         assertEquals("500 g flour, sifted", parsed.text(Locale.ENGLISH))

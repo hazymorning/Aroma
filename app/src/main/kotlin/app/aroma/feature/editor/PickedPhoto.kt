@@ -25,8 +25,8 @@ import kotlin.math.max
 class PickedPhoto(val bytes: ByteArray, val extension: String)
 
 /**
- * Reads a picked photo off the main thread. Camera photos are scaled down to what a recipe page
- * can show, so uploads stay small and fast; Mealie stores its own smaller copies anyway.
+ * Reads a picked photo off the main thread. Camera photos are scaled down to what a recipe page can
+ * show, so what the phone keeps stays small.
  */
 suspend fun readPickedPhoto(context: Context, uri: Uri): PickedPhoto? =
     withContext(Dispatchers.IO) {

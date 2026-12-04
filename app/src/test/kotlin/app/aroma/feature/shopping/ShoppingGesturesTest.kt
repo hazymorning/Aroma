@@ -13,8 +13,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import app.aroma.core.model.Aisle
 import app.aroma.core.model.ShoppingItem
-import app.aroma.core.model.ShoppingLabel
 import app.aroma.core.model.ShoppingList
 import app.aroma.core.model.ShoppingListInfo
 import app.aroma.hasWords
@@ -38,7 +38,7 @@ class ShoppingGesturesTest {
 
     private val reordered = mutableListOf<List<String>>()
     private val toggled = mutableListOf<String>()
-    private val edited = mutableListOf<Triple<String, String?, ShoppingLabel?>>()
+    private val edited = mutableListOf<Triple<String, String?, Aisle?>>()
 
     @Before
     fun showList() {
@@ -133,16 +133,16 @@ class ShoppingGesturesTest {
         /** Longer than a long press, so a row is held. */
         const val HOLD_MILLIS = 700L
 
-        val PRODUCE = ShoppingLabel("produce", "Produce")
-        val PANTRY = ShoppingLabel("pantry", "Pantry")
+        val PRODUCE = Aisle("produce", "Produce")
+        val PANTRY = Aisle("pantry", "Pantry")
 
         fun item(
             id: String,
             note: String,
             position: Int,
-            label: ShoppingLabel?,
+            aisle: Aisle?,
             checked: Boolean = false,
-        ) = ShoppingItem(id, "list", 0.0, null, null, note, checked, position, label, emptyList())
+        ) = ShoppingItem(id, "list", note = note, checked = checked, position = position, aisle = aisle)
 
         val LIST =
             ShoppingList(
@@ -156,8 +156,7 @@ class ShoppingGesturesTest {
                         item("rice", "Rice", 3, PANTRY),
                         item("towels", "Paper towels", 4, null, checked = true),
                     ),
-                labelOrder = listOf("produce", "pantry"),
-                labels = listOf(PRODUCE, PANTRY),
+                aisles = listOf(PRODUCE, PANTRY),
             )
     }
 }

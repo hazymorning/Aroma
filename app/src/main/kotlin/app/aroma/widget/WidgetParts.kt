@@ -166,8 +166,8 @@ internal fun Check(checked: Boolean) {
 }
 
 /**
- * What a widget says in place of its content, as the app's message states do: that nobody is
- * signed in, that nothing is there yet or that the server is out of reach. The whole widget takes
+ * What a widget says in place of its content, as the app's message states do: that nothing is there
+ * yet, such as a list or a meal planned. The whole widget takes
  * the tap for [onClick], which a [button] offers where there is room for one. One cell shows the
  * glyph only, a low widget a single line, a larger one the glyph, the title and the button, and a
  * tall one the [body] as well.

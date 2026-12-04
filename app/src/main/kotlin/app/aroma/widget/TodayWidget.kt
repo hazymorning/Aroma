@@ -27,6 +27,7 @@ import androidx.glance.action.Action
 import androidx.glance.action.action
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
@@ -53,10 +54,8 @@ import androidx.glance.text.TextAlign
 import androidx.glance.unit.ColorProvider
 import app.aroma.AppContainer
 import app.aroma.R
-import app.aroma.core.model.ImageSize
 import app.aroma.core.model.MealPlanEntry
 import app.aroma.data.attempt
-import app.aroma.data.session.SessionState
 import app.aroma.ui.components.labelRes
 import app.aroma.ui.navigation.LaunchRequest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -70,6 +69,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.transformLatest
 import java.time.Clock
 import java.time.LocalDate
@@ -79,11 +80,6 @@ import java.time.format.DateTimeFormatter
 /** What the Today widget shows. */
 internal sealed interface TodayState {
     data object Loading : TodayState
-
-    data object SignedOut : TodayState
-
-    /** Nothing is cached yet and the server could not be reached. */
-    data object Unreachable : TodayState
 
     /** [hero] is the next meal's photo; [thumbnails] are the photos of the listed meals' recipes, by recipe id. */
     data class Ready(val plan: TodayPlan, val hero: Bitmap?, val thumbnails: Map<String, Bitmap>) : TodayState
@@ -102,19 +98,18 @@ class TodayWidget : GlanceAppWidget(errorUiLayout = R.layout.widget_error) {
         TodayRollover.schedule(context, clock)
         provideContent {
             val look by container.widgetLooks.collectAsState(firstLook)
-            var retries by remember { mutableIntStateOf(0) }
-            val state by remember(retries) { todayStates(context, container, clock) }.collectAsState(firstState)
-            WidgetTheme(look) { TodayContent(state, onRetry = { retries++ }) }
+            val state by remember { todayStates(context, container, clock) }.collectAsState(firstState)
+            WidgetTheme(look) { TodayContent(state) }
         }
     }
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
         val look = context.appContainer.widgetLooks.first()
-        provideContent { WidgetTheme(look) { TodayContent(previewToday(LocalContext.current), onRetry = {}) } }
+        provideContent { WidgetTheme(look) { TodayContent(previewToday(LocalContext.current)) } }
     }
 }
 
-class TodayWidgetReceiver : AromaWidgetReceiver() {
+class TodayWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = TodayWidget()
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -158,32 +153,16 @@ internal object TodayRollover {
         )
 }
 
-/** The widget's state as the session, the cached plan and the time of day change. */
+/**
+ * The widget's state as the plan and the time of day change: from today on, as many days as it
+ * shows and the one after, for once it looks at tomorrow.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun todayStates(context: Context, container: AppContainer, clock: Clock): Flow<TodayState> =
-    container.sessions.state.flatMapLatest { session ->
-        when (session) {
-            SessionState.Loading -> flowOf(TodayState.Loading)
-            SessionState.SignedOut -> flowOf(TodayState.SignedOut)
-            is SessionState.SignedIn -> plannedStates(context, container, clock)
-        }
-    }
-
-@OptIn(ExperimentalCoroutinesApi::class)
-private fun plannedStates(context: Context, container: AppContainer, clock: Clock): Flow<TodayState> =
-    combine(container.mealPlans.upcoming(), changesOfLead(clock)) { entries, now -> entries?.let { todayPlan(it, now) } }
+    changesOfLead(clock)
+        .flatMapLatest { now -> container.mealPlans.range(now.toLocalDate(), SHOWN_DAYS + 1L).map { todayPlan(it, now) } }
         .distinctUntilChanged()
-        .transformLatest { plan ->
-            if (plan != null) {
-                emit(context.withPhotos(plan))
-            } else {
-                // Nothing cached yet: fetch it once; the cached copy then comes through the plan above. While
-                // Mealie is out of reach, the widget says so at once, and fetches again once Mealie answers.
-                emit(TodayState.Loading)
-                attempt { container.connection.whileReachable { container.mealPlans.refreshUpcoming(LocalDate.now(clock)) } }
-                    .onFailure { emit(TodayState.Unreachable) }
-            }
-        }
+        .mapLatest { plan -> context.withPhotos(plan) }
 
 /** The time now, and again whenever the meal the widget leads with may change. */
 private fun changesOfLead(clock: Clock): Flow<LocalDateTime> =
@@ -197,24 +176,23 @@ private fun changesOfLead(clock: Clock): Flow<LocalDateTime> =
 
 private suspend fun Context.withPhotos(plan: TodayPlan): TodayState.Ready =
     coroutineScope {
-        // The photo that fills the smaller widgets is the one the app's cards show, sharp at two by
-        // two; offline, Mealie's small one may be all there is.
+        // The photo that fills the smaller widgets is the one the app's cards show, sharp at two by two.
         val hero =
             plan.next
                 ?.recipe
-                ?.image
-                ?.let { async { recipePhoto(it, HERO_SIZE, ImageSize.Medium) ?: recipePhoto(it, HERO_SIZE) } }
+                ?.photo
+                ?.let { async { recipePhoto(it, HERO_SIZE) } }
         val thumbnails =
             plan.days
                 .flatMap { it.meals }
                 .mapNotNull { it.recipe }
                 .distinctBy { it.id }
-                .mapNotNull { recipe -> recipe.image?.let { recipe.id to async { recipePhoto(it, THUMBNAIL_SIZE) } } }
+                .mapNotNull { recipe -> recipe.photo?.let { recipe.id to async { recipePhoto(it, THUMBNAIL_SIZE) } } }
         TodayState.Ready(plan, hero?.await(), thumbnails.mapNotNull { (id, photo) -> photo.await()?.let { id to it } }.toMap())
     }
 
 @Composable
-internal fun TodayContent(state: TodayState, onRetry: () -> Unit) {
+internal fun TodayContent(state: TodayState) {
     val context = LocalContext.current
     val openPlan = actionStartActivity(LaunchRequest.MealPlan.intent(context))
     val layout = TodayLayout.at(LocalSize.current)
@@ -222,26 +200,6 @@ internal fun TodayContent(state: TodayState, onRetry: () -> Unit) {
         TodayState.Loading -> {
             // One cell shows a photo only, so it waits as a photo does, on the photo's soft stand-in.
             if (layout == TodayLayout.Tile) WidgetSurface(color = WidgetColors.card) {} else WidgetSurface { LoadingOutline() }
-        }
-
-        TodayState.SignedOut -> {
-            TodayMessage(
-                icon = R.drawable.ic_plan,
-                title = context.getString(R.string.widget_signed_out),
-                onClick = openPlan,
-                body = context.getString(R.string.widget_today_signed_out),
-                button = context.getString(R.string.widget_sign_in),
-            )
-        }
-
-        TodayState.Unreachable -> {
-            TodayMessage(
-                icon = R.drawable.ic_cloud_off,
-                title = context.getString(R.string.widget_unreachable_title),
-                onClick = action(block = onRetry),
-                body = context.getString(R.string.widget_unreachable_message),
-                button = context.getString(R.string.widget_retry),
-            )
         }
 
         is TodayState.Ready -> {
@@ -396,41 +354,6 @@ private fun Caption(
 private fun photoColor(
     @ColorRes id: Int,
 ): ColorProvider = ColorProvider(Color(LocalContext.current.getColor(id)))
-
-/**
- * What the widget says in place of its content, as every widget says it; but about two cells wide,
- * where neither a glyph beside the words nor a button has room, the glyph stands over the title and
- * the whole widget takes the tap. From two cells high the body says what the tap does.
- */
-@Composable
-private fun TodayMessage(
-    @DrawableRes icon: Int,
-    title: String,
-    onClick: Action,
-    body: String,
-    button: String,
-) {
-    val size = LocalSize.current
-    if (size.width < WidgetSizes.Narrow || size.width >= WidgetSizes.Wide || size.height < TodayLayout.PortraitRow) {
-        WidgetMessage(icon, title, onClick, body, button)
-    } else {
-        WidgetSurface(GlanceModifier.clickable(onClick)) {
-            Column(
-                GlanceModifier.fillMaxSize().padding(horizontal = WidgetPadding, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Glyph(icon, WidgetColors.onSurfaceVariant)
-                Spacer(GlanceModifier.height(8.dp))
-                Text(title, style = WidgetType.name.copy(textAlign = TextAlign.Center), maxLines = 2)
-                if (TodayLayout.at(size) != TodayLayout.Banner) {
-                    Spacer(GlanceModifier.height(4.dp))
-                    Text(body, style = WidgetType.small.copy(textAlign = TextAlign.Center), maxLines = 5)
-                }
-            }
-        }
-    }
-}
 
 /**
  * The next meal's photo beside the meals of its day from it on, so the next one is never scrolled
@@ -626,7 +549,7 @@ private fun Thumbnail(meal: MealPlanEntry, photo: Bitmap?) {
 @ReadOnlyComposable
 private fun open(meal: MealPlanEntry): Action {
     val context = LocalContext.current
-    val intent = meal.recipe?.let { LaunchRequest.Recipe(it.slug).intent(context) } ?: LaunchRequest.MealPlan.intent(context)
+    val intent = meal.recipe?.let { LaunchRequest.Recipe(it.id).intent(context) } ?: LaunchRequest.MealPlan.intent(context)
     return actionStartActivity(intent)
 }
 

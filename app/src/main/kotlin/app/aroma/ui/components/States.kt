@@ -75,12 +75,12 @@ fun EmptyState(
 
 private val EmptyHeight = 48.dp
 
-/** An error, as one line with "Try again". */
+/** An error, as one line, with "Try again" where trying again may help. */
 @Composable
-fun ErrorState(error: AromaError, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+fun ErrorState(error: AromaError, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null) {
     EmptyState(
         text = stringResource(error.titleRes()),
-        actionLabel = stringResource(R.string.action_retry),
+        actionLabel = onRetry?.let { stringResource(R.string.action_retry) },
         onAction = onRetry,
         modifier = modifier,
     )
@@ -163,10 +163,4 @@ fun ErrorNote(error: AromaError, modifier: Modifier = Modifier, hint: String? = 
         modifier = modifier,
         hint = hint,
     )
-}
-
-/** That the page shows the phone's own copy while Mealie is out of reach: one quiet line. */
-@Composable
-fun OfflineNotice(modifier: Modifier = Modifier) {
-    MetaLine(items = listOf(stringResource(R.string.offline_notice)), icon = R.drawable.ic_cloud_off, modifier = modifier)
 }

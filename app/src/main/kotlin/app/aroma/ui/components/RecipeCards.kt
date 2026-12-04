@@ -32,8 +32,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.core.model.CookbookCover
-import app.aroma.core.model.ImageSize
-import app.aroma.core.model.RecipeImage
+import app.aroma.core.model.Photo
+import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.RecipeSummary
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Space
@@ -82,8 +82,8 @@ fun RecipeCard(
                 .aspectRatio(CARD_PHOTO),
         ) {
             RecipeImage(
-                image = recipe.image,
-                size = ImageSize.Medium,
+                image = recipe.photo,
+                size = PhotoSize.Small,
                 shape = AromaTheme.shapes.cardImage,
                 modifier =
                     Modifier
@@ -121,7 +121,7 @@ fun CookbookCard(cover: CookbookCover, onClick: () -> Unit, modifier: Modifier =
     ) {
         RecipeImage(
             image = cover.photo,
-            size = ImageSize.Medium,
+            size = PhotoSize.Small,
             shape = AromaTheme.shapes.cardImage,
             fallbackIcon = R.drawable.ic_recipes,
             modifier =
@@ -174,7 +174,7 @@ fun rememberTitleLines(names: List<String>, width: Dp, least: Int = MIN_TITLE_LI
 @Composable
 fun RecipeRow(
     title: String,
-    image: RecipeImage?,
+    image: Photo?,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     meta: List<String> = emptyList(),
@@ -207,7 +207,7 @@ fun RecipeRow(
                 {
                     RecipeImage(
                         image = image,
-                        size = ImageSize.Thumbnail,
+                        size = PhotoSize.Small,
                         shape = AromaTheme.shapes.thumbnail,
                         fallbackIcon = fallbackIcon,
                         fallbackIconSize = FallbackGlyph,
@@ -284,7 +284,7 @@ fun RecipeRow(
     val time = recipeTime(recipe)
     RecipeRow(
         title = recipe.name,
-        image = recipe.image,
+        image = recipe.photo,
         onClick = onClick,
         meta = listOfNotNull(time ?: recipe.categories.firstOrNull()?.name),
         metaIcon = if (time != null) R.drawable.ic_clock else null,

@@ -144,9 +144,6 @@ class AromaTypography(colors: AromaColors, private val locale: LocaleList) {
     /** The step on screen in cook mode, read at arm's length. */
     val cookStep = text(24, 34)
 
-    /** The initial in the profile's 56 dp circle in the settings. */
-    val initial = text(22, 28, weight = FontWeight.Medium)
-
     /**
      * Material's slots, for the parts Aroma takes from Material: each is one of the roles above,
      * without its colour. Material sets its words in the colour of the ground it puts them on (the

@@ -11,11 +11,14 @@ import androidx.work.Configuration
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.aroma.AppContainer
-import app.aroma.data.session.SessionState
+import app.aroma.core.format.IngredientLines
+import app.aroma.core.format.recipeTime
+import app.aroma.core.model.MealType
+import app.aroma.core.model.Organizer
+import app.aroma.core.model.Recipe
+import app.aroma.core.model.Step
 import app.aroma.feature.cook.CookViewModel
 import app.aroma.feature.home.HomeViewModel
-import app.aroma.feature.login.LoginStep
-import app.aroma.feature.login.LoginViewModel
 import app.aroma.feature.mealplan.MealPlanViewModel
 import app.aroma.feature.pantry.PantryViewModel
 import app.aroma.feature.recipe.RecipeViewModel
@@ -39,32 +42,26 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowPausedLooper
 import java.time.Clock
 import java.time.Duration
-import java.time.LocalDateTime
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.reflect.KClass
 
 /**
- * The app as it runs, signed in to a [FakeMealie] through the login screen: the real [AppContainer]
- * of [TestApp], with its repositories, database and connection, and view models made as the
- * screens make them. The main thread, where view models work, runs only when the test lets it, with
- * [until] or [advanceBy], in virtual time; the network and the database work on threads of their
- * own, as on a phone. A test fails on any exception a coroutine leaves uncaught and on any request
- * the fake could not make sense of.
+ * The app as it runs, on the phone's own data: the real [AppContainer] of [TestApp], with its
+ * repositories and database, and view models made as the screens make them. The main thread, where
+ * view models work, runs only when the test lets it, with [until] or [advanceBy], in virtual time;
+ * the database works on threads of its own, as on a phone. A test fails on any exception a coroutine
+ * leaves uncaught.
  */
 class ScreenTest : TestRule {
-    val mealie = FakeMealie()
-
-    /** Now, for the screens that ask: Monday, 23 November 2026, at half past six in the evening. */
+    /** Now, for the screens that ask: [MONDAY_EVENING]. */
     val clock: Clock = Clock.fixed(MONDAY_EVENING.atZone(ZoneId.systemDefault()).toInstant(), ZoneId.systemDefault())
 
     val app: TestApp get() = ApplicationProvider.getApplicationContext()
     val container: AppContainer get() = app.container
-
-    /** Whether no request is under way: every answer has come, or was given up. */
-    val networkIdle: Boolean get() = calls.runningCallsCount() == 0
-
-    private val calls get() = container.clients.httpClient.dispatcher
 
     private val looper = Shadow.extract<ShadowPausedLooper>(Looper.getMainLooper())
     private val viewModels = ViewModelStore()
@@ -78,7 +75,7 @@ class ScreenTest : TestRule {
                 WorkManagerTestInitHelper.initializeTestWorkManager(app, Configuration.Builder().setExecutor(SynchronousExecutor()).build())
                 val failures = mutableListOf<Throwable>()
                 try {
-                    signIn()
+                    until { container.isReady.value }
                     base.evaluate()
                 } catch (failure: Throwable) {
                     failures += failure
@@ -86,54 +83,92 @@ class ScreenTest : TestRule {
                     listening.cancel()
                     viewModels.clear()
                     container.scope.cancel()
-                    mealie.close()
                 }
                 failures += UncaughtExceptions.caught.map { AssertionError("A coroutine left this uncaught", it) }
-                failures += mealie.problems.map { AssertionError("The fake Mealie could not answer $it") }
                 // Closed last: work just called off may still be on its way out of the database.
                 app.database.close()
                 MultipleFailureException.assertEmpty(failures)
             }
         }
 
-    /** Signs in as a person does: Mealie's address first, then the email and password. */
-    private fun signIn() {
-        // The app reads the session kept from its last run as it starts; signing in meanwhile would race with that.
-        until { container.sessions.state.value != SessionState.Loading }
-        val login = open { LoginViewModel(auth) }
-        login.onServerChange(mealie.url)
-        login.connect()
-        until { login.state.value.step == LoginStep.Credentials }
-        login.onUsernameChange(mealie.email)
-        login.onPasswordChange(FakeMealie.PASSWORD)
-        login.signIn()
-        until { container.sessions.current != null && !login.state.value.isWorking }
-    }
+    /**
+     * Keeps a recipe called [name] on the phone, as the editor keeps one: filed under [categories] and
+     * [tags], made by name where there are none of them yet, with [ingredients] and [steps] as written.
+     * Times read as the editor reads them. Returns the recipe as it is kept.
+     */
+    fun addRecipe(
+        name: String,
+        totalTime: String? = null,
+        prepTime: String? = null,
+        cookTime: String? = null,
+        categories: List<String> = emptyList(),
+        tags: List<String> = emptyList(),
+        ingredients: List<String> = emptyList(),
+        steps: List<String> = emptyList(),
+        rating: Double? = null,
+        favorite: Boolean = false,
+        lastCooked: LocalDate? = null,
+        servings: Double = 4.0,
+    ): Recipe =
+        runBlocking {
+            val recipe =
+                Recipe(
+                    id = "",
+                    name = name,
+                    totalTime = recipeTime(totalTime),
+                    prepTime = recipeTime(prepTime),
+                    cookTime = recipeTime(cookTime),
+                    servings = servings,
+                    rating = rating,
+                    isFavorite = favorite,
+                    lastCooked = lastCooked?.atTime(COOKED_AT)?.atZone(clock.zone)?.toInstant(),
+                    categories = categories.map(Organizer::new),
+                    tags = tags.map(Organizer::new),
+                    ingredients = IngredientLines.read(ingredients),
+                    steps = steps.map { Step(id = UUID.randomUUID().toString(), text = it) },
+                )
+            val id = container.recipes.add(recipe)
+            checkNotNull(container.recipes.get(id))
+        }
 
-    fun home() = open { HomeViewModel(recipes, mealPlans, shopping, settings, sessions, auth, ratingReminder, connection, clock) }
+    /** Plans [recipe] for [date] as [type]; the entry's id. */
+    fun plan(date: LocalDate, recipe: Recipe, type: MealType = MealType.Dinner): String =
+        runBlocking { container.mealPlans.add(date, type, recipe.id) }
 
-    fun recipes() = open { RecipesViewModel(recipes, connection, withCookbooks = true) }
+    /** A shopping list called [name] holding [items], each a line of its own, those in [checked] in the basket; its id. */
+    fun addList(name: String, vararg items: String, checked: Set<String> = emptySet()): String =
+        runBlocking {
+            val shopping = container.shopping
+            val id = shopping.createList(name)
+            items.forEach { shopping.add(id, it) }
+            val list = checkNotNull(shopping.list(id).first())
+            shopping.setChecked(id, list.items.filter { it.note in checked }.map { it.id }, checked = true)
+            id
+        }
 
-    fun pantry() = open { PantryViewModel(pantry, recipes, settings, connection, SavedStateHandle(), clock) }
+    fun home() = open { HomeViewModel(recipes, organizers, mealPlans, shopping, settings, ratingReminder, clock) }
 
-    fun recipe(slug: String) =
-        open { RecipeViewModel(slug, recipes, reworks, shopping, mealPlans, sessions, settings, connection, SavedStateHandle()) }
-            .also { listen(it.rework) }
+    fun recipes() = open { RecipesViewModel(recipes, organizers, cookbooks, clock = clock) }
 
-    fun cook(slug: String) =
-        open { CookViewModel(slug, 1.0, recipes, timeline, timers, settings, ratingReminder, sessions.current?.userId, SavedStateHandle()) }
-            .also { listen(it.state) }
+    fun pantry() = open { PantryViewModel(pantry, organizers, settings, SavedStateHandle(), clock) }
 
-    fun plan() = open { MealPlanViewModel(mealPlans, recipes, shopping, settings, connection, clock) }
+    fun recipe(id: String) = open { RecipeViewModel(id, recipes, organizers, cookbooks, shopping, mealPlans, settings, SavedStateHandle()) }
 
-    fun shopping() = open { ShoppingViewModel(shopping, settings, connection, mealPlans, clock) }
+    fun cook(id: String) =
+        open {
+            CookViewModel(id, 1.0, recipes, timers, settings, ratingReminder, SavedStateHandle())
+        }.also { listen(it.state) }
+
+    fun plan() = open { MealPlanViewModel(mealPlans, recipes, shopping, settings, clock) }
+
+    fun shopping() = open { ShoppingViewModel(shopping, settings, mealPlans, recipes, clock) }
 
     /** A view model as its screen makes it; cleared when the test ends, as when its screen goes. */
     private fun <VM : ViewModel> open(create: AppContainer.() -> VM): VM {
         val model = container.create()
         val factory =
             object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
+                @Suppress("UNCHECKED_CAST") // The one model this factory makes, handed over as the provider asks.
                 override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras): T = model as T
             }
         ViewModelProvider.create(viewModels, factory)["screen-${++opened}", ViewModel::class]
@@ -153,10 +188,10 @@ class ScreenTest : TestRule {
     }
 
     /**
-     * Lets the main thread run what is due, again each time the network or the database hands it
-     * something, until [done]. Only work on other threads takes real time. Delays on the main
-     * thread wait for [advanceBy], or, with [clockRunning], pass as the wait goes on, for what
-     * waits out a delay after an answer comes, such as a card that goes a moment after it was rated.
+     * Lets the main thread run what is due, again each time the database hands it something, until
+     * [done]. Only work on other threads takes real time. Delays on the main thread wait for
+     * [advanceBy], or, with [clockRunning], pass as the wait goes on, for what waits out a delay, such
+     * as a card that goes a moment after it was rated.
      */
     fun until(clockRunning: Boolean = false, done: () -> Boolean) {
         val deadline = System.nanoTime() + TIMEOUT_MILLIS * NANOS_PER_MILLI
@@ -164,9 +199,8 @@ class ScreenTest : TestRule {
             if (clockRunning) looper.idleFor(Duration.ofMillis(CLOCK_STEP_MILLIS)) else looper.idle()
             if (done()) return
             val left = (deadline - System.nanoTime()) / NANOS_PER_MILLI
-            if (left <= 0) throw AssertionError("Gave up after $TIMEOUT_MILLIS ms; Mealie was last asked ${mealie.requests.takeLast(LAST)}")
-            // Wakes as soon as another thread hands the main thread work; what does not, such as a
-            // request reaching the fake, is looked at again a moment later.
+            if (left <= 0) throw AssertionError("Gave up after $TIMEOUT_MILLIS ms")
+            // Wakes as soon as another thread hands the main thread work; what does not is looked at again a moment later.
             looper.poll(minOf(left, POLL_MILLIS))
         }
     }
@@ -177,19 +211,6 @@ class ScreenTest : TestRule {
         return state.value
     }
 
-    /** The phone loses its network: the app knows at once, and Mealie would not hear from it anyway. */
-    fun loseNetwork() {
-        mealie.silent = true
-        app.network.value = false
-        until { !container.connection.isReachable.value }
-    }
-
-    /** The phone has a network again, through which Mealie answers. */
-    fun regainNetwork() {
-        mealie.silent = false
-        app.network.value = true
-    }
-
     /** What [flow] holds now, as a screen opened now would find it. */
     fun <T> now(flow: Flow<T>): T = runBlocking { withTimeout(TIMEOUT_MILLIS) { flow.first() } }
 
@@ -197,11 +218,10 @@ class ScreenTest : TestRule {
     fun advanceBy(millis: Long) = looper.idleFor(Duration.ofMillis(millis))
 
     private companion object {
-        val MONDAY_EVENING: LocalDateTime = LocalDateTime.of(2026, 11, 23, 18, 30)
+        val COOKED_AT: LocalTime = LocalTime.of(19, 0)
         const val TIMEOUT_MILLIS = 5_000L
         const val POLL_MILLIS = 5L
         const val CLOCK_STEP_MILLIS = 50L
         const val NANOS_PER_MILLI = 1_000_000L
-        const val LAST = 5
     }
 }

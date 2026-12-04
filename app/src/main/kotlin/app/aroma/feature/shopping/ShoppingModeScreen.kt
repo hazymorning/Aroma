@@ -65,7 +65,6 @@ import app.aroma.ui.components.GroupHead
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.IconButtonReach
 import app.aroma.ui.components.KeepScreenOn
-import app.aroma.ui.components.OfflineNotice
 import app.aroma.ui.components.PrimaryButton
 import app.aroma.ui.components.RollingText
 import app.aroma.ui.components.Separator
@@ -119,7 +118,6 @@ fun ShoppingModeScreen(
     ) {
         Column(Modifier.fillMaxSize()) {
             ModeHead(name = list?.name.orEmpty(), inBasket = inBasket, total = total, ready = aisles != null, onClose = onClose)
-            if (state.isOffline) OfflineNotice(Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s12))
             LazyColumn(
                 state = rememberLazyListState(),
                 contentPadding = PaddingValues(bottom = (if (finished) actionBarInset() else navigation) + EndSpace),
@@ -172,9 +170,9 @@ fun ShoppingModeScreen(
 @OptIn(ExperimentalFoundationApi::class)
 private fun LazyListScope.modeAisles(aisles: List<ShoppingSection>, state: ShoppingUiState, onToggle: (ShoppingItem) -> Unit) {
     aisles.forEach { aisle ->
-        stickyHeader(key = "aisle-${aisle.label?.id ?: "none"}", contentType = "aisle") {
+        stickyHeader(key = "aisle-${aisle.aisle?.id ?: "none"}", contentType = "aisle") {
             GroupHead(
-                text = aisle.label?.name ?: stringResource(R.string.shopping_other),
+                text = aisle.aisle?.name ?: stringResource(R.string.shopping_other),
                 modifier =
                     Modifier
                         .fillMaxWidth()

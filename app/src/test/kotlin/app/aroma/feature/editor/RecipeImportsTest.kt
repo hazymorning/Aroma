@@ -4,8 +4,10 @@ import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import androidx.test.core.app.ApplicationProvider
-import app.aroma.data.TestEnvironment
-import app.aroma.data.remote.SocialPosts
+import app.aroma.data.importer.ImportRequest
+import app.aroma.data.importer.RecipeImporter
+import app.aroma.data.importer.SocialPosts
+import app.aroma.testing.LocalData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -24,12 +26,11 @@ import java.util.UUID
 @RunWith(RobolectricTestRunner::class)
 class RecipeImportsTest {
     private val context = ApplicationProvider.getApplicationContext<Application>()
-    private val env = TestEnvironment()
+    private val data = LocalData()
     private val imports =
         RecipeImports(
             context,
-            env.recipes,
-            RecipeImporter(env.recipes, SocialPosts(OkHttpClient()) { "Test browser" }, untitled = { "Rezept" }),
+            RecipeImporter(data.recipes, data.photos, SocialPosts(OkHttpClient()) { "Test browser" }, untitled = { "Rezept" }),
         )
     private val notifications get() = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications
 
@@ -40,15 +41,15 @@ class RecipeImportsTest {
     }
 
     @After
-    fun tearDown() = env.close()
+    fun tearDown() = data.close()
 
     @Test
     fun `an import that ends while nobody looks says how in a notification`() =
         runBlocking {
             val id = UUID.randomUUID()
 
-            // Signed out, the import fails at once, which is all this test needs.
-            imports.run(id, ImportRequest(PAGE), System.currentTimeMillis(), rerun = false)
+            // A page with no recipe Aroma reads fails at once, which is all this test needs.
+            imports.run(id, ImportRequest(PAGE), System.currentTimeMillis())
 
             assertTrue(imports.job(id).value?.outcome is ImportOutcome.Failed)
             assertEquals("only the notification of the ended import is left", 1, notifications.size)
@@ -60,7 +61,7 @@ class RecipeImportsTest {
             val id = UUID.randomUUID()
             val screen = launch(Dispatchers.Unconfined) { imports.job(id).collect { } }
 
-            imports.run(id, ImportRequest(PAGE), System.currentTimeMillis(), rerun = false)
+            imports.run(id, ImportRequest(PAGE), System.currentTimeMillis())
             screen.cancel()
 
             assertTrue(imports.job(id).value?.outcome is ImportOutcome.Failed)

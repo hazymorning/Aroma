@@ -4,9 +4,9 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /**
- * The kinds of dish Mealie's meal plan knows, and the names households give them as categories or tags.
- * A recipe has no such field in Mealie: a category of one of these [names] says it. [hints] only suggest
- * a meal, as cake does the afternoon; the home tab finds such recipes for the time of day all the same.
+ * The kinds of dish the meal plan knows, and the names households give them as categories or tags.
+ * A recipe has no such field: a category of one of these [names] says it. [hints] only suggest a
+ * meal, as cake does the afternoon; the home tab finds such recipes for the time of day all the same.
  */
 enum class Meal(private val names: List<String>, private val hints: Set<String> = emptySet()) {
     Breakfast(listOf("frühstück", "breakfast"), hints = setOf("brunch")),
@@ -21,7 +21,7 @@ enum class Meal(private val names: List<String>, private val hints: Set<String> 
     Drink(listOf("getränk", "getränke", "drink", "drinks", "beverage", "beverages")),
     ;
 
-    /** The categories and tags among [organizers] named for this meal or hinting at it, as Mealie spells them. */
+    /** The categories and tags among [organizers] named for this meal or hinting at it, as they are spelled. */
     fun namesIn(organizers: Organizers): List<String> =
         (organizers.categories + organizers.tags)
             .map { it.name }
@@ -45,8 +45,8 @@ enum class Meal(private val names: List<String>, private val hints: Set<String> 
     fun matches(organizer: Organizer): Boolean = organizer.name.key() in names
 
     /**
-     * The category to file a recipe under for this meal: the group's own from [available], the one
-     * called [label] first, or else a new one called [label], made when the recipe is saved.
+     * The category to file a recipe under for this meal: one of the [available] ones, the one called
+     * [label] first, or else a new one called [label], made when the recipe is saved.
      */
     fun categoryIn(available: List<Organizer>, label: String): Organizer {
         val own = available.filter(::matches)
@@ -69,12 +69,12 @@ enum class Meal(private val names: List<String>, private val hints: Set<String> 
 
 private fun String.key() = trim().lowercase()
 
-/** What a recipe is filed under in Mealie: its categories and tags, the [meals] among them. */
+/** What a recipe is filed under: its categories and tags, the [meals] among them. */
 data class Filing(val categories: List<Organizer>, val tags: List<Organizer>) {
     val meals: Set<Meal> get() = Meal.entries.filterTo(mutableSetOf()) { meal -> (categories + tags).any(meal::matches) }
 
     /**
-     * Files the recipe under [meal] too, with its category from the group's [available] ones (see
+     * Files the recipe under [meal] too, with its category from the [available] ones (see
      * [Meal.categoryIn]), or no longer: then every category and tag named for it goes.
      */
     fun toggle(meal: Meal, available: List<Organizer>, label: String): Filing =
@@ -85,23 +85,11 @@ data class Filing(val categories: List<Organizer>, val tags: List<Organizer>) {
         }
 }
 
-enum class MealType(val apiValue: String) {
-    Breakfast("breakfast"),
-    Lunch("lunch"),
-    Dinner("dinner"),
-    Side("side"),
-    Snack("snack"),
-    Drink("drink"),
-    Dessert("dessert"),
-    ;
+enum class MealType { Breakfast, Lunch, Dinner, Side, Snack, Drink, Dessert }
 
-    companion object {
-        fun fromApi(value: String?): MealType = entries.firstOrNull { it.apiValue == value } ?: Dinner
-    }
-}
-
+/** A meal planned for a day: a [recipe], or a dish of its own by [title] and [note]. */
 data class MealPlanEntry(
-    val id: Int,
+    val id: String,
     val date: LocalDate,
     val type: MealType,
     val title: String,

@@ -6,7 +6,7 @@ import org.junit.Test
 import java.io.File
 
 class MealTest {
-    private fun organizer(name: String) = Organizer(name.lowercase(), name, name.lowercase())
+    private fun organizer(name: String) = Organizer(name.lowercase(), name)
 
     private val group = listOf(organizer("Hauptgericht"), organizer("Dinner"), organizer("Abendessen"), organizer("Kuchen"))
 

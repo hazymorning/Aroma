@@ -11,7 +11,7 @@ import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
 
-/** Everything that can go wrong when talking to a Mealie server, in terms the UI can explain. */
+/** Everything that can go wrong, on the phone and in reaching a server, in terms the UI can explain. */
 sealed class AromaError(message: String? = null, cause: Throwable? = null) : Exception(message, cause) {
     class Offline(cause: Throwable? = null) : AromaError(cause = cause)
 
@@ -62,6 +62,9 @@ sealed class AromaError(message: String? = null, cause: Throwable? = null) : Exc
             Failed,
         }
     }
+
+    /** A picture that is no photo the phone can read. */
+    class PhotoUnreadable : AromaError()
 
     class Server(val code: Int) : AromaError("HTTP $code")
 
@@ -131,14 +134,6 @@ fun Throwable.toAromaError(): AromaError =
         else -> {
             AromaError.Unknown(this)
         }
-    }
-
-/** Runs [block] and translates any failure into a [AromaError]. */
-suspend inline fun <T> mealieCall(block: suspend () -> T): T =
-    try {
-        block()
-    } catch (error: Throwable) {
-        throw error.toAromaError()
     }
 
 /**

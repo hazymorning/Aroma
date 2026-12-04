@@ -6,19 +6,18 @@ import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
-import androidx.work.ListenableWorker
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import app.aroma.AppContainer
 import app.aroma.AromaApplication
 import app.aroma.R
 import app.aroma.data.AromaError
 import app.aroma.data.AromaError.ImportFailed.Reason.NoRecipe
-import app.aroma.data.repository.RecipeRepository
-import app.aroma.data.session.SessionState
+import app.aroma.data.importer.ImportRequest
+import app.aroma.data.importer.ImportStep
+import app.aroma.data.importer.RecipeImporter
 import app.aroma.data.settings.inAppLanguage
 import app.aroma.data.toAromaError
 import kotlinx.coroutines.Dispatchers
@@ -26,13 +25,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -50,7 +46,7 @@ data class ImportJob(
 }
 
 sealed interface ImportOutcome {
-    data class Added(val slug: String, val name: String) : ImportOutcome
+    data class Added(val recipeId: String, val name: String) : ImportOutcome
 
     data class Failed(val error: AromaError) : ImportOutcome
 }
@@ -58,9 +54,9 @@ sealed interface ImportOutcome {
 /**
  * Runs imports as background work, one after another. An import goes on when its screen is left,
  * with a notification while it runs, and tells how it ended in another notification unless its
- * screen is open to show it. Screens follow an import by its id.
+ * screen is open to show it. Screens follow an import by its id, which the recipe it adds takes.
  */
-class RecipeImports(private val context: Context, private val recipes: RecipeRepository, private val importer: RecipeImporter) {
+class RecipeImports(private val context: Context, private val importer: RecipeImporter) {
     private val jobs = ConcurrentHashMap<UUID, MutableStateFlow<ImportJob?>>()
 
     /** One photo is prepared at a time, so the memory a large one takes never adds up. */
@@ -111,24 +107,20 @@ class RecipeImports(private val context: Context, private val recipes: RecipeRep
     /** The screen has shown how import [id] ended; its notification is no longer needed. */
     fun shown(id: UUID) = ImportNotifications.dismiss(context, id)
 
-    /**
-     * Drops the imports and reworks still queued, as when the user signs out, and what imports keep
-     * on disk: photos waiting for an import to start or end, and the notes for a re-run.
-     */
+    /** Drops the imports still queued, as when all data is deleted, and the photos imports keep on disk. */
     fun cancelAll() {
         WorkManager.getInstance(context).cancelUniqueWork(QUEUE)
+        jobs.values.forEach { it.value = null }
         File(context.cacheDir, PHOTO_FOLDER).deleteRecursively()
         File(context.noBackupFilesDir, PHOTO_FOLDER).deleteRecursively()
-        File(context.noBackupFilesDir, NOTES_FOLDER).deleteRecursively()
     }
 
     /**
-     * Runs import [id] for its worker. [saved] is the request as the worker keeps it; a pasted
-     * text too long for it is taken from the running app. [rerun] is set when Android ended the
-     * app during an earlier run: if that run had sent its request already, Mealie may be saving
-     * the recipe, so the import waits for it instead of sending the request again.
+     * Runs import [id] for its worker. [saved] is the request as the worker keeps it; a pasted text
+     * too long for it is taken from the running app. Run again after Android ended the app, it finds
+     * the recipe an earlier run saved, as the recipe takes the import's id.
      */
-    internal suspend fun run(id: UUID, saved: ImportRequest, startedAt: Long, rerun: Boolean) {
+    internal suspend fun run(id: UUID, saved: ImportRequest, startedAt: Long) {
         val state = state(id)
         val request = state.value?.request ?: saved
         state.value = ImportJob(request, startedAt)
@@ -138,36 +130,18 @@ class RecipeImports(private val context: Context, private val recipes: RecipeRep
             val job = state.updateAndGet { it?.next(step) }
             if (job != null && !seen()) ImportNotifications.running(context, id, job)
         }
-        // The newest recipes from right before the last and the first request that creates a recipe, kept on disk for a re-run.
-        val sent = File(context.noBackupFilesDir, "$NOTES_FOLDER/$id")
-        val first = File(context.noBackupFilesDir, "$NOTES_FOLDER/$id.first")
         val outcome =
             try {
-                val known = if (rerun && sent.exists()) sent.ids() else null
-                val onSending = { newest: Set<String> ->
-                    sent.parentFile?.mkdirs()
-                    if (!first.exists()) first.writeText(newest.joinToString("\n"))
-                    sent.writeText(newest.joinToString("\n"))
-                }
-                val slug =
-                    if (known != null) {
-                        importer.resume(request, known, before = if (first.exists()) first.ids() else known, onSending, onStep)
-                    } else {
-                        importer.import(request, onSending, onStep)
-                    }
-                ImportOutcome.Added(slug, nameOf(slug))
+                val recipe = importer.import(id.toString(), request, onStep)
+                ImportOutcome.Added(recipe.id, recipe.name)
             } catch (error: Exception) {
                 // Whatever went wrong is told, rather than leaving the import running for good.
                 ImportOutcome.Failed(error.toAromaError().ofPhotos(request))
             }
-        sent.delete()
-        first.delete()
         photosOf(id).deleteRecursively()
         val job = state.updateAndGet { it?.copy(outcome = outcome) } ?: return
         ImportNotifications.ended(context, id, job, seen())
     }
-
-    private fun File.ids(): Set<String> = readLines().filter { it.isNotBlank() }.toSet()
 
     private fun photosOf(id: UUID) = File(context.noBackupFilesDir, "$PHOTO_FOLDER/$id")
 
@@ -184,7 +158,7 @@ class RecipeImports(private val context: Context, private val recipes: RecipeRep
             }
         }
 
-    /** A photo import that found no recipe says so of its photos, not of a page, where Mealie gave no reason of its own. */
+    /** A photo import that found no recipe says so of its photos, not of a page, where no reason of its own was given. */
     private fun AromaError.ofPhotos(request: ImportRequest): AromaError =
         if (request.photos.isNotEmpty() && this is AromaError.ImportFailed && reason == NoRecipe && detail == null) {
             AromaError.ImportFailed(detail = context.inAppLanguage().getString(R.string.add_photos_no_recipe))
@@ -192,47 +166,29 @@ class RecipeImports(private val context: Context, private val recipes: RecipeRep
             this
         }
 
-    private suspend fun nameOf(slug: String): String =
-        try {
-            (recipes.recipeJson(slug)["name"] as? JsonPrimitive)?.contentOrNull ?: slug
-        } catch (_: AromaError) {
-            slug
-        }
-
     internal companion object {
-        /**
-         * Imports and reworks queue behind each other, so two never wait for a new recipe at the same
-         * time: each would take the other's for its own.
-         */
+        /** Imports queue behind each other, one at a time. */
         const val QUEUE = "recipe-import"
         private const val PHOTO_FOLDER = "import-photos"
-        private const val NOTES_FOLDER = "imports"
     }
-}
-
-/**
- * Runs [work] for whoever is signed in, as a foreground service where Android allows one; signed out,
- * there is nothing to run. It succeeds also when the work failed: that is told on its screen or in a
- * notification, and a failed import or rework must not cancel the ones queued behind it.
- */
-internal suspend fun CoroutineWorker.runSignedIn(work: suspend (AppContainer) -> Unit): ListenableWorker.Result {
-    val container = (applicationContext as AromaApplication).container
-    if (container.sessions.state.first { it != SessionState.Loading } !is SessionState.SignedIn) return ListenableWorker.Result.success()
-    try {
-        setForeground(getForegroundInfo())
-    } catch (_: IllegalStateException) {
-        // Android lets no foreground service start from the background; the work runs on without one.
-    }
-    work(container)
-    return ListenableWorker.Result.success()
 }
 
 /** Runs one import in the background, as a foreground service where Android allows one. */
 class ImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun getForegroundInfo(): ForegroundInfo = ImportNotifications.foreground(applicationContext, id, inputData.startedAt)
 
-    override suspend fun doWork(): Result =
-        runSignedIn { it.imports.run(id, request(inputData), inputData.startedAt, rerun = runAttemptCount > 0) }
+    /** Succeeds also when the import failed: that is told on its screen or in a notification, and must not cancel the ones queued behind it. */
+    override suspend fun doWork(): Result {
+        val container = (applicationContext as AromaApplication).container
+        try {
+            setForeground(getForegroundInfo())
+        } catch (_: IllegalStateException) {
+            // Android lets no foreground service start from the background; the work runs on without one.
+        }
+        container.ready()
+        container.imports.run(id, request(inputData), inputData.startedAt)
+        return Result.success()
+    }
 
     private val Data.startedAt: Long get() = getLong(STARTED_AT, System.currentTimeMillis())
 

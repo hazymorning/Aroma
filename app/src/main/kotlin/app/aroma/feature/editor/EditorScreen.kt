@@ -53,9 +53,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.core.model.Filing
-import app.aroma.core.model.ImageSize
 import app.aroma.core.model.Organizer
-import app.aroma.core.model.RecipeImage
+import app.aroma.core.model.Photo
+import app.aroma.core.model.PhotoSize
 import app.aroma.data.AromaError
 import app.aroma.ui.components.BottomActionBar
 import app.aroma.ui.components.DetailPage
@@ -89,7 +89,7 @@ data class EditorUiState(
     val form: EditorForm = EditorForm(),
     val allCategories: List<Organizer> = emptyList(),
     val allTags: List<Organizer> = emptyList(),
-    val currentImage: RecipeImage? = null,
+    val currentImage: Photo? = null,
     val newImage: Uri? = null,
     val isLoading: Boolean = true,
     val isSaving: Boolean = false,
@@ -165,7 +165,7 @@ private fun Form(state: EditorUiState, actions: EditorActions, scroll: ScrollSta
     LaunchedEffect(state.error) { if (state.error != null) scroll.animateScrollTo(0) }
     Column {
         state.error?.let { ErrorNote(it, Modifier.padding(start = PageMargin, end = PageMargin, bottom = Space.s24)) }
-        Photo(
+        PhotoChoice(
             newImage = state.newImage,
             current = state.currentImage,
             onPick = actions.onPickImage,
@@ -293,7 +293,7 @@ private fun NumberField(label: String, value: String, onValueChange: (String) ->
  * choose it.
  */
 @Composable
-private fun Photo(newImage: Uri?, current: RecipeImage?, onPick: () -> Unit, modifier: Modifier = Modifier) {
+private fun PhotoChoice(newImage: Uri?, current: Photo?, onPick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier
             .fillMaxWidth()
@@ -306,7 +306,7 @@ private fun Photo(newImage: Uri?, current: RecipeImage?, onPick: () -> Unit, mod
             }
 
             current != null -> {
-                RecipeImage(current, ImageSize.Medium, modifier = Modifier.fillMaxSize(), shape = AromaTheme.shapes.cardImage)
+                RecipeImage(current, PhotoSize.Small, modifier = Modifier.fillMaxSize(), shape = AromaTheme.shapes.cardImage)
             }
 
             else -> {
