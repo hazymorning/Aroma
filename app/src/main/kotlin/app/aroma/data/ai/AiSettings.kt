@@ -18,12 +18,14 @@ import kotlinx.serialization.json.Json
 /**
  * The AI as the user set it up: who answers, at which address, with which model, whether it is in
  * use, whether a key is kept for it, and whether the user was told what goes to its server.
+ * [configured] is false while the setup is the one the app comes with.
  */
 data class AiSettingsState(
     val setup: AiSetup,
     val on: Boolean,
     val hasKey: Boolean,
     val disclosed: Boolean,
+    val configured: Boolean = false,
 ) {
     /** Whether the AI can be asked: switched on, with a model, and with a key where its service needs one. */
     val ready: Boolean get() = on && setup.model.isNotBlank() && (hasKey || setup.provider == AiProvider.OpenAiCompatible)
@@ -54,6 +56,7 @@ class AiSettings(private val dataStore: DataStore<Preferences>, private val ciph
                 on = prefs[Keys.on] ?: false,
                 hasKey = prefs[Keys.key] != null,
                 disclosed = setup.server != null && prefs[Keys.disclosed] == setup.server,
+                configured = prefs[Keys.provider] != null,
             )
         }
 

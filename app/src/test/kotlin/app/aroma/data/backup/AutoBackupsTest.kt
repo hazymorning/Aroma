@@ -79,20 +79,25 @@ class AutoBackupsTest {
         scope.cancel()
     }
 
-    /** A folder of the user's on the disk of the test. */
+    /**
+     * A folder of the user's on the disk of the test. [failure], where set, is what writing into it
+     * throws, as the storage behind it does; [stuck] files cannot be removed.
+     */
     private class DirectoryFolder(val directory: File) : BackupFolder {
-        var broken = false
+        var failure: Exception? = null
+        var stuck = false
 
         override suspend fun name(): String = directory.name
 
         override suspend fun files(): List<String> = directory.list().orEmpty().toList()
 
         override suspend fun write(name: String, write: suspend (OutputStream) -> Unit) {
-            if (broken) throw IOException("gone")
+            failure?.let { throw it }
             File(directory, name).outputStream().use { write(it) }
         }
 
         override suspend fun delete(name: String) {
+            if (stuck) throw IllegalStateException("The provider keeps the file")
             File(directory, name).delete()
         }
     }
@@ -131,13 +136,43 @@ class AutoBackupsTest {
         runBlocking {
             data.recipes.add(Recipe(id = "", name = "Suppe"))
             chooseFolder()
-            folder.broken = true
+            folder.failure = IOException("gone")
 
             assertFalse(auto.backUp())
             assertTrue(auto.state.first().failed)
 
-            folder.broken = false
+            folder.failure = null
             assertTrue(auto.backUp())
+            assertFalse(auto.state.first().failed)
+        }
+
+    @Test
+    fun `a storage that fails in its own way is noted as failed too`() =
+        runBlocking {
+            data.recipes.add(Recipe(id = "", name = "Suppe"))
+            chooseFolder()
+            folder.failure = IllegalArgumentException("Unknown authority")
+
+            assertFalse(auto.backUp())
+            assertTrue(auto.state.first().failed)
+        }
+
+    @Test
+    fun `backups saved by hand stay, and an old backup that cannot be removed does not fail the new one`() =
+        runBlocking {
+            data.recipes.add(Recipe(id = "", name = "Suppe"))
+            chooseFolder()
+            File(folder.directory, "aroma-backup-2026-12-01.zip").writeText("saved by hand")
+            File(folder.directory, "aroma-backup-old-phone.zip").writeText("saved by hand")
+
+            repeat(6) { assertTrue(auto.backUp()) }
+            folder.stuck = true
+            assertTrue(auto.backUp())
+
+            val kept = folder.directory.list()!!.sorted()
+            assertTrue("aroma-backup-2026-12-01.zip" in kept)
+            assertTrue("aroma-backup-old-phone.zip" in kept)
+            assertEquals(5 + 1 + 2, kept.size)
             assertFalse(auto.state.first().failed)
         }
 

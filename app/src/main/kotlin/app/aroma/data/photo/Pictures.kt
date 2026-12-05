@@ -25,6 +25,8 @@ internal fun decodeUpright(open: () -> InputStream?, maxEdge: Int): Bitmap? {
         open()?.use { BitmapFactory.decodeStream(it, null, bounds) }
         val longest = max(bounds.outWidth, bounds.outHeight)
         if (longest <= 0) return null
+        // More pixels than any camera takes would take long to decode, however small the picture is read.
+        if (bounds.outWidth.toLong() * bounds.outHeight > MAX_PIXELS) return null
         var sample = 1
         while (longest / (sample * 2) >= maxEdge) sample *= 2
         val decoded = open()?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
@@ -85,3 +87,6 @@ private fun upright(open: () -> InputStream?): Matrix {
 }
 
 private const val QUALITY = 85
+
+/** 16384 by 16384 pixels, beyond the largest camera's photos. */
+private const val MAX_PIXELS = 16_384L * 16_384L

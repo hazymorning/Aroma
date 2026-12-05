@@ -1,5 +1,6 @@
 package app.aroma.data.backup
 
+import androidx.room.withTransaction
 import app.aroma.core.format.IngredientLines
 import app.aroma.core.model.CookbookRule
 import app.aroma.core.model.FilingCondition
@@ -8,7 +9,7 @@ import app.aroma.core.model.OrganizerKind
 import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeTime
-import app.aroma.data.local.BackupDao
+import app.aroma.data.local.AromaDatabase
 import app.aroma.data.local.CookbookRules
 import app.aroma.data.local.OrganizerEntity
 import app.aroma.data.local.OrganizerType
@@ -31,57 +32,62 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
- * Writes the phone's data as a backup: [BackupFiles.INDEX] first, so a look at a backup reads no more
- * than it needs, then a folder for each recipe. Photos the phone has not loaded yet are loaded where
- * they can be, and left out where they cannot.
+ * Writes the phone's data as a backup: a folder for each recipe, then [BackupFiles.INDEX] with the
+ * rest. Photos the phone has not loaded yet are loaded where they can be, and left out where they
+ * cannot; the recipe still says it has one.
  */
 internal class BackupWriter(
-    private val dao: BackupDao,
+    private val database: AromaDatabase,
     private val recipes: RecipeRepository,
     private val photos: PhotoStore,
     private val settings: suspend () -> BackupSettings,
     private val appVersion: String,
 ) {
-    /** Writes the backup to [out], telling [onProgress] how many recipes of how many are written; how many recipes it holds. */
+    private val dao = database.backup()
+
+    /**
+     * Writes the backup to [out], telling [onProgress] how many recipes of how many are written; how
+     * many recipes it holds. All but the recipes is read at once, as it is at the start, and each recipe
+     * whole, with what the user did with it, when its turn comes. A recipe gone by then is left out, and
+     * the index, written last, names the recipes written: a backup cut short has none, and says so.
+     */
     suspend fun write(out: OutputStream, now: Long, onProgress: (Int, Int) -> Unit = { _, _ -> }): Int {
-        val rows = dao.recipes()
-        val organizers = dao.organizers()
-        val folders = folders(rows.map { it.id to it.name })
+        val (rows, index) = database.withTransaction { dao.recipes().map { it.id to it.name } to index(now) }
+        val folders = folders(rows)
+        val written = mutableListOf<String>()
         ZipOutputStream(out.buffered()).use { zip ->
-            zip.json(
-                BackupFiles.INDEX,
-                BackupFiles.Json.encodeToString(
-                    BackupIndex.serializer(),
-                    index(
-                        rows.map {
-                            folders.getValue(it.id)
-                        },
-                        organizers,
-                        now,
-                    ),
-                ),
-            )
-            val cooked = dao.cooked().groupBy { it.recipeId }
-            rows.forEachIndexed { index, row ->
+            rows.forEachIndexed { done, (id, _) ->
                 currentCoroutineContext().ensureActive()
-                val recipe = recipes.get(row.id) ?: return@forEachIndexed
-                val folder = folders.getValue(row.id)
-                val photo =
-                    recipe.photo
-                        ?.let { photos.load(it, PhotoSize.Full) }
-                        ?.takeIf { it.isFile }
-                        ?.readBytes()
-                val history = cooked[row.id].orEmpty().map { BackupCooked(it.id, it.cookedAt.iso()) }
-                val backup = backupOf(recipe, history, row.userUpdatedAt).copy(photo = photo != null)
-                zip.json("$folder/${BackupFiles.RECIPE}", recipeJson(recipe, backup).toString())
-                photo?.let { zip.stored("$folder/${BackupFiles.PHOTO}", it) }
-                onProgress(index + 1, rows.size)
+                val read =
+                    database.withTransaction {
+                        recipes.get(id)?.let { recipe ->
+                            val history = database.recipes().cooked(id).map { BackupCooked(it.id, it.cookedAt.iso()) }
+                            backupOf(recipe, history, database.recipes().recipe(id)?.userUpdatedAt ?: 0L).let { recipe to it }
+                        }
+                    }
+                if (read != null) {
+                    val (recipe, backup) = read
+                    val folder = folders.getValue(id)
+                    val photo =
+                        recipe.photo
+                            ?.let { photos.load(it, PhotoSize.Full) }
+                            ?.takeIf { it.isFile }
+                            ?.readBytes()
+                    zip.json("$folder/${BackupFiles.RECIPE}", recipeJson(recipe, backup, photo != null).toString())
+                    photo?.let { zip.stored("$folder/${BackupFiles.PHOTO}", it) }
+                    written += folder
+                }
+                onProgress(done + 1, rows.size)
             }
+            val complete = index.copy(recipes = written, settings = settings())
+            zip.json(BackupFiles.INDEX, BackupFiles.Json.encodeToString(BackupIndex.serializer(), complete))
         }
-        return rows.size
+        return written.size
     }
 
-    private suspend fun index(folders: List<String>, organizers: List<OrganizerEntity>, now: Long): BackupIndex {
+    /** Everything but the recipes, as it is now; read within a transaction, so it all fits together. */
+    private suspend fun index(now: Long): BackupIndex {
+        val organizers = dao.organizers()
         val byId = organizers.associateBy { it.id }
         val members = dao.cookbookRecipes().groupBy({ it.cookbookId }, { it.recipeId })
         val listAisles = dao.listAisles().groupBy({ it.listId }, { it.aisleId })
@@ -92,7 +98,6 @@ internal class BackupWriter(
             version = BackupFiles.VERSION,
             app = appVersion,
             createdAt = now.iso(),
-            recipes = folders,
             organizers = organizers.map { BackupOrganizer(it.id, it.type.backupName(), it.name, it.updatedAt.iso()) },
             cookbooks =
                 dao.cookbooks().map { book ->
@@ -147,7 +152,6 @@ internal class BackupWriter(
                     )
                 },
             aisleMemory = dao.aisleMemory().map { BackupAisleMemory(it.key, it.aisleId) },
-            settings = settings(),
         )
     }
 
@@ -180,13 +184,13 @@ internal class BackupWriter(
      * [recipe] in its recipe.json: schema.org's Recipe as other apps read it, the photo beside it, and
      * Aroma's own [backup] of it in its part of its own.
      */
-    private fun recipeJson(recipe: Recipe, backup: BackupRecipe): JsonObject =
+    private fun recipeJson(recipe: Recipe, backup: BackupRecipe, withPhoto: Boolean): JsonObject =
         buildJsonObject {
             put("@context", "https://schema.org")
             put("@type", "Recipe")
             put("name", recipe.name)
             if (recipe.description.isNotBlank()) put("description", recipe.description)
-            if (backup.photo) put("image", BackupFiles.PHOTO)
+            if (withPhoto) put("image", BackupFiles.PHOTO)
             when {
                 recipe.servings > 0 -> put("recipeYield", number(recipe.servings))
                 !recipe.yieldText.isNullOrBlank() -> put("recipeYield", recipe.yieldText)
@@ -218,7 +222,8 @@ internal class BackupWriter(
                     buildJsonArray { recipe.categories.forEach { add(JsonPrimitive(it.name)) } },
                 )
             }
-            if (recipe.tags.isNotEmpty()) put("keywords", recipe.tags.joinToString(", ") { it.name })
+            // Keywords are one text, split at its commas: a tag's own comma would split it in two.
+            if (recipe.tags.isNotEmpty()) put("keywords", recipe.tags.joinToString(", ") { it.name.replace(Comma, " ").trim() })
             if (recipe.tools.isNotEmpty()) put("tool", buildJsonArray { recipe.tools.forEach { add(JsonPrimitive(it.name)) } })
             if (recipe.nutrition.isNotEmpty()) {
                 put(
@@ -259,6 +264,7 @@ internal class BackupWriter(
         const val MAX_FOLDER = 48
         const val ID_IN_FOLDER = 8
         val NotInFolder = Regex("""[^a-z0-9]+""")
+        val Comma = Regex("""\s*,\s*""")
         val Marks = Regex("""\p{Mn}+""")
 
         /** A folder for each recipe: its name as a file name takes it, and enough of its id to keep two of a name apart. */

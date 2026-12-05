@@ -20,7 +20,9 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.aroma.AromaApplication
 import app.aroma.data.local.AromaDatabase
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -147,32 +149,50 @@ class AutoBackups(
     suspend fun backUp(): Boolean {
         val folder = state.first().folder?.let(folderOf) ?: return true
         val now = clock.millis()
-        return try {
+        try {
             if (isEmpty()) return true
-            val name = PREFIX + Names.format(Instant.ofEpochMilli(now).atZone(clock.zone)) + SUFFIX
-            folder.write(name) { backups.export(it) }
+            folder.write(PREFIX + Names.format(Instant.ofEpochMilli(now).atZone(clock.zone)) + SUFFIX) { backups.export(it) }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // A folder's storage fails in its own ways: the folder or the leave to write to it taken away,
+            // the app that kept it gone, a full disk.
+            dataStore.edit { it[Keys.failed] = now }
+            return false
+        }
+        dataStore.edit { it[Keys.last] = now }
+        prune(folder)
+        return true
+    }
+
+    /**
+     * Removes the backups Aroma made by itself but the last [KEEP]; backups saved by hand, and other
+     * files, stay. One that cannot be removed now goes after the next backup.
+     */
+    private suspend fun prune(folder: BackupFolder) {
+        try {
             folder
                 .files()
-                .filter { it.startsWith(PREFIX) && it.endsWith(SUFFIX) }
+                .filter { Made.matches(it) }
                 .sortedDescending()
                 .drop(KEEP)
                 .forEach { folder.delete(it) }
-            dataStore.edit { it[Keys.last] = now }
-            true
-        } catch (_: IOException) {
-            dataStore.edit { it[Keys.failed] = now }
-            false
-        } catch (_: SecurityException) {
-            // The folder was taken away, or the leave to write to it.
-            dataStore.edit { it[Keys.failed] = now }
-            false
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // The backup just made is whole; an old one more in the folder does no harm.
         }
     }
 
-    /** Forgets the folder and stops backing up, as when all data is deleted; the backups made stay where they are. */
+    /** Forgets the folder, and the leave to write to it, and stops backing up, as when all data is deleted; the backups made stay. */
     suspend fun forget() {
+        val folder = state.first().folder
         dataStore.edit { prefs -> listOf(Keys.folder, Keys.folderName, Keys.interval, Keys.last, Keys.failed).forEach { prefs.remove(it) } }
         WorkManager.getInstance(context).cancelUniqueWork(WORK)
+        folder?.let { uri ->
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching { context.contentResolver.releasePersistableUriPermission(uri.toUri(), flags) }
+        }
     }
 
     private suspend fun isEmpty(): Boolean =
@@ -189,6 +209,9 @@ class AutoBackups(
 
         /** Names that sort as the backups were made. */
         val Names: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm")
+
+        /** The names of the backups Aroma makes by itself; one saved by hand has the day only. */
+        val Made = Regex("""aroma-backup-\d{4}-\d{2}-\d{2}-\d{4}\.zip""")
     }
 }
 
@@ -197,7 +220,11 @@ class AutoBackupWorker(context: Context, params: WorkerParameters) : CoroutineWo
     override suspend fun doWork(): Result {
         val container = (applicationContext as AromaApplication).container
         container.ready()
-        if (!container.autoBackups.backUp()) BackupNotifications.failed(applicationContext)
+        if (container.autoBackups.backUp()) {
+            BackupNotifications.succeeded(applicationContext)
+        } else {
+            BackupNotifications.failed(applicationContext)
+        }
         // A try that failed waits for the next turn: trying again at once would not reach the folder either.
         return Result.success()
     }
@@ -225,8 +252,8 @@ private class DocumentFolder(private val resolver: ContentResolver, private val 
                 resolver.openOutputStream(file, "w")?.use { write(it) } ?: throw IOException("Cannot write $name")
             }
         } catch (error: Exception) {
-            // A backup cut short is no backup.
-            withContext(Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(resolver, file) } }
+            // A backup cut short is no backup, also where it was stopped.
+            withContext(NonCancellable + Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(resolver, file) } }
             throw error
         }
     }

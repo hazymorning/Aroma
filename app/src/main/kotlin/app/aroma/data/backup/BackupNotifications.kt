@@ -46,4 +46,7 @@ object BackupNotifications {
                 .build()
         NotificationManagerCompat.from(context).notify(CHANNEL, FAILED, notification)
     }
+
+    /** Takes the notice of a failed backup away, once one worked again. */
+    fun succeeded(context: Context) = NotificationManagerCompat.from(context).cancel(CHANNEL, FAILED)
 }

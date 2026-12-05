@@ -2,7 +2,9 @@ package app.aroma.data.backup
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
 import app.aroma.core.format.IngredientLines
 import app.aroma.core.format.MeasureSystem
 import app.aroma.core.model.CookbookRule
@@ -40,6 +42,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -64,6 +67,9 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.time.Instant
 import java.time.LocalDate
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -88,12 +94,26 @@ class BackupsTest {
         scope.cancel()
     }
 
-    /** A phone of the test: its data, its settings and its AI, and its backups. */
-    private inner class Phone(name: String) : Closeable {
+    /** A store of settings that can be made to take no more, as on a full disk. */
+    private class Breakable(private val store: DataStore<Preferences>) : DataStore<Preferences> {
+        @Volatile var full = false
+
+        override val data: Flow<Preferences> = store.data
+
+        override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+            if (full) throw IOException("No room left")
+            return store.updateData(transform)
+        }
+    }
+
+    /** A phone of the test: its data, its settings and its AI, and its backups, which hold no more than [limits]. */
+    private inner class Phone(name: String, limits: BackupLimits = BackupLimits()) : Closeable {
         val data = LocalData(clock)
-        val settings = SettingsRepository(PreferenceDataStoreFactory.create(scope = scope) { File(folder.root, "$name.preferences_pb") })
+        val store = Breakable(PreferenceDataStoreFactory.create(scope = scope) { File(folder.root, "$name.preferences_pb") })
+        val settings = SettingsRepository(store)
         val ai = AiSettings(PreferenceDataStoreFactory.create(scope = scope) { File(folder.root, "$name-ai.preferences_pb") }, PlainCipher)
-        val backups = Backups(data.database, data.recipes, data.photos, settings, ai, "1.2.0", clock, data.database.mealie()::forgetAll)
+        val backups =
+            Backups(data.database, data.recipes, data.photos, settings, ai, "1.2.0", clock, data.database.mealie()::forgetAll, limits)
 
         fun export(): ByteArray = ByteArrayOutputStream().also { runBlocking { backups.export(it) } }.toByteArray()
 
@@ -292,6 +312,196 @@ class BackupsTest {
     }
 
     @Test
+    fun `a restore that cannot keep the settings once the data is in keeps every photo the data shows`() {
+        val soupId = phone.fill()
+        val backup = phone.export()
+        other.store.full = true
+
+        assertThrows(IOException::class.java) { other.restore(backup, RestoreMode.Replace) }
+
+        val photo =
+            runBlocking {
+                other.data.recipes
+                    .get(soupId)!!
+                    .photo!!
+            }
+        assertTrue(other.data.photos.has(photo, PhotoSize.Full))
+        assertTrue(other.data.photos.has(photo, PhotoSize.Small))
+    }
+
+    @Test
+    fun `a backup cut short, or one whose index names a recipe it has not, is damaged and changes nothing`() {
+        phone.fill()
+        val entries = entries(phone.export())
+        other.fill()
+        val before = other.tables()
+
+        val withoutIndex = entries.filterKeys { it != BackupFiles.INDEX }
+        assertEquals(AromaError.BackupUnreadable.Reason.Damaged, failure(other, zip(*withoutIndex.toList().toTypedArray())))
+        val oneMissing = entries.filterKeys { it != entries.keys.first { name -> name.endsWith("/recipe.json") } }
+        assertEquals(AromaError.BackupUnreadable.Reason.Damaged, failure(other, zip(*oneMissing.toList().toTypedArray())))
+        val cutShort = phone.export().let { it.copyOf(it.size / 2) }
+        assertEquals(AromaError.BackupUnreadable.Reason.Damaged, failure(other, cutShort))
+
+        assertEquals(before, other.tables())
+    }
+
+    @Test
+    fun `a backup with a meal on a day that is no day, or two recipes in one folder, is damaged`() {
+        phone.fill()
+        val entries = entries(phone.export()).toMutableMap()
+        val index = entries.getValue(BackupFiles.INDEX).decodeToString()
+        val badDay = entries + (BackupFiles.INDEX to index.replace("\"2026-11-24\"", "\"2026-11-2\"").toByteArray())
+        assertEquals(AromaError.BackupUnreadable.Reason.Damaged, failure(other, zip(*badDay.toList().toTypedArray())))
+
+        val recipe = entries.entries.first { it.key.endsWith("/recipe.json") }
+        val twice = entries + ("again/${recipe.key}" to recipe.value)
+        assertEquals(AromaError.BackupUnreadable.Reason.Damaged, failure(other, zip(*twice.toList().toTypedArray())))
+        assertTrue(other.tables().all { (it as List<*>).isEmpty() })
+    }
+
+    @Test
+    fun `what unpacks to more than a backup holds stops it, also what is passed over, and so does too much to keep`() {
+        val small = Phone("small", BackupLimits(total = 512 * 1024L, json = 64 * 1024L))
+        try {
+            phone.fill()
+            val entries = entries(phone.export())
+            val padding = "notes/readme.txt" to ByteArray(1024 * 1024)
+            val bomb = zip(*(entries + padding).toList().toTypedArray())
+            assertTrue("a megabyte of nothing packs small", bomb.size < 256 * 1024)
+            assertEquals(AromaError.BackupUnreadable.Reason.Damaged, failure(small, bomb))
+
+            val recipe = entries.entries.first { it.key.endsWith("/recipe.json") }
+            val many = (1..40).map { "copy$it/recipe.json" to recipe.value }
+            assertEquals(AromaError.BackupUnreadable.Reason.Damaged, failure(small, zip(*(entries.toList() + many).toTypedArray())))
+            assertTrue(small.tables().all { (it as List<*>).isEmpty() })
+        } finally {
+            small.close()
+        }
+    }
+
+    @Test
+    fun `a file that cannot be read on fails as a file, not as a damaged backup`() {
+        phone.fill()
+        val backup = phone.export()
+        val broken =
+            object : InputStream() {
+                private val bytes = ByteArrayInputStream(backup, 0, backup.size / 2)
+
+                override fun read(): Int = bytes.read().also { if (it < 0) throw IOException("The provider stopped answering") }
+            }
+
+        assertThrows(IOException::class.java) { runBlocking { other.backups.preview { broken } } }
+    }
+
+    @Test
+    fun `merged, a category renamed since keeps its new name, and the recipes stay under it`() {
+        val soupId = phone.fill()
+        val backup = phone.export()
+        runBlocking {
+            val soup = phone.data.recipes.get(soupId)!!
+            phone.data.organizers.rename(soup.categories.single().id, "Suppen")
+        }
+
+        phone.restore(backup, RestoreMode.Merge)
+
+        val categories =
+            runBlocking {
+                phone.data.organizers
+                    .organizers()
+                    .first()
+                    .categories
+                    .map { it.name }
+            }
+        assertEquals(listOf("Suppen"), categories)
+        assertEquals(
+            listOf("Suppen"),
+            runBlocking {
+                phone.data.recipes
+                    .get(soupId)!!
+                    .categories
+                    .map { it.name }
+            },
+        )
+    }
+
+    @Test
+    fun `merged, the last time cooked is the latest either side knows, whoever touched the recipe last`() {
+        val soupId = phone.fill()
+        other.restore(phone.export(), RestoreMode.Replace)
+        val cooked = Instant.parse("2026-12-04T19:00:00Z")
+        runBlocking { phone.data.recipes.cooked(soupId, cooked) }
+        runBlocking { other.data.recipes.rate(soupId, 2) }
+
+        phone.restore(other.export(), RestoreMode.Merge)
+
+        val soup = runBlocking { phone.data.recipes.get(soupId)!! }
+        assertEquals(cooked, soup.lastCooked)
+        assertEquals(2.0, soup.rating!!, 0.0)
+    }
+
+    @Test
+    fun `merged, a newer recipe whose photo the backup could not bring keeps the phone's photo`() {
+        val soupId = phone.fill()
+        other.restore(phone.export(), RestoreMode.Replace)
+        runBlocking {
+            other.data.recipes.update(
+                other.data.recipes
+                    .get(soupId)!!
+                    .copy(description = "Neu"),
+            )
+        }
+        val withoutPhotos = entries(other.export()).filterKeys { !it.endsWith("/full.jpg") }
+        val photo =
+            runBlocking {
+                phone.data.recipes
+                    .get(soupId)!!
+                    .photo
+            }
+
+        phone.restore(zip(*withoutPhotos.toList().toTypedArray()), RestoreMode.Merge)
+
+        val soup = runBlocking { phone.data.recipes.get(soupId)!! }
+        assertEquals("Neu", soup.description)
+        assertEquals(photo, soup.photo)
+        assertTrue(phone.data.photos.has(photo!!, PhotoSize.Full))
+    }
+
+    @Test
+    fun `merged, every list has every aisle, and a cookbook of Mealie's holds what the newer one holds`() {
+        val soupId = phone.fill()
+        other.restore(phone.export(), RestoreMode.Replace)
+        runBlocking {
+            other.data.shopping.createAisle("Getränke")
+            val book = other.data.database.cookbooks()
+            book.upsert(CookbookEntity("mealie", "Von Mealie", "", 11, CookbookRules.write(CookbookRule.Own), clock.millis()))
+            book.setMembers("mealie", listOf(soupId))
+        }
+
+        phone.restore(other.export(), RestoreMode.Merge)
+
+        val dao = phone.data.database.backup()
+        val aisles = runBlocking { dao.aisles() }.associate { it.id to it.name }
+        val onList = runBlocking { dao.listAisles() }.map { aisles.getValue(it.aisleId) }
+        assertTrue("Getränke" in onList)
+        assertEquals(aisles.size, onList.size)
+        assertEquals(listOf(soupId), runBlocking { dao.cookbookRecipes() }.filter { it.cookbookId == "mealie" }.map { it.recipeId })
+    }
+
+    @Test
+    fun `a backup of a phone that never set up an AI leaves the AI of the phone it is restored on`() {
+        runBlocking { phone.data.recipes.add(Recipe(id = "", name = "Brot")) }
+        val setup = AiSetup(AiProvider.OpenAiCompatible, "http://192.168.1.20:11434/v1", "llama3.2")
+        runBlocking { other.ai.save(setup, key = SECRET) }
+
+        other.restore(phone.export(), RestoreMode.Replace)
+
+        val ai = runBlocking { other.ai.state.first() }
+        assertEquals(setup, ai.setup)
+        assertTrue(ai.hasKey)
+    }
+
+    @Test
     fun `merged, each thing comes in the version changed last, and nothing comes twice`() {
         val soupId = phone.fill()
         other.restore(phone.export(), RestoreMode.Replace)
@@ -385,7 +595,7 @@ class BackupsTest {
 
         val entries = entries(phone.export())
 
-        assertEquals(BackupFiles.INDEX, entries.keys.first())
+        assertEquals(BackupFiles.INDEX, entries.keys.last())
         val outside = entries.keys.filter { it.endsWith(".json") && !it.startsWith(".") && !it.endsWith("/recipe.json") }
         assertTrue("no other JSON for an import to take for a recipe: $outside", outside.isEmpty())
         val soupFolder = entries.keys.single { it.endsWith("/recipe.json") && soupId.take(8) in it }.substringBefore('/')
@@ -467,12 +677,14 @@ class BackupsTest {
                 },
             ).toMutableMap()
         val recipe = entries.entries.first { it.key.endsWith("/recipe.json") }
-        entries["../../../outside/recipe.json"] = recipe.value
+        val name = recipe.key.substringBefore('/')
+        entries["../../../$name/recipe.json"] = recipe.value
         entries.remove(recipe.key)
         other.restore(zip(*entries.toList().toTypedArray()), RestoreMode.Replace)
+        assertEquals(phone.tables(), other.tables())
         val root = folder.root.parentFile!!
-        assertFalse(File(root, "outside").exists())
-        assertFalse(File(other.data.photoFolder.parentFile, "outside").exists())
+        assertFalse(File(root, name).exists())
+        assertFalse(File(other.data.photoFolder.parentFile, name).exists())
 
         val huge = ByteArray(5 * 1024 * 1024) { ' '.code.toByte() }
         assertEquals(
