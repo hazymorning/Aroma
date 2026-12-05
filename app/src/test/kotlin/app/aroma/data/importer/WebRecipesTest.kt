@@ -64,6 +64,44 @@ class WebRecipesTest {
     }
 
     @Test
+    fun `WP Recipe Maker's ingredient groups, which its data leaves out, title the ingredients they hold`() {
+        val recipe = recipe("wprm").recipe
+
+        assertEquals(8, recipe.ingredients.size)
+        assertEquals("Für den Teig", recipe.ingredients[0].section)
+        assertEquals("Zum Wälzen", recipe.ingredients[6].section)
+        assertEquals(2, recipe.ingredients.count { it.section != null })
+        assertEquals("280 g Mehl (Type 405)", recipe.lines.first())
+    }
+
+    @Test
+    fun `a recipe whose data names no photo takes the one the page shows where it is shared`() {
+        val html =
+            """
+            <html><head><meta property="og:image" content="/bilder/kipferl.jpg">
+            <script type="application/ld+json">{"@type": "Recipe", "name": "Kipferl", "recipeIngredient": ["280 g Mehl"]}</script>
+            </head></html>
+            """.trimIndent()
+
+        val found = WebRecipes.find(WebPage(html.toByteArray(), UTF_8, "https://www.example.com/kipferl/"))!!
+
+        assertEquals("https://www.example.com/bilder/kipferl.jpg", found.photoUrl)
+    }
+
+    @Test
+    fun `a recipe card whose groups hold other ingredients lends the recipe no titles`() {
+        val html =
+            page("wprm")
+                .bytes
+                .decodeToString()
+                .replace("\"50 g Puderzucker\"]", "\"50 g Puderzucker\",\"1 Ei\"]")
+        val recipe = WebRecipes.find(WebPage(html.toByteArray(), UTF_8, "https://www.example.com/"))!!.recipe
+
+        assertEquals(9, recipe.ingredients.size)
+        assertTrue(recipe.ingredients.all { it.section == null })
+    }
+
+    @Test
     fun `Allrecipes' list of one recipe of two types, its steps with markup, read as text`() {
         val found = recipe("allrecipes")
         val recipe = found.recipe

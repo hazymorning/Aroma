@@ -79,7 +79,7 @@ internal object WebRecipes {
             .asSequence()
             .mapNotNull { script -> runCatching { Lenient.parseToJsonElement(script.data().trim()) }.getOrNull() }
             .flatMap { recipesIn(it) }
-            .mapNotNull { fromJson(it, document.location()) }
+            .mapNotNull { fromJson(it, document) }
             .firstOrNull()
 
     /** The objects of [element] typed as a recipe: itself, those of a list, of a graph, or the page's main entity. */
@@ -101,9 +101,9 @@ internal object WebRecipes {
 
     private fun isRecipe(json: JsonObject): Boolean = strings(json["@type"]).any { typeName(it) == RECIPE }
 
-    private fun fromJson(json: JsonObject, address: String): FoundRecipe? {
+    private fun fromJson(json: JsonObject, document: Document): FoundRecipe? {
         val name = text(json["name"]) ?: return null
-        val ingredients = strings(json["recipeIngredient"] ?: json["ingredients"]).mapNotNull(::clean)
+        val ingredients = grouped(strings(json["recipeIngredient"] ?: json["ingredients"]).mapNotNull(::clean), document)
         val steps = steps(json["recipeInstructions"])
         if (ingredients.isEmpty() && steps.isEmpty()) return null
         val (servings, yieldText) = yieldOf(json["recipeYield"] ?: json["yield"])
@@ -119,13 +119,47 @@ internal object WebRecipes {
                 yieldText = yieldText,
                 categories = strings(json["recipeCategory"]).flatMap(::listed).map(Organizer::new),
                 tags = tags(json),
-                sourceUrl = address,
+                sourceUrl = document.location(),
                 ingredients = IngredientLines.read(ingredients),
                 steps = steps,
                 nutrition = nutrition(json["nutrition"] as? JsonObject),
             )
-        return FoundRecipe(recipe, image(json["image"]))
+        return FoundRecipe(recipe, image(json["image"]) ?: sharedPhoto(document))
     }
+
+    /**
+     * [ingredients] with the titles of their groups, such as "Für den Teig", which the data leaves out
+     * but WP Recipe Maker, the recipe card of many food blogs, shows. Only where the card's groups
+     * line up with the data, so a card of another recipe on the page never lends its titles.
+     */
+    private fun grouped(ingredients: List<String>, document: Document): List<String> {
+        val groups =
+            document
+                .select(".wprm-recipe-ingredients-container")
+                .map { card -> card.select(".wprm-recipe-ingredient-group").map(::ingredientGroup).filter { it.items.isNotEmpty() } }
+                .firstOrNull { groups -> groups.sumOf { it.items.size } == ingredients.size }
+        if (groups == null || groups.size < 2 || groups.all { it.title == null }) return ingredients
+        val lines = mutableListOf<String>()
+        var next = 0
+        for (group in groups) {
+            val own = ingredients.subList(next, next + group.items.size)
+            if (firstWord(group.items.first()) != firstWord(own.first())) return ingredients
+            group.title?.let { lines += IngredientLines.SECTION_PREFIX + it }
+            lines += own
+            next += group.items.size
+        }
+        return lines
+    }
+
+    private fun ingredientGroup(group: Element): IngredientGroup =
+        IngredientGroup(
+            title = group.selectFirst(".wprm-recipe-group-name")?.text()?.let(::clean)?.trimEnd(':', ' ')?.ifEmpty { null },
+            items = group.select(".wprm-recipe-ingredient").map { it.text() },
+        )
+
+    private class IngredientGroup(val title: String?, val items: List<String>)
+
+    private fun firstWord(text: String): String? = Word.find(text)?.value?.lowercase()
 
     /** The keywords and cuisines, which Aroma keeps as tags, as many as are worth keeping. */
     private fun tags(json: JsonObject): List<Organizer> =
@@ -239,7 +273,7 @@ internal object WebRecipes {
                         value(it)
                     }
                 }?.takeIf { it.startsWith("http") }
-        return FoundRecipe(recipe, photo)
+        return FoundRecipe(recipe, photo ?: sharedPhoto(document))
     }
 
     /** The itemscope [element]'s property belongs to: the nearest one around it. */
@@ -294,6 +328,10 @@ internal object WebRecipes {
             else -> null
         }?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
 
+    /** The photo the page shows where it is shared, for a recipe whose data names none. */
+    private fun sharedPhoto(document: Document): String? =
+        document.selectFirst("meta[property=og:image]")?.absUrl("content")?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+
     /** [element]'s text, as one string: its markup and entities read, its spaces one at a time; null where it has none. */
     private fun text(element: JsonElement?): String? =
         when (element) {
@@ -340,6 +378,7 @@ internal object WebRecipes {
     private fun paragraphOrNull(text: String): String? = paragraph(text).takeIf { it.isNotEmpty() }
 
     private val Spaces = Regex("""\s+""")
+    private val Word = Regex("""[\p{L}\p{N}]+""")
     private val Lines = Regex("""\n+""")
     private val Breaks = Regex("""<br\s*/?>|</p>""", RegexOption.IGNORE_CASE)
     private val Numbered = Regex("""^\d+[.)]\s*""")
