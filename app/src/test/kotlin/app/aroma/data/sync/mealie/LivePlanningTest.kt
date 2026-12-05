@@ -288,10 +288,14 @@ class LivePlanningTest {
         OkHttpClient().newCall(request).execute().use { assertTrue(it.body.string(), it.isSuccessful) }
 
         val imported =
-            runBlocking { phone.api.recipes(1, PAGE, orderBy = "created_at", orderDirection = "desc") }.items.firstOrNull {
-                it.name ==
-                    name
-            }
+            runBlocking {
+                phone.api.recipes(
+                    1,
+                    PAGE,
+                    orderBy = "created_at",
+                    orderDirection = "desc",
+                )
+            }.items.firstOrNull { it.name == name }
         assertNotNull("Mealie took the recipe from the backup", imported)
         made += { api -> api.deleteRecipe(imported!!.id) }
         val recipe = runBlocking { phone.api.recipeJson(imported!!.id) }

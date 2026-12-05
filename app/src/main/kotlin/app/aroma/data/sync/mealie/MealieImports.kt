@@ -310,10 +310,7 @@ class MealieImports(
         connection.api().recipes(page = 1, perPage = count, orderBy = "created_at", orderDirection = "desc").items
 
     private suspend fun unlinked(recipes: List<RecipeSummaryDto>): List<RecipeSummaryDto> =
-        recipes.filter {
-            links.recipeLinkOf(it.id) ==
-                null
-        }
+        recipes.filter { links.recipeLinkOf(it.id) == null }
 
     private companion object {
         /** How many of Mealie's newest recipes are searched for a claimed one. */

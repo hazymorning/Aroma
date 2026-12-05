@@ -162,14 +162,7 @@ private fun Choices(title: String, options: List<Organizer>, chosen: List<String
             options.forEach { option ->
                 val selected = option.id in chosen
                 Segment(text = option.name, selected = selected, onClick = {
-                    onChange(
-                        if (selected) {
-                            chosen - option.id
-                        } else {
-                            chosen +
-                                option.id
-                        },
-                    )
+                    onChange(if (selected) chosen - option.id else chosen + option.id)
                 })
             }
         }

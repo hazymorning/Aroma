@@ -851,11 +851,4 @@ private const val NAME_SHARE = 0.7f
 private const val META_SHARE = 0.4f
 
 private fun MealPlanUiState.entry(id: String?): MealPlanEntry? =
-    id?.let {
-        days.firstNotNullOfOrNull { day ->
-            day.entries.firstOrNull {
-                it.id ==
-                    id
-            }
-        }
-    }
+    id?.let { days.firstNotNullOfOrNull { day -> day.entries.firstOrNull { it.id == id } } }

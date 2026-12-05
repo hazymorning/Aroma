@@ -97,8 +97,10 @@ class ShoppingGesturesTest {
         val row =
             compose.onNode(
                 SemanticsMatcher("avocados") { node ->
-                    node.config.getOrNull(SemanticsProperties.Text)?.any { it.text.contains("avocados") } ==
-                        true
+                    node.config
+                        .getOrNull(SemanticsProperties.Text)
+                        .orEmpty()
+                        .any { it.text.contains("avocados") }
                 },
             )
         val down = row.fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == "Move down" }

@@ -116,12 +116,7 @@ class PantryRepository(private val database: AromaDatabase, private val recipes:
                 label,
                 words,
                 identity,
-                staples.mapNotNullTo(mutableSetOf()) { name ->
-                    Staple.entries.firstOrNull {
-                        it.name ==
-                            name
-                    }
-                },
+                staples.mapNotNullTo(mutableSetOf()) { name -> Staple.entries.firstOrNull { it.name == name } },
             )
 
         companion object {

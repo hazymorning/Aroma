@@ -381,13 +381,7 @@ private fun FilterSheet(state: RecipesUiState, actions: RecipesActions, onDismis
                 Chips(Modifier.selectableGroup()) {
                     Segment(stringResource(R.string.recipes_all_kinds), filter.meal == null, { filter.meal?.let(actions.onToggleMeal) })
                     meals.forEach { meal ->
-                        Segment(mealLabel(meal), filter.meal == meal, {
-                            if (filter.meal !=
-                                meal
-                            ) {
-                                actions.onToggleMeal(meal)
-                            }
-                        })
+                        Segment(mealLabel(meal), filter.meal == meal, { if (filter.meal != meal) actions.onToggleMeal(meal) })
                     }
                 }
             }
@@ -414,13 +408,8 @@ private fun FilterSheet(state: RecipesUiState, actions: RecipesActions, onDismis
             FilterGroup(stringResource(R.string.sort_title), Modifier.padding(top = Space.s24)) {
                 Chips(Modifier.selectableGroup()) {
                     RecipeSort.entries.forEach { sort ->
-                        Segment(stringResource(sort.labelRes()), filter.sort == sort, {
-                            if (filter.sort !=
-                                sort
-                            ) {
-                                actions.onSortChange(sort)
-                            }
-                        })
+                        val choose = { if (filter.sort != sort) actions.onSortChange(sort) }
+                        Segment(stringResource(sort.labelRes()), filter.sort == sort, choose)
                     }
                 }
             }

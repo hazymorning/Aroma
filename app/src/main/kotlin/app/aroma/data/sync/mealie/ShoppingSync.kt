@@ -229,19 +229,8 @@ internal class ShoppingSync(private val round: SyncRound) {
         if (settings.isEmpty()) return
         val placed =
             settings
-                .sortedWith(
-                    compareBy({
-                        order.indexOf(it.text("labelId")).let { place ->
-                            if (place <
-                                0
-                            ) {
-                                Int.MAX_VALUE
-                            } else {
-                                place
-                            }
-                        }
-                    }, { it.int("position") }),
-                ).mapIndexed { index, setting -> JsonObject(setting + ("position" to JsonPrimitive(index))) }
+                .sortedWith(compareBy({ rank(order.indexOf(it.text("labelId"))) }, { it.int("position") }))
+                .mapIndexed { index, setting -> JsonObject(setting + ("position" to JsonPrimitive(index))) }
         api.updateLabelSettings(link.mealieId, JsonArray(placed))
     }
 
@@ -446,19 +435,8 @@ internal class ShoppingSync(private val round: SyncRound) {
         val rows = dao.listAisleRows(listId)
         val placed =
             rows
-                .sortedWith(
-                    compareBy({
-                        order.indexOf(it.aisleId).let { place ->
-                            if (place <
-                                0
-                            ) {
-                                Int.MAX_VALUE
-                            } else {
-                                place
-                            }
-                        }
-                    }, { it.position }),
-                ).mapIndexed { index, row -> row.copy(position = index) }
+                .sortedWith(compareBy({ rank(order.indexOf(it.aisleId)) }, { it.position }))
+                .mapIndexed { index, row -> row.copy(position = index) }
         if (placed != rows.sortedBy { it.position }) dao.upsertListAisles(placed)
     }
 
@@ -513,3 +491,6 @@ internal class ShoppingSync(private val round: SyncRound) {
         const val NOT_AGREED = -1L
     }
 }
+
+/** A place in an order, where what the order lacks ([indexOf]'s -1) goes last. */
+private fun rank(place: Int): Int = if (place < 0) Int.MAX_VALUE else place

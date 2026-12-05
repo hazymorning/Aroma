@@ -530,14 +530,8 @@ private fun UpdateRow(version: String, update: UpdateState, onCheck: () -> Unit,
             }
 
             is UpdateState.Downloading -> {
-                stringResource(
-                    R.string.settings_updates_downloading,
-                    update.update.version,
-                    (
-                        update.progress *
-                            100
-                    ).toInt(),
-                )
+                val percent = (update.progress * 100).toInt()
+                stringResource(R.string.settings_updates_downloading, update.update.version, percent)
             }
         }
     val canCheck = update == UpdateState.Unknown || update == UpdateState.Current || update == UpdateState.Failed

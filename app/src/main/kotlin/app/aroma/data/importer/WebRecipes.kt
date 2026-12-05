@@ -201,15 +201,7 @@ internal object WebRecipes {
 
                 is JsonPrimitive -> {
                     element.contentOrNull?.let { written ->
-                        splitSteps(written).forEachIndexed { index, step ->
-                            add(
-                                step,
-                                section.takeIf {
-                                    index ==
-                                        0
-                                },
-                            )
-                        }
+                        splitSteps(written).forEachIndexed { index, step -> add(step, section.takeIf { index == 0 }) }
                     }
                 }
 
@@ -267,15 +259,8 @@ internal object WebRecipes {
         val photo =
             props("image")
                 .firstOrNull()
-                ?.let {
-                    if (it.tagName() ==
-                        "img"
-                    ) {
-                        it.absUrl("src")
-                    } else {
-                        value(it)
-                    }
-                }?.takeIf { it.startsWith("http") }
+                ?.let { if (it.tagName() == "img") it.absUrl("src") else value(it) }
+                ?.takeIf { it.startsWith("http") }
         return FoundRecipe(recipe, photo ?: sharedPhoto(document))
     }
 

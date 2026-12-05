@@ -72,11 +72,7 @@ fun Staple.labelRes(): Int =
 /** Joins [items] as in a sentence, e.g. "cream, feta and parmesan". */
 @Composable
 @ReadOnlyComposable
-fun spokenList(items: List<String>): String =
-    if (items.size <=
-        1
-    ) {
-        items.firstOrNull().orEmpty()
-    } else {
-        stringResource(R.string.list_last, items.dropLast(1).joinToString(", "), items.last())
-    }
+fun spokenList(items: List<String>): String {
+    if (items.size <= 1) return items.firstOrNull().orEmpty()
+    return stringResource(R.string.list_last, items.dropLast(1).joinToString(", "), items.last())
+}

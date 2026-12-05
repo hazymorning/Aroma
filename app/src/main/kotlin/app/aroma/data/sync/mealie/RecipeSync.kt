@@ -310,13 +310,7 @@ internal class RecipeSync(private val round: SyncRound) {
             if (parts.isNotEmpty()) {
                 val patch =
                     RecipePatch(keeps, round.words::duration) { _, organizer ->
-                        round.organizers.json(organizer).also {
-                            if (it ==
-                                null
-                            ) {
-                                unsent = true
-                            }
-                        }
+                        round.organizers.json(organizer).also { if (it == null) unsent = true }
                     }.build(local, base, parts)
                 server = send(link, local, patch, RecipePart.Name in parts)
             }

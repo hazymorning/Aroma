@@ -327,14 +327,7 @@ fun HomeScreen(state: HomeUiState, actions: HomeActions, modifier: Modifier = Mo
                                         .padding(
                                             start = PageMargin,
                                             end = PageMargin,
-                                            top =
-                                                if (today || week ||
-                                                    shopping
-                                                ) {
-                                                    BoxGap
-                                                } else {
-                                                    0.dp
-                                                },
+                                            top = if (today || week || shopping) BoxGap else 0.dp,
                                         ),
                             )
                         }
