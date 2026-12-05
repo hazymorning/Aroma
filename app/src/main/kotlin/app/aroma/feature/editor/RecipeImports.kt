@@ -14,18 +14,23 @@ import androidx.work.workDataOf
 import app.aroma.AromaApplication
 import app.aroma.R
 import app.aroma.data.AromaError
-import app.aroma.data.AromaError.ImportFailed.Reason.NoRecipe
 import app.aroma.data.importer.ImportRequest
 import app.aroma.data.importer.ImportStep
 import app.aroma.data.importer.RecipeImporter
 import app.aroma.data.settings.inAppLanguage
 import app.aroma.data.toAromaError
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -58,6 +63,15 @@ sealed interface ImportOutcome {
  */
 class RecipeImports(private val context: Context, private val importer: RecipeImporter) {
     private val jobs = ConcurrentHashMap<UUID, MutableStateFlow<ImportJob?>>()
+
+    /**
+     * The imports under way, to stop on the user's word, and those stopped before they started; both
+     * change only under [lock], with the import's state, so an import starting as it is stopped never
+     * shows again.
+     */
+    private val running = HashMap<UUID, Job>()
+    private val stopped = HashSet<UUID>()
+    private val lock = Any()
 
     /** One photo is prepared at a time, so the memory a large one takes never adds up. */
     private val preparing = Mutex()
@@ -107,6 +121,19 @@ class RecipeImports(private val context: Context, private val importer: RecipeIm
     /** The screen has shown how import [id] ended; its notification is no longer needed. */
     fun shown(id: UUID) = ImportNotifications.dismiss(context, id)
 
+    /**
+     * Stops import [id], under way or queued, as if it had never started: its screen shows the form
+     * again. The imports queued behind it go on, which cancelling its work would stop as well.
+     */
+    fun cancel(id: UUID) {
+        synchronized(lock) {
+            val import = running[id]
+            if (import != null) import.cancel() else stopped += id
+            state(id).value = null
+        }
+        ImportNotifications.dismiss(context, id)
+    }
+
     /** Drops the imports still queued, as when all data is deleted, and the photos imports keep on disk. */
     fun cancelAll() {
         WorkManager.getInstance(context).cancelUniqueWork(QUEUE)
@@ -123,7 +150,6 @@ class RecipeImports(private val context: Context, private val importer: RecipeIm
     internal suspend fun run(id: UUID, saved: ImportRequest, startedAt: Long) {
         val state = state(id)
         val request = state.value?.request ?: saved
-        state.value = ImportJob(request, startedAt)
         // A screen collects its import only while it is shown: nobody collecting means nobody sees it.
         val seen = { state.subscriptionCount.value > 0 }
         val onStep = { step: ImportStep ->
@@ -132,13 +158,37 @@ class RecipeImports(private val context: Context, private val importer: RecipeIm
         }
         val outcome =
             try {
-                val recipe = importer.import(id.toString(), request, onStep)
-                ImportOutcome.Added(recipe.id, recipe.name)
-            } catch (error: Exception) {
-                // Whatever went wrong is told, rather than leaving the import running for good.
-                ImportOutcome.Failed(error.toAromaError().ofPhotos(request))
-            }
-        photosOf(id).deleteRecursively()
+                supervisorScope {
+                    val import = async(start = CoroutineStart.LAZY) { importer.import(id.toString(), request, onStep) }
+                    val started =
+                        synchronized(lock) {
+                            if (stopped.remove(id)) return@synchronized false
+                            state.value = ImportJob(request, startedAt)
+                            running[id] = import
+                            true
+                        }
+                    if (!started) {
+                        // Never started, it is all the same a child the scope would wait for.
+                        import.cancel()
+                        return@supervisorScope null
+                    }
+                    try {
+                        val recipe = import.await()
+                        ImportOutcome.Added(recipe.id, recipe.name)
+                    } catch (error: Exception) {
+                        when {
+                            // Stopped by the user, the import ends here, and the work goes on to the next one.
+                            error is CancellationException && import.isCancelled && isActive -> null
+
+                            else -> ImportOutcome.Failed(error.toAromaError())
+                        }
+                    } finally {
+                        synchronized(lock) { running.remove(id) }
+                    }
+                }
+            } finally {
+                withContext(NonCancellable + Dispatchers.IO) { photosOf(id).deleteRecursively() }
+            } ?: return
         val job = state.updateAndGet { it?.copy(outcome = outcome) } ?: return
         ImportNotifications.ended(context, id, job, seen())
     }
@@ -156,14 +206,6 @@ class RecipeImports(private val context: Context, private val importer: RecipeIm
                     null
                 }
             }
-        }
-
-    /** A photo import that found no recipe says so of its photos, not of a page, where no reason of its own was given. */
-    private fun AromaError.ofPhotos(request: ImportRequest): AromaError =
-        if (request.photos.isNotEmpty() && this is AromaError.ImportFailed && reason == NoRecipe && detail == null) {
-            AromaError.ImportFailed(detail = context.inAppLanguage().getString(R.string.add_photos_no_recipe))
-        } else {
-            this
         }
 
     internal companion object {

@@ -101,23 +101,6 @@ class SocialPostsTest {
         }
 
     @Test
-    fun `a photo comes with the extension Mealie stores it under, anything else is no photo`() =
-        runBlocking {
-            pages["/g.jpg"] =
-                MockResponse
-                    .Builder()
-                    .addHeader("Content-Type", "image/jpeg")
-                    .body(Buffer().write(byteArrayOf(1, 2, 3)))
-                    .build()
-            pages["/page.html"] = page("<html></html>")
-
-            val photo = posts.photo(link("/g.jpg"))!!
-            assertArrayEquals(byteArrayOf(1, 2, 3), photo.bytes)
-            assertEquals("jpg", photo.extension)
-            assertNull(posts.photo(link("/page.html")))
-        }
-
-    @Test
     fun `posts of the platforms that keep recipes in captions are told apart from websites`() {
         listOf(
             "https://www.instagram.com/reel/DAbc/",

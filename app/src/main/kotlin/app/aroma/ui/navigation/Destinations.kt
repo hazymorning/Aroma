@@ -91,6 +91,9 @@ import app.aroma.feature.recipes.RecipeFilter
 import app.aroma.feature.recipes.RecipesActions
 import app.aroma.feature.recipes.RecipesScreen
 import app.aroma.feature.recipes.RecipesViewModel
+import app.aroma.feature.settings.AiSettingsActions
+import app.aroma.feature.settings.AiSettingsScreen
+import app.aroma.feature.settings.AiSettingsViewModel
 import app.aroma.feature.settings.LicensesScreen
 import app.aroma.feature.settings.OrganizersActions
 import app.aroma.feature.settings.OrganizersScreen
@@ -106,6 +109,7 @@ import app.aroma.feature.shopping.ShoppingViewModel
 import app.aroma.ui.aromaViewModel
 import app.aroma.ui.components.KeepScreenOn
 import app.aroma.ui.components.currentLocale
+import app.aroma.ui.components.messageRes
 import app.aroma.ui.components.titleRes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.flowOf
@@ -315,7 +319,7 @@ fun RecipeMenu(menu: RecipeMenuState, nav: NavController, snackbar: SnackbarHost
     // One view model shows whichever recipe was pressed last, rather than one staying behind for every recipe pressed.
     val vm =
         aromaViewModel(key = "menu") {
-            RecipeViewModel(target.id, recipes, organizers, cookbooks, shopping, mealPlans, settings, it)
+            RecipeViewModel(target.id, recipes, organizers, cookbooks, shopping, mealPlans, settings, reworks, aiSettings, it)
         }
     LaunchedEffect(vm, target.id) { vm.show(target.id) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -469,6 +473,21 @@ private fun RecipeFeedback(
                 is RecipeEvent.Unrated -> {
                     showUndo(snackbar, resources, R.string.rating_removed) { vm.rate(event.stars) }
                 }
+
+                is RecipeEvent.Reworked -> {
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    val before = event.before
+                    if (before != null) {
+                        showUndo(snackbar, resources, R.string.recipe_reworked) { vm.undoRework(before) }
+                    } else {
+                        launch { snackbar.showSnackbar(resources.getString(R.string.recipe_reworked)) }
+                    }
+                }
+
+                is RecipeEvent.ReworkFailed -> {
+                    val message = resources.getString(R.string.recipe_rework_failed) + "\n" + resources.getString(event.error.messageRes())
+                    launch { snackbar.showSnackbar(message, duration = SnackbarDuration.Long) }
+                }
             }
         }
     }
@@ -476,8 +495,12 @@ private fun RecipeFeedback(
 
 @Composable
 fun RecipeDestination(id: String, nav: NavController, snackbar: SnackbarHostState, onTop: Boolean = true) {
-    val vm = aromaViewModel { RecipeViewModel(id, recipes, organizers, cookbooks, shopping, mealPlans, settings, it) }
-    val state by vm.state.collectAsStateWithLifecycle()
+    val vm = aromaViewModel { RecipeViewModel(id, recipes, organizers, cookbooks, shopping, mealPlans, settings, reworks, aiSettings, it) }
+    val page by vm.state.collectAsStateWithLifecycle()
+    val rework by vm.rework.collectAsStateWithLifecycle()
+    val state = page.copy(rework = rework)
+    // How the rework ended shows once, in a snackbar, and the rework is done with.
+    LaunchedEffect(rework?.outcome) { rework?.outcome?.let(vm::onReworkShown) }
     val lists by vm.shoppingLists.collectAsStateWithLifecycle()
     val preferredList by vm.preferredListId.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -528,6 +551,7 @@ fun RecipeDestination(id: String, nav: NavController, snackbar: SnackbarHostStat
                 onDelete = vm::delete,
                 onOrganize = { organizing = true },
                 onAddToCookbook = { sheet = RecipeMenuSheet.Cookbooks },
+                onRework = vm::rework,
             ),
         onTop = onTop,
     )
@@ -830,7 +854,17 @@ fun AddRecipeDestination(
 ) {
     val vm =
         aromaViewModel {
-            AddRecipeViewModel(recipes, imports, settings, route.sharedUrl, route.job, it, shared?.text, shared?.photos.orEmpty())
+            AddRecipeViewModel(
+                recipes,
+                imports,
+                settings,
+                aiSettings,
+                route.sharedUrl,
+                route.job,
+                it,
+                shared?.text,
+                shared?.photos.orEmpty(),
+            )
         }
     // The screen that was made with the share took it; another one must not take it again.
     val sharedConsume by rememberUpdatedState(onSharedConsume)
@@ -870,6 +904,10 @@ fun AddRecipeDestination(
                 onUseAiChange = vm::onUseAiChange,
                 onTranslateChange = vm::onTranslateChange,
                 onImport = vm::import,
+                onCancelImport = vm::cancelImport,
+                onAiDisclosed = vm::onAiDisclosed,
+                onAiDeclined = vm::onAiDeclined,
+                onSetUpAi = { nav.navigate(AiSettingsRoute) },
                 onNameChange = vm::onNameChange,
                 onCreate = vm::create,
             ),
@@ -913,7 +951,7 @@ fun EditorDestination(id: String, nav: NavController) {
 @Composable
 fun SettingsDestination(nav: NavController) {
     val context = LocalContext.current
-    val vm = aromaViewModel { SettingsViewModel(settings, updates, ::deleteAllData) }
+    val vm = aromaViewModel { SettingsViewModel(settings, updates, aiSettings, ::deleteAllData) }
     val state by vm.state.collectAsStateWithLifecycle()
     SettingsScreen(
         state = state,
@@ -931,6 +969,7 @@ fun SettingsDestination(nav: NavController) {
                 onMeasuresChange = { vm.setMeasures(it) },
                 onOfferShoppingChange = { vm.setOfferShopping(it) },
                 onOpenOrganizers = { nav.navigate(OrganizersRoute) },
+                onOpenAi = { nav.navigate(AiSettingsRoute) },
                 onCheckForUpdates = vm::checkForUpdates,
                 onInstallUpdate = vm::installUpdate,
                 onCheckUpdatesAtStartChange = { vm.setCheckUpdatesAtStart(it) },
@@ -958,6 +997,28 @@ fun OrganizersDestination(nav: NavController, snackbar: SnackbarHostState) {
                 onCreate = vm::create,
                 onRename = vm::rename,
                 onDelete = vm::delete,
+            ),
+    )
+}
+
+/** The AI Aroma reads with: the service, its key and the model. */
+@Composable
+fun AiSettingsDestination(nav: NavController) {
+    val vm = aromaViewModel { AiSettingsViewModel(aiSettings, ai) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    AiSettingsScreen(
+        state = state,
+        actions =
+            AiSettingsActions(
+                onBack = { nav.popBackStack() },
+                onOnChange = { vm.setOn(it) },
+                onChoose = { vm.choose(it) },
+                onAddressChange = vm::setAddress,
+                onKeyChange = { vm.setKey(it) },
+                onRemoveKey = { vm.removeKey() },
+                onModelChange = { vm.setModel(it) },
+                onLoadModels = vm::loadModels,
+                onTest = vm::testConnection,
             ),
     )
 }

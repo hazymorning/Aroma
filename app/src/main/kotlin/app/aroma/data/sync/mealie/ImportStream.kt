@@ -104,7 +104,7 @@ internal object ImportStream {
                     null, in ErrorCodes -> AromaError.ImportFailed()
 
                     // Mealie's words where Aroma does not know them; its own where it does.
-                    else -> MealieWords.error(message)?.let { AromaError.ImportFailed(it) } ?: AromaError.ImportFailed(detail = message)
+                    else -> MealieWords.error(message) ?: AromaError.ImportFailed(detail = message)
                 }
             }
 

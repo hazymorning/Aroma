@@ -152,7 +152,8 @@ class ScreenTest : TestRule {
 
     fun pantry() = open { PantryViewModel(pantry, organizers, settings, SavedStateHandle(), clock) }
 
-    fun recipe(id: String) = open { RecipeViewModel(id, recipes, organizers, cookbooks, shopping, mealPlans, settings, SavedStateHandle()) }
+    fun recipe(id: String) =
+        open { RecipeViewModel(id, recipes, organizers, cookbooks, shopping, mealPlans, settings, reworks, aiSettings, SavedStateHandle()) }
 
     fun cook(id: String) =
         open {

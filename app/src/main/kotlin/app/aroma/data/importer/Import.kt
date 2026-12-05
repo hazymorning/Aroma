@@ -10,8 +10,9 @@ import java.io.File
 import java.util.UUID
 
 /**
- * What the user asked for on the import screen: a link, a text, photos or several of them. The
- * [photos] are JPEGs in the app's files, which only an AI reads.
+ * What the user asked for on the import screen: a link, a text, photos or several of them, read with
+ * the AI where [useAi] says so, and translated into [translateTo] where that is set. The [photos] are
+ * JPEGs in the app's files, without what the camera wrote into them, which only an AI reads.
  */
 data class ImportRequest(
     val url: String,
@@ -29,39 +30,19 @@ enum class ImportStep {
     /** The recipe's page is loaded. */
     LoadingPage,
 
-    /** The source is read for its recipe. */
+    /** The source is read for its recipe, on the phone or by the AI. */
     ReadingRecipe,
 
-    /** The photos are read for their recipe. */
+    /** The AI reads the photos for their recipe. */
     ReadingPhotos,
 
-    /** A post's video is loaded, to be listened to. */
-    DownloadingVideo,
-
-    /** What is said in a post's video is written down. */
-    Transcribing,
-
-    /** The recipe is put together from what was read. */
-    Composing,
-
+    /** The AI translates the recipe. */
     Translating,
-
-    /** The ingredients are linked to the steps that use them. */
-    Linking,
-
-    /** The recipe is filed under categories and tags. */
-    Organizing,
 
     Saving,
 
     /** The recipe's photo is added. */
     AddingPhoto,
-
-    /** Work goes on elsewhere, and has not said on what yet. */
-    Waiting,
-
-    /** The connection dropped while work went on elsewhere; the import waits for the recipe to turn up. */
-    StillWorking,
 }
 
 /** A recipe a source found, before it is saved: its content, and where its photo can be loaded from. */

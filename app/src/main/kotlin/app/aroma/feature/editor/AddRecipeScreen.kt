@@ -73,8 +73,9 @@ import java.util.UUID
 /**
  * The add screen's state. [input] is the one field: a link, the text of a recipe, or both.
  * [starting] covers the moment before an import exists; from then on [import] is the import the
- * screen follows, running or ended. [photos] of the recipe can be added where Mealie's AI reads
- * them ([photosAvailable]). [copied] is what the clipboard offers to paste.
+ * screen follows, running or ended. [photos] of the recipe can be added where the AI reads them
+ * ([photosAvailable]). [copied] is what the clipboard offers to paste. [sendsTo] names the AI's
+ * service while the user is asked to go on sending to it.
  */
 data class AddRecipeUiState(
     val input: String = "",
@@ -90,8 +91,9 @@ data class AddRecipeUiState(
     val creating: Boolean = false,
     val import: ImportJob? = null,
     val createError: AromaError? = null,
+    val sendsTo: String? = null,
 ) {
-    /** AI is only offered when the server has a provider set up for the group; photos are always read with it. */
+    /** AI is only offered where it is set up and switched on; photos are always read with it. */
     val usesAi: Boolean get() = (aiAvailable && useAi) || photos.isNotEmpty()
 
     val isImporting: Boolean get() = starting || (import != null && import.outcome == null)
@@ -120,7 +122,7 @@ const val MAX_IMPORT_PHOTOS = 4
 
 enum class PasteOffer { Link, Text }
 
-/** Why photos shared to Aroma are not all there: Mealie cannot read photos, or an import takes fewer. */
+/** Why photos shared to Aroma are not all there: no AI is set up to read them, or an import takes fewer. */
 enum class PhotosNote { Unreadable, FirstOnly }
 
 data class AddRecipeActions(
@@ -132,14 +134,19 @@ data class AddRecipeActions(
     val onUseAiChange: (Boolean) -> Unit = {},
     val onTranslateChange: (Boolean) -> Unit = {},
     val onImport: () -> Unit = {},
+    val onCancelImport: () -> Unit = {},
+    val onAiDisclosed: () -> Unit = {},
+    val onAiDeclined: () -> Unit = {},
+    val onSetUpAi: () -> Unit = {},
     val onNameChange: (String) -> Unit = {},
     val onCreate: () -> Unit = {},
 )
 
 /**
- * One field for a link or a recipe's text, the options of Mealie's AI as two chips, and the
- * import: everything else, photos and writing a recipe by hand, waits quietly below. While an
- * import runs, the button turns into its progress and the rest steps aside.
+ * One field for a link or a recipe's text, the options of the AI as two chips, and the import:
+ * everything else, photos and writing a recipe by hand, waits quietly below. While an import runs,
+ * the button turns into its progress and the rest steps aside. The first import with the AI at a
+ * server asks first, telling what goes there.
  */
 @Composable
 fun AddRecipeScreen(state: AddRecipeUiState, actions: AddRecipeActions, modifier: Modifier = Modifier) {
@@ -150,8 +157,24 @@ fun AddRecipeScreen(state: AddRecipeUiState, actions: AddRecipeActions, modifier
     DetailPage(title = stringResource(R.string.recipes_add), onBack = actions.onBack, modifier = modifier) {
         ImportForm(state, actions, photoSources)
         AnimatedVisibility(visible = !state.isImporting, enter = Unfold, exit = Fold) {
-            OtherWays(state, photoSources, onWrite = { naming = true }, modifier = Modifier.padding(top = SectionGap))
+            OtherWays(
+                state,
+                photoSources,
+                onWrite = { naming = true },
+                onSetUpAi = actions.onSetUpAi,
+                modifier = Modifier.padding(top = SectionGap),
+            )
         }
+    }
+    state.sendsTo?.let { place ->
+        AromaAlertDialog(
+            onDismissRequest = actions.onAiDeclined,
+            title = stringResource(R.string.ai_disclose_title),
+            text = stringResource(R.string.ai_disclose_message, place),
+            confirmLabel = stringResource(R.string.ai_disclose_continue),
+            onConfirm = actions.onAiDisclosed,
+            dismissLabel = stringResource(R.string.action_cancel),
+        )
     }
     if (naming) {
         NameDialog(
@@ -225,6 +248,13 @@ private fun ImportForm(state: AddRecipeUiState, actions: AddRecipeActions, photo
                     color = AromaTheme.colors.inkSecondary,
                     modifier = Modifier.padding(start = NoteEdge, end = NoteEdge, top = Space.s12),
                 )
+                if (job != null) {
+                    TextAction(
+                        text = stringResource(R.string.add_cancel),
+                        onClick = actions.onCancelImport,
+                        modifier = Modifier.padding(start = NoteEdge, end = NoteEdge, top = Space.s4),
+                    )
+                }
             }
 
             error != null -> {
@@ -282,9 +312,9 @@ private fun PhotosNoteText(note: PhotosNote) {
 }
 
 /**
- * Mealie's smarter reading and its translation, as pills that show the remembered choice and change
- * it with a tap. Photos are always read with AI, so while there are some, the pill for a link or a
- * text steps aside; translating only comes with AI.
+ * Reading with the AI and translating, as pills that show the remembered choice and change it with a
+ * tap. Photos are always read with AI, so while there are some, the pill for a link or a text steps
+ * aside; translating only comes with AI.
  */
 @Composable
 private fun AiOptions(state: AddRecipeUiState, actions: AddRecipeActions) {
@@ -310,7 +340,7 @@ private fun AiOptions(state: AddRecipeUiState, actions: AddRecipeActions) {
     }
 }
 
-/** What to do about an import that found no recipe, where Mealie gave no reason of its own: read it with AI, or add its text. */
+/** What to do about an import that found no recipe, where it gave no reason of its own: read it with AI, or add its text. */
 @StringRes
 private fun AddRecipeUiState.nextStep(error: AromaError): Int? {
     if (error !is AromaError.ImportFailed || error.reason != AromaError.ImportFailed.Reason.NoRecipe || error.detail != null) return null
@@ -322,19 +352,28 @@ private fun AddRecipeUiState.nextStep(error: AromaError): Int? {
     }
 }
 
-/** The ways in without a link, in a box below the import: photos for Mealie's AI, and writing the recipe by hand. */
+/**
+ * The ways in without a link, in a box below the import: photos, which the AI reads, and writing the
+ * recipe by hand. Without an AI set up, the photos' row leads to its settings instead.
+ */
 @Composable
-private fun OtherWays(state: AddRecipeUiState, photoSources: PhotoSources, onWrite: () -> Unit, modifier: Modifier = Modifier) {
+private fun OtherWays(
+    state: AddRecipeUiState,
+    photoSources: PhotoSources,
+    onWrite: () -> Unit,
+    onSetUpAi: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(modifier.padding(horizontal = PageMargin)) {
         GroupHead(stringResource(R.string.add_other_ways), Modifier.padding(bottom = SectionTitleGap))
         TonalBox(contentPadding = PaddingValues()) {
-            if (state.photosAvailable && state.photos.isEmpty()) {
-                val take = photoSources.take
+            if (state.photos.isEmpty()) {
+                val take = photoSources.take.takeIf { state.photosAvailable }
                 SettingsRow(
                     title = stringResource(R.string.add_photos),
                     icon = R.drawable.ic_add_photo_alternate,
-                    description = stringResource(R.string.add_photos_hint),
-                    onClick = photoSources.pick,
+                    description = stringResource(if (state.photosAvailable) R.string.add_photos_hint else R.string.add_photos_needs_ai),
+                    onClick = if (state.photosAvailable) photoSources.pick else onSetUpAi,
                     trailing = take?.let { { IconButton(R.drawable.ic_photo_camera, stringResource(R.string.add_photos_take), it) } },
                 )
                 Separator(start = SettingsTextEdge)

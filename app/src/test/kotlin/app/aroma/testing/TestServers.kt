@@ -11,13 +11,13 @@ import java.net.Socket
 import javax.net.ServerSocketFactory
 
 /**
- * A stand-in for Mealie, started, that answers every request with [answer].
+ * A stand-in for a web server, started, that answers every request with [answer].
  *
  * Its answers go out at once. MockWebServer writes the headers of an answer and its body apart, and
  * Nagle's algorithm holds the body back until the client acknowledges the headers, which the client
  * delays by 40 ms: every request but the first on a connection would wait that long.
  */
-internal fun mealieServer(answer: (RecordedRequest) -> MockResponse): MockWebServer =
+internal fun testServer(answer: (RecordedRequest) -> MockResponse): MockWebServer =
     MockWebServer().apply {
         serverSocketFactory = SendingAtOnce
         dispatcher =

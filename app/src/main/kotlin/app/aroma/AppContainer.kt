@@ -9,9 +9,13 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.work.WorkManager
+import app.aroma.data.ai.Ai
+import app.aroma.data.ai.AiSettings
 import app.aroma.data.attempt
 import app.aroma.data.importer.RecipeImporter
+import app.aroma.data.importer.RecipeReworker
 import app.aroma.data.importer.SocialPosts
+import app.aroma.data.importer.WebPages
 import app.aroma.data.local.AromaDatabase
 import app.aroma.data.photo.PhotoStore
 import app.aroma.data.reminder.RatingReminder
@@ -25,11 +29,13 @@ import app.aroma.data.secret.KeystoreCipher
 import app.aroma.data.secret.SecretCipher
 import app.aroma.data.settings.AppSettings
 import app.aroma.data.settings.SettingsRepository
+import app.aroma.data.settings.appLocales
 import app.aroma.data.settings.inAppLanguage
 import app.aroma.data.sync.mealie.MealieLegacyImport
 import app.aroma.data.sync.mealie.SessionStore
 import app.aroma.data.update.Updates
 import app.aroma.feature.editor.RecipeImports
+import app.aroma.feature.editor.RecipeReworks
 import app.aroma.feature.editor.forgetCameraPhotos
 import app.aroma.timer.CookingTimers
 import app.aroma.widget.Widgets
@@ -53,18 +59,28 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
 import java.time.Clock
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
  * Creates and holds the app's long-lived objects. A test's app replaces what only a phone has: the
- * Keystore behind [cipher] and the file behind [database]; and the [clock] the data is kept by, so
- * what a test makes one after another is apart in time.
+ * Keystore behind [cipher], the file behind [database] and the internet behind [web]; and the
+ * [clock] the data is kept by, so what a test makes one after another is apart in time.
+ *
+ * [web] is for what the user asks of the web: the pages they import, the AI and the update check. A
+ * page that answers at all opens a connection within seconds, even over a slow mobile network.
  */
 class AppContainer(
     context: Context,
     cipher: SecretCipher = KeystoreCipher(),
     private val database: AromaDatabase = AromaDatabase.open(context.applicationContext),
     clock: Clock = Clock.systemUTC(),
+    private val web: OkHttpClient =
+        OkHttpClient
+            .Builder()
+            .connectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(READ_SECONDS, TimeUnit.SECONDS)
+            .build(),
 ) {
     private val appContext = context.applicationContext
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -83,17 +99,6 @@ class AppContainer(
 
     /** How Aroma names itself to a platform whose embed shows a post only to apps, not to browsers. */
     private val appUserAgent = "Aroma/${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.RELEASE})"
-
-    /**
-     * For the web, where the user asks for it: the pages they import and the update check. A page that
-     * answers at all opens a connection within seconds, even over a slow mobile network.
-     */
-    private val web: OkHttpClient =
-        OkHttpClient
-            .Builder()
-            .connectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS)
-            .readTimeout(READ_SECONDS, TimeUnit.SECONDS)
-            .build()
 
     val photos = PhotoStore(appContext.filesDir.resolve(PHOTOS))
     val recipes = RecipeRepository(database, clock)
@@ -121,13 +126,25 @@ class AppContainer(
         }
     }
 
+    /** The AI the user set up, and its key, kept apart from the data. */
+    val aiSettings = AiSettings(dataStore, cipher)
+    val ai = Ai(aiSettings, web) { appLocales().firstOrNull() ?: Locale.getDefault() }
+
     val imports =
         RecipeImports(
             appContext,
-            RecipeImporter(recipes, photos, SocialPosts(web, appUserAgent) { browserUserAgent }, untitled = {
-                words().getString(R.string.add_untitled)
-            }),
+            RecipeImporter(
+                recipes,
+                organizers,
+                photos,
+                pages = WebPages(web) { browserUserAgent },
+                posts = SocialPosts(web, appUserAgent) { browserUserAgent },
+                ai = ai::reader,
+                untitled = { words().getString(R.string.add_untitled) },
+            ),
         )
+
+    val reworks = RecipeReworks(appContext, RecipeReworker(recipes, organizers, ai::reader))
 
     private val legacy = MealieLegacyImport(database, photos, imageCache = appContext.cacheDir.resolve(LEGACY_IMAGES), clock = clock)
     private val mealieSession = SessionStore(dataStore, cipher)
@@ -189,8 +206,8 @@ class AppContainer(
 
     /**
      * Deletes everything Aroma keeps on the phone: recipes and their photos, cookbooks, plans and lists,
-     * what is at hand, imports and their photos, timers, the rating reminder, notifications and the
-     * images in memory. How the app looks and cooks stays as it is set.
+     * what is at hand, imports and their photos, timers, the AI and its key, the rating reminder,
+     * notifications and the images in memory. How the app looks and cooks stays as it is set.
      */
     fun deleteAllData() {
         scope.launch { deleteAll() }
@@ -200,6 +217,7 @@ class AppContainer(
         deleting.withLock {
             ready()
             imports.cancelAll()
+            reworks.forgetAll()
             timers.dismissAll()
             withContext(Dispatchers.IO) {
                 database.clearAllTables()
@@ -207,6 +225,7 @@ class AppContainer(
                 forgetCameraPhotos(appContext)
             }
             settings.forgetData()
+            aiSettings.forget()
             mealieSession.clear()
             ratingReminder.clear()
             SingletonImageLoader.get(appContext).memoryCache?.clear()

@@ -79,6 +79,8 @@ import app.aroma.core.model.RecipeNote
 import app.aroma.core.model.Step
 import app.aroma.data.AromaError
 import app.aroma.data.settings.IngredientsInSteps
+import app.aroma.feature.editor.ReworkJob
+import app.aroma.feature.editor.WorkProgress
 import app.aroma.ui.components.AromaAlertDialog
 import app.aroma.ui.components.AromaDropdownMenu
 import app.aroma.ui.components.AromaMenuItem
@@ -139,7 +141,12 @@ import app.aroma.ui.theme.tabular
 import java.net.URI
 import java.util.Locale
 
-/** The recipe page's state. [isFavorite] shows as a saved recipe with its ribbon; [userRating] is the user's own. */
+/**
+ * The recipe page's state. [isFavorite] shows as a saved recipe with its ribbon; [userRating] is the
+ * user's own. The AI may rework the recipe where it is ready ([aiAvailable]), translated by default
+ * where the user last chose so ([translate]); [rework] is one under way. [sendsTo] names the AI's
+ * service where the user was not told yet what goes there.
+ */
 data class RecipeUiState(
     val recipe: Recipe? = null,
     val scale: Double = 1.0,
@@ -152,6 +159,10 @@ data class RecipeUiState(
     val isLoading: Boolean = true,
     val error: AromaError? = null,
     val confirmed: QuickAction? = null,
+    val aiAvailable: Boolean = false,
+    val sendsTo: String? = null,
+    val translate: Boolean = false,
+    val rework: ReworkJob? = null,
 )
 
 /** The two icon buttons of the action bar; [RecipeUiState.confirmed] marks one that just went through. */
@@ -173,6 +184,7 @@ data class RecipeActions(
     val onDelete: () -> Unit = {},
     val onOrganize: () -> Unit = {},
     val onAddToCookbook: () -> Unit = {},
+    val onRework: (translate: Boolean) -> Unit = {},
 )
 
 private const val HERO_KEY = "hero"
@@ -202,6 +214,7 @@ fun RecipeScreen(state: RecipeUiState, actions: RecipeActions, modifier: Modifie
     val listState = rememberLazyListState()
     val recipe = state.recipe
     var rateOpen by rememberSaveable { mutableStateOf(false) }
+    var reworkOpen by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val density = LocalDensity.current
     val barBottom = WindowInsets.statusBars.getTop(density) + with(density) { TopBarHeight.roundToPx() }
@@ -216,6 +229,8 @@ fun RecipeScreen(state: RecipeUiState, actions: RecipeActions, modifier: Modifie
     val overPhoto = if (recipe != null) hasPhoto && !scrolledAway else state.isLoading
     val menu =
         PageMenu(
+            // One rework at a time: the next only once the page showed how the last ended.
+            onRework = { reworkOpen = true }.takeIf { state.aiAvailable && state.rework == null },
             onRate = { rateOpen = true },
             onDelete = { confirmDelete = true },
         )
@@ -280,6 +295,9 @@ fun RecipeScreen(state: RecipeUiState, actions: RecipeActions, modifier: Modifie
     if (rateOpen && recipe != null) {
         RatingSheet(rating = state.userRating, onRate = actions.onRate, onDismiss = { rateOpen = false })
     }
+    if (reworkOpen && recipe != null) {
+        ReworkSheet(translate = state.translate, sendsTo = state.sendsTo, onRework = actions.onRework, onDismiss = { reworkOpen = false })
+    }
     if (confirmDelete && recipe != null) {
         AromaAlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -309,8 +327,8 @@ private fun pageShown(state: RecipeUiState): PageShown =
 
 private fun LazyListState.bottomOf(key: Any): Int? = layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.let { it.offset + it.size }
 
-/** What the menu opens on the page itself: the rating and the question before deleting. */
-private class PageMenu(val onRate: () -> Unit, val onDelete: () -> Unit)
+/** What the menu opens on the page itself: a rework where the AI is ready, the rating and the question before deleting. */
+private class PageMenu(val onRework: (() -> Unit)?, val onRate: () -> Unit, val onDelete: () -> Unit)
 
 /** The steps as they read ([texts]), and the ingredients each [uses], as the list shows them. */
 private class Steps(val texts: StepTexts, val uses: List<List<String>>)
@@ -425,7 +443,7 @@ private fun SaveButton(saved: Boolean, onToggle: () -> Unit, place: IconButtonPl
     )
 }
 
-/** What manages the recipe, and is not needed to cook it: editing, filing, cookbooks, rating, sharing and deleting. */
+/** What manages the recipe, and is not needed to cook it: editing, filing, cookbooks, rating, reworking, sharing and deleting. */
 @Composable
 private fun MoreMenu(actions: RecipeActions, menu: PageMenu, place: IconButtonPlace) {
     var open by remember { mutableStateOf(false) }
@@ -440,6 +458,7 @@ private fun MoreMenu(actions: RecipeActions, menu: PageMenu, place: IconButtonPl
             AromaMenuItem(stringResource(R.string.organizers_title), R.drawable.ic_tag, { choose(actions.onOrganize) })
             AromaMenuItem(stringResource(R.string.recipe_add_to_cookbook), R.drawable.ic_book_add, { choose(actions.onAddToCookbook) })
             AromaMenuItem(stringResource(R.string.recipe_rate), R.drawable.ic_star, { choose(menu.onRate) })
+            menu.onRework?.let { AromaMenuItem(stringResource(R.string.recipe_rework), R.drawable.ic_sparkle, { choose(it) }) }
             AromaMenuItem(stringResource(R.string.action_share), R.drawable.ic_share, { choose(actions.onShare) })
             AromaMenuItem(stringResource(R.string.action_delete), R.drawable.ic_delete, { choose(menu.onDelete) }, destructive = true)
         }
@@ -569,6 +588,22 @@ private fun LazyListScope.recipeBody(
                     // 24 dp under the photo; without one, right under the buttons, as on any pushed page.
                     .padding(top = if (underPhoto) Space.s24 else NavigationGap),
         )
+    }
+    state.rework?.takeIf { it.outcome == null }?.let { job ->
+        item(key = "rework") {
+            Column(
+                Modifier
+                    .measure()
+                    .padding(start = PageMargin, end = PageMargin, top = Space.s24),
+            ) {
+                WorkProgress(job.steps, job.startedAt, stringResource(R.string.recipe_rework_running), Modifier.fillMaxWidth())
+                Text(
+                    text = stringResource(R.string.recipe_rework_progress_hint),
+                    style = AromaTheme.type.bodySmall,
+                    modifier = Modifier.padding(top = Space.s12),
+                )
+            }
+        }
     }
     if (recipe.description.isNotBlank()) {
         item(key = "headnote") {

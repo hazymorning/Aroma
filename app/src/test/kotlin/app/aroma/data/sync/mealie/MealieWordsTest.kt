@@ -1,8 +1,11 @@
 package app.aroma.data.sync.mealie
 
+import app.aroma.data.AromaError
+import app.aroma.data.AromaError.AiFailed
 import app.aroma.data.AromaError.ImportFailed.Reason
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MealieWordsTest {
@@ -31,16 +34,23 @@ class MealieWordsTest {
 
     @Test
     fun `an error is told by Mealie's words, in either form of address`() {
-        assertEquals(Reason.AiBusy, MealieWords.error("The AI provider is rate limiting requests. Please wait a moment and try again"))
         assertEquals(
-            Reason.AiBusy,
-            MealieWords.error("Der KI-Provider konnte die Anfrage nicht abschließen. Bitte versuchen Sie es erneut"),
+            AiFailed.Reason.Limit,
+            aiReason(MealieWords.error("The AI provider is rate limiting requests. Please wait a moment and try again")),
         )
-        assertEquals(Reason.NoRecipe, MealieWords.error("Der KI-Anbieter hat kein Rezept zurückgegeben"))
+        assertEquals(
+            AiFailed.Reason.Busy,
+            aiReason(MealieWords.error("Der KI-Provider konnte die Anfrage nicht abschließen. Bitte versuchen Sie es erneut")),
+        )
+        assertEquals(Reason.NoRecipe, importReason(MealieWords.error("Der KI-Anbieter hat kein Rezept zurückgegeben")))
         assertEquals(
             Reason.VideoUnavailable,
-            MealieWords.error("Unable to download the video. It may be private, removed, or from an unsupported site"),
+            importReason(MealieWords.error("Unable to download the video. It may be private, removed, or from an unsupported site")),
         )
-        assertEquals(Reason.Failed, MealieWords.error("Beim Erstellen des Rezepts ist etwas schiefgelaufen. Bitte versuche es erneut"))
+        assertTrue(MealieWords.error("Beim Erstellen des Rezepts ist etwas schiefgelaufen. Bitte versuche es erneut") is AromaError.Unknown)
     }
+
+    private fun aiReason(error: AromaError?) = (error as? AiFailed)?.reason
+
+    private fun importReason(error: AromaError?) = (error as? AromaError.ImportFailed)?.reason
 }

@@ -12,6 +12,9 @@ import app.aroma.core.model.Organizers
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.ShoppingListInfo
 import app.aroma.data.AromaError
+import app.aroma.data.ai.AiSettings
+import app.aroma.data.ai.AiSettingsState
+import app.aroma.data.ai.place
 import app.aroma.data.attempt
 import app.aroma.data.repository.CookbookRepository
 import app.aroma.data.repository.MealPlanRepository
@@ -20,6 +23,10 @@ import app.aroma.data.repository.RecipeRepository
 import app.aroma.data.repository.ShoppingRepository
 import app.aroma.data.settings.SettingsRepository
 import app.aroma.data.toAromaError
+import app.aroma.feature.editor.RecipeReworks
+import app.aroma.feature.editor.ReworkJob
+import app.aroma.feature.editor.ReworkOutcome
+import app.aroma.feature.editor.ReworkRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -42,6 +49,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.util.Locale
 
 /** One-off feedback shown as a snackbar. */
 sealed interface RecipeEvent {
@@ -58,6 +66,11 @@ sealed interface RecipeEvent {
 
     /** The user took back their rating of [stars], which they may put back. */
     data class Unrated(val stars: Int) : RecipeEvent
+
+    /** The AI reworked the recipe; [before] is the recipe as it was, to put back, where it is known. */
+    data class Reworked(val before: Recipe?) : RecipeEvent
+
+    data class ReworkFailed(val error: AromaError) : RecipeEvent
 }
 
 /**
@@ -74,15 +87,29 @@ class RecipeViewModel(
     private val shopping: ShoppingRepository,
     private val mealPlans: MealPlanRepository,
     private val settings: SettingsRepository,
+    private val reworks: RecipeReworks,
+    private val ai: AiSettings,
     private val saved: SavedStateHandle,
 ) : ViewModel() {
     private val shown = saved.getStateFlow(RECIPE, recipeId)
+
+    /** The AI as it is set up now; null until it is read. */
+    private var aiNow: AiSettingsState? = null
 
     private val mutableState = MutableStateFlow(RecipeUiState())
     val state: StateFlow<RecipeUiState> = mutableState.asStateFlow()
 
     private val outbox = Channel<RecipeEvent>(Channel.BUFFERED)
     val events: Flow<RecipeEvent> = outbox.receiveAsFlow()
+
+    /**
+     * The recipe's rework while there is one. Collected by the recipe's page only while it is shown,
+     * which is how the rework knows whether to tell in a notification how it ended.
+     */
+    val rework: StateFlow<ReworkJob?> =
+        shown
+            .flatMapLatest(reworks::job)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 
     /** The shopping lists; null while they load. */
     val shoppingLists: StateFlow<List<ShoppingListInfo>?> = shopping.lists().stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
@@ -152,11 +179,46 @@ class RecipeViewModel(
                         measures = prefs.measureSystem,
                         ingredientsInSteps = prefs.ingredientsInSteps,
                         amountsInSteps = prefs.amountsInSteps,
+                        translate = prefs.translateImports,
                     )
                 }
             }
         }
+        viewModelScope.launch {
+            ai.state.collect { now ->
+                aiNow = now
+                mutableState.update { it.copy(aiAvailable = now.ready, sendsTo = now.setup.place().takeIf { !now.disclosed }) }
+            }
+        }
     }
+
+    /**
+     * Has the AI rework the recipe, into the app's language where [translate] is set, which is
+     * remembered for next time. The sheet that starts it told where the recipe goes.
+     */
+    fun rework(translate: Boolean) {
+        val recipe = state.value.recipe ?: return
+        reworks.start(ReworkRequest(recipe.id, recipe.name, translateTo = Locale.getDefault().toLanguageTag().takeIf { translate }))
+        viewModelScope.launch {
+            aiNow?.setup?.let { ai.disclose(it) }
+            settings.setTranslateImports(translate)
+        }
+    }
+
+    /** The page shows how the rework ended. */
+    fun onReworkShown(outcome: ReworkOutcome) {
+        reworks.shown(shown.value)
+        when (outcome) {
+            is ReworkOutcome.Reworked -> outbox.trySend(RecipeEvent.Reworked(outcome.before))
+            is ReworkOutcome.Failed -> outbox.trySend(RecipeEvent.ReworkFailed(outcome.error))
+        }
+    }
+
+    /** Puts back what the rework replaced, in one change. */
+    fun undoRework(before: Recipe) =
+        viewModelScope.launch {
+            attempt { reworks.undo(before) }.onFailure { outbox.send(RecipeEvent.Failed(it.toAromaError())) }
+        }
 
     /** Shows the recipe [recipeId] instead, as the menu of a long press does for each recipe pressed. */
     fun show(recipeId: String) {

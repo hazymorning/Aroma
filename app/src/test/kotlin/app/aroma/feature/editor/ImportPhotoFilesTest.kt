@@ -7,11 +7,9 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.aroma.data.importer.ImportRequest
-import app.aroma.data.importer.RecipeImporter
-import app.aroma.data.importer.SocialPosts
 import app.aroma.testing.LocalData
+import app.aroma.testing.importer
 import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -38,10 +36,7 @@ class ImportPhotoFilesTest {
     private val context = ApplicationProvider.getApplicationContext<Application>()
     private val data = LocalData()
     private val imports =
-        RecipeImports(
-            context,
-            RecipeImporter(data.recipes, data.photos, SocialPosts(OkHttpClient()) { "Test browser" }, untitled = { "Rezept" }),
-        )
+        RecipeImports(context, data.importer())
 
     @Before
     fun setUp() {

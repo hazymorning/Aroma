@@ -6,6 +6,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.aroma.core.format.SharedLink
 import app.aroma.data.AromaError
+import app.aroma.data.ai.AiSettings
+import app.aroma.data.ai.AiSettingsState
+import app.aroma.data.ai.place
 import app.aroma.data.importer.ImportRequest
 import app.aroma.data.repository.RecipeRepository
 import app.aroma.data.settings.SettingsRepository
@@ -41,6 +44,7 @@ class AddRecipeViewModel(
     private val recipes: RecipeRepository,
     private val imports: RecipeImports,
     private val settings: SettingsRepository,
+    private val ai: AiSettings,
     sharedUrl: String?,
     shownJob: String?,
     private val saved: SavedStateHandle,
@@ -84,6 +88,9 @@ class AddRecipeViewModel(
     /** When the clip pasted last was copied, which tells it apart from a new one: it is not offered again. */
     private var pastedClip: Long? = null
 
+    /** The AI as it is set up now; null until it is read. */
+    private var aiNow: AiSettingsState? = null
+
     init {
         if (importsSharedLink) saved[SHARED_LINK_IMPORTED] = true
         currentJob()?.request?.let { request ->
@@ -92,13 +99,21 @@ class AddRecipeViewModel(
         addPhotos(sharedPhotos)
         viewModelScope.launch {
             val preferences = settings.settings.first()
+            onAi(ai.state.first())
             form.update { it.copy(useAi = preferences.importWithAi, translate = preferences.translateImports) }
             // A link shared from another app starts right away, with the user's usual import settings,
             // so leaving the screen at once loses nothing.
-            if (importsSharedLink) start()
+            if (importsSharedLink) import()
             // Shared photos wait aside where nothing can read them, and the screen says why.
             if (!form.value.photosAvailable && sharedPhotos.isNotEmpty()) setPhotosAside()
+            ai.state.collect(::onAi)
         }
+    }
+
+    /** Photos can be read, and links and texts read with AI, while the AI is ready. */
+    private fun onAi(state: AiSettingsState) {
+        aiNow = state
+        form.update { it.copy(aiAvailable = state.ready, photosAvailable = state.ready) }
     }
 
     fun onInputChange(text: String) = edit { it.copy(input = text) }
@@ -166,8 +181,36 @@ class AddRecipeViewModel(
         savePhotos()
     }
 
+    /**
+     * Starts the import. The first one with the AI at a server waits for the user to learn what goes
+     * there, as does a link shared to Aroma, which otherwise starts at once.
+     */
     fun import() {
-        if (form.value.copy(import = currentJob()).canImport) start()
+        val current = form.value
+        if (!current.copy(import = currentJob()).canImport) return
+        val setup = aiNow?.takeIf { current.usesAi && !it.disclosed }?.setup
+        if (setup == null) return start()
+        form.update { it.copy(starting = false, sendsTo = setup.place()) }
+    }
+
+    /** The user learnt what goes to the AI and goes on with the import. */
+    fun onAiDisclosed() {
+        val setup = aiNow?.setup ?: return
+        form.update { it.copy(sendsTo = null) }
+        viewModelScope.launch {
+            ai.disclose(setup)
+            start()
+        }
+    }
+
+    /** The user would rather not send anything to the AI just now. */
+    fun onAiDeclined() = form.update { it.copy(sendsTo = null) }
+
+    /** Stops the import under way; the form is there again as it was. */
+    fun cancelImport() {
+        val id = jobId.value ?: return
+        imports.cancel(UUID.fromString(id))
+        saved[FOLLOWED_IMPORT] = null
     }
 
     /** The screen showed how the import ended, so its notification can go. */
@@ -202,9 +245,9 @@ class AddRecipeViewModel(
             ImportRequest(
                 url = SharedLink.clean(input.link.orEmpty()),
                 text = input.text,
-                useAi = current.useAi,
+                useAi = current.aiAvailable && current.useAi,
                 // Photos are always read with AI, whatever the switch says.
-                translateTo = Locale.getDefault().toLanguageTag().takeIf { (current.useAi || photos.isNotEmpty()) && current.translate },
+                translateTo = Locale.getDefault().toLanguageTag().takeIf { current.usesAi && current.translate },
                 photos = photos,
             )
         form.update { it.copy(starting = true, photosNote = null) }

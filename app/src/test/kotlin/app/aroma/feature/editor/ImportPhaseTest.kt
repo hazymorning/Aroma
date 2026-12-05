@@ -6,37 +6,24 @@ import org.junit.Test
 
 class ImportPhaseTest {
     @Test
-    fun `a post read with AI shows each of its steps once, in Aroma's words`() {
+    fun `a post read with AI and translated shows each of its steps once, in Aroma's words`() {
         val steps =
             listOf(
                 ImportStep.ReadingPost,
-                ImportStep.Waiting,
                 ImportStep.ReadingRecipe,
-                ImportStep.Composing,
-                ImportStep.Linking,
-                ImportStep.Organizing,
+                ImportStep.Translating,
                 ImportStep.AddingPhoto,
+                ImportStep.Saving,
             )
         assertEquals(
-            listOf(
-                ImportPhase.Post,
-                ImportPhase.Reading,
-                ImportPhase.Composing,
-                ImportPhase.Linking,
-                ImportPhase.Filing,
-                ImportPhase.Photo,
-            ),
+            listOf(ImportPhase.Post, ImportPhase.Reading, ImportPhase.Translating, ImportPhase.Photo, ImportPhase.Saving),
             progressOf(steps),
         )
     }
 
     @Test
-    fun `waiting is the step under way only until the next one comes`() {
-        assertEquals(listOf(ImportPhase.Post, ImportPhase.Waiting), progressOf(listOf(ImportStep.ReadingPost, ImportStep.Waiting)))
-        assertEquals(
-            listOf(ImportPhase.Composing, ImportPhase.Saving),
-            progressOf(listOf(ImportStep.Composing, ImportStep.StillWorking, ImportStep.Saving)),
-        )
+    fun `photos read by the AI are a step of their own`() {
+        assertEquals(listOf(ImportPhase.Photos, ImportPhase.Saving), progressOf(listOf(ImportStep.ReadingPhotos, ImportStep.Saving)))
     }
 
     @Test
@@ -50,5 +37,13 @@ class ImportPhaseTest {
                 ImportStep.AddingPhoto,
             )
         assertEquals(listOf(ImportPhase.Page, ImportPhase.Reading, ImportPhase.Photo), progressOf(steps))
+    }
+
+    @Test
+    fun `every step has its words, while it runs and once it is done`() {
+        ImportStep.entries.forEach { step ->
+            val phase = step.phase()
+            assert(phase.running != phase.done) { "$step says the same running and done" }
+        }
     }
 }

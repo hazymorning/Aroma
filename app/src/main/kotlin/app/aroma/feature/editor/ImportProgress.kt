@@ -179,26 +179,11 @@ internal enum class ImportPhase(
 ) {
     Post(R.string.add_progress_reading_post, R.string.add_progress_reading_post_done),
     Page(R.string.add_progress_page, R.string.add_progress_page_done),
-    Video(R.string.add_progress_video, R.string.add_progress_video_done),
-    Listening(R.string.add_progress_listening, R.string.add_progress_listening_done),
     Reading(R.string.add_progress_reading, R.string.add_progress_reading_done),
     Photos(R.string.add_progress_photos, R.string.add_progress_photos_done),
-    Composing(R.string.add_progress_composing, R.string.add_progress_composing_done),
     Translating(R.string.add_progress_translating, R.string.add_progress_translating_done),
-    Linking(R.string.add_progress_linking, R.string.add_progress_linking_done),
-    Filing(R.string.add_progress_filing, R.string.add_progress_filing_done),
     Saving(R.string.add_progress_saving, R.string.add_progress_saving_done),
     Photo(R.string.add_progress_photo, R.string.add_progress_photo_done),
-
-    /** Work goes on elsewhere and has not said on what yet. */
-    Waiting(R.string.add_progress_waiting, R.string.add_progress_waiting),
-
-    /** The connection dropped while work went on elsewhere; Aroma waits for the recipe to turn up. */
-    StillWorking(R.string.add_progress_still_working, R.string.add_progress_still_working),
-    ;
-
-    /** A phase that only waits, which the step that follows takes the place of. */
-    val waits: Boolean get() = this == Waiting || this == StillWorking
 }
 
 /** The phase [this] step is in. */
@@ -208,33 +193,14 @@ internal fun ImportStep.phase(): ImportPhase =
         ImportStep.LoadingPage -> ImportPhase.Page
         ImportStep.ReadingRecipe -> ImportPhase.Reading
         ImportStep.ReadingPhotos -> ImportPhase.Photos
-        ImportStep.DownloadingVideo -> ImportPhase.Video
-        ImportStep.Transcribing -> ImportPhase.Listening
-        ImportStep.Composing -> ImportPhase.Composing
         ImportStep.Translating -> ImportPhase.Translating
-        ImportStep.Linking -> ImportPhase.Linking
-        ImportStep.Organizing -> ImportPhase.Filing
         ImportStep.Saving -> ImportPhase.Saving
         ImportStep.AddingPhoto -> ImportPhase.Photo
-        ImportStep.Waiting -> ImportPhase.Waiting
-        ImportStep.StillWorking -> ImportPhase.StillWorking
     }
 
-/**
- * The lines the progress shows for [steps], in order, the last one under way: a step reported again
- * stays one line, and a line that only waits gives its place to the step that follows.
- */
-internal fun progressOf(steps: List<ImportStep>): List<ImportPhase> {
-    val lines = mutableListOf<ImportPhase>()
-    steps.map { it.phase() }.forEach { phase ->
-        when {
-            lines.lastOrNull() == phase -> Unit
-            lines.lastOrNull()?.waits == true -> lines[lines.lastIndex] = phase
-            else -> lines += phase
-        }
-    }
-    return lines
-}
+/** The lines the progress shows for [steps], in order, the last one under way: a step reported again stays one line. */
+internal fun progressOf(steps: List<ImportStep>): List<ImportPhase> =
+    steps.map { it.phase() }.fold(mutableListOf()) { lines, phase -> lines.apply { if (lastOrNull() != phase) add(phase) } }
 
 /** What the notification says the work is doing: the step under way, in Aroma's words; null before the first. */
 internal fun List<ImportStep>.doing(resources: Resources): String? = progressOf(this).lastOrNull()?.let { resources.getString(it.running) }

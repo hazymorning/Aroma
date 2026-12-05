@@ -104,6 +104,7 @@ class AddRecipePhotosTest {
             container.recipes,
             container.imports,
             container.settings,
+            container.aiSettings,
             null,
             shownJob = null,
             saved,

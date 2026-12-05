@@ -92,6 +92,7 @@ class AddRecipeViewModelTest {
                 container.recipes,
                 container.imports,
                 container.settings,
+                container.aiSettings,
                 sharedUrl,
                 shownJob = null,
                 saved,

@@ -17,6 +17,7 @@ fun AromaError.titleRes(): Int =
         is AromaError.UnsupportedVersion -> R.string.error_version_title
         is AromaError.ImportFailed -> R.string.error_import_title
         is AromaError.PhotoUnreadable -> R.string.error_photo_title
+        is AromaError.AiFailed -> R.string.error_ai_title
         is AromaError.Server, is AromaError.Unknown -> R.string.error_generic_title
     }
 
@@ -62,13 +63,23 @@ fun AromaError.messageRes(): Int =
         is AromaError.ImportFailed -> {
             when (reason) {
                 AromaError.ImportFailed.Reason.NoRecipe -> R.string.error_import_message
+                AromaError.ImportFailed.Reason.NoRecipeInPhotos -> R.string.error_import_photos
                 AromaError.ImportFailed.Reason.PageUnreachable -> R.string.error_import_unreachable
-                AromaError.ImportFailed.Reason.NoAnswer -> R.string.error_import_no_answer
                 AromaError.ImportFailed.Reason.PostUnreadable -> R.string.error_import_post_unreadable
-                AromaError.ImportFailed.Reason.AiBusy -> R.string.error_import_ai_busy
                 AromaError.ImportFailed.Reason.VideoUnavailable -> R.string.error_import_video
-                AromaError.ImportFailed.Reason.AiOff -> R.string.error_import_ai_off
-                AromaError.ImportFailed.Reason.Failed -> R.string.error_import_failed
+            }
+        }
+
+        is AromaError.AiFailed -> {
+            when (reason) {
+                AromaError.AiFailed.Reason.Off -> R.string.error_ai_off
+                AromaError.AiFailed.Reason.KeyRejected -> R.string.error_ai_key
+                AromaError.AiFailed.Reason.Limit -> R.string.error_ai_limit
+                AromaError.AiFailed.Reason.Busy -> R.string.error_ai_busy
+                AromaError.AiFailed.Reason.NoAnswer -> R.string.error_ai_no_answer
+                AromaError.AiFailed.Reason.Refused -> R.string.error_ai_refused
+                AromaError.AiFailed.Reason.BadRequest -> R.string.error_ai_request
+                AromaError.AiFailed.Reason.Unreadable -> R.string.error_ai_unreadable
             }
         }
 

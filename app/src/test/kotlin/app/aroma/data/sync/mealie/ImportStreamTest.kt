@@ -27,12 +27,15 @@ class ImportStreamTest {
     private fun read(stream: String, progress: MutableList<String> = mutableListOf()): String =
         runBlocking { ImportStream.slugFrom(stream.toResponseBody("text/event-stream".toMediaType()), progress::add, cancel = {}) }
 
-    private fun failure(stream: String): AromaError.ImportFailed =
+    private fun failure(stream: String): AromaError.ImportFailed = failed(stream) as AromaError.ImportFailed
+
+    /** What went wrong in [stream], as Aroma tells it. */
+    private fun failed(stream: String): AromaError =
         try {
             read(stream)
             fail("The stream should have failed")
             error("unreachable")
-        } catch (error: AromaError.ImportFailed) {
+        } catch (error: AromaError) {
             error
         }
 
@@ -73,11 +76,11 @@ class ImportStreamTest {
         assertNull(known.detail)
         assertEquals(AromaError.ImportFailed.Reason.NoRecipe, known.reason)
 
-        val busy =
-            failure(
+        val limited =
+            failed(
                 "event: error\ndata: {\"message\":\"Der KI-Anbieter begrenzt die Anfragen. Bitte warte einen Moment und versuche es erneut\"}\n\n",
             )
-        assertEquals(AromaError.ImportFailed.Reason.AiBusy, busy.reason)
+        assertEquals(AromaError.AiFailed.Reason.Limit, (limited as AromaError.AiFailed).reason)
 
         val sentence = failure("event: error\ndata: {\"message\":\"Das Kochbuch ist voll\"}\n\n")
         assertEquals("Das Kochbuch ist voll", sentence.detail)

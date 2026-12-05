@@ -31,40 +31,57 @@ sealed class AromaError(message: String? = null, cause: Throwable? = null) : Exc
 
     class UnsupportedVersion(val version: String) : AromaError(version)
 
-    /**
-     * Mealie could not turn the source into a recipe. [detail] is Mealie's own explanation when it
-     * sent one in words rather than as an error code.
-     */
+    /** No recipe came of the source; [detail] says why in words where a reason does not. */
     class ImportFailed(val reason: Reason = Reason.NoRecipe, val detail: String? = null) : AromaError(detail ?: reason.name) {
         enum class Reason {
-            /** Mealie read the page but found no recipe on it. */
+            /** The page, text or post was read, but it holds no recipe. */
             NoRecipe,
 
-            /** Mealie could not load the page. */
+            /** The photos were read, but they show no recipe. */
+            NoRecipeInPhotos,
+
+            /** The page could not be loaded. */
             PageUnreachable,
 
-            /** The connection dropped and no recipe turned up while Aroma waited for it. */
-            NoAnswer,
-
-            /** Neither the phone nor Mealie could read the post, and no text of it was given. */
+            /** The post could not be read, and no text of it was given. */
             PostUnreadable,
 
-            /** Mealie's AI did not answer, or asked to wait before the next request. */
-            AiBusy,
-
-            /** Mealie could not load the video of a post, as it is private or gone. */
+            /** The video of a post could not be loaded. */
             VideoUnavailable,
-
-            /** Mealie has no AI set up for what the import needs. */
-            AiOff,
-
-            /** Something went wrong in Mealie that it does not explain. */
-            Failed,
         }
     }
 
     /** A picture that is no photo the phone can read. */
     class PhotoUnreadable : AromaError()
+
+    /** The AI did not read the recipe; [reason] says why. */
+    class AiFailed(val reason: Reason, cause: Throwable? = null) : AromaError(reason.name, cause) {
+        enum class Reason {
+            /** No AI is set up, or none in use, and the work needs one. */
+            Off,
+
+            /** The AI's service did not take the key. */
+            KeyRejected,
+
+            /** The user's limit or credit with the AI's service is used up for now. */
+            Limit,
+
+            /** The AI's service is too busy to answer. */
+            Busy,
+
+            /** The AI took longer to answer than Aroma waits. */
+            NoAnswer,
+
+            /** The AI would not read this. */
+            Refused,
+
+            /** The AI's service turned the request down, as for a model or address it does not know. */
+            BadRequest,
+
+            /** The AI answered with something that is no recipe in the shape asked for. */
+            Unreadable,
+        }
+    }
 
     class Server(val code: Int) : AromaError("HTTP $code")
 

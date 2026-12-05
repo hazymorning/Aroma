@@ -1,5 +1,6 @@
 package app.aroma.data.sync.mealie
 
+import app.aroma.data.AromaError
 import app.aroma.data.AromaError.ImportFailed.Reason
 import java.util.Locale
 
@@ -28,7 +29,7 @@ object MealieWords {
     fun step(message: String): MealieStep? = Steps[key(message)]
 
     /** What went wrong, as Mealie's error [message] tells it, or null. */
-    fun error(message: String): Reason? = Errors[key(message)]
+    fun error(message: String): AromaError? = Errors[key(message)]?.invoke()
 
     /** "Rezept wird übersetzt..." and "rezept wird übersetzt" are the same words. */
     private fun key(message: String): String = message.trim().trimEnd('.', '…', ' ').lowercase(Locale.ROOT)
@@ -70,7 +71,7 @@ object MealieWords {
             listOf("Downloading image...", "Bild wird heruntergeladen...") to MealieStep.DownloadingImage,
         )
 
-    private val Errors: Map<String, Reason> =
+    private val Errors: Map<String, () -> AromaError> =
         table(
             listOf(
                 "No recipe was found in the provided source",
@@ -82,32 +83,34 @@ object MealieWords {
                 "Aus der angegebenen Quelle konnten keine Inhalte extrahiert werden",
                 "No content, images, or URL were provided",
                 "Keine Inhalte, Bilder oder URL angegeben",
-            ) to Reason.NoRecipe,
+            ) to { AromaError.ImportFailed(Reason.NoRecipe) },
             listOf(
                 "The AI provider was unable to complete the request. Please try again",
                 "Der KI-Anbieter konnte die Anfrage nicht abschließen. Bitte versuche es erneut",
                 "Der KI-Provider konnte die Anfrage nicht abschließen. Bitte versuche es erneut",
                 "Der KI-Provider konnte die Anfrage nicht abschließen. Bitte versuchen Sie es erneut",
+            ) to { AromaError.AiFailed(AromaError.AiFailed.Reason.Busy) },
+            listOf(
                 "The AI provider is rate limiting requests. Please wait a moment and try again",
                 "Der KI-Anbieter begrenzt die Anfragen. Bitte warte einen Moment und versuche es erneut",
                 "Der KI-Anbieter limitiert die Anfragen. Bitte warten Sie einen Moment und versuchen es erneut",
-            ) to Reason.AiBusy,
+            ) to { AromaError.AiFailed(AromaError.AiFailed.Reason.Limit) },
             listOf(
                 "Unable to download the video. It may be private, removed, or from an unsupported site",
                 "Das Video kann nicht heruntergeladen werden. Es kann privat, entfernt oder von einer nicht unterstützten Seite sein",
                 "Das Video konnte nicht heruntergeladen werden. Möglicherweise ist es privat, wurde entfernt oder stammt von einer " +
                     "nicht unterstützten Seite",
-            ) to Reason.VideoUnavailable,
+            ) to { AromaError.ImportFailed(Reason.VideoUnavailable) },
             listOf(
                 "AI services are not enabled",
                 "KI-Dienste sind nicht aktiviert",
                 "AI image services are not enabled",
                 "KI-Bilddienste sind nicht aktiviert",
-            ) to Reason.AiOff,
+            ) to { AromaError.AiFailed(AromaError.AiFailed.Reason.Off) },
             listOf(
                 "Something went wrong while creating the recipe. Please try again",
                 "Beim Erstellen des Rezepts ist etwas schiefgelaufen. Bitte versuche es erneut",
                 "Beim Erstellen des Rezepts ist etwas schiefgelaufen. Bitte versuchen Sie es erneut",
-            ) to Reason.Failed,
+            ) to { AromaError.Unknown() },
         )
 }

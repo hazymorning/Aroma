@@ -102,7 +102,7 @@ internal fun rememberPhotoSources(room: Int, onAdd: (List<Uri>) -> Unit): PhotoS
 }
 
 /**
- * The photos chosen for Mealie's AI, as thumbnails on the page's edge, each with a button that
+ * The photos chosen for the AI to read, as thumbnails on the page's edge, each with a button that
  * takes it out again; while there is room for more, tiles of the same size add them from the
  * gallery or the camera.
  */

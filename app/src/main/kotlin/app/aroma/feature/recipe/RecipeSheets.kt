@@ -395,6 +395,64 @@ internal fun RatingSheet(rating: Double?, onRate: (Int) -> Unit, onDismiss: () -
     }
 }
 
+/**
+ * What a rework with the AI does and what it leaves alone, where the recipe goes the first time
+ * ([sendsTo]), the choice to translate the recipe as well, starting from the choice made last, and
+ * the button that starts it once the sheet has gone.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ReworkSheet(
+    translate: Boolean,
+    sendsTo: String?,
+    onRework: (translate: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val sheetState = rememberFullSheetState()
+    val scope = rememberCoroutineScope()
+    var translated by rememberSaveable { mutableStateOf(translate) }
+    AromaBottomSheet(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.recipe_rework),
+        modifier = modifier,
+        sheetState = sheetState,
+    ) {
+        Text(
+            text = stringResource(R.string.recipe_rework_hint),
+            style = AromaTheme.type.body,
+            color = AromaTheme.colors.inkSecondary,
+            modifier = Modifier.padding(horizontal = PageMargin),
+        )
+        if (sendsTo != null) {
+            Text(
+                text = stringResource(R.string.ai_disclose_message, sendsTo),
+                style = AromaTheme.type.bodySmall,
+                color = AromaTheme.colors.inkSecondary,
+                modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s12),
+            )
+        }
+        SettingsRow(
+            title = stringResource(R.string.add_ai_translate),
+            checked = translated,
+            onClick = { translated = !translated },
+            modifier = Modifier.padding(top = Space.s12, start = PageMargin - BoxPadding, end = PageMargin - BoxPadding),
+        )
+        SheetFooter {
+            PrimaryButton(
+                text = stringResource(R.string.recipe_rework_start),
+                onClick = {
+                    scope.hideThen(sheetState) {
+                        onDismiss()
+                        onRework(translated)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
 private fun shortDayLabel(date: LocalDate, locale: Locale): String {
     val weekday = date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
     return "$weekday ${date.format(DateTimeFormatter.ofPattern("d.", locale))}"

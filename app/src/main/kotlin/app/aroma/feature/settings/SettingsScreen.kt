@@ -38,6 +38,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.core.format.MeasureSystem
+import app.aroma.data.ai.AiSettingsState
+import app.aroma.data.ai.AiSetup
 import app.aroma.data.settings.AppLanguage
 import app.aroma.data.settings.HomeSection
 import app.aroma.data.settings.IngredientsInSteps
@@ -79,6 +81,7 @@ data class SettingsUiState(
     val version: String = "",
     val update: UpdateState = UpdateState.Unknown,
     val checkUpdatesAtStart: Boolean = false,
+    val ai: AiSettingsState = AiSettingsState(AiSetup(), on = false, hasKey = false, disclosed = false),
 )
 
 data class SettingsActions(
@@ -94,6 +97,7 @@ data class SettingsActions(
     val onMeasuresChange: (MeasureSystem) -> Unit = {},
     val onOfferShoppingChange: (Boolean) -> Unit = {},
     val onOpenOrganizers: () -> Unit = {},
+    val onOpenAi: () -> Unit = {},
     val onCheckForUpdates: () -> Unit = {},
     val onInstallUpdate: (UpdateState.Available) -> Unit = {},
     val onCheckUpdatesAtStartChange: (Boolean) -> Unit = {},
@@ -114,7 +118,16 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
     var sheet by rememberSaveable { mutableStateOf<SettingsSheet?>(null) }
     DetailPage(title = stringResource(R.string.settings_title), onBack = actions.onBack, modifier = modifier) {
         Column(Modifier.padding(horizontal = PageMargin)) {
-            Group(stringResource(R.string.settings_appearance), first = true) {
+            Group(stringResource(R.string.settings_ai), first = true) {
+                SettingsRow(
+                    title = stringResource(R.string.settings_ai),
+                    icon = R.drawable.ic_sparkle,
+                    description = stringResource(R.string.settings_ai_hint),
+                    value = state.ai.summary(),
+                    onClick = actions.onOpenAi,
+                )
+            }
+            Group(stringResource(R.string.settings_appearance)) {
                 SettingsRow(
                     title = stringResource(R.string.settings_theme),
                     icon = R.drawable.ic_contrast,

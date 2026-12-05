@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import java.time.LocalDate
+import java.util.Locale
 
 enum class ThemeMode { System, Light, Dark }
 
@@ -245,4 +246,11 @@ fun Context.inAppLanguage(): Context {
     if (locales.isEmpty || Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return this
     val configuration = Configuration(resources.configuration).apply { setLocales(LocaleList.forLanguageTags(locales.toLanguageTags())) }
     return createConfigurationContext(configuration)
+}
+
+/** The languages chosen for Aroma in its settings, or else the system's, in the order they are preferred. */
+fun appLocales(): List<Locale> {
+    val chosen = AppCompatDelegate.getApplicationLocales()
+    val locales = if (chosen.isEmpty) LocaleListCompat.getAdjustedDefault() else chosen
+    return (0 until locales.size()).mapNotNull { locales[it] }
 }

@@ -198,6 +198,7 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
             composable<SettingsRoute> { entry -> pushed(entry) { SettingsDestination(nav) } }
             composable<OrganizersRoute> { entry -> pushed(entry) { OrganizersDestination(nav, snackbar) } }
             composable<LicensesRoute> { entry -> pushed(entry) { LicensesDestination(nav) } }
+            composable<AiSettingsRoute> { entry -> pushed(entry) { AiSettingsDestination(nav) } }
         }
         // The bar is there while a tab page is, and shows as much as that page does: it leaves with
         // its page and comes back with it, also while the back gesture brings the page back.

@@ -3,6 +3,7 @@ package app.aroma.data.importer
 import app.aroma.core.format.InstagramEmbed
 import app.aroma.core.format.LinkPreview
 import app.aroma.core.format.SocialCaption
+import app.aroma.data.await
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -15,9 +16,6 @@ import java.util.concurrent.TimeUnit
 
 /** A social media post as its link preview shows it. */
 data class SocialPost(val caption: String, val image: String?)
-
-/** A photo as downloaded, with the file extension of its kind. */
-class Photo(val bytes: ByteArray, val extension: String)
 
 /**
  * Reads social media posts on the phone. An Instagram post comes from its embed, which Instagram
@@ -33,14 +31,13 @@ class SocialPosts(client: OkHttpClient, private val appAgent: String = "Aroma", 
             .build()
 
     /** The post at [url], or null when the platform shows it only to signed-in users. */
-    suspend fun read(url: String): SocialPost? =
-        withContext(Dispatchers.IO) {
-            val address = url.trim().toHttpUrlOrNull() ?: return@withContext null
-            embedded(address) ?: linkPreview(address)
-        }
+    suspend fun read(url: String): SocialPost? {
+        val address = url.trim().toHttpUrlOrNull() ?: return null
+        return embedded(address) ?: linkPreview(address)
+    }
 
     /** An Instagram post from its embed, which answers in about a second, caption and photo in the page. */
-    private fun embedded(address: HttpUrl): SocialPost? {
+    private suspend fun embedded(address: HttpUrl): SocialPost? {
         if (address.host != INSTAGRAM && !address.host.endsWith(".$INSTAGRAM")) return null
         val code = InstagramEmbed.code(address.encodedPath) ?: shared(address)?.let(InstagramEmbed::code) ?: return null
         val embed =
@@ -51,18 +48,19 @@ class SocialPosts(client: OkHttpClient, private val appAgent: String = "Aroma", 
                 .fragment(null)
                 .build()
         val html = page(embed, appAgent) ?: return null
-        val caption = InstagramEmbed.caption(html) ?: return null
-        return SocialPost(caption, InstagramEmbed.photo(html))
+        return withContext(Dispatchers.Default) {
+            InstagramEmbed.caption(html)?.let { caption -> SocialPost(caption, InstagramEmbed.photo(html)) }
+        }
     }
 
     /**
      * Where a share link such as instagram.com/share/reel/{id} leads: the post's path, also when
      * the way there ends at the sign-in page, which names the post it was asked for.
      */
-    private fun shared(address: HttpUrl): String? {
+    private suspend fun shared(address: HttpUrl): String? {
         if (address.pathSegments.firstOrNull() != "share") return null
         return try {
-            http.newCall(request(address, appAgent)).execute().use { response ->
+            http.newCall(request(address, appAgent)).await { response ->
                 val end = response.request.url
                 end.queryParameter("next") ?: end.encodedPath
             }
@@ -72,42 +70,25 @@ class SocialPosts(client: OkHttpClient, private val appAgent: String = "Aroma", 
     }
 
     /** A post from its link preview, as the phone's browser is shown it. */
-    private fun linkPreview(address: HttpUrl): SocialPost? {
-        val preview = LinkPreview.parse(page(address, userAgent()) ?: return null)
+    private suspend fun linkPreview(address: HttpUrl): SocialPost? {
+        val html = page(address, userAgent()) ?: return null
+        val preview = withContext(Dispatchers.Default) { LinkPreview.parse(html) }
         val caption = SocialCaption.extract(preview.title, preview.description)
         if (caption.isBlank() || SocialCaption.isSignInPage(preview.title, preview.description)) return null
         return SocialPost(caption, preview.image)
     }
 
     /** The page at [address], or null where it cannot be read or the platform sends the visitor to sign in. */
-    private fun page(address: HttpUrl, agent: String): String? =
+    private suspend fun page(address: HttpUrl, agent: String): String? =
         try {
-            http.newCall(request(address, agent)).execute().use { response ->
-                if (!response.isSuccessful || "login" in response.request.url.encodedPath) return null
+            http.newCall(request(address, agent)).await { response ->
+                if (!response.isSuccessful || "login" in response.request.url.encodedPath) return@await null
                 val source = response.body.source()
                 source.request(MAX_PAGE_BYTES)
                 source.buffer.readUtf8(minOf(source.buffer.size, MAX_PAGE_BYTES))
             }
         } catch (_: IOException) {
             null
-        }
-
-    /** The photo at [url], or null if it cannot be loaded or is no photo. */
-    suspend fun photo(url: String): Photo? =
-        withContext(Dispatchers.IO) {
-            val address = url.toHttpUrlOrNull() ?: return@withContext null
-            try {
-                http.newCall(request(address, userAgent())).execute().use { response ->
-                    val type = response.body.contentType()
-                    if (!response.isSuccessful || type?.type != "image") return@withContext null
-                    val source = response.body.source()
-                    // A photo larger than this is no post's photo, and would not fit in memory either.
-                    if (source.request(MAX_PHOTO_BYTES + 1)) return@withContext null
-                    Photo(source.buffer.readByteArray(), if (type.subtype == "jpeg") "jpg" else type.subtype)
-                }
-            } catch (_: IOException) {
-                null
-            }
         }
 
     private fun request(address: HttpUrl, agent: String): Request =
@@ -124,8 +105,6 @@ class SocialPosts(client: OkHttpClient, private val appAgent: String = "Aroma", 
 
         /** The link preview sits in a page's head; nothing after this many bytes is read. */
         private const val MAX_PAGE_BYTES = 2L * 1024 * 1024
-
-        private const val MAX_PHOTO_BYTES = 16L * 1024 * 1024
 
         private const val INSTAGRAM = "instagram.com"
 

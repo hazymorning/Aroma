@@ -1,8 +1,7 @@
 package app.aroma.data.sync.mealie
 
-import androidx.appcompat.app.AppCompatDelegate
-import androidx.core.os.LocaleListCompat
 import app.aroma.data.isConnectivity
+import app.aroma.data.settings.appLocales
 import app.aroma.data.toAromaError
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
@@ -117,13 +116,6 @@ internal fun mealieLanguage(preferred: List<Locale>): String = preferred.firstNo
 /** The languages Aroma's screens speak, Mealie's name for each, and the one they fall back to. */
 private val MealieLanguages = mapOf("de" to "de-DE", "en" to "en-US")
 private const val ENGLISH = "en-US"
-
-/** The languages chosen for Aroma in its settings, or else the system's, in the order they are preferred. */
-private fun appLocales(): List<Locale> {
-    val chosen = AppCompatDelegate.getApplicationLocales()
-    val locales = if (chosen.isEmpty) LocaleListCompat.getAdjustedDefault() else chosen
-    return (0 until locales.size()).mapNotNull { locales[it] }
-}
 
 /** An import can wait minutes for an AI provider; every other request keeps the short timeouts. */
 private object ImportTimeouts : Interceptor {
