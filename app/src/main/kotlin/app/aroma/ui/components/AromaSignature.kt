@@ -74,7 +74,7 @@ fun AromaSignature(emblemSize: Dp, onClick: () -> Unit, onClickLabel: String, mo
 }
 
 /** Flattens [vector] into paths, applying group translations only. */
-private fun pathsOf(vector: ImageVector): List<Path> {
+internal fun pathsOf(vector: ImageVector): List<Path> {
     val paths = mutableListOf<Path>()
 
     fun walk(group: VectorGroup, offset: Offset) {

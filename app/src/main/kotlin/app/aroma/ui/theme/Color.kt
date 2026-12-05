@@ -139,27 +139,31 @@ internal fun AromaColors.toMaterial(): ColorScheme {
     )
 }
 
-/** The settings emblem's own soft tones, kept whatever the accent; its mark takes the accent. */
+/**
+ * The settings emblem's tones, kept whatever the accent: its rosette in one quiet tone, and the mark in the
+ * terracotta of the app icon, light at the upper left and shaded at the lower right.
+ */
 @Immutable
 data class EmblemColors(
-    val petal: Color,
-    val bud: Color,
+    val ornament: Color,
     val line: Color,
-    val medallion: Color,
+    val disc: List<Color>,
+    /** Shows through the mark's steam; empty where the page itself should. */
+    val steam: List<Color>,
 )
 
 val LightEmblem =
     EmblemColors(
-        petal = Color(0xFFD3DFD1),
-        bud = Color(0xFFF3D8CA),
-        line = Color(0xFFCDAE96),
-        medallion = Color(0xFFF3EFE6),
+        ornament = Color(0xFFE6E1D8),
+        line = Color(0xFFD6CEC1),
+        disc = listOf(Color(0xFFDE9C84), Color(0xFFC97E66)),
+        steam = emptyList(),
     )
 
 val DarkEmblem =
     EmblemColors(
-        petal = Color(0xFF2B3A2F),
-        bud = Color(0xFF3B2B25),
-        line = Color(0xFF75604E),
-        medallion = Color(0xFF201D19),
+        ornament = Color(0xFF2A2621),
+        line = Color(0xFF3E3830),
+        disc = listOf(Color(0xFFC97E66), Color(0xFFB56B53)),
+        steam = listOf(Color(0xFFE6DFD1), Color(0xFFD6CDBC)),
     )

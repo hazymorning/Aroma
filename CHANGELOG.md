@@ -23,7 +23,8 @@ Aroma now keeps your recipes on your phone and works without Mealie. If you use 
 - Recipes from food blogs keep their ingredient groups, such as "For the dough".
 - The buttons at the top of every page stand without circles, so the pages look calmer.
 - The settings start with your name and show how your backups and Mealie stand; the source code has a row of its own.
-- The settings end with Aroma's mark in a calm rosette of leaves that slowly turns, printed with a fine grain, above a name that writes itself; a tap opens Aroma on GitHub.
+- A new logo: two threads of steam over a bowl of soup that together form an A. It is the app icon, also in the themed icons of Android 13 and later.
+- The settings end with the logo on a quiet rosette that slowly turns, printed with a fine grain, above a name that writes itself; a tap opens Aroma on GitHub.
 
 ## 1.1.0 – 2026-11-29
 
