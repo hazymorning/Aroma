@@ -22,14 +22,13 @@ import app.aroma.ui.navigation.LaunchRequest
 import java.util.UUID
 
 /**
- * The notifications of recipe imports, and of reworks, which run the same way: one while it runs,
- * which also keeps it running when Aroma is left, and one that tells how it ended if its screen was
- * not open to show it.
+ * The running notification keeps an import or rework in the foreground after the app is left.
+ * The outcome is posted only when its screen was not open to show it.
  */
 object ImportNotifications {
     private const val CHANNEL = "imports"
 
-    /** Tag and id of an ended import's notification: the tag is the import's id. */
+    /** Id of every outcome notification; the job id as tag tells them apart. */
     private const val ENDED = 1
 
     fun createChannel(context: Context) {
@@ -43,23 +42,20 @@ object ImportNotifications {
     fun foreground(context: Context, id: UUID, startedAt: Long): ForegroundInfo =
         foreground(id, importing(context.inAppLanguage(), id, startedAt, steps = emptyList()))
 
-    /** The notification a rework runs under, which opens its recipe. */
+    /** The rework's notification opens its recipe when tapped. */
     fun foreground(context: Context, job: ReworkJob): ForegroundInfo = foreground(job.id, reworking(context.inAppLanguage(), job))
 
-    /** Shows the step [job] is at, for when its screen is not open. */
+    /** Shows [job]'s current step in the ongoing notification. */
     fun running(context: Context, id: UUID, job: ImportJob) {
         notify(context, null, id.hashCode(), importing(context.inAppLanguage(), id, job.startedAt, job.steps))
     }
 
-    /** Shows the step [job] is at, for when its recipe's page is not open. */
+    /** Shows [job]'s current step in the ongoing notification. */
     fun running(context: Context, job: ReworkJob) {
         notify(context, null, job.id.hashCode(), reworking(context.inAppLanguage(), job))
     }
 
-    /**
-     * Takes the running notification away and, unless the import's screen [seen] how it ended,
-     * tells it in a notification of its own.
-     */
+    /** Clears the running notification and posts the outcome unless the import's screen [seen] it. */
     fun ended(context: Context, id: UUID, job: ImportJob, seen: Boolean) {
         NotificationManagerCompat.from(context).cancel(id.hashCode())
         if (seen) return
@@ -89,7 +85,7 @@ object ImportNotifications {
         notify(context, id.toString(), ENDED, notification)
     }
 
-    /** As for an import: tells how the rework ended unless its recipe's page [seen] it, and opens the recipe. */
+    /** Like the import overload, but tapping the outcome opens the recipe. */
     fun ended(context: Context, job: ReworkJob, seen: Boolean) {
         NotificationManagerCompat.from(context).cancel(job.id.hashCode())
         if (seen) return
@@ -118,7 +114,7 @@ object ImportNotifications {
         notify(context, job.id.toString(), ENDED, notification)
     }
 
-    /** The screen showed how the import or rework ended. */
+    /** Clears the outcome notification once a screen has shown the result. */
     fun dismiss(context: Context, id: UUID) {
         NotificationManagerCompat.from(context).cancel(id.toString(), ENDED)
     }
@@ -166,7 +162,6 @@ object ImportNotifications {
             .setContentIntent(open(context, id, intent))
             .build()
 
-    /** How an import or rework ended; a tap opens [intent]. */
     private fun ended(
         context: Context,
         id: UUID,

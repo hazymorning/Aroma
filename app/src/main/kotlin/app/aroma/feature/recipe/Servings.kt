@@ -2,10 +2,7 @@ package app.aroma.feature.recipe
 
 import kotlin.math.roundToInt
 
-/**
- * Scaling in steps a cook expects: whole servings when the recipe states them,
- * otherwise a multiplier of ½, 1, 2, 3 and so on.
- */
+/** Steps whole servings when the recipe has them, otherwise multipliers of ½, 1, 2, 3 and up. */
 object Servings {
     private val multipliers = listOf(0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0)
 

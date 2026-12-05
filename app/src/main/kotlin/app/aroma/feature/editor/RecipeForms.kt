@@ -16,7 +16,7 @@ import kotlinx.serialization.encoding.Encoder
 import java.util.Locale
 import java.util.UUID
 
-/** What the editor shows: plain text that is easy to change on a phone. */
+/** Recipe fields as plain text, which is easier to edit on a phone than structured values. */
 @Serializable
 data class EditorForm(
     val name: String = "",
@@ -37,10 +37,9 @@ data class EditorForm(
     > = emptyList(),
 )
 
-/** The form filed under [filing]'s categories and tags. */
 fun EditorForm.filedAs(filing: Filing): EditorForm = copy(categories = filing.categories, tags = filing.tags)
 
-/** Keeps a form's categories and tags with the form while Android ends the app, so the model itself stays plain. */
+/** Lets the form survive process death without making [Organizer] itself serializable. */
 private object OrganizerSerializer : KSerializer<Organizer> {
     @Serializable
     private data class Saved(val id: String, val name: String)
@@ -57,9 +56,8 @@ private object OrganizerSerializer : KSerializer<Organizer> {
 }
 
 /**
- * Between a recipe and the editor's form. Saving takes from the form only what changed: ingredients
- * and steps whose text stays as it was keep what the form does not show, such as an ingredient's
- * amount and unit apart, or the ingredients linked to a step.
+ * Saving applies only what changed, so unchanged ingredients and steps keep data the form hides,
+ * such as separate amounts and units or the ingredients linked to a step.
  */
 object RecipeForms {
     fun formFrom(recipe: Recipe, locale: Locale): EditorForm =
@@ -80,7 +78,6 @@ object RecipeForms {
             tags = recipe.tags,
         )
 
-    /** [recipe] with what [form] changed. */
     fun applied(recipe: Recipe, form: EditorForm, locale: Locale): Recipe {
         val before = formFrom(recipe, locale)
         val steps = form.steps.map { it.trim() }.filter { it.isNotEmpty() }
@@ -114,7 +111,7 @@ object RecipeForms {
         )
     }
 
-    /** The time [written] in minutes, where it changed from [before]; the recipe's own time, which may be words, where it did not. */
+    /** Keeps the original [time], which may be free text, unless [written] changed. */
     private fun time(time: RecipeTime?, written: String, before: String): RecipeTime? {
         if (written.trim() == before) return time
         return written
@@ -124,7 +121,7 @@ object RecipeForms {
             ?.let { RecipeTime(minutes = it) }
     }
 
-    /** The lines of [text] as ingredients: a line that reads as one of the recipe's did keeps that one, with its parts. */
+    /** Parses [text], reusing the existing ingredient, with its parsed parts, for each unchanged line. */
     private fun ingredients(recipe: Recipe, text: String, locale: Locale): List<Ingredient> {
         val unused =
             recipe.ingredients
@@ -135,13 +132,13 @@ object RecipeForms {
         }
     }
 
-    /** The [texts] as steps: a text that is one of the recipe's steps keeps that step, with the ingredients linked to it. */
+    /** Reuses the existing step, with its linked ingredients, for each unchanged text. */
     private fun steps(recipe: Recipe, texts: List<String>): List<Step> {
         val unused = recipe.steps.groupBy { it.text.trim() }.mapValues { it.value.toMutableList() }
         return texts.map { text -> unused[text]?.removeFirstOrNull() ?: Step(id = UUID.randomUUID().toString(), text = text) }
     }
 
-    /** The minutes of [time], read from its words as the recipe's page reads them, a span by its end; it stays as it is unless changed. */
+    /** Minutes of [time]; text is read as on the recipe page, taking a range's upper end. */
     private fun minutes(time: RecipeTime?): String =
         (time?.minutes ?: time?.text?.let(::readyMinutes))?.takeIf { it > 0 }?.toString().orEmpty()
 

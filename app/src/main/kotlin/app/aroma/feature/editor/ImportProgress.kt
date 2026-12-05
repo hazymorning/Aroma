@@ -47,20 +47,14 @@ import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.tabular
 import kotlinx.coroutines.delay
 
-/**
- * How far an import has come, in the place of the button that started it: its steps one under the
- * other as they come, each one done ticked off and the one under way beside a spinner, and the time
- * it has taken, so a slow import never looks like a frozen screen. [job] is null for the moment
- * before the import exists.
- */
+/** Steps and elapsed time in place of the import button, so a slow import never looks frozen. */
 @Composable
 internal fun ImportProgress(job: ImportJob?, modifier: Modifier = Modifier) =
     WorkProgress(job?.steps.orEmpty(), job?.startedAt, stringResource(R.string.import_running), modifier)
 
 /**
- * The same for any work on the way: its [steps] in Aroma's words, [waiting] until the first is
- * reported, and the time since [startedAt] at the end of the first line. It starts one line tall, as
- * large as the button it takes the place of, and grows a line for each step that follows.
+ * Progress for any step-reporting work, showing [waiting] until the first step arrives.
+ * Starts as tall as the button it replaces and grows a line per step.
  */
 @Composable
 internal fun WorkProgress(steps: List<ImportStep>, startedAt: Long?, waiting: String, modifier: Modifier = Modifier) {
@@ -74,7 +68,7 @@ internal fun WorkProgress(steps: List<ImportStep>, startedAt: Long?, waiting: St
                 Line(stringResource(if (done) phase.done else phase.running), done)
             }
         }
-    // The lines there as the progress takes the button's place stand at once; those that follow open their room.
+    // Lines present when the progress replaces the button appear at once; later lines expand in.
     val atOnce = remember { lines.size }
     Column(
         modifier
@@ -93,10 +87,8 @@ internal fun WorkProgress(steps: List<ImportStep>, startedAt: Long?, waiting: St
     }
 }
 
-/** A line of the progress: what a step does or did, and whether it is [done]. */
 private data class Line(val text: String, val done: Boolean)
 
-/** A step done, ticked off in second ink, or the one under way beside a spinner; the first line ends in the [clock]. */
 @Composable
 private fun ProgressLine(line: Line, clock: Long?) {
     val ink by animateColorAsState(
@@ -108,11 +100,10 @@ private fun ProgressLine(line: Line, clock: Long?) {
         Modifier
             .fillMaxWidth()
             .heightIn(min = LineHeight)
-            // Words that take two lines, as large text makes them, keep air above and below.
+            // Keeps spacing when large text wraps the label onto two lines.
             .padding(vertical = Space.s8),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // The tick fades in where the spinner fades out.
         Crossfade(line.done, animationSpec = Motion.state(), label = "progressMark") { done ->
             if (done) {
                 Icon(
@@ -136,7 +127,7 @@ private fun ProgressLine(line: Line, clock: Long?) {
                 text = text,
                 style = AromaTheme.type.label,
                 color = ink,
-                // The step under way is announced as it comes; the steps done and the clock are not.
+                // Only the running step is announced; done steps and the ticking clock stay silent.
                 modifier = if (line.done) Modifier else Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
@@ -147,11 +138,11 @@ private fun ProgressLine(line: Line, clock: Long?) {
     }
 }
 
-/** A line of the progress is as tall as an ingredient's; one with the room around it is as tall as a button. */
+/** An ingredient row's height; with [LineInset] above and below, one line matches a button. */
 private val LineHeight = Space.s40
 private val LineInset = Space.s4
 
-/** The time since [startedAt], in the format of a notification's clock. */
+/** Formatted like the notification's chronometer. */
 @Composable
 private fun Elapsed(startedAt: Long) {
     val seconds by produceState(secondsSince(startedAt), startedAt) {
@@ -169,10 +160,7 @@ private fun Elapsed(startedAt: Long) {
 
 private fun secondsSince(startedAt: Long): Long = ((System.currentTimeMillis() - startedAt) / 1000).coerceAtLeast(0)
 
-/**
- * A step of an import as Aroma tells it, the same for any way in: in its [running] words while it is
- * under way, in its [done] words once it is.
- */
+/** User-facing import step, shared by every import source, with its [running] and [done] labels. */
 internal enum class ImportPhase(
     @param:StringRes val running: Int,
     @param:StringRes val done: Int,
@@ -187,7 +175,6 @@ internal enum class ImportPhase(
     Photo(R.string.add_progress_photo, R.string.add_progress_photo_done),
 }
 
-/** The phase [this] step is in. */
 internal fun ImportStep.phase(): ImportPhase =
     when (this) {
         ImportStep.ReadingPost -> ImportPhase.Post
@@ -200,9 +187,9 @@ internal fun ImportStep.phase(): ImportPhase =
         ImportStep.AddingPhoto -> ImportPhase.Photo
     }
 
-/** The lines the progress shows for [steps], in order, the last one under way: a step reported again stays one line. */
+/** Phases for [steps] with consecutive repeats collapsed; the last phase is still running. */
 internal fun progressOf(steps: List<ImportStep>): List<ImportPhase> =
     steps.map { it.phase() }.fold(mutableListOf()) { lines, phase -> lines.apply { if (lastOrNull() != phase) add(phase) } }
 
-/** What the notification says the work is doing: the step under way, in Aroma's words; null before the first. */
+/** The running step's label for the notification, or null before the first step. */
 internal fun List<ImportStep>.doing(resources: Resources): String? = progressOf(this).lastOrNull()?.let { resources.getString(it.running) }

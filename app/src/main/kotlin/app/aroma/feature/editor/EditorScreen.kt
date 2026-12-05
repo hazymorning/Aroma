@@ -227,7 +227,7 @@ private fun Form(state: EditorUiState, actions: EditorActions, scroll: ScrollSta
     }
 }
 
-/** Name, description, servings and times: the facts at the top of a recipe. */
+/** Name, description, servings and times. */
 @Composable
 private fun Basics(form: EditorForm, change: ((EditorForm) -> EditorForm) -> Unit) {
     Column(Modifier.padding(horizontal = PageMargin), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
@@ -244,7 +244,7 @@ private fun Basics(form: EditorForm, change: ((EditorForm) -> EditorForm) -> Uni
             singleLine = false,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         )
-        // A label that takes two lines at a large font leaves the fields side by side on one line.
+        // Bottom-aligned so the fields stay level when a label wraps at large font sizes.
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s16), verticalAlignment = Alignment.Bottom) {
             NumberField(
                 label = stringResource(R.string.editor_servings),
@@ -259,7 +259,7 @@ private fun Basics(form: EditorForm, change: ((EditorForm) -> EditorForm) -> Uni
                 modifier = Modifier.weight(1f),
             )
         }
-        // A label that takes two lines at a large font leaves the fields side by side on one line.
+        // Bottom-aligned so the fields stay level when a label wraps at large font sizes.
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s16), verticalAlignment = Alignment.Bottom) {
             NumberField(
                 label = stringResource(R.string.editor_cook_minutes),
@@ -288,10 +288,6 @@ private fun NumberField(label: String, value: String, onValueChange: (String) ->
     )
 }
 
-/**
- * The photo at 4:3 with a paper button to change it, or, without one yet, a quiet invitation to
- * choose it.
- */
 @Composable
 private fun PhotoChoice(newImage: Uri?, current: Photo?, onPick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
@@ -328,7 +324,7 @@ private fun PhotoChoice(newImage: Uri?, current: Photo?, onPick: () -> Unit, mod
     }
 }
 
-/** The empty photo: the plate a missing picture shows everywhere, and the whole area picks one. */
+/** Uses the app-wide missing-photo plate; the whole area is tappable. */
 @Composable
 private fun NoPhoto(onPick: () -> Unit) {
     Column(
@@ -350,12 +346,7 @@ private fun NoPhoto(onPick: () -> Unit) {
     }
 }
 
-/**
- * Ingredients and steps as rows of plain text between hairlines, each with a quiet remove glyph,
- * and a link to add one more. Adding a row, or pressing next on the keyboard in the last
- * ingredient, moves the cursor into the new row, which opens its room as it fades in; a row taken
- * away fades, then closes, and what follows glides up.
- */
+/** One text field per row; adding a row, or Next on the last ingredient, focuses the new row. */
 @Composable
 private fun EditableRows(
     rows: List<String>,
@@ -377,7 +368,7 @@ private fun EditableRows(
         RowsInMotion(rows.mapIndexed { index, text -> EditedRow(rowKeys[index], index, text) }, key = { it.key }) { (key, index, text) ->
             val focusRequester = remember { FocusRequester() }
             var focused by remember { mutableStateOf(false) }
-            // A new row arrives with the next state; the cursor moves into it once it is here, and never into one on its way out.
+            // Focus once the new row is composed; the key check skips a row that is animating out.
             if (focusRow == index && rowKeys.getOrNull(index) == key) {
                 LaunchedEffect(Unit) {
                     focusRequester.requestFocus()
@@ -395,7 +386,7 @@ private fun EditableRows(
                     onRemove =
                         if (rows.size > 1) {
                             {
-                                // The row fades out before it goes: its cursor goes at once, as it would with the row.
+                                // The row lingers while it fades out, so drop its focus now.
                                 if (focused) focusManager.clearFocus()
                                 keys.remove(index)
                                 onChange(rows.filterIndexed { i, _ -> i != index })
@@ -424,12 +415,11 @@ private fun EditableRows(
     }
 }
 
-/** A row of [EditableRows]: the key it keeps, where it stands and what it says. */
 private data class EditedRow(val key: Int, val index: Int, val text: String)
 
 /**
- * A key per row that stays with it when a row before it is removed, so each field keeps its text,
- * cursor and focus. Rows that arrive another way, such as lines pasted into one, get new keys.
+ * Row keys that survive removing an earlier row, so each field keeps its text, cursor and focus.
+ * Rows added any other way, such as pasted lines, get fresh keys.
  */
 private class RowKeys {
     private val keys = mutableListOf<Int>()
@@ -446,10 +436,7 @@ private class RowKeys {
     }
 }
 
-/**
- * One row of [EditableRows]. Steps carry their number in the gutter, like the recipe page.
- * Ingredients stay on one line of thought: the keyboard's action moves on instead of breaking it.
- */
+/** For ingredients the IME action moves to the next row instead of breaking the line. */
 @Composable
 private fun EditableRow(
     text: String,
@@ -463,7 +450,7 @@ private fun EditableRow(
     onFocusChange: (Boolean) -> Unit,
 ) {
     val body = AromaTheme.type.body
-    // Lines starting with # become section headings; setting them in Medium shows that while typing.
+    // Lines starting with # become section headings, so preview that while typing.
     val style = if (text.trimStart().startsWith("#")) body.copy(fontWeight = FontWeight.Medium) else body
     Row(
         Modifier
@@ -530,7 +517,7 @@ private fun RowScope.StepNumber(number: Int) {
     )
 }
 
-/** The gutter a step's number stands in, as on the recipe page. */
+/** Matches the step-number gutter on the recipe page. */
 private val StepNumberWidth = 40.dp
 
 private const val PHOTO_RATIO = 4f / 3f

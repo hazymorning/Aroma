@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** Cook mode for the recipe [recipeId], at [scale]; the ingredients ticked off stay until it closes. */
 class CookViewModel(
     private val recipeId: String,
     scale: Double,
@@ -77,7 +76,7 @@ class CookViewModel(
         timers.start(seconds, label, name)
     }
 
-    /** Ticked off while cooking; kept until cook mode closes, even if Android ends the app meanwhile. */
+    /** Kept in saved state so checked ingredients survive process death until cook mode closes. */
     fun toggleIngredient(index: Int) {
         val checked = saved.get<IntArray>(CHECKED)?.toSet().orEmpty()
         saved[CHECKED] = (if (index in checked) checked - index else checked + index).toIntArray()
@@ -91,7 +90,7 @@ class CookViewModel(
 
     fun useExactAlarms() = timers.useExactAlarms()
 
-    /** Only a rating ends the reminder; otherwise Home still asks later. 0 takes the rating back. */
+    /** Only a real rating clears Home's reminder; 0 clears the rating itself. */
     fun rate(stars: Int) {
         val recipe = base.value.recipe ?: return
         viewModelScope.launch {
@@ -102,14 +101,14 @@ class CookViewModel(
         }
     }
 
-    /** The last step is done: unless it was rated already, Home asks later how it tasted. */
+    /** Schedules Home's rating reminder unless the recipe is already rated. */
     fun finished() {
         val recipe = base.value.recipe ?: return
         if (base.value.ratedHere || recipe.rating != null) return
         viewModelScope.launch { reminder.cooked(recipe) }
     }
 
-    /** Notes that the recipe was cooked now, in its history and as when it was cooked last. */
+    /** Records a cook in the history and updates the last-cooked date. */
     fun markCooked() {
         val recipe = base.value.recipe ?: return
         viewModelScope.launch {

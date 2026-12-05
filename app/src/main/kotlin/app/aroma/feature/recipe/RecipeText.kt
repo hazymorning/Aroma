@@ -11,12 +11,8 @@ import app.aroma.ui.components.totalTime
 import java.util.Locale
 
 /**
- * [recipe] as text to send to anyone, whole: what it makes and how long it takes, its ingredients,
- * steps and notes, and where it comes from. Plain lines without markup read alike in every messenger
- * and mail, and shared to Aroma the text comes back as the recipe: the facts are the line under the
- * name, ingredients are the lines starting with "- " under their heading, a line ending in a colon
- * between them the title of a section, steps are numbered, each title of theirs on a line of its own
- * after an empty one, and the source is the last line.
+ * Plain text that reads the same in any messenger and parses back into the recipe when shared to Aroma.
+ * Layout: facts under the name, "- " ingredients, "Title:" sections, numbered steps, source last.
  */
 fun shareText(recipe: Recipe, resources: Resources): String {
     val blocks = mutableListOf(listOf(recipe.name.trim()) + listOfNotNull(facts(recipe, resources)))
@@ -29,7 +25,7 @@ fun shareText(recipe: Recipe, resources: Resources): String {
         blocks +=
             listOf(resources.getString(R.string.recipe_ingredients)) +
             recipe.ingredients.flatMap { ingredient ->
-                // An empty line before a section's title, so it reads as one without the dash.
+                // A blank line sets the section title apart from the dashed ingredients.
                 val title =
                     ingredient.section
                         ?.let(::titleLine)
@@ -63,7 +59,7 @@ fun shareText(recipe: Recipe, resources: Resources): String {
     return blocks.joinToString("\n\n") { it.joinToString("\n") }
 }
 
-/** How many it serves, what else it makes and how long it takes, on one line; null where the recipe says none of it. */
+/** Servings, yield and times on one line, or null when the recipe has none. */
 private fun facts(recipe: Recipe, resources: Resources): String? {
     val locale = resources.configuration.locales[0]
     val servings =
@@ -84,17 +80,17 @@ private fun facts(recipe: Recipe, resources: Resources): String? {
     return facts.joinToString(" · ").takeIf { it.isNotEmpty() }
 }
 
-/** An ingredient as the recipe page lists it: amount, unit and food, then the note after a comma. */
+/** Formatted like the recipe page: amount, unit and food, then the note after a comma. */
 private fun line(ingredient: Ingredient, locale: Locale): String {
     val line = IngredientFormatter.format(ingredient, 1.0, locale)
     val named = listOf(line.measureText(), line.text).filter { it.isNotBlank() }.joinToString(" ")
     return listOfNotNull(named.ifEmpty { null }, line.note).joinToString(", ")
 }
 
-/** [title] as the line that titles a section, ending in a colon; null where it says nothing. */
+/** [title] ending in a colon, or null when blank. */
 private fun titleLine(title: String): String? = oneLine(title).takeIf { it.isNotEmpty() }?.let { if (it.endsWith(":")) it else "$it:" }
 
-/** [text] on one line, as a numbered step or a note is read back only from one. */
+/** Joins [text] into one line, since a step or note is only parsed back from a single line. */
 private fun oneLine(text: String): String =
     text
         .lines()

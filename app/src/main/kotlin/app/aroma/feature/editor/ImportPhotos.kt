@@ -52,17 +52,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Where photos of a recipe come from: the gallery, and the camera where the phone has one. */
+/** [take] is null on devices without a camera. */
 internal class PhotoSources(val pick: () -> Unit, val take: (() -> Unit)?)
 
-/** Opens the gallery or the camera for as many photos as there is [room] for, and hands them to [onAdd]. */
+/** Gallery and camera launchers that request at most [room] photos. */
 @Composable
 internal fun rememberPhotoSources(room: Int, onAdd: (List<Uri>) -> Unit): PhotoSources {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val add by rememberUpdatedState(onAdd)
     val pickOne = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> uri?.let { add(listOf(it)) } }
-    // Offers as many as there is room for; for the last one alone the single picker, as this one asks for two at least.
+    // PickMultipleVisualMedia needs a limit of at least 2, so the last free slot uses the single picker.
     val pickSome =
         rememberLauncherForActivityResult(remember(room) { PickMultipleVisualMedia(room.coerceAtLeast(2)) }) { uris ->
             if (uris.isNotEmpty()) add(uris)
@@ -101,11 +101,6 @@ internal fun rememberPhotoSources(room: Int, onAdd: (List<Uri>) -> Unit): PhotoS
     }
 }
 
-/**
- * The photos chosen for the AI to read, as thumbnails on the page's edge, each with a button that
- * takes it out again; while there is room for more, tiles of the same size add them from the
- * gallery or the camera.
- */
 @Composable
 internal fun PhotoStrip(
     photos: List<ImportPhoto>,
@@ -115,7 +110,7 @@ internal fun PhotoStrip(
     modifier: Modifier = Modifier,
 ) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-        // On a narrow screen, photos and tiles share the row rather than run off it.
+        // On narrow screens the items shrink to share the row instead of overflowing it.
         photos.forEachIndexed { index, photo ->
             key(photo.id) {
                 PhotoThumbnail(photo, index + 1, editable, { onRemove(photo) }, Modifier.weight(1f, fill = false))
@@ -135,7 +130,6 @@ internal fun PhotoStrip(
     }
 }
 
-/** A chosen photo, a soft pulse while Aroma scales it down; while it may be taken out, with the round button for that. */
 @Composable
 private fun PhotoThumbnail(
     photo: ImportPhoto,
@@ -175,7 +169,7 @@ private fun PhotoThumbnail(
     }
 }
 
-/** A small paper disc with a cross, resting on the photo's corner like the larger buttons on photos; its target reaches past the photo. */
+/** The touch target overhangs the photo's corner, well beyond the small visible disc. */
 @Composable
 private fun RemovePhotoButton(number: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val label = stringResource(R.string.add_photos_remove, number)
@@ -206,7 +200,6 @@ private fun RemovePhotoButton(number: Int, onClick: () -> Unit, modifier: Modifi
     }
 }
 
-/** A tile as large as a photo, on the soft fill of every control, that adds another one. */
 @Composable
 private fun AddPhotoTile(
     @DrawableRes icon: Int,
@@ -233,9 +226,9 @@ private fun AddPhotoTile(
     }
 }
 
-/** A chosen photo, smaller only where the row has no room for it, and the round button on its corner that takes it out again. */
+/** Largest thumbnail size, and the remove button's visible disc. */
 private val PhotoSize = 72.dp
 private val RemoveMark = 24.dp
 
-/** How far the remove button's touch area reaches past the photo's corner, so that the mark sits [Space.s4] inside it. */
+/** Lets the remove button's touch area overhang the corner while its disc sits [Space.s4] inside. */
 private val RemoveReach = (TouchTarget - RemoveMark) / 2 - Space.s4

@@ -33,11 +33,8 @@ import java.util.UUID
 import kotlin.time.Duration.Companion.minutes
 
 /**
- * The add screen. An import runs as background work ([RecipeImports]); the screen follows it by
- * id, kept with its saved state, so it finds the import again after Android ended the app, as it
- * finds the photos added for the next import. [sharedUrl] is a link shared to Aroma, imported at
- * once; [sharedText] and [sharedPhotos] are a recipe's text and photos shared to it, which wait for
- * a look and the import button. [shownJob] is an import opened from its notification.
+ * Follows a [RecipeImports] job by id in saved state, so the import and added photos survive process death.
+ * [sharedUrl] imports at once, and [shownJob] is an import opened from its notification.
  */
 class AddRecipeViewModel(
     private val recipes: RecipeRepository,
@@ -52,9 +49,8 @@ class AddRecipeViewModel(
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     /**
-     * Whether a link shared from another app is imported at once. Any app can share to Aroma, so
-     * only a web link starts without a tap; and only once, as Android brings the screen back with
-     * the same link after it ended the app, when that import may be done already.
+     * Any app can share to Aroma, so only a web link imports without a tap.
+     * Only once, since Android restores the screen with the same link after process death.
      */
     private val importsSharedLink = sharedUrl?.toHttpUrlOrNull() != null && saved.get<Boolean>(SHARED_LINK_IMPORTED) != true
 
@@ -69,7 +65,7 @@ class AddRecipeViewModel(
 
     private val jobId = saved.getStateFlow(FOLLOWED_IMPORT, shownJob)
 
-    /** Collected by the screen only while it is shown, which is how an import knows whether to notify. */
+    /** Collected only while the screen is visible, which tells the import whether to notify. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<AddRecipeUiState> =
         combine(form, jobId.flatMapLatest { id -> id?.let { imports.job(UUID.fromString(it)) } ?: flowOf(null) }) { form, job ->
@@ -78,16 +74,16 @@ class AddRecipeViewModel(
 
     private val outbox = Channel<String>(Channel.BUFFERED)
 
-    /** Ids of recipes created by hand, to open in the editor. */
+    /** Ids of hand-created recipes, for opening in the editor. */
     val created: Flow<String> = outbox.receiveAsFlow()
 
-    /** The clip on the clipboard as last told. */
+    /** Latest clipboard state from [onClipboardChange]. */
     private var clip: Copied? = null
 
-    /** When the clip pasted last was copied, which tells it apart from a new one: it is not offered again. */
+    /** Copy time of the last pasted clip, which identifies it so it is not offered again. */
     private var pastedClip: Long? = null
 
-    /** The AI as it is set up now; null until it is read. */
+    /** Null until the AI settings are first read. */
     private var aiNow: AiSettingsState? = null
 
     init {
@@ -100,16 +96,15 @@ class AddRecipeViewModel(
             val preferences = settings.settings.first()
             onAi(ai.state.first())
             form.update { it.copy(useAi = preferences.importWithAi, translate = preferences.translateImports) }
-            // A link shared from another app starts right away, with the user's usual import settings,
-            // so leaving the screen at once loses nothing.
+            // After the preferences load, queue a shared link at once so leaving the screen loses nothing.
             if (importsSharedLink) begin()
-            // Shared photos wait aside where nothing can read them, and the screen says why.
+            // No AI can read shared photos, so drop them and tell the user why.
             if (!form.value.photosAvailable && sharedPhotos.isNotEmpty()) setPhotosAside()
             ai.state.collect(::onAi)
         }
     }
 
-    /** Links and texts can be read with AI while the AI is ready, and photos where it reads them too. */
+    /** Photos need an AI that reads images; links and text only need a ready AI. */
     private fun onAi(state: AiSettingsState) {
         aiNow = state
         form.update { it.copy(aiAvailable = state.ready, photosAvailable = state.readsPhotos) }
@@ -117,17 +112,14 @@ class AddRecipeViewModel(
 
     fun onInputChange(text: String) = edit { it.copy(input = text) }
 
-    /**
-     * What the clipboard holds, each time the screen comes into view. A clip is offered for pasting
-     * while it is fresh, as one copied long ago was most likely dealt with, and until it is pasted.
-     */
+    /** Offers a clip until it is pasted, and only while fresh, since an old clip was likely dealt with. */
     fun onClipboardChange(copied: Copied?) {
         clip = copied
         val fresh = copied?.takeIf { it.at != pastedClip && clock() - it.at < FreshClip.inWholeMilliseconds }
         form.update { it.copy(copied = fresh?.let { if (it.isLink) PasteOffer.Link else PasteOffer.Text }) }
     }
 
-    /** Pastes [text] below what the field holds already: a recipe's text below its link, or the other way round. */
+    /** Appends [text] after a blank line, so a link and a recipe's text combine in either order. */
     fun paste(text: String) {
         pastedClip = clip?.at
         form.update { it.copy(copied = null) }
@@ -148,8 +140,8 @@ class AddRecipeViewModel(
     }
 
     /**
-     * Adds photos of the recipe, as many as there is room for, each scaled down in the background.
-     * Only a share brings more than that, so the screen says which ones it kept.
+     * Adds photos up to the limit, each downscaled in the background.
+     * Only a share can bring more, so the screen notes which photos were kept.
      */
     fun addPhotos(uris: List<Uri>) {
         val room = MAX_IMPORT_PHOTOS - form.value.photos.size
@@ -162,7 +154,7 @@ class AddRecipeViewModel(
             viewModelScope.launch {
                 val file = imports.preparePhoto(uri)
                 var kept = false
-                // An unreadable photo leaves its place; one removed meanwhile is not needed any more.
+                // Drop unreadable photos, and discard files of photos removed while downscaling.
                 form.update { state ->
                     kept = file != null && state.photos.any { it.id == photo.id }
                     val photos = state.photos.mapNotNull { if (it.id != photo.id) it else file?.let { ready -> it.copy(file = ready) } }
@@ -180,15 +172,13 @@ class AddRecipeViewModel(
         savePhotos()
     }
 
-    /** Starts the import the user asked for, where there is something to import and no import under way. */
     fun import() {
         if (form.value.copy(import = currentJob()).canImport) begin()
     }
 
     /**
-     * Starts the import; the first one with the AI at a server waits for the user to learn what goes
-     * there. A link shared to Aroma comes here without the check of [import]: its screen shows the
-     * import starting from the first moment, which the check would take for an import under way.
+     * Holds the first import to a server AI until the user has seen what gets sent.
+     * A shared link bypasses [import], whose check would read its early `starting` state as an import under way.
      */
     private fun begin() {
         val setup = aiNow?.takeIf { form.value.usesAi && !it.disclosed }?.setup
@@ -196,7 +186,6 @@ class AddRecipeViewModel(
         form.update { it.copy(starting = false, sendsTo = setup) }
     }
 
-    /** The user learnt what goes to the AI and goes on with the import. */
     fun onAiDisclosed() {
         val setup = aiNow?.setup ?: return
         form.update { it.copy(sendsTo = null) }
@@ -206,17 +195,15 @@ class AddRecipeViewModel(
         }
     }
 
-    /** The user would rather not send anything to the AI just now. */
     fun onAiDeclined() = form.update { it.copy(sendsTo = null) }
 
-    /** Stops the import under way; the form is there again as it was. */
     fun cancelImport() {
         val id = jobId.value ?: return
         imports.cancel(UUID.fromString(id))
         saved[FOLLOWED_IMPORT] = null
     }
 
-    /** The screen showed how the import ended, so its notification can go. */
+    /** Clears the outcome notification once the screen has shown it. */
     fun onOutcomeShown() {
         jobId.value?.let { imports.shown(UUID.fromString(it)) }
     }
@@ -236,7 +223,7 @@ class AddRecipeViewModel(
     }
 
     override fun onCleared() {
-        // An import that started has copies of its own.
+        // Started imports have their own copies, so these are safe to delete.
         imports.discard(form.value.photos.mapNotNull { it.file })
     }
 
@@ -254,7 +241,7 @@ class AddRecipeViewModel(
                 photos = photos,
             )
         form.update { it.copy(starting = true, photosNote = null) }
-        // Without photos to copy, the import is queued before this returns, so leaving the screen at once loses nothing.
+        // UNDISPATCHED queues a photo-less import before returning, so leaving the screen at once loses nothing.
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             saved[FOLLOWED_IMPORT] = imports.start(request).toString()
             form.update { it.copy(starting = false) }
@@ -272,7 +259,7 @@ class AddRecipeViewModel(
         saved[PHOTOS] = ArrayList(form.value.photos.mapNotNull { it.file?.path })
     }
 
-    /** A change to what is imported; an import that ended no longer belongs to it. */
+    /** Applies a form change and stops following an ended import, whose outcome no longer applies. */
     private fun edit(change: (AddRecipeUiState) -> AddRecipeUiState) {
         if (currentJob()?.outcome != null) saved[FOLLOWED_IMPORT] = null
         form.update(change)
@@ -285,5 +272,5 @@ private const val FOLLOWED_IMPORT = "followedImport"
 private const val SHARED_LINK_IMPORTED = "sharedLinkImported"
 private const val PHOTOS = "photos"
 
-/** How long a copied clip is offered: well over the while it takes to copy a link elsewhere and come back to paste it. */
+/** Comfortably longer than copying a link elsewhere and coming back to paste it. */
 private val FreshClip = 10.minutes

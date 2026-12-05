@@ -58,24 +58,23 @@ sealed interface RecipeEvent {
 
     data object Deleted : RecipeEvent
 
-    /** [recipe] is no longer saved; the snackbar offers to save it again. */
+    /** [recipe] was unsaved; the snackbar offers to save it again. */
     data class Unsaved(val recipe: Recipe) : RecipeEvent
 
     data class Failed(val error: AromaError) : RecipeEvent
 
-    /** The user took back their rating of [stars], which they may put back. */
+    /** The rating was cleared; [stars] allows restoring it. */
     data class Unrated(val stars: Int) : RecipeEvent
 
-    /** The AI reworked the recipe; [before] is the recipe as it was, to put back, where it is known. */
+    /** [before] allows undo, when still known. */
     data class Reworked(val before: Recipe?) : RecipeEvent
 
     data class ReworkFailed(val error: AromaError) : RecipeEvent
 }
 
 /**
- * The page of the recipe [recipeId], as it is kept on the phone: it follows every change to the recipe,
- * from here or from anywhere else. The long press of a list shows another recipe in the same page
- * ([show]), so the recipe shown is kept with the page.
+ * Observes the stored recipe, so changes from anywhere show up.
+ * A long press can switch the recipe in place ([show]), so the shown id is kept in saved state.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecipeViewModel(
@@ -92,7 +91,7 @@ class RecipeViewModel(
 ) : ViewModel() {
     private val shown = saved.getStateFlow(RECIPE, recipeId)
 
-    /** The AI as it is set up now; null until it is read. */
+    /** Null until the AI settings are first read. */
     private var aiNow: AiSettingsState? = null
 
     private val mutableState = MutableStateFlow(RecipeUiState())
@@ -101,30 +100,24 @@ class RecipeViewModel(
     private val outbox = Channel<RecipeEvent>(Channel.BUFFERED)
     val events: Flow<RecipeEvent> = outbox.receiveAsFlow()
 
-    /**
-     * The recipe's rework while there is one. Collected by the recipe's page only while it is shown,
-     * which is how the rework knows whether to tell in a notification how it ended.
-     */
+    /** Collected only while the page is visible, which tells the rework whether to notify. */
     val rework: StateFlow<ReworkJob?> =
         shown
             .flatMapLatest(reworks::job)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 
-    /** The shopping lists; null while they load. */
+    /** Null while loading. */
     val shoppingLists: StateFlow<List<ShoppingListInfo>?> = shopping.lists().stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 
     /** The list used last, offered first. */
     val preferredListId: StateFlow<String?> =
         settings.settings.map { it.lastShoppingList }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 
-    /** Whether planning the recipe goes on to offer its ingredients for the shopping list, as the settings say. */
+    /** Whether planning goes on to offer the ingredients for shopping. */
     val offersShopping: StateFlow<Boolean> =
         settings.settings.map { it.offerShopping }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
-    /**
-     * The ingredients, by their place in the recipe, that need not go on a list: the staples and what the
-     * user said today they have at hand. Null until the recipe and the settings are known.
-     */
+    /** Indexes of staples and ingredients marked at hand today; null until recipe and settings load. */
     val atHand: StateFlow<Set<Int>?> =
         combine(mutableState.map { it.recipe }.distinctUntilChanged(), settings.settings) { recipe, app ->
             val have = app.pantryOn(LocalDate.now())
@@ -132,7 +125,6 @@ class RecipeViewModel(
         }.flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 
-    /** The categories and tags to file the recipe under. */
     val organizers: StateFlow<Organizers?> =
         organizerRepository.organizers().stateIn(
             viewModelScope,
@@ -140,7 +132,7 @@ class RecipeViewModel(
             null,
         )
 
-    /** Each cookbook, whether it holds the recipe, and the filing that takes it in or out; null until loaded. */
+    /** Null until loaded. */
     val cookbooks: StateFlow<List<CookbookChoice>?> =
         combine(
             cookbookRepository.cookbooks(),
@@ -159,7 +151,7 @@ class RecipeViewModel(
         viewModelScope.launch {
             shown.flatMapLatest { id -> recipes.recipe(id).map { id to it } }.collect { (id, recipe) ->
                 mutableState.update { state ->
-                    // Another recipe starts the page afresh, keeping only what the settings say.
+                    // Switching recipes resets page state except the measure setting.
                     val page = if (state.recipe != null && state.recipe.id != id) RecipeUiState(measures = state.measures) else state
                     page.copy(
                         recipe = recipe,
@@ -191,10 +183,7 @@ class RecipeViewModel(
         }
     }
 
-    /**
-     * Has the AI rework the recipe, into the app's language where [translate] is set, which is
-     * remembered for next time. The sheet that starts it told where the recipe goes.
-     */
+    /** [translate] targets the app language and is remembered; the sheet has already disclosed the AI. */
     fun rework(translate: Boolean) {
         val recipe = state.value.recipe ?: return
         reworks.start(ReworkRequest(recipe.id, recipe.name, translateTo = Locale.getDefault().toLanguageTag().takeIf { translate }))
@@ -204,7 +193,6 @@ class RecipeViewModel(
         }
     }
 
-    /** The page shows how the rework ended. */
     fun onReworkShown(outcome: ReworkOutcome) {
         reworks.shown(shown.value)
         when (outcome) {
@@ -213,20 +201,20 @@ class RecipeViewModel(
         }
     }
 
-    /** Puts back what the rework replaced, in one change. */
+    /** Restores the pre-rework recipe in a single change. */
     fun undoRework(before: Recipe) =
         viewModelScope.launch {
             attempt { reworks.undo(before) }.onFailure { outbox.send(RecipeEvent.Failed(it.toAromaError())) }
         }
 
-    /** Shows the recipe [recipeId] instead, as the menu of a long press does for each recipe pressed. */
+    /** Switches the page to [recipeId], as the long-press menu does for each pressed recipe. */
     fun show(recipeId: String) {
         saved[RECIPE] = recipeId
     }
 
     fun setScale(scale: Double) = mutableState.update { it.copy(scale = scale) }
 
-    /** Shows amounts in [system] here and everywhere else, as the setting of the same name does. */
+    /** Changes the global measure setting, not just this page. */
     fun setMeasures(system: MeasureSystem) {
         viewModelScope.launch { settings.setMeasureSystem(system) }
     }
@@ -245,14 +233,14 @@ class RecipeViewModel(
         }
     }
 
-    /** Saves [recipe] again, as the snackbar after letting it go offers; it may no longer be the one shown. */
+    /** Undoes an unsave; takes [recipe] because the page may show another recipe by now. */
     fun resave(recipe: Recipe) {
         viewModelScope.launch {
             attempt { recipes.setFavorite(recipe.id, true) }.onFailure { outbox.send(RecipeEvent.Failed(it.toAromaError())) }
         }
     }
 
-    /** Rates the recipe [stars] out of five, or with 0 takes the rating back and offers to put it back. */
+    /** [stars] of 0 clears the rating and offers an undo. */
     fun rate(stars: Int) {
         val before = state.value.userRating
         act { recipe ->
@@ -261,10 +249,7 @@ class RecipeViewModel(
         }
     }
 
-    /**
-     * Adds the chosen ingredients, by their place in the recipe, to [list] at the page's scale; with no
-     * list yet, to the one made for it.
-     */
+    /** Adds ingredients by recipe index at the page's scale; a null [list] means a new list. */
     fun addToList(list: ShoppingListInfo?, ingredientIndexes: Set<Int>) =
         act { recipe ->
             val target = list ?: shopping.listToFill(null)
@@ -281,12 +266,12 @@ class RecipeViewModel(
             confirm(QuickAction.Plan)
         }
 
-    /** Puts the recipe into the cookbook of [choice], or takes it out, by filing it as the cookbook asks. */
+    /** Toggles membership by refiling the recipe; read-only cookbooks are ignored. */
     fun toggleCookbook(choice: CookbookChoice) {
         choice.change?.let(::file)
     }
 
-    /** Makes a cookbook called [name], of a tag of its own name, and puts the recipe in it. */
+    /** Creates a cookbook backed by a tag of the same name, then files the recipe there. */
     fun addToNewCookbook(name: String) =
         act { recipe ->
             val book = cookbookRepository.get(cookbookRepository.create(name, "", FilingChoice())) ?: return@act
@@ -294,7 +279,7 @@ class RecipeViewModel(
             CookbookChoice.of(book, Filing(recipe.categories, recipe.tags), known, held = false).change?.let(::file)
         }
 
-    /** Files the recipe under [filing]: the page shows it at once, and it is kept a moment later, one change after another. */
+    /** Updates the page at once; saves run in order, each after the previous finishes. */
     fun file(filing: Filing) {
         val recipe = state.value.recipe ?: return
         mutableState.update { it.copy(recipe = recipe.copy(categories = filing.categories, tags = filing.tags)) }

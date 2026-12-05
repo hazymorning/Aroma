@@ -143,10 +143,8 @@ import java.net.URI
 import java.util.Locale
 
 /**
- * The recipe page's state. [isFavorite] shows as a saved recipe with its ribbon; [userRating] is the
- * user's own. The AI may rework the recipe where it is ready ([aiAvailable]), translated by default
- * where the user last chose so ([translate]); [rework] is one under way. [sendsTo] is the AI the
- * recipe goes to where the user was not told yet what goes there.
+ * [userRating] is the user's own, and [translate] is the last choice for reworks.
+ * [sendsTo] is the AI still to be disclosed before the first rework.
  */
 data class RecipeUiState(
     val recipe: Recipe? = null,
@@ -166,7 +164,7 @@ data class RecipeUiState(
     val rework: ReworkJob? = null,
 )
 
-/** The two icon buttons of the action bar; [RecipeUiState.confirmed] marks one that just went through. */
+/** Action bar shortcuts; [RecipeUiState.confirmed] marks an action that just succeeded. */
 enum class QuickAction { Plan, Shop }
 
 data class RecipeActions(
@@ -191,25 +189,20 @@ data class RecipeActions(
 private const val HERO_KEY = "hero"
 private const val TITLE_KEY = "title"
 
-/** The hero's proportions; in landscape it takes at most [HERO_MAX_SHARE] of the screen's height. */
+/** In landscape the hero takes at most [HERO_MAX_SHARE] of the screen height. */
 private const val HERO_RATIO = 4f / 3f
 private const val HERO_MAX_SHARE = 0.6f
 
-/** The plate that stands in for a missing photo at the head of the page. */
+/** Plate glyph shown when the hero photo is missing. */
 private val HeroPlateSize = 48.dp
 
-/** The shade at the top of the photo, so the status bar and the buttons read on light photos too. */
+/** Top shade that keeps the status bar and buttons legible on light photos. */
 private val PhotoShadeHeight = 120.dp
 
-/** How dark the shade starts at the top edge; it fades to nothing at [PhotoShadeHeight]. */
+/** Shade alpha at the top edge, fading out by [PhotoShadeHeight]. */
 private const val PHOTO_SHADE = 0.45f
 
-/**
- * The recipe as a cookbook page: the photo to the edges, the title and what it is, the headnote,
- * the times, the ingredients and the steps, open on paper. Cooking is the page's one main action, in
- * the bar at its foot beside planning and shopping. All that manages the recipe waits in the menu.
- * [onTop] is false once another page is on its way in, which then has the status bar to itself.
- */
+/** [onTop] is false while another page transitions in, which then owns the status bar style. */
 @Composable
 fun RecipeScreen(state: RecipeUiState, actions: RecipeActions, modifier: Modifier = Modifier, onTop: Boolean = true) {
     val listState = rememberLazyListState()
@@ -219,10 +212,10 @@ fun RecipeScreen(state: RecipeUiState, actions: RecipeActions, modifier: Modifie
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val density = LocalDensity.current
     val barBottom = WindowInsets.statusBars.getTop(density) + with(density) { TopBarHeight.roundToPx() }
-    // A recipe without a photo starts with its buttons and its title, as any pushed page does.
+    // Without a photo the title leads the page, as on any pushed page.
     val hasPhoto = recipe?.photo != null
     val leadKey = if (hasPhoto) HERO_KEY else TITLE_KEY
-    // The collapsed head takes over once the photo, or the title, has slid beneath it.
+    // Collapse the head once the lead item has scrolled under it.
     val scrolledAway by remember(listState, barBottom, leadKey) {
         derivedStateOf { listState.bottomOf(leadKey)?.let { it <= barBottom } ?: (listState.firstVisibleItemIndex > 0) }
     }
@@ -230,20 +223,18 @@ fun RecipeScreen(state: RecipeUiState, actions: RecipeActions, modifier: Modifie
     val overPhoto = if (recipe != null) hasPhoto && !scrolledAway else state.isLoading
     val menu =
         PageMenu(
-            // One rework at a time: the next only once the page showed how the last ended.
+            // One rework at a time; the next is offered only after the last outcome was shown.
             onRework = { reworkOpen = true }.takeIf { state.aiAvailable && state.rework == null },
             onRate = { rateOpen = true },
             onDelete = { confirmDelete = true },
         )
     val steps = rememberSteps(recipe, state)
     Box(modifier.fillMaxSize()) {
-        // The page's outline gives way to the recipe by fading into it, and so does it to an error.
         Crossfade(pageShown(state), animationSpec = Motion.state(), label = "recipePage") { shown ->
             when {
                 shown == PageShown.Recipe && recipe != null -> {
                     LazyColumn(
                         state = listState,
-                        // The last section ends 24 dp above the action bar.
                         contentPadding = PaddingValues(bottom = actionBarInset() + EndSpace),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.fillMaxSize(),
@@ -290,8 +281,7 @@ fun RecipeScreen(state: RecipeUiState, actions: RecipeActions, modifier: Modifie
             )
         }
     }
-    // Light icons over the photo's shade; the theme's own once the photo has gone beneath the head,
-    // or as soon as the page is leaving, so the page coming in has its own at once.
+    // Light status icons over the photo, dropped as soon as the page leaves so the incoming page sets its own.
     StatusBarOverPhoto(overPhoto && onTop)
     if (rateOpen && recipe != null) {
         RatingSheet(rating = state.userRating, onRate = actions.onRate, onDismiss = { rateOpen = false })
@@ -315,7 +305,6 @@ fun RecipeScreen(state: RecipeUiState, actions: RecipeActions, modifier: Modifie
     }
 }
 
-/** What the page shows: the recipe, its outline while it loads, or why it could not load. */
 private enum class PageShown { Recipe, Outline, Error, Nothing }
 
 private fun pageShown(state: RecipeUiState): PageShown =
@@ -328,23 +317,23 @@ private fun pageShown(state: RecipeUiState): PageShown =
 
 private fun LazyListState.bottomOf(key: Any): Int? = layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.let { it.offset + it.size }
 
-/** What the menu opens on the page itself: a rework where the AI is ready, the rating and the question before deleting. */
+/** Menu actions that open UI on this page; [onRework] is null when unavailable. */
 private class PageMenu(val onRework: (() -> Unit)?, val onRate: () -> Unit, val onDelete: () -> Unit)
 
-/** The steps as they read ([texts]), and the ingredients each [uses], as the list shows them. */
+/** Step [texts] and the ingredient lines each step [uses]. */
 private class Steps(val texts: StepTexts, val uses: List<List<String>>)
 
 @Composable
 private fun rememberSteps(recipe: Recipe?, state: RecipeUiState): Steps {
     val locale = currentLocale()
-    // What each step uses, scaled and in the chosen measures like the list above it.
+    // Scaled and converted like the ingredient list above.
     val uses =
         remember(recipe, state.scale, state.measures, locale) {
             if (recipe == null) return@remember emptyList()
             val lines =
                 recipe.ingredients.map { ingredient ->
                     val line = IngredientFormatter.format(ingredient, state.scale, locale, state.measures)
-                    // As the list sets it: the note after a comma.
+                    // Matches the list, with the note after a comma.
                     listOfNotNull(line.measureText(NARROW_NO_BREAK_SPACE), line.text, line.note?.let { ", $it" })
                         .filter { it.isNotBlank() }
                         .joinToString(" ")
@@ -356,14 +345,10 @@ private fun rememberSteps(recipe: Recipe?, state: RecipeUiState): Steps {
     return remember(texts, uses) { Steps(texts, uses) }
 }
 
-/** The page's text keeps a reading measure on wide screens, centred under the photo. */
+/** Caps the text width on wide screens for readability, centred under the photo. */
 private fun Modifier.measure(): Modifier = widthIn(max = ContentMaxWidth).fillMaxWidth()
 
-/**
- * Over the photo, back, save and more stand on paper circles; a saved recipe's ribbon hangs where
- * its save button stood. Once the photo has gone, or the title of a recipe without one, they become
- * the collapsed head every pushed screen has, with the recipe's name.
- */
+/** Buttons float over the photo, where the saved ribbon replaces the save button, until the head collapses. */
 @Composable
 private fun RecipeHead(
     recipe: Recipe?,
@@ -374,7 +359,7 @@ private fun RecipeHead(
     menu: PageMenu,
     scrolled: () -> Float,
 ) {
-    // Without a photo, the page's own paper keeps the status bar clear until the head collapses.
+    // Without a photo, the status bar gets a paper backdrop until the head collapses.
     if (!collapsed && !overPhoto) StatusBarEdge(scrolled)
     AnimatedVisibility(visible = collapsed, enter = fadeIn(Motion.edge()), exit = fadeOut(Motion.edge())) {
         TopBar(
@@ -394,7 +379,7 @@ private fun RecipeHead(
             Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                // In the row the collapsed head will have, so the buttons stay where they are as it comes.
+                // Same height as the collapsed head, so the buttons stay put when it appears.
                 .height(TopBarHeight)
                 .padding(horizontal = PageMargin - IconButtonReach),
             verticalAlignment = Alignment.CenterVertically,
@@ -411,7 +396,7 @@ private fun RecipeHead(
     }
 }
 
-/** The head of a recipe without a photo: back, save and more, in the row a pushed page has above its title. */
+/** Back, save and more for a recipe without a photo, laid out like a pushed page's header. */
 @Composable
 private fun PageButtons(saved: Boolean, actions: RecipeActions, menu: PageMenu) {
     Row(
@@ -429,7 +414,7 @@ private fun PageButtons(saved: Boolean, actions: RecipeActions, menu: PageMenu) 
     }
 }
 
-/** Saves the recipe, with a tap of the phone to feel it, or lets it go. */
+/** Haptic confirmation only when saving, not when unsaving. */
 @Composable
 private fun SaveButton(saved: Boolean, onToggle: () -> Unit, place: IconButtonPlace) {
     val haptics = LocalHapticFeedback.current
@@ -444,7 +429,7 @@ private fun SaveButton(saved: Boolean, onToggle: () -> Unit, place: IconButtonPl
     )
 }
 
-/** What manages the recipe, and is not needed to cook it: editing, filing, cookbooks, rating, reworking, sharing and deleting. */
+/** Management actions that cooking does not need. */
 @Composable
 private fun MoreMenu(actions: RecipeActions, menu: PageMenu, place: IconButtonPlace) {
     var open by remember { mutableStateOf(false) }
@@ -466,12 +451,7 @@ private fun MoreMenu(actions: RecipeActions, menu: PageMenu, place: IconButtonPl
     }
 }
 
-/**
- * Plan and shop as icon buttons, the two things people do with a recipe besides cooking it, and
- * cooking itself across the rest of the bar, the page's one main action. Shop is there where
- * there is something to buy; cooking, where there are steps to cook by. Once planning or shopping
- * went through, its button shows a check and the phone gives a tap to feel it.
- */
+/** Cooking is the primary action; plan and shop are icons that show a check with haptics once done. */
 @Composable
 private fun RecipeActionBar(
     canShop: Boolean,
@@ -511,7 +491,7 @@ private fun RecipeActionBar(
     }
 }
 
-/** How tall the hero stands: 4 : 3 to the edges, and no more than [HERO_MAX_SHARE] of the window in landscape. */
+/** 4:3 at full width, capped at [HERO_MAX_SHARE] of the window height for landscape. */
 @Composable
 private fun heroHeight(): Dp {
     val window = LocalWindowInfo.current.containerSize
@@ -519,11 +499,8 @@ private fun heroHeight(): Dp {
 }
 
 /**
- * The photo to the edges, with a shade at its top. A saved recipe's ribbon hangs from its top edge
- * where the save button stood, its foot level with the buttons; a tap on it lets the recipe go. As
- * the page scrolls, the photo slides away at half its pace, as if the page passed over it; how far
- * the page has [scrolled] past the photo's top is read while drawing, so it composes nothing anew.
- * With the system's animations off, the photo scrolls with the page.
+ * Parallax photo whose saved ribbon replaces the save button; tapping the ribbon unsaves.
+ * [scrolled] is read in the draw phase to avoid recomposition, and reduced motion turns parallax off.
  */
 @Composable
 private fun Hero(recipe: Recipe, saved: Boolean, onUnsave: () -> Unit, scrolled: () -> Int) {
@@ -556,7 +533,7 @@ private fun Hero(recipe: Recipe, saved: Boolean, onUnsave: () -> Unit, scrolled:
             saved = saved,
             size = RibbonSize.Hero,
             animated = true,
-            // Behind the status bar it reaches up to the photo's edge; below it, it is as long as a hero's ribbon.
+            // Extends through the status bar to the photo's edge, keeping the hero length below it.
             hang = statusBar,
             onClick = onUnsave,
             onClickLabel = stringResource(R.string.action_unfavorite),
@@ -568,7 +545,7 @@ private fun Hero(recipe: Recipe, saved: Boolean, onUnsave: () -> Unit, scrolled:
     }
 }
 
-/** Where the ribbon hangs from the right edge: centred where the save button stood, left of the menu's. */
+/** Centres the ribbon on the save button's slot, left of the menu button. */
 private val RibbonEnd = PageMargin - IconButtonReach + TouchTarget + (TouchTarget - RibbonSize.Hero.size.width) / 2
 
 private fun LazyListScope.recipeBody(
@@ -586,7 +563,7 @@ private fun LazyListScope.recipeBody(
             modifier =
                 Modifier
                     .measure()
-                    // 24 dp under the photo; without one, right under the buttons, as on any pushed page.
+                    // Without a photo, sit right under the buttons as on any pushed page.
                     .padding(top = if (underPhoto) Space.s24 else NavigationGap),
         )
     }
@@ -672,10 +649,6 @@ private fun LazyListScope.recipeBody(
     }
 }
 
-/**
- * The title, and under it what the recipe is and where it is from: its category, two tags and the
- * source's domain, which opens the original. Stars follow on a line of their own where it is rated.
- */
 @Composable
 private fun TitleBlock(recipe: Recipe, rating: Double?, onOpenUrl: (String) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.padding(horizontal = PageMargin)) {
@@ -689,10 +662,7 @@ private fun TitleBlock(recipe: Recipe, rating: Double?, onOpenUrl: (String) -> U
     }
 }
 
-/**
- * "Backen · Weihnachten · Plätzchen · chefkoch.de ↗": the source in sage, a link to the original
- * that keeps its domain on one line and moves to the next as a whole.
- */
+/** E.g. "Backen · Weihnachten · Plätzchen · chefkoch.de ↗"; the source link wraps as a whole, never mid-domain. */
 @Composable
 private fun Byline(
     categories: List<Organizer>,
@@ -712,7 +682,6 @@ private fun Byline(
     }
 }
 
-/** The source's domain and an arrow out, in sage: opens the original page. */
 @Composable
 private fun SourceLink(host: String, onClick: () -> Unit) {
     val accent = AromaTheme.colors.accent
@@ -737,10 +706,8 @@ private fun SourceLink(host: String, onClick: () -> Unit) {
 
 private const val TAGS_SHOWN = 2
 
-/** The source's domain, without "www.". */
 private fun sourceHost(url: String): String? = runCatching { URI(url).host?.removePrefix("www.") }.getOrNull()?.takeIf { it.isNotBlank() }
 
-/** The rating as small sage stars and its figure; only shown where the recipe is rated. */
 @Composable
 private fun Stars(rating: Double, modifier: Modifier = Modifier) {
     val locale = currentLocale()
@@ -761,14 +728,13 @@ private fun Stars(rating: Double, modifier: Modifier = Modifier) {
     }
 }
 
-/** One of the times in the box of figures: its glyph, the time and what it is. */
 private data class Fact(
     @param:DrawableRes val icon: Int,
     val value: String,
     val label: String,
 )
 
-/** Preparation, cooking or baking, and the total, side by side in a box; what is not known is left out, and with it all, the box. */
+/** Known times side by side; the box is omitted when none is known. */
 @Composable
 private fun Facts(recipe: Recipe, modifier: Modifier = Modifier) {
     val bakes = remember(recipe.name, recipe.categories, recipe.tags) { recipe.bakes() }
@@ -805,10 +771,6 @@ private fun Facts(recipe: Recipe, modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * The ingredients: the title with the stepper on the right, counting what the recipe yields; under
- * it the yield of its own, where there is one, and the measures to show; then the list.
- */
 @Composable
 private fun Ingredients(recipe: Recipe, state: RecipeUiState, actions: RecipeActions, modifier: Modifier = Modifier) {
     val locale = currentLocale()
@@ -848,7 +810,7 @@ private fun Ingredients(recipe: Recipe, state: RecipeUiState, actions: RecipeAct
     }
 }
 
-/** The tools the recipe needs, after the ingredients like a group of them. */
+/** Shown under the ingredients, styled like an ingredient group. */
 @Composable
 private fun Tools(tools: List<Organizer>, modifier: Modifier = Modifier) {
     Column(modifier) {
@@ -864,7 +826,7 @@ private fun Tools(tools: List<Organizer>, modifier: Modifier = Modifier) {
     }
 }
 
-/** Which measures the amounts show, "Units: as written", as a link in the line that opens the three choices on a sheet. */
+/** Inline "Units: as written" link that opens the measure choices in a sheet. */
 @Composable
 private fun MeasuresLink(system: MeasureSystem, onSelect: (MeasureSystem) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
@@ -885,7 +847,7 @@ private fun MeasuresLink(system: MeasureSystem, onSelect: (MeasureSystem) -> Uni
     }
 }
 
-/** The choice of measures within a sentence: "as written", "metric", "US". */
+/** Short labels that fit inside the link's sentence. */
 private fun MeasureSystem.shortLabelRes(): Int =
     when (this) {
         MeasureSystem.AsWritten -> R.string.measures_short_as_written
@@ -893,10 +855,7 @@ private fun MeasureSystem.shortLabelRes(): Int =
         MeasureSystem.US -> R.string.measures_short_us
     }
 
-/**
- * What the stepper shows: the servings scaled, "4 Portionen", or in the words of the recipe's yield
- * where that counts them ([unit], "1 Blech"); without servings, the factor the amounts are scaled by.
- */
+/** Scaled servings ("4 Portionen"), or in the yield's [unit] ("1 Blech"); without servings, the scale factor. */
 @Composable
 @ReadOnlyComposable
 fun servingsLabel(baseServings: Double, scale: Double, locale: Locale, unit: String? = null): String {
@@ -910,10 +869,7 @@ fun servingsLabel(baseServings: Double, scale: Double, locale: Locale, unit: Str
     return if (unit != null) "$text$NARROW_NO_BREAK_SPACE$unit" else pluralStringResource(R.plurals.servings, count, text)
 }
 
-/**
- * A step with its number in the gutter, level with its first line, and what it uses under it. A tap
- * on a word that names an ingredient ticks it off, as a tap on its line does.
- */
+/** Tapping an ingredient's name in the step ticks it off, like tapping its line. */
 @Composable
 private fun StepItem(
     index: Int,
@@ -951,7 +907,7 @@ private fun StepItem(
                     rememberStepText(text, amounts, mentions = mentions, checked = checked, onIngredient = onToggle),
                 style = AromaTheme.type.body,
             )
-            // The ingredients the step uses, as the list shows them, so the step reads on its own.
+            // List what the step uses so it can be followed without scrolling up.
             if (uses.isNotEmpty()) {
                 Text(text = uses.joinToString(SEPARATOR), style = AromaTheme.type.meta, modifier = Modifier.padding(top = Space.s8))
             }
@@ -959,10 +915,9 @@ private fun StepItem(
     }
 }
 
-/** The gutter a step's number stands in, wide enough for two digits. */
+/** Fits two digits. */
 private val StepNumberWidth = 40.dp
 
-/** The recipe's notes, open on the page under a title of their own. */
 @Composable
 private fun Notes(notes: List<RecipeNote>, modifier: Modifier = Modifier) {
     Column(modifier) {
@@ -970,7 +925,7 @@ private fun Notes(notes: List<RecipeNote>, modifier: Modifier = Modifier) {
         notes.forEachIndexed { index, note ->
             Column(Modifier.padding(start = PageMargin, end = PageMargin, top = if (index == 0) 0.dp else Space.s24)) {
                 if (note.title.isNotBlank()) {
-                    // As far over its words as a step's title stands over the step's.
+                    // Same gap as a step title.
                     Text(note.title, style = AromaTheme.type.label, modifier = Modifier.padding(bottom = EyebrowGap))
                 }
                 Text(text = rememberRichText(note.text), style = AromaTheme.type.body)
@@ -979,7 +934,6 @@ private fun Notes(notes: List<RecipeNote>, modifier: Modifier = Modifier) {
     }
 }
 
-/** The nutrition facts as an open list: what, and how much, with the figures aligned. */
 @Composable
 private fun Nutrition(values: List<NutritionValue>, modifier: Modifier = Modifier) {
     Column(modifier) {
@@ -1008,7 +962,7 @@ private fun Nutrition(values: List<NutritionValue>, modifier: Modifier = Modifie
     }
 }
 
-/** A line of the nutrition facts, as tall as a line of the ingredients. */
+/** Matches an ingredient row's height. */
 private val NutritionRowHeight = 40.dp
 
 @Composable
@@ -1028,13 +982,11 @@ private fun nutritionLabel(kind: NutritionKind): String =
         },
     )
 
-/** How the outline's parts measure: the title's line, the box of figures. */
 private val TitleSkeletonHeight = 32.dp
 private val FactsSkeletonHeight = 96.dp
 private const val TITLE_SHARE = 0.8f
 private const val BYLINE_SHARE = 0.5f
 
-/** The page's outline while the recipe loads: photo, title, byline, the box of figures and the headnote. */
 @Composable
 private fun RecipeLoading() {
     Column {

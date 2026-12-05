@@ -25,10 +25,10 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-/** The recipe to rework, with its [name] as it was then, and the language to translate it into, if any. */
+/** [name] is captured at start for the notifications; [translateTo] is null for no translation. */
 data class ReworkRequest(val recipeId: String, val name: String, val translateTo: String?)
 
-/** A rework as the recipe's page and the notifications show it. [startedAt] is wall-clock time in milliseconds. */
+/** Rework state shared by the recipe page and notifications; [startedAt] is wall-clock millis. */
 data class ReworkJob(
     val id: UUID,
     val request: ReworkRequest,
@@ -36,31 +36,27 @@ data class ReworkJob(
     val steps: List<ImportStep> = emptyList(),
     val outcome: ReworkOutcome? = null,
 ) {
-    /** This rework at [step]; a step reported again stays one line. */
+    /** Appends [step] unless it repeats the last step. */
     fun next(step: ImportStep): ReworkJob = if (steps.lastOrNull() == step) this else copy(steps = steps + step)
 }
 
 sealed interface ReworkOutcome {
-    /** The recipe took the AI's version; [before] is the recipe as it was, to put back, where this run still knows it. */
+    /** [before] allows undo; it is null when a rerun after process death no longer knows it. */
     data class Reworked(val before: Recipe?) : ReworkOutcome
 
     data class Failed(val error: AromaError) : ReworkOutcome
 }
 
-/**
- * Runs reworks as background work, in the queue of the imports. A rework goes on when its recipe's
- * page is left, with a notification while it runs, and tells how it ended in another one unless the
- * page is open to show it. Pages follow the rework of their recipe by the recipe's id.
- */
+/** Runs reworks in the import queue so they outlive the page; pages find a rework by recipe id. */
 class RecipeReworks(private val context: Context, private val reworker: RecipeReworker) {
     private val jobs = ConcurrentHashMap<String, MutableStateFlow<ReworkJob?>>()
 
     private fun state(recipeId: String) = jobs.getOrPut(recipeId) { MutableStateFlow(null) }
 
-    /** The rework of the recipe with [recipeId] as it goes, collected by the recipe's page while it is shown; null without one. */
+    /** Live rework of [recipeId], or null when there is none. */
     fun job(recipeId: String): StateFlow<ReworkJob?> = state(recipeId)
 
-    /** Queues a rework; it starts at once unless an import or another rework is running. */
+    /** Queues a rework behind any running import or rework. */
     fun start(request: ReworkRequest) {
         val startedAt = System.currentTimeMillis()
         val work =
@@ -72,31 +68,26 @@ class RecipeReworks(private val context: Context, private val reworker: RecipeRe
         WorkManager.getInstance(context).enqueueUniqueWork(RecipeImports.QUEUE, ExistingWorkPolicy.APPEND_OR_REPLACE, work)
     }
 
-    /** The recipe's page showed how its rework ended, so the rework and its notification are done with. */
+    /** Clears the rework and its notification once the page has shown the outcome. */
     fun shown(recipeId: String) {
         val state = state(recipeId)
         state.value?.let { ImportNotifications.dismiss(context, it.id) }
         state.value = null
     }
 
-    /** Puts the recipe back as it was before its rework. */
     suspend fun undo(before: Recipe) = reworker.undo(before)
 
-    /** Forgets all reworks and their notes, as when all data is deleted and [RecipeImports.cancelAll] drops the work that runs them. */
+    /** Clears rework state and notes when all data is deleted; [RecipeImports.cancelAll] cancels the work. */
     fun forgetAll() {
         jobs.values.forEach { it.value = null }
         File(context.noBackupFilesDir, NOTES_FOLDER).deleteRecursively()
     }
 
-    /**
-     * Runs rework [id] for its worker. [rerun] is set when Android ended the app during an earlier run:
-     * where that run had saved the recipe, as its note on disk says, the rework is done and the AI is
-     * not asked again.
-     */
+    /** Runs rework [id]; a [rerun] after process death skips the AI if a note on disk shows the recipe was saved. */
     internal suspend fun run(id: UUID, request: ReworkRequest, startedAt: Long, rerun: Boolean) {
         val state = state(request.recipeId)
         state.value = ReworkJob(id, request, startedAt)
-        // The page collects its rework only while it is shown: nobody collecting means nobody sees it.
+        // The page collects only while visible, so no subscriber means nobody sees the rework.
         val seen = { state.subscriptionCount.value > 0 }
         val onStep = { step: ImportStep ->
             val job = state.updateAndGet { it?.next(step) }
@@ -109,11 +100,11 @@ class RecipeReworks(private val context: Context, private val reworker: RecipeRe
             } else {
                 try {
                     val before = reworker.rework(request.recipeId, request.translateTo, onStep)
-                    // A run after this one, should Android end the app before the work is done, knows by this note.
+                    // Lets a rerun after process death know the recipe is already saved.
                     withContext(Dispatchers.IO) { done.note() }
                     ReworkOutcome.Reworked(before)
                 } catch (error: Exception) {
-                    // Whatever went wrong is told, rather than leaving the rework running for good.
+                    // Catch everything so the rework always ends with an outcome instead of hanging.
                     ReworkOutcome.Failed(error.toAromaError())
                 }
             }
@@ -132,18 +123,18 @@ class RecipeReworks(private val context: Context, private val reworker: RecipeRe
     }
 }
 
-/** Runs one rework in the background, as a foreground service where Android allows one. */
+/** Runs one rework, as a foreground service where Android allows it. */
 class ReworkWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun getForegroundInfo(): ForegroundInfo =
         ImportNotifications.foreground(applicationContext, ReworkJob(id, request(inputData), inputData.startedAt))
 
-    /** Succeeds also when the rework failed: that is told on the recipe's page or in a notification, and must not cancel the work queued behind it. */
+    /** Always succeeds so a failed rework does not cancel the work queued behind it. */
     override suspend fun doWork(): Result {
         val container = (applicationContext as AromaApplication).container
         try {
             setForeground(getForegroundInfo())
         } catch (_: IllegalStateException) {
-            // Android lets no foreground service start from the background; the work runs on without one.
+            // Android forbids starting a foreground service from the background; run without one.
         }
         container.ready()
         container.reworks.run(id, request(inputData), inputData.startedAt, rerun = runAttemptCount > 0)
@@ -166,7 +157,6 @@ class ReworkWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 STARTED_AT to startedAt,
             )
 
-        /** The request as [input] keeps it. */
         private fun request(data: Data): ReworkRequest =
             ReworkRequest(
                 recipeId = data.getString(RECIPE_ID).orEmpty(),

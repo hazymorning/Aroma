@@ -35,15 +35,15 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 
-/** What became of planning a suggestion for today. */
+/** Outcome of planning a suggestion for today. */
 sealed interface HomeEvent {
-    /** [recipe] is planned for [date]; where [offerShopping], its ingredients are offered for the shopping list. */
+    /** With [offerShopping], the recipe's ingredients are offered for the shopping list next. */
     data class Planned(val date: LocalDate, val recipe: RecipeSummary, val offerShopping: Boolean) : HomeEvent
 
     data class Failed(val error: AromaError) : HomeEvent
 }
 
-/** Home, from the phone's own data: each section follows its data as it changes. */
+/** Each Home section observes local data and updates live. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(
     private val recipes: RecipeRepository,
@@ -60,7 +60,7 @@ class HomeViewModel(
     private val outbox = Channel<HomeEvent>(Channel.BUFFERED)
     val events: Flow<HomeEvent> = outbox.receiveAsFlow()
 
-    /** The recipe being rated from the card, which the card itself puts away once that is kept. */
+    /** Recipe being rated from the card, which clears its own reminder once the rating is saved. */
     private var ratingInFlight: String? = null
 
     init {
@@ -93,7 +93,7 @@ class HomeViewModel(
         viewModelScope.launch { source.collect { value -> mutableState.update { it.apply(value) } } }
     }
 
-    /** Asks for a rating of the last recipe cooked, until it has one from anywhere. */
+    /** Shows the rating reminder for the last cooked recipe until it is rated anywhere. */
     private fun watchReminder() {
         val due =
             reminder.pending.flatMapLatest { cooked ->
@@ -103,7 +103,7 @@ class HomeViewModel(
         viewModelScope.launch {
             due.collect { pair ->
                 val (cooked, recipe) = pair ?: (null to null)
-                // Rated elsewhere meanwhile, or gone; a rating from this card clears it itself once kept.
+                // Rated elsewhere or deleted; a rating from this card clears the reminder itself.
                 if (cooked != null && cooked.recipeId != ratingInFlight && (recipe == null || recipe.rating != null)) {
                     reminder.clear(cooked.recipeId)
                     return@collect
@@ -147,7 +147,7 @@ class HomeViewModel(
         viewModelScope.launch { reminder.clear(toRate.recipeId) }
     }
 
-    /** Plans [recipe] for today, as the meal of the hour. */
+    /** Plans [recipe] for today's current meal. */
     fun planToday(recipe: RecipeSummary) {
         val today = LocalDate.now(clock)
         viewModelScope.launch {

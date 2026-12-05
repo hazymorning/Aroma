@@ -39,14 +39,14 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-/** An import as its screen and its notification show it. [startedAt] is wall-clock time in milliseconds. */
+/** Import state shared by its screen and notification; [startedAt] is wall-clock millis. */
 data class ImportJob(
     val request: ImportRequest,
     val startedAt: Long,
     val steps: List<ImportStep> = emptyList(),
     val outcome: ImportOutcome? = null,
 ) {
-    /** This import at [step]; a step reported again stays one line. */
+    /** Appends [step] unless it repeats the last step. */
     fun next(step: ImportStep): ImportJob = if (steps.lastOrNull() == step) this else copy(steps = steps + step)
 }
 
@@ -56,35 +56,27 @@ sealed interface ImportOutcome {
     data class Failed(val error: AromaError) : ImportOutcome
 }
 
-/**
- * Runs imports as background work, one after another. An import goes on when its screen is left,
- * with a notification while it runs, and tells how it ended in another notification unless its
- * screen is open to show it. Screens follow an import by its id, which the recipe it adds takes.
- */
+/** Runs imports one at a time in the background so they outlive the screen; the recipe takes the import's id. */
 class RecipeImports(private val context: Context, private val importer: RecipeImporter) {
     private val jobs = ConcurrentHashMap<UUID, MutableStateFlow<ImportJob?>>()
 
     /**
-     * The imports under way, to stop on the user's word, and those stopped before they started; both
-     * change only under [lock], with the import's state, so an import starting as it is stopped never
-     * shows again.
+     * Running imports, and imports cancelled before they started.
+     * Both change only under [lock] with the job state, so an import cancelled while starting never reappears.
      */
     private val running = HashMap<UUID, Job>()
     private val stopped = HashSet<UUID>()
     private val lock = Any()
 
-    /** One photo is prepared at a time, so the memory a large one takes never adds up. */
+    /** Prepares one photo at a time so large bitmaps never pile up in memory. */
     private val preparing = Mutex()
 
     private fun state(id: UUID) = jobs.getOrPut(id) { MutableStateFlow(null) }
 
-    /** Import [id] as it goes, collected by its screen while the screen is shown; null once the app was ended. */
+    /** Live state of import [id]; null after cancellation or a process restart. */
     fun job(id: UUID): StateFlow<ImportJob?> = state(id)
 
-    /**
-     * Queues an import; it starts at once unless another one is running. Its photos are copied to
-     * where they stay until the import ends, which the cache they waited in does not promise.
-     */
+    /** Queues an import and copies its photos out of the cache, which Android may clear before it runs. */
     suspend fun start(request: ImportRequest): UUID {
         val id = UUID.randomUUID()
         val startedAt = System.currentTimeMillis()
@@ -100,30 +92,27 @@ class RecipeImports(private val context: Context, private val importer: RecipeIm
         return id
     }
 
-    /**
-     * Scales a photo for an import down into the cache, where it waits for the import to start;
-     * null when it cannot be read.
-     */
+    /** Downscales a photo into the cache until the import starts; null when unreadable. */
     suspend fun preparePhoto(uri: Uri): File? =
         preparing.withLock {
             val photo = File(context.cacheDir, "$PHOTO_FOLDER/${UUID.randomUUID()}.jpg")
             val prepared = savePickedPhoto(context, uri, photo)
-            // A photo just taken waited in the cache for this copy only.
+            // A fresh camera photo was cached only for this copy, so drop it now.
             withContext(Dispatchers.IO) { forgetCameraPhoto(context, uri) }
             photo.takeIf { prepared }
         }
 
-    /** Removes prepared photos nobody needs any more, in the background; an import has copies of its own. */
+    /** Deletes unused prepared photos off the main thread; started imports keep their own copies. */
     fun discard(photos: List<File>) {
         if (photos.isNotEmpty()) Dispatchers.IO.asExecutor().execute { photos.forEach(File::delete) }
     }
 
-    /** The screen has shown how import [id] ended; its notification is no longer needed. */
+    /** Clears the outcome notification once the screen has shown how import [id] ended. */
     fun shown(id: UUID) = ImportNotifications.dismiss(context, id)
 
     /**
-     * Stops import [id], under way or queued, as if it had never started: its screen shows the form
-     * again. The imports queued behind it go on, which cancelling its work would stop as well.
+     * Stops import [id], running or queued, as if it never started.
+     * Cancelling its work instead would also cancel the imports queued behind it.
      */
     fun cancel(id: UUID) {
         synchronized(lock) {
@@ -134,7 +123,7 @@ class RecipeImports(private val context: Context, private val importer: RecipeIm
         ImportNotifications.dismiss(context, id)
     }
 
-    /** Drops the imports still queued, as when all data is deleted, and the photos imports keep on disk. */
+    /** Cancels all queued imports and deletes their photos, as when all data is deleted. */
     fun cancelAll() {
         WorkManager.getInstance(context).cancelUniqueWork(QUEUE)
         jobs.values.forEach { it.value = null }
@@ -143,14 +132,13 @@ class RecipeImports(private val context: Context, private val importer: RecipeIm
     }
 
     /**
-     * Runs import [id] for its worker. [saved] is the request as the worker keeps it; a pasted text
-     * too long for it is taken from the running app. Run again after Android ended the app, it finds
-     * the recipe an earlier run saved, as the recipe takes the import's id.
+     * Runs import [id] for its worker; text too long for [saved] comes from the in-memory request.
+     * A rerun after process death finds the recipe an earlier run saved, since it takes the import's id.
      */
     internal suspend fun run(id: UUID, saved: ImportRequest, startedAt: Long) {
         val state = state(id)
         val request = state.value?.request ?: saved
-        // A screen collects its import only while it is shown: nobody collecting means nobody sees it.
+        // Screens collect only while visible, so no subscriber means nobody sees the import.
         val seen = { state.subscriptionCount.value > 0 }
         val onStep = { step: ImportStep ->
             val job = state.updateAndGet { it?.next(step) }
@@ -168,7 +156,7 @@ class RecipeImports(private val context: Context, private val importer: RecipeIm
                             true
                         }
                     if (!started) {
-                        // Never started, it is all the same a child the scope would wait for.
+                        // A lazy child that never started would still keep the scope waiting.
                         import.cancel()
                         return@supervisorScope null
                     }
@@ -177,7 +165,7 @@ class RecipeImports(private val context: Context, private val importer: RecipeIm
                         ImportOutcome.Added(recipe.id, recipe.name)
                     } catch (error: Exception) {
                         when {
-                            // Stopped by the user, the import ends here, and the work goes on to the next one.
+                            // Cancelled by the user while the worker runs on: end quietly so the queue moves on.
                             error is CancellationException && import.isCancelled && isActive -> null
 
                             else -> ImportOutcome.Failed(error.toAromaError())
@@ -195,37 +183,37 @@ class RecipeImports(private val context: Context, private val importer: RecipeIm
 
     private fun photosOf(id: UUID) = File(context.noBackupFilesDir, "$PHOTO_FOLDER/$id")
 
-    /** Copies an import's photos into [folder]; to the end, even when the screen that started the import closes meanwhile. */
+    /** Copies the photos into [folder]; non-cancellable so closing the screen mid-copy loses nothing. */
     private suspend fun keep(photos: List<File>, folder: File): List<File> =
         withContext(NonCancellable + Dispatchers.IO) {
             photos.mapIndexedNotNull { index, photo ->
                 try {
                     photo.copyTo(File(folder, "photo-${index + 1}.jpg"), overwrite = true)
                 } catch (_: IOException) {
-                    // Gone with the cache Android emptied, or no room left: the import goes on with the other photos.
+                    // Cache cleared or disk full: continue with the remaining photos.
                     null
                 }
             }
         }
 
     internal companion object {
-        /** Imports queue behind each other, one at a time. */
+        /** One queue for imports and reworks, so they run one at a time. */
         const val QUEUE = "recipe-import"
         private const val PHOTO_FOLDER = "import-photos"
     }
 }
 
-/** Runs one import in the background, as a foreground service where Android allows one. */
+/** Runs one import, as a foreground service where Android allows it. */
 class ImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun getForegroundInfo(): ForegroundInfo = ImportNotifications.foreground(applicationContext, id, inputData.startedAt)
 
-    /** Succeeds also when the import failed: that is told on its screen or in a notification, and must not cancel the ones queued behind it. */
+    /** Always succeeds so a failed import does not cancel the imports queued behind it. */
     override suspend fun doWork(): Result {
         val container = (applicationContext as AromaApplication).container
         try {
             setForeground(getForegroundInfo())
         } catch (_: IllegalStateException) {
-            // Android lets no foreground service start from the background; the work runs on without one.
+            // Android forbids starting a foreground service from the background; run without one.
         }
         container.ready()
         container.imports.run(id, request(inputData), inputData.startedAt)
@@ -242,7 +230,7 @@ class ImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         private const val PHOTOS = "photos"
         private const val STARTED_AT = "startedAt"
 
-        /** As long as a caption may be; three bytes a character keep it within WorkManager's limit for the data of a work. */
+        /** Fits a long caption; at 3 bytes per char it stays within WorkManager's input data limit. */
         private const val MAX_SAVED_TEXT = 2400
 
         fun input(request: ImportRequest, startedAt: Long): Data =
@@ -255,7 +243,7 @@ class ImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 STARTED_AT to startedAt,
             )
 
-        /** The request as [input] keeps it. */
+        /** Inverse of [input]; text too long to persist comes back empty. */
         internal fun request(data: Data): ImportRequest =
             ImportRequest(
                 url = data.getString(URL).orEmpty(),

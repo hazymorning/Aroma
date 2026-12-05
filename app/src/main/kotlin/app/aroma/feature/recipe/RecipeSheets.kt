@@ -76,16 +76,15 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
-/** The rating sheet's stars, large enough to hit with a thumb. */
+/** Large enough to hit with a thumb. */
 private val StarSize = 28.dp
 
-/** How long the chosen stars stay in view before the rating sheet closes. */
+/** Lets the chosen stars show before the sheet closes. */
 private const val RATED_PAUSE_MILLIS = 600L
 
 /**
- * Lets the cook untick what is already at home before adding a recipe to a list; what is [atHand]
- * starts unticked. Where the recipe was just [planned], the sheet asks whether to shop for it too,
- * says it is planned and offers to leave it at that.
+ * Ingredients [atHand] start unticked.
+ * With [planned] set, the sheet confirms the plan and offers shopping as an optional next step.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -113,9 +112,8 @@ fun AddToListSheet(
 }
 
 /**
- * The ingredients to put on a list, each to untick, with the list and the servings to choose; what
- * is [atHand] starts unticked. Null while that is still worked out, which the button waits for.
- * Where there is no list yet, [onAdd] is told none, and one is made for them.
+ * Ingredients [atHand] start unticked, and the button waits while it is null.
+ * Without any list, [onAdd] gets null and a list is created.
  */
 @Composable
 fun ColumnScope.IngredientsToBuy(
@@ -129,7 +127,7 @@ fun ColumnScope.IngredientsToBuy(
     atHand: Set<Int>? = emptySet(),
 ) {
     val locale = currentLocale()
-    // Known a moment after the recipe, what is at hand sets the ticks once.
+    // atHand arrives after the recipe, so keying on its presence resets the ticks once.
     var selected by rememberSaveable(recipe.id, atHand != null) { mutableStateOf(recipe.ingredients.indices.toSet() - atHand.orEmpty()) }
     var listId by rememberSaveable { mutableStateOf<String?>(null) }
     val list = lists?.firstOrNull { it.id == (listId ?: preferredListId) } ?: lists?.firstOrNull()
@@ -138,7 +136,7 @@ fun ColumnScope.IngredientsToBuy(
             recipe.ingredients.withIndex().filter { (_, it) -> it.note.isNotBlank() || it.isParsed }
         }
     val allSelected = selected.size == recipe.ingredients.size
-    // One column that takes the room the sheet leaves, so the list scrolls and the button stays in view.
+    // Takes the sheet's remaining height so the list scrolls and the button stays visible.
     Column(modifier.weight(1f, fill = false)) {
         if (lists != null && lists.size > 1) {
             SelectionRow(
@@ -148,14 +146,14 @@ fun ColumnScope.IngredientsToBuy(
                 modifier = Modifier.padding(bottom = Space.s16),
             )
         }
-        // The row on the recipe sits above the servings, so they can be chosen here as well.
+        // Mirrors the recipe page's servings row so amounts can be scaled here too.
         Row(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = PageMargin),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // The minus circle, not its touch area, starts on the margin.
+            // Aligns the minus circle, not its touch area, with the margin.
             Stepper(
                 label = servingsLabel(recipe.servings, scale, locale),
                 onDecrease = { onScaleChange(Servings.step(recipe.servings, scale, -1)) },
@@ -194,7 +192,6 @@ fun ColumnScope.IngredientsToBuy(
     }
 }
 
-/** That the recipe is planned now, for which day, as a sheet says under its title. */
 @Composable
 private fun PlannedNote(day: LocalDate) {
     val resources = LocalResources.current
@@ -202,7 +199,7 @@ private fun PlannedNote(day: LocalDate) {
     MetaLine(listOf(plannedText(resources, day, LocalDate.now(), locale)), icon = R.drawable.ic_check)
 }
 
-/** "Für heute eingeplant", "Für morgen eingeplant", "Für Freitag eingeplant", or with the date for a later day. */
+/** "Für heute eingeplant", "Für Freitag eingeplant" within a week, or with the full date beyond. */
 fun plannedText(resources: Resources, day: LocalDate, today: LocalDate, locale: Locale): String =
     when (day) {
         today -> {
@@ -222,11 +219,7 @@ fun plannedText(resources: Resources, day: LocalDate, today: LocalDate, locale: 
 
 private const val DAYS_OF_WEEK = 7L
 
-/**
- * An ingredient to take along or leave out, set as the list sets it: the amount in sage with tabular
- * figures, held to its unit, then the item, its note in second ink. What stays at home reads a shade
- * softer, its amount too.
- */
+/** Styled like a shopping list item; unticked ingredients are dimmed, amount included. */
 @Composable
 private fun IngredientChoice(line: IngredientLine, checked: Boolean, onToggle: () -> Unit) {
     val colors = AromaTheme.colors
@@ -255,7 +248,7 @@ private fun IngredientChoice(line: IngredientLine, checked: Boolean, onToggle: (
                 .toggleable(checked, role = Role.Checkbox, onValueChange = { onToggle() })
                 .padding(horizontal = PageMargin, vertical = Space.s12),
         verticalAlignment = Alignment.CenterVertically,
-        // As far from its tick as an item of the shopping list and an ingredient are from theirs.
+        // Same tick gap as shopping list items and ingredients.
         horizontalArrangement = Arrangement.spacedBy(Space.s12),
     ) {
         CheckCircle(checked)
@@ -264,10 +257,8 @@ private fun IngredientChoice(line: IngredientLine, checked: Boolean, onToggle: (
 }
 
 /**
- * Day and meal for planning a recipe, or for moving a planned one ([title], [actionLabel] and the
- * current [day] and [type] then say so); days are the coming week. While the plan is on its way the
- * button turns into its progress ([planning]). Once it is [planned], an [offer] takes the place of
- * the choices in the same sheet, which grows into it: the dish's ingredients for the shopping list.
+ * Plans a recipe in the coming week, or moves a planned recipe via [title], [actionLabel], [day] and [type].
+ * Once [planned], [offer] replaces the choices in the same sheet, e.g. to add the ingredients to a list.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -298,7 +289,7 @@ fun PlanSheet(
         meta = planned?.takeIf { offering }?.let { plannedDay -> { PlannedNote(plannedDay) } },
         titleAction = if (offering) ({ TextAction(stringResource(R.string.plan_offer_skip), onDismiss) }) else null,
     ) {
-        // The sheet grows into the ingredients instead of jumping to their height.
+        // Animate the switch to the offer instead of jumping to its height.
         Column(
             Modifier
                 .weight(1f, fill = false)
@@ -315,7 +306,7 @@ fun PlanSheet(
                             else -> shortDayLabel(date, locale)
                         }
                     }
-                // The groups keep the rhythm of the other sheets of choices: 12 dp more under the title, 24 dp apart.
+                // Spacing matches the other choice sheets: 12 dp below the title, 24 dp between groups.
                 ChoiceGroup(stringResource(R.string.plan_day), Modifier.padding(top = Space.s12)) {
                     SelectionRow(
                         options = dayLabels,
@@ -343,7 +334,7 @@ fun PlanSheet(
     }
 }
 
-/** A group's head over its row of choices, which scrolls from edge to edge but starts on the margin. */
+/** The choices row scrolls edge to edge, so only the head gets the page margin. */
 @Composable
 private fun ChoiceGroup(label: String, modifier: Modifier = Modifier, choices: @Composable () -> Unit) {
     Column(modifier) {
@@ -352,18 +343,14 @@ private fun ChoiceGroup(label: String, modifier: Modifier = Modifier, choices: @
     }
 }
 
-/**
- * Five large stars to rate the recipe. Once a star is tapped, the sheet waits for the stars to
- * fill in, then closes by itself. Tapping the star already chosen takes the rating back, which a
- * line under the stars says while there is a rating to take back.
- */
+/** Closes itself shortly after a tap; tapping the current rating again clears it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RatingSheet(rating: Double?, onRate: (Int) -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     val sheetState = rememberFullSheetState()
     val scope = rememberCoroutineScope()
     var chosen by remember { mutableStateOf(rating) }
-    // The line that says how to take a rating back stands under the stars, in the room they leave below.
+    // With a rating, the clear hint below the stars takes over the bottom spacing.
     val below = if (rating == null) Space.s24 else Space.s4
     AromaBottomSheet(
         onDismissRequest = onDismiss,
@@ -397,11 +384,7 @@ internal fun RatingSheet(rating: Double?, onRate: (Int) -> Unit, onDismiss: () -
     }
 }
 
-/**
- * What a rework with the AI does and what it leaves alone, where the recipe goes the first time
- * ([sendsTo]), the choice to translate the recipe as well, starting from the choice made last, and
- * the button that starts it once the sheet has gone.
- */
+/** [sendsTo] discloses the AI on first use; [translate] starts from the last choice. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReworkSheet(

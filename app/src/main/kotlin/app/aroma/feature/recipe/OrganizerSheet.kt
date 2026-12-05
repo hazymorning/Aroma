@@ -18,10 +18,7 @@ import app.aroma.ui.components.GroupHead
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.Space
 
-/**
- * What the recipe is filed under, the kind of dish first, then its categories and tags; each choice
- * holds at once. The group's [organizers] are null until they have loaded.
- */
+/** Each choice is saved at once; [organizers] is null until loaded. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OrganizerSheet(

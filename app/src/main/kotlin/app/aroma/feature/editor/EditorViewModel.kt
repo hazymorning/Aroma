@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.util.Locale
 
-/** Edits the recipe [recipeId]; what is typed is kept with the screen, so it survives Android ending the app. */
+/** Edits [recipeId]; the form is kept in [SavedStateHandle] so edits survive process death. */
 class EditorViewModel(
     private val recipeId: String,
     private val recipes: RecipeRepository,
@@ -37,7 +37,6 @@ class EditorViewModel(
 
     private val outbox = Channel<Unit>(Channel.BUFFERED)
 
-    /** Says the recipe is saved. */
     val saved: Flow<Unit> = outbox.receiveAsFlow()
 
     private var original: Recipe? = null
@@ -61,7 +60,7 @@ class EditorViewModel(
                 return@launch
             }
             original = recipe
-            // Changes made before Android ended the app come back instead of the recipe as it is kept.
+            // Restore unsaved edits after process death instead of the stored recipe.
             val edited =
                 savedState
                     .get<String>(
@@ -77,7 +76,7 @@ class EditorViewModel(
         savedState[FORM] = FormJson.encodeToString(EditorForm.serializer(), form)
     }
 
-    /** Takes [bytes], the photo picked at [uri], to keep as the recipe's photo when it is saved. */
+    /** Holds the picked photo until save; [uri] only feeds the preview. */
     fun setImage(uri: Uri, bytes: ByteArray) {
         image = bytes
         mutableState.update { it.copy(newImage = uri) }
@@ -89,7 +88,7 @@ class EditorViewModel(
         viewModelScope.launch {
             mutableState.update { it.copy(isSaving = true, error = null) }
             attempt {
-                // The photo is kept first: a recipe saved with a photo that is not there would show none.
+                // Store the photo first so the recipe never points at a missing file.
                 val photo = image?.let { photos.save(it) ?: throw AromaError.PhotoUnreadable() }
                 recipes.update(RecipeForms.applied(recipe, state.value.form, locale).copy(photo = photo ?: recipe.photo))
             }.onSuccess {

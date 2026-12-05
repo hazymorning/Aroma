@@ -38,16 +38,12 @@ import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.RowHeight
 import app.aroma.ui.theme.Space
 
-/**
- * A cookbook as the sheet that files a recipe into cookbooks offers it: whether it [held] the recipe,
- * where that is known, and the filing that takes the recipe in or out ([change]), where Aroma can make it.
- */
+/** [held] is null when unknown; [change] files the recipe in or out, or is null when Aroma cannot. */
 data class CookbookChoice(val cookbook: Cookbook, val held: Boolean?, val change: Filing?) {
     companion object {
         /**
-         * [cookbook] for a recipe filed under [filing]. A cookbook of categories and tags takes the
-         * recipe in by filing it under them, from the [organizers] there are; one with a rule of
-         * Mealie's only says whether it holds the recipe, as Mealie last said ([held]).
+         * Filed cookbooks toggle by refiling the recipe under the known [organizers].
+         * Cookbooks with a Mealie rule are read-only and report [held] as Mealie last said.
          */
         fun of(cookbook: Cookbook, filing: Filing, organizers: Organizers?, held: Boolean): CookbookChoice =
             when (val rule = cookbook.rule) {
@@ -68,10 +64,8 @@ data class CookbookChoice(val cookbook: Cookbook, val held: Boolean?, val change
 }
 
 /**
- * The cookbooks, to put the recipe in or take it out of, as a list of ticks: a tap files it at once,
- * and the sheet stays for the next. A cookbook Mealie fills by a rule of its own, or that holds every
- * recipe, says so instead of taking a tap. [choices] are null while they load. The last row makes a
- * new cookbook, called as [onCreate] is told, with the recipe in it.
+ * Each tap files at once and the sheet stays open; rule-based cookbooks say why they cannot be toggled.
+ * [choices] is null while loading, and [onCreate] makes a new cookbook containing the recipe.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -127,7 +121,7 @@ fun CookbookSheet(
                         )
                     }
                     item(key = "new") {
-                        // On the sheet's margin, as the cookbooks above, rather than inset as in a box.
+                        // Aligned with the cookbook rows above, not inset as inside a box.
                         SettingsRow(
                             title = stringResource(R.string.cookbook_new),
                             icon = R.drawable.ic_add,
@@ -155,7 +149,6 @@ fun CookbookSheet(
     }
 }
 
-/** The outline of the cookbooks while they load: a line where each of the first names will stand. */
 @Composable
 private fun CookbooksLoading() {
     Column(Modifier.padding(start = PageMargin, end = PageMargin, bottom = Space.s16)) {
@@ -167,5 +160,5 @@ private fun CookbooksLoading() {
     }
 }
 
-/** How long the outline's lines are, as shares of the row. */
+/** Skeleton line widths as fractions of the row. */
 private val LoadingWidths = listOf(0.5f, 0.35f, 0.6f)
