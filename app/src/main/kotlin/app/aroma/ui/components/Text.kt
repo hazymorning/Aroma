@@ -1,5 +1,7 @@
 package app.aroma.ui.components
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
@@ -9,15 +11,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 
 /** Replaces Material's `Text` with [breakable] line breaks and ellipses after whole words. */
 @Composable
@@ -100,6 +107,54 @@ fun Text(
         style = style,
     )
 }
+
+/**
+ * [Text] whose lines run about equally long, as CSS's `text-wrap: balance` sets them: as narrow as it can be
+ * without needing another line, so a title never leaves one short word on a line of its own. Android's own
+ * balanced breaking leaves the last line out of its sums, so two lines can still end in a single word.
+ */
+@Composable
+fun BalancedText(text: String, style: TextStyle, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val widest = constraints.maxWidth
+        val balanced = remember(text, style, widest) { balance(measurer, text.breakable(), style, widest) }
+        if (balanced == null) {
+            Text(text, style = style)
+        } else {
+            Text(text, style = balanced.style, modifier = Modifier.width(with(LocalDensity.current) { balanced.width.toDp() }))
+        }
+    }
+}
+
+private class Balanced(val style: TextStyle, val width: Int)
+
+/**
+ * The narrowest width at which [text] keeps the lines it takes at [widest]. Hyphens stay off, so words are not
+ * split merely because the lines got shorter, and no line gets narrower than the longest word, which Android
+ * would break between two letters. Null if it takes one line, or a word is too wide to fit unbroken.
+ */
+private fun balance(measurer: TextMeasurer, text: String, style: TextStyle, widest: Int): Balanced? {
+    if (widest == Constraints.Infinity) return null
+    val whole = style.copy(hyphens = Hyphens.None)
+    val longestWord = measurer.longestWord(text, whole)
+    if (longestWord > widest) return null
+
+    fun lines(width: Int) = measurer.measure(text, whole, constraints = Constraints(maxWidth = width)).lineCount
+    val lines = lines(widest)
+    if (lines < 2) return null
+    var tooNarrow = longestWord - 1
+    var fits = widest
+    while (fits - tooNarrow > 1) {
+        val middle = (tooNarrow + fits) / 2
+        if (lines(middle) > lines) tooNarrow = middle else fits = middle
+    }
+    return Balanced(whole, fits)
+}
+
+/** Width of the widest run of [text] that no line may break, set in [style]. */
+internal fun TextMeasurer.longestWord(text: String, style: TextStyle): Int =
+    text.breakable().split(' ', '\n', ZERO_WIDTH_SPACE).maxOf { measure(it, style, softWrap = false).size.width }
 
 /** [at] is null when the last line is one long word; [width] is what the cut was measured at. */
 private data class Cut(val at: Int?, val width: Int)

@@ -228,6 +228,20 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             TabFrame(Tab.Home) { HomeScreen(state, HomeActions()) }
         }
 
+    /** Late at night with a name: the greeting stays beside the buttons, its lines in balance. */
+    @Test
+    fun homeNight() =
+        shoot("home_night") {
+            TabFrame(Tab.Home) { HomeScreen(homeFull.copy(greeting = Greeting.Night, name = "Ben"), HomeActions()) }
+        }
+
+    /** A long name: the greeting is set a step smaller rather than pushing the buttons away. */
+    @Test
+    fun homeLongName() =
+        shoot("home_long_name") {
+            TabFrame(Tab.Home) { HomeScreen(homeFull.copy(greeting = Greeting.Afternoon, name = "Maximiliane"), HomeActions()) }
+        }
+
     /** First launch without recipes: the greeting and the prompt to add one. */
     @Test
     fun homeFirst() =

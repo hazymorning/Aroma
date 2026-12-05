@@ -30,9 +30,9 @@ class HomeGreetingTest {
 
     @Test
     fun `a greeting is said to the user by name, on a line of its own, before what closes it`() {
-        assertEquals("Guten Abend,\nMara", addressed("Guten Abend", "Mara"))
-        assertEquals("Was gibt’s heute Abend,\nMara?", addressed("Was gibt’s heute Abend?", " Mara "))
-        assertEquals("Mahlzeit,\nMara!", addressed("Mahlzeit!", "Mara"))
+        assertEquals("Guten Abend, Mara", addressed("Guten Abend", "Mara"))
+        assertEquals("Was gibt’s heute Abend, Mara?", addressed("Was gibt’s heute Abend?", " Mara "))
+        assertEquals("Mahlzeit, Mara!", addressed("Mahlzeit!", "Mara"))
         assertEquals("Guten Abend", addressed("Guten Abend", null))
         assertEquals("Guten Abend", addressed("Guten Abend", " "))
     }

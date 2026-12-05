@@ -51,7 +51,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
@@ -96,6 +99,7 @@ import app.aroma.ui.components.animateOpenRow
 import app.aroma.ui.components.animateRow
 import app.aroma.ui.components.breakable
 import app.aroma.ui.components.currentLocale
+import app.aroma.ui.components.longestWord
 import app.aroma.ui.components.mealLabel
 import app.aroma.ui.components.mealTypeLabel
 import app.aroma.ui.components.ratingTouchInset
@@ -197,11 +201,11 @@ internal fun greetingOf(plain: List<String>, asking: List<String>, date: LocalDa
     }
 }
 
-/** Puts [name] on its own line before the closing punctuation: "Was gibt's heute Abend,\nLena?". */
+/** Puts [name] before the closing punctuation: "Was gibt's heute Abend, Lena?". */
 internal fun addressed(greeting: String, name: String?): String {
     val who = name?.trim()?.takeIf { it.isNotEmpty() } ?: return greeting
     val end = greeting.takeLastWhile { it in CLOSING }
-    return greeting.dropLast(end.length) + ",\n" + who + end
+    return greeting.dropLast(end.length) + ", " + who + end
 }
 
 /** Closing punctuation that moves after the name. */
@@ -454,39 +458,42 @@ private fun HomeHeader(state: HomeUiState, actions: HomeActions, modifier: Modif
         ProfileButton(state.name, stringResource(R.string.settings_title), actions.onOpenSettings)
     }
     Column(modifier.padding(bottom = HeaderGap)) {
-        // If the greeting needs more than two lines beside the buttons, move them to a row above it.
+        // The greeting stays beside the buttons, as large as it can be in as few lines as it can take there.
         BoxWithConstraints {
             val measurer = rememberTextMeasurer()
-            val style = AromaTheme.type.display
+            val display = AromaTheme.type.display
             val beside = maxWidth - PageMargin - (PageMargin - IconButtonReach) - Space.s8 - TouchTarget * 2
-            val fits =
+            val style =
                 with(LocalDensity.current) {
-                    remember(greeting, style, beside) {
-                        measurer
-                            .measure(
-                                greeting.breakable(),
-                                style,
-                                constraints = Constraints(maxWidth = beside.roundToPx()),
-                            ).lineCount <= 2
-                    }
+                    remember(greeting, display, beside) { greetingStyle(measurer, greeting, display, beside.roundToPx()) }
                 }
-            if (fits) {
-                LargeHeader(title = greeting, subtitle = { Subtitle(date) }) { buttons() }
-            } else {
-                LargeHeader(
-                    title = greeting,
-                    subtitle = { Subtitle(date) },
-                    navigation = {
-                        Row(
-                            Modifier.fillMaxWidth().padding(end = PageMargin - IconButtonReach),
-                            Arrangement.End,
-                        ) { buttons() }
-                    },
-                )
-            }
+            LargeHeader(title = greeting, titleStyle = style, subtitle = { Subtitle(date) }) { buttons() }
         }
     }
 }
+
+/**
+ * Of the [greetingSizes], the largest at which [greeting] takes the fewest lines in [width] with every word whole,
+ * as titles are set without hyphens; the smallest if a word is too wide even there.
+ */
+private fun greetingStyle(measurer: TextMeasurer, greeting: String, display: TextStyle, width: Int): TextStyle {
+    val sizes = greetingSizes(display)
+    val whole = sizes.map { it.copy(hyphens = Hyphens.None) }.filter { measurer.longestWord(greeting, it) <= width }
+    if (whole.isEmpty()) return sizes.last()
+    val lines = whole.map { it to measurer.measure(greeting.breakable(), it, constraints = Constraints(maxWidth = width)).lineCount }
+    val fewest = lines.minOf { it.second }
+    return lines.first { it.second == fewest }.first
+}
+
+/** The page title's style and a few steps smaller, down to four fifths of its size. */
+private fun greetingSizes(display: TextStyle): List<TextStyle> =
+    (0..GREETING_STEPS).map { step ->
+        val scale = 1f - step * GREETING_STEP
+        display.copy(fontSize = display.fontSize * scale, lineHeight = display.lineHeight * scale)
+    }
+
+private const val GREETING_STEPS = 4
+private const val GREETING_STEP = 0.05f
 
 /** "Dienstag, 24. November" in German, "Tuesday, November 24" in English. */
 private fun longDate(date: LocalDate, locale: Locale): String =

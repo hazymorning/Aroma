@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -105,21 +106,21 @@ fun Modifier.collapsesInto(state: HeaderState): Modifier =
         if (gone != state.collapsed) state.collapsed = gone
     }
 
-/** Up to two [IconButtonPlace.Header] actions; [navigation] sits where the [TopBar] puts it. */
+/**
+ * Up to two [IconButtonPlace.Header] actions; [navigation] sits where the [TopBar] puts it. The title's lines
+ * are balanced, and [titleStyle] lets a long title be set smaller.
+ */
 @Composable
 fun LargeHeader(
     title: String,
     modifier: Modifier = Modifier,
+    titleStyle: TextStyle = AromaTheme.type.display,
     state: HeaderState? = null,
     subtitle: (@Composable () -> Unit)? = null,
     navigation: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    val lineHeight =
-        with(LocalDensity.current) {
-            AromaTheme.type.display.lineHeight
-                .toDp()
-        }
+    val lineHeight = with(LocalDensity.current) { titleStyle.lineHeight.toDp() }
     Column(
         modifier
             .fillMaxWidth()
@@ -149,11 +150,7 @@ fun LargeHeader(
                         .weight(1f)
                         .then(if (state != null) Modifier.collapsesInto(state) else Modifier),
             ) { text ->
-                Text(
-                    text = text,
-                    style = AromaTheme.type.display,
-                    modifier = Modifier.semantics { heading() },
-                )
+                BalancedText(text, titleStyle, Modifier.semantics { heading() })
             }
             // Centred on the title's first line, however many lines it wraps to.
             Row(
