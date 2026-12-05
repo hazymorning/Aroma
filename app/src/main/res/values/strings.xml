@@ -676,7 +676,7 @@
     <string name="ai_mealie_ready_no_photos">Without photos</string>
     <string name="ai_privacy_mealie">Aroma sends only what the AI is to read to your Mealie. You need no key of your own.</string>
     <string name="ai_disclose_title">What goes to the AI</string>
-    <string name="ai_disclose_message">For this, Aroma sends what the AI is to read to %1$s: a page’s link and text, the text you paste, your photos without location or other details, or the recipe to rework. Your key goes there only. Nothing else leaves your phone.</string>
+    <string name="ai_disclose_message">For this, Aroma sends what the AI is to read to %1$s: a page’s link and text, the text you paste, your photos without location or other details, or the recipe to rework, along with the names of your categories and tags so it can file the recipe. Your key goes there only. Nothing else leaves your phone.</string>
     <string name="ai_disclose_message_mealie">For this, Aroma sends what the AI is to read to your Mealie at %1$s, which passes it on to the AI set up there: a page’s link, the text you paste, your photos without location or other details, or the recipe to rework.</string>
     <string name="ai_disclose_continue">Continue</string>
     <string name="settings_delete_all">Delete all data</string>

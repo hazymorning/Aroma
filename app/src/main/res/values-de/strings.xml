@@ -667,7 +667,7 @@
     <string name="ai_mealie_ready_no_photos">Ohne Fotos</string>
     <string name="ai_privacy_mealie">Aroma schickt nur, was die KI lesen soll, an dein Mealie. Einen eigenen Schlüssel brauchst du nicht.</string>
     <string name="ai_disclose_title">Was an die KI geht</string>
-    <string name="ai_disclose_message">Dafür schickt Aroma, was die KI lesen soll, an %1$s: Link und Text einer Seite, deinen eingefügten Text, deine Fotos ohne Ort und andere Angaben oder das Rezept zum Überarbeiten. Dein Schlüssel geht nur dorthin. Sonst verlässt nichts dein Handy.</string>
+    <string name="ai_disclose_message">Dafür schickt Aroma, was die KI lesen soll, an %1$s: Link und Text einer Seite, deinen eingefügten Text, deine Fotos ohne Ort und andere Angaben oder das Rezept zum Überarbeiten, dazu die Namen deiner Kategorien und Schlagwörter, damit sie das Rezept einordnen kann. Dein Schlüssel geht nur dorthin. Sonst verlässt nichts dein Handy.</string>
     <string name="ai_disclose_message_mealie">Dafür schickt Aroma, was die KI lesen soll, an dein Mealie unter %1$s, das es an die dort eingerichtete KI weitergibt: den Link einer Seite, deinen eingefügten Text, deine Fotos ohne Ort und andere Angaben oder das Rezept zum Überarbeiten.</string>
     <string name="ai_disclose_continue">Weiter</string>
     <string name="settings_delete_all">Alle Daten löschen</string>

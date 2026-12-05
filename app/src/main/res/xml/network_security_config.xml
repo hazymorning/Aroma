@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Mealie is self-hosted: many servers run on plain http in a home network or use
-     their own certificate authority, so both are allowed here. -->
 <network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <!-- Self-hosted Mealie and local AI servers often run on plain http at home or behind their own
+         certificate authority, so both are allowed for them. -->
     <base-config
         cleartextTrafficPermitted="true"
         tools:ignore="InsecureBaseConfiguration,AcceptsUserCertificates">
@@ -10,4 +10,18 @@
             <certificates src="user" />
         </trust-anchors>
     </base-config>
+    <!-- The fixed services that receive API keys or deliver updates: encrypted only, and only with
+         certificates the system trusts, so a CA installed on the phone cannot read a key. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">api.anthropic.com</domain>
+        <domain includeSubdomains="false">api.openai.com</domain>
+        <domain includeSubdomains="false">api.mistral.ai</domain>
+        <domain includeSubdomains="false">openrouter.ai</domain>
+        <domain includeSubdomains="false">api.github.com</domain>
+        <domain includeSubdomains="false">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
 </network-security-config>
