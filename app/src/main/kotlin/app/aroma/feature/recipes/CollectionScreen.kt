@@ -37,7 +37,7 @@ import app.aroma.ui.theme.HeaderGap
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.Space
 
-/** What a collection page holds; [app.aroma.ui.navigation.CollectionRoute] names one of these. */
+/** Part of [app.aroma.ui.navigation.CollectionRoute]; navigation looks it up by class name, hence @Keep. */
 @Keep
 enum class CollectionKind { Cookbook, Meal }
 
@@ -45,15 +45,10 @@ data class CollectionActions(
     val onBack: () -> Unit = {},
     val onOpenRecipe: (RecipeSummary) -> Unit = {},
     val onRecipeMenu: (RecipeSummary) -> Unit = {},
-    /** Changes the collection, where it is a cookbook. */
+    /** Null for collections that cannot be edited, such as meals. */
     val onEdit: (() -> Unit)? = null,
 )
 
-/**
- * Recipes that belong together, on a page of their own: a cookbook or one meal. The name is the
- * large title; under it, what kind of collection it is and how many recipes it holds, then its
- * description.
- */
 @Composable
 fun CollectionScreen(
     kind: CollectionKind,
@@ -105,10 +100,6 @@ fun CollectionScreen(
     }
 }
 
-/**
- * The back button, the name as the large title, what kind of collection it is with its count, and its
- * description; for a cookbook, the button that changes it.
- */
 @Composable
 private fun Header(
     kind: CollectionKind,
@@ -160,7 +151,6 @@ private fun CollectionKind.labelRes(): Int? =
         CollectionKind.Meal -> null
     }
 
-/** What an empty collection says, in one line. */
 private fun CollectionKind.emptyRes(): Int =
     when (this) {
         CollectionKind.Cookbook -> R.string.cookbook_empty_title

@@ -11,13 +11,12 @@ import okhttp3.Response
 import java.io.IOException
 
 /**
- * Runs [this] call and hands its response to [read], on a thread that may wait, and closes it. The
- * call stops as soon as the coroutine is cancelled, also while its answer is still being read: a
- * cancelled call throws no [IOException], only the cancellation.
+ * Executes on the IO dispatcher and closes the response after [read].
+ * Cancelling the coroutine also cancels the call, even mid-body, and never surfaces as [IOException].
  */
 suspend fun <T> Call.await(read: (Response) -> T): T =
     coroutineScope {
-        // OkHttp's blocking calls do not notice a cancelled coroutine; cancelling the call ends them.
+        // Blocking OkHttp calls ignore coroutine cancellation, so cancel the call itself.
         val watch = launch { awaitCancellation() }
         watch.invokeOnCompletion { cancel() }
         try {

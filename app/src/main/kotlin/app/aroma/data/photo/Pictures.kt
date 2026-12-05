@@ -1,5 +1,4 @@
-// From Android 8 on, the platform's ExifInterface reads a photo's orientation as well as androidx's,
-// which is not among Aroma's libraries.
+// The platform ExifInterface reads orientation correctly since Android 8; androidx's is not a dependency.
 @file:Suppress("ExifInterface")
 
 package app.aroma.data.photo
@@ -15,9 +14,8 @@ import java.io.OutputStream
 import kotlin.math.max
 
 /**
- * The picture [open] reads, upright as the camera was held and at most [maxEdge] on its longest side;
- * null where it cannot be read. It is decoded at the smallest power-of-two fraction of its size that
- * still covers [maxEdge], so a photo of many megapixels never fills the memory.
+ * Decodes upright and scaled to [maxEdge], or null if unreadable.
+ * Subsamples by the largest power of two that still covers [maxEdge] so huge photos never exhaust memory.
  */
 internal fun decodeUpright(open: () -> InputStream?, maxEdge: Int): Bitmap? {
     try {
@@ -25,7 +23,7 @@ internal fun decodeUpright(open: () -> InputStream?, maxEdge: Int): Bitmap? {
         open()?.use { BitmapFactory.decodeStream(it, null, bounds) }
         val longest = max(bounds.outWidth, bounds.outHeight)
         if (longest <= 0) return null
-        // More pixels than any camera takes would take long to decode, however small the picture is read.
+        // Even subsampled, an image this large takes too long to decode.
         if (bounds.outWidth.toLong() * bounds.outHeight > MAX_PIXELS) return null
         var sample = 1
         while (longest / (sample * 2) >= maxEdge) sample *= 2
@@ -43,20 +41,19 @@ internal fun decodeUpright(open: () -> InputStream?, maxEdge: Int): Bitmap? {
     }
 }
 
-/** [this] at most [maxEdge] on its longest side; itself where it is that small already. */
+/** Returns this same bitmap when it already fits. */
 internal fun Bitmap.scaledTo(maxEdge: Int): Bitmap {
     val factor = maxEdge.toFloat() / max(width, height)
     if (factor >= 1f) return this
     return scale((width * factor).toInt().coerceAtLeast(1), (height * factor).toInt().coerceAtLeast(1))
 }
 
-/** Writes [this] as a JPEG, which carries none of the metadata the picture came with, such as where it was taken. */
+/** The JPEG carries none of the source metadata, such as location. */
 internal fun Bitmap.writeJpeg(out: OutputStream, quality: Int = QUALITY): Boolean = compress(Bitmap.CompressFormat.JPEG, quality, out)
 
 /**
- * Turns a photo upright: cameras save what the sensor saw and note in the photo's EXIF data how
- * they were held, as a mirroring and then a turn clockwise. Decoding ignores the note, and the
- * JPEG written afterwards has none.
+ * Applies the EXIF orientation as a mirror followed by a clockwise turn.
+ * Decoding ignores EXIF and the re-encoded JPEG drops it, so the pixels must be turned.
  */
 private fun upright(open: () -> InputStream?): Matrix {
     val orientation =
@@ -88,5 +85,5 @@ private fun upright(open: () -> InputStream?): Matrix {
 
 private const val QUALITY = 85
 
-/** 16384 by 16384 pixels, beyond the largest camera's photos. */
+/** 16384 x 16384, beyond any camera's resolution. */
 private const val MAX_PIXELS = 16_384L * 16_384L

@@ -37,16 +37,14 @@ import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.LocalDate
 
-/** What the pantry's page says in a message. */
 sealed interface PantryEvent {
-    /** Every ingredient was taken off; [before] can come back. */
+    /** [before] allows undo. */
     data class Cleared(val before: List<String>) : PantryEvent
 }
 
 /**
- * What the user has at hand and the recipes it goes into, as they tap it: each change holds it against every
- * recipe at once, off the main thread, the newest change only. What they have holds for the day, also across
- * a new start, and the recipes not read yet, or changed since, are read as the page shows.
+ * Matches the pantry against every recipe off the main thread, keeping only the newest result.
+ * The pantry persists until the day ends, and new or changed recipes are indexed while the page shows.
  */
 class PantryViewModel(
     private val pantry: PantryRepository,
@@ -67,15 +65,15 @@ class PantryViewModel(
     private val outbox = Channel<PantryEvent>(Channel.BUFFERED)
     val events: Flow<PantryEvent> = outbox.receiveAsFlow()
 
-    /** The foods offered before anything is typed, and the staples they were chosen without; see [offeredOf]. */
+    /** Offered foods and the staples they were computed for; see [offeredOf]. */
     @Volatile
     private var offered: Pair<Set<Staple>, List<String>>? = null
 
-    /** The recipes as the pantry read them last, for what is typed to be looked up in. */
+    /** Latest index, for resolving typed input in [add]. */
     @Volatile
     private var latest = PantryIndex()
 
-    /** The vocabulary last worked out, and what it was worked out of: it changes only with the recipes or the staples. */
+    /** Cached with its inputs, since it changes only with the recipes or the staples. */
     @Volatile
     private var vocabulary: Triple<List<PantryRecipe>, Set<Staple>, List<PantryWord>>? = null
 
@@ -91,8 +89,7 @@ class PantryViewModel(
             }
         }
         observe()
-        // Whenever a recipe is not read yet, or changed since, it is read: at once, and again as long as
-        // recipes come or change, also while it reads.
+        // Index new or changed recipes, and run again for changes that arrive mid-fill.
         viewModelScope.launch {
             pantry.index
                 .filter { !it.isComplete }
@@ -112,7 +109,7 @@ class PantryViewModel(
             combine(choices, known) { choices, known -> choices to known }
                 .mapLatest { (choices, known) -> stateOf(choices, known) }
                 .flowOn(Dispatchers.Default)
-                // The field's text is always the one typed last: a state worked out for an earlier one never takes it back.
+                // Keep the latest typed text so a state computed for older input never reverts the field.
                 .collect { mutableState.value = it.copy(query = query.value) }
         }
     }
@@ -130,12 +127,12 @@ class PantryViewModel(
         val names = choices.meal?.namesIn(known.organizers)
         val pool = if (names == null) all else all.filter { it.filedUnder(names) }
         val vocabulary = vocabularyOf(all, choices.staples)
-        // What is most used is known once every recipe has been read.
+        // Usage counts are final only once every recipe is indexed.
         val settled = known.loaded && index.isComplete
         val offered = offeredOf(vocabulary, choices.staples, settled)
         val words =
             if (choices.query.isBlank()) {
-                // What was typed, and is none of the words offered, comes first; the offered ones keep their places.
+                // Typed extras go first so the offered words keep their positions.
                 val typed = choices.have.filter { name -> offered.orEmpty().none { Pantry.sameFood(it, name) } }
                 typed.map { OfferedFood(it, chosen = true) } +
                     offered.orEmpty().map { name -> OfferedFood(name, chosen = choices.have.any { Pantry.sameFood(it, name) }) }
@@ -159,9 +156,8 @@ class PantryViewModel(
     }
 
     /**
-     * The foods offered before anything is typed: the most used, once that is known, and from then on in the
-     * places they first stood, as long as the page is open, also as recipes change meanwhile. Chosen or not, a
-     * food keeps its place, so a tap changes it where it stands. Other staples offer others anew.
+     * The most used foods, frozen once known so taps toggle words in place even as recipes change.
+     * Recomputed only when the staples change; null until every recipe is indexed.
      */
     private fun offeredOf(vocabulary: List<PantryWord>, staples: Set<Staple>, settled: Boolean): List<String>? {
         offered?.let { (forStaples, names) -> if (forStaples == staples) return names }
@@ -176,16 +172,13 @@ class PantryViewModel(
 
     private fun PantryRecipe.filedUnder(names: List<String>): Boolean = (summary.categories + summary.tags).any { it.name in names }
 
-    /** What is typed, shown at once; the words offered for it follow as they are worked out. */
+    /** Updates the field immediately; suggestions follow asynchronously. */
     fun onQueryChange(text: String) {
         query.value = text
         mutableState.update { it.copy(query = text) }
     }
 
-    /**
-     * Takes what was typed. Several foods at once where it names several; else the food it names where the
-     * recipes know it, the first one offered for it where they know none of that name, or the words as typed.
-     */
+    /** A single typed food resolves to a known food, then the top suggestion, then the raw text. */
     fun add() {
         val typed = query.value.trim()
         if (typed.isEmpty()) return
@@ -199,15 +192,12 @@ class PantryViewModel(
                         ?: Pantry.suggestions(words, typed, have.value, 1).firstOrNull()?.name
                         ?: part
                 }?.let(::listOf) ?: parts
-        // The field empties first, so the page never shows what is taken with the words still offered for it.
+        // Clear the field first so the added food never shows next to its own suggestions.
         onQueryChange("")
         have.update { current -> current + chosen.filter { name -> current.none { Pantry.sameFood(it, name) } } }
     }
 
-    /**
-     * Says the user has [name] at hand, or no longer, as a word tapped does. A word taken while something is
-     * typed is what was being typed for, so the field starts over for the next one.
-     */
+    /** Picking a word while typing completes the entry, so the field clears for the next one. */
     fun toggle(name: String) {
         val taking = have.value.none { Pantry.sameFood(it, name) }
         if (taking) onQueryChange("")
@@ -225,7 +215,7 @@ class PantryViewModel(
         have.value = before
     }
 
-    /** Only recipes of [meal], a kind of dish; all of them with null. */
+    /** Null shows all kinds of dish. */
     fun chooseMeal(meal: Meal?) {
         this.meal.value = meal
         saved[MEAL] = meal?.name
@@ -258,7 +248,7 @@ class PantryViewModel(
         const val HAVE = "have"
         const val MEAL = "meal"
 
-        /** How many foods to offer before anything is typed, and while something is. */
+        /** Foods offered before typing ([QUICK_PICKS]) and as suggestions while typing ([OFFERED]). */
         const val QUICK_PICKS = 12
         const val OFFERED = 8
     }

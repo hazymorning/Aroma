@@ -38,7 +38,7 @@ import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.Space
 
-/** The categories and the tags, each with how many recipes it is on; null while they load. */
+/** Lists are null while loading. */
 @Immutable
 data class OrganizersUiState(val categories: List<OrganizerUse>? = null, val tags: List<OrganizerUse>? = null)
 
@@ -49,10 +49,6 @@ data class OrganizersActions(
     val onDelete: (Organizer) -> Unit = {},
 )
 
-/**
- * The categories and tags the recipes are filed under, in two groups, each with how many recipes it
- * is on. A tap on one offers to rename or remove it; the last row of a group makes a new one.
- */
 @Composable
 fun OrganizersScreen(state: OrganizersUiState, actions: OrganizersActions, modifier: Modifier = Modifier) {
     var dialog by rememberSaveable(stateSaver = OrganizerDialog.Saver) { mutableStateOf(null) }
@@ -125,7 +121,6 @@ fun OrganizersScreen(state: OrganizersUiState, actions: OrganizersActions, modif
     }
 }
 
-/** One group: its organizers, each with its menu, and the row that makes a new one. */
 @Composable
 private fun OrganizerGroup(
     title: String,
@@ -165,7 +160,6 @@ private fun OrganizerGroup(
     }
 }
 
-/** What the page asks about: a new category or tag, or a new name for one or its removal. */
 private data class OrganizerDialog(
     val kind: Kind,
     val organizerKind: OrganizerKind,
@@ -175,7 +169,7 @@ private data class OrganizerDialog(
     enum class Kind { Create, Rename, Delete }
 
     companion object {
-        /** Keeps the question open while Android rebuilds the screen. */
+        /** Keeps the dialog open across activity recreation. */
         val Saver: Saver<OrganizerDialog?, List<String>> =
             Saver(
                 save = { dialog -> dialog?.let { listOf(it.kind.name, it.organizerKind.name, it.id, it.name) } },

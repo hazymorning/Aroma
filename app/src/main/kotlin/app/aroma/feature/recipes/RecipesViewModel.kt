@@ -31,11 +31,7 @@ import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID
 
-/**
- * Search and filters for the recipe library, straight from the phone's recipes. [initial] lets other
- * screens open it pre-filtered, [cookbook] shows one cookbook's recipes; with [cookbooks], as on the
- * Recipes tab, the cookbooks come along.
- */
+/** [cookbook] limits the library to one cookbook; [cookbooks] adds the cookbook shelf. */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class RecipesViewModel(
     private val recipes: RecipeRepository,
@@ -59,7 +55,7 @@ class RecipesViewModel(
         cookbooks?.let { books ->
             viewModelScope.launch { books.covers().collect { covers -> mutableState.update { it.copy(cookbooks = covers) } } }
         }
-        // What is typed settles a moment before it is looked for; every other change is looked for at once.
+        // Debounce typing only; other filter changes apply immediately.
         val typed =
             filter
                 .map { it.query }
@@ -74,7 +70,7 @@ class RecipesViewModel(
         }
     }
 
-    /** What [filter] asks for, with the names its meal goes by among [known]; null where nothing can match, as a meal nothing is filed under. */
+    /** Null when nothing can match, such as a meal no recipe is filed under. */
     private fun queryOf(filter: RecipeFilter, known: Organizers): RecipeQuery? {
         val names = filter.meal?.namesIn(known)
         if (names != null && names.isEmpty()) return null
@@ -100,7 +96,7 @@ class RecipesViewModel(
 
     fun toggleLongAgo() = changeFilter { it.copy(longAgo = !it.longAgo) }
 
-    /** One meal at a time: choosing another replaces it, choosing it again clears it. */
+    /** Single choice: another meal replaces it, the same one clears it. */
     fun toggleMeal(meal: Meal) = changeFilter { it.copy(meal = meal.takeIf { _ -> it.meal != meal }) }
 
     fun toggleOrganizer(kind: OrganizerKind, organizer: Organizer) =
@@ -122,7 +118,7 @@ class RecipesViewModel(
 
     fun clearFilters() = changeFilter { RecipeFilter(query = it.query, sort = it.sort) }
 
-    /** Clears the filters and puts the order back to the newest first, in one go; the search stays. */
+    /** Like [clearFilters] but also resets the sort; the search stays. */
     fun resetFilters() = changeFilter { RecipeFilter(query = it.query) }
 
     private fun changeFilter(change: (RecipeFilter) -> RecipeFilter) {
@@ -131,7 +127,6 @@ class RecipesViewModel(
     }
 
     private companion object {
-        /** How long a recipe has not been cooked to count as cooked long ago. */
         const val LONG_AGO_WEEKS = 4L
 
         const val SEARCH_SETTLE_MILLIS = 150L

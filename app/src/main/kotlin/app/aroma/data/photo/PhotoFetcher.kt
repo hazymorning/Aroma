@@ -14,10 +14,10 @@ import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 import java.io.FileNotFoundException
 
-/** What the image loader is asked for to show a recipe's photo: [photo] in [size]. */
+/** Coil model for a recipe photo; see [PhotoFetcher]. */
 data class PhotoRequest(val photo: Photo, val size: PhotoSize)
 
-/** Hands the image loader the file of a [PhotoRequest] from [store], fetched first where the phone does not have it yet. */
+/** Serves a [PhotoRequest] from [store], which downloads photos missing on the device. */
 class PhotoFetcher(private val request: PhotoRequest, private val store: PhotoStore) : Fetcher {
     override suspend fun fetch(): FetchResult {
         val file = store.load(request.photo, request.size) ?: throw FileNotFoundException("No photo ${request.photo.id}")
@@ -28,7 +28,7 @@ class PhotoFetcher(private val request: PhotoRequest, private val store: PhotoSt
         override fun create(data: PhotoRequest, options: Options, imageLoader: ImageLoader): Fetcher = PhotoFetcher(data, store)
     }
 
-    /** Keeps each photo and size apart in the memory cache, and a new picture, which comes with a new id, too. */
+    /** Keys by photo id and size; a replaced picture gets a new id, so it never hits a stale entry. */
     object Key : Keyer<PhotoRequest> {
         override fun key(data: PhotoRequest, options: Options): String = memoryKey(data.photo, data.size)
     }
@@ -36,7 +36,7 @@ class PhotoFetcher(private val request: PhotoRequest, private val store: PhotoSt
     companion object {
         private const val JPEG = "image/jpeg"
 
-        /** The memory cache's key for [photo] in [size], with which a screen can let a smaller copy stand in. */
+        /** Lets screens show a cached smaller size as the placeholder. */
         fun memoryKey(photo: Photo, size: PhotoSize): String = "photo:${photo.id}:${size.name}"
     }
 }

@@ -90,7 +90,7 @@ data class RecipeFilter(
     val meal: Meal? = null,
     val quick: Boolean = false,
     val favoritesOnly: Boolean = false,
-    /** Only recipes cooked before, but not in the last four weeks. */
+    /** Cooked before, but not in the last four weeks. */
     val longAgo: Boolean = false,
     val categories: Set<Organizer> = emptySet(),
     val tags: Set<Organizer> = emptySet(),
@@ -99,7 +99,7 @@ data class RecipeFilter(
     val hasFilters: Boolean
         get() = favoritesOnly || quick || longAgo || meal != null || categories.isNotEmpty() || tags.isNotEmpty()
 
-    /** Whether anything narrows or orders the library other than the search: what resetting the filters takes back. */
+    /** Everything the reset action undoes; the search is not included. */
     val hasFiltersOrSort: Boolean
         get() = hasFilters || sort != RecipeSort.Newest
 
@@ -119,9 +119,8 @@ data class RecipesUiState(
     val cookbooks: List<CookbookCover> = emptyList(),
 ) {
     /**
-     * The meals to filter by: those the day runs through, offered even before the household files a
-     * recipe under one, so the filter is there to be found (one chosen without recipes says how to
-     * file them); any other kind of dish, such as dessert, once something is filed under it.
+     * Meals of the day show even before anything is filed under them, so the filter can be discovered.
+     * Other kinds, such as dessert, appear once a recipe is filed under them.
      */
     val meals: List<Meal>
         get() {
@@ -129,24 +128,20 @@ data class RecipesUiState(
             return Meal.entries.filter { it in MealsOfTheDay || it.namesIn(organizers).isNotEmpty() }
         }
 
-    /** The names of the categories and tags the chosen meal goes by; null while no meal is chosen. */
+    /** Organizer names that count as the chosen meal; null without a meal filter. */
     fun mealNames(): List<String>? = filter.meal?.namesIn(Organizers(categories, tags))
 
-    /** Categories and tags to choose from. */
     fun options(kind: OrganizerKind): List<Organizer> =
         when (kind) {
             OrganizerKind.Category -> categories
             OrganizerKind.Tag -> tags
         }
 
-    /**
-     * Whether the household's cookbooks lead the library, as a shelf above all its recipes: while
-     * nothing is searched or narrowed, so that what matches comes first once something is.
-     */
+    /** Hidden while searching or filtering so the matches come first. */
     val showsCookbooks: Boolean
         get() = cookbooks.isNotEmpty() && filter.query.isBlank() && !filter.hasFilters
 
-    /** The categories or tags to narrow by, without those named for a kind of dish, which has a choice of its own. */
+    /** Leaves out organizers named for a kind of dish, which has its own filter. */
     fun choices(kind: OrganizerKind): List<Organizer> = options(kind).filterNot { organizer -> Meal.entries.any { it.matches(organizer) } }
 }
 
@@ -167,15 +162,9 @@ data class RecipesActions(
     val onAddRecipe: () -> Unit = {},
 )
 
-/** The meals the day runs through, one for each time of day (see [Meal.at]). */
+/** Every meal [Meal.at] returns for some hour of the day. */
 private val MealsOfTheDay: Set<Meal> = (0..23).mapTo(mutableSetOf()) { Meal.at(LocalTime.of(it, 0)) }
 
-/**
- * The library, for finding something to cook: its count under the title, with what narrows it, and
- * a search. While nothing is searched or narrowed, the household's cookbooks lead it as a shelf of
- * covers, then all its recipes follow as cards. The filter, one level down in a sheet, holds the kind
- * of dish, quick dishes, saved ones, categories, tags and the order. Adding a recipe is in the head.
- */
 @Composable
 fun RecipesScreen(
     state: RecipesUiState,
@@ -189,8 +178,7 @@ fun RecipesScreen(
     ScrollToTopOnReselect(list)
     val searchFocus = remember { FocusRequester() }
     val consumeFocusSearch by rememberUpdatedState(onFocusSearchConsume)
-    // Search on Home lands in the search field, with the keyboard up: the field is in the list's
-    // first item, so the list goes back to its top, and the field is asked until it is laid out.
+    // Home's search lands here; the field is in the first item, so scroll up and focus it once laid out.
     LaunchedEffect(focusSearch) {
         if (!focusSearch) return@LaunchedEffect
         list.scrollToItem(0)
@@ -216,7 +204,7 @@ fun RecipesScreen(
                 onOpen = actions.onOpenRecipe,
                 onLongPress = actions.onRecipeMenu,
                 state = list,
-                // What is searched for reads best as a list of names.
+                // Search results scan better as a list of names.
                 asRows = state.filter.query.isNotBlank(),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = barInset + EndSpace),
@@ -295,10 +283,6 @@ private fun LazyListScope.body(state: RecipesUiState, actions: RecipesActions) {
     }
 }
 
-/**
- * The title with the library's count and what narrows it, "12 Rezepte · Abendessen, Schnell", and the
- * search 16 dp under it.
- */
 @Composable
 private fun Header(
     state: RecipesUiState,
@@ -330,7 +314,7 @@ private fun Header(
     }
 }
 
-/** What narrows the library, in the words the filter uses for it: the kind of dish first, then the rest as chosen. */
+/** Labels as the filter sheet names them, the kind of dish first. */
 @Composable
 private fun narrowedBy(filter: RecipeFilter): List<String> {
     val quick = stringResource(R.string.recipes_quick)
@@ -342,10 +326,6 @@ private fun narrowedBy(filter: RecipeFilter): List<String> {
         filter.tags.map { it.name }
 }
 
-/**
- * The cookbooks as a shelf of covers that scrolls sideways, as Home's ideas do: each opens its own
- * page. Its title offers to make another.
- */
 @Composable
 private fun CookbookShelf(cookbooks: List<CookbookCover>, onOpen: (Cookbook) -> Unit, onNew: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.widthIn(max = ContentMaxWidth)) {
@@ -355,7 +335,7 @@ private fun CookbookShelf(cookbooks: List<CookbookCover>, onOpen: (Cookbook) -> 
             actionLabel = stringResource(R.string.cookbook_new),
             onAction = onNew,
         )
-        // A cookbook's name is short as a rule: the covers keep no more lines than the longest takes.
+        // Names are usually short, so covers take only as many title lines as the longest needs.
         val lines = rememberTitleLines(cookbooks.map { it.cookbook.name }, CarouselCardWidth, least = 1)
         LazyRow(
             contentPadding = PaddingValues(horizontal = PageMargin),
@@ -373,13 +353,7 @@ private fun CookbookShelf(cookbooks: List<CookbookCover>, onOpen: (Cookbook) -> 
     }
 }
 
-/**
- * What narrows the library and how it is ordered, one level down, in the groups and words of the
- * sheet that files a recipe: the kind of dish, quick dishes and saved ones, categories and tags, and
- * the order, every choice in sight. Each holds at once; the list behind the sheet follows, and the
- * button at the foot says how many recipes it holds now and shows them. While anything is chosen,
- * resetting stands at the end of the title.
- */
+/** Mirrors the filing sheet's groups; choices apply at once and the footer shows the live count. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FilterSheet(state: RecipesUiState, actions: RecipesActions, onDismiss: () -> Unit) {
@@ -463,7 +437,6 @@ private fun FilterSheet(state: RecipesUiState, actions: RecipesActions, onDismis
     }
 }
 
-/** A group of the filter: its head on the margin over its choices, which start on the margin too. */
 @Composable
 private fun FilterGroup(label: String, modifier: Modifier = Modifier, choices: @Composable () -> Unit) {
     Column(modifier) {
@@ -472,10 +445,7 @@ private fun FilterGroup(label: String, modifier: Modifier = Modifier, choices: @
     }
 }
 
-/**
- * A group's choices as words on the sage wash once chosen, wrapping onto as many lines as they need,
- * so that every one is in sight. Where one alone may be chosen, [modifier] makes them one group.
- */
+/** Wraps so every choice stays in sight; single-choice groups pass selectableGroup() in [modifier]. */
 @Composable
 private fun Chips(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     FlowRow(modifier.padding(horizontal = PageMargin), horizontalArrangement = Arrangement.spacedBy(SegmentGap)) { content() }

@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** The categories and tags, each with how many recipes are filed under it, to make, rename and remove. */
+/** Categories and tags with their recipe counts. */
 class OrganizersViewModel(private val organizers: OrganizerRepository) : ViewModel() {
     val state: StateFlow<OrganizersUiState> =
         combine(organizers.uses(OrganizerKind.Category), organizers.uses(OrganizerKind.Tag), ::OrganizersUiState)
@@ -25,12 +25,11 @@ class OrganizersViewModel(private val organizers: OrganizerRepository) : ViewMod
 
     private val outbox = Channel<AromaError>(Channel.BUFFERED)
 
-    /** A change that could not be kept. */
     val failures: Flow<AromaError> = outbox.receiveAsFlow()
 
     fun create(kind: OrganizerKind, name: String) = change { organizers.create(kind, name) }
 
-    /** Another name; where one of its kind has that name already, the two become one. */
+    /** Renaming to an existing name of the same kind merges the two. */
     fun rename(organizer: Organizer, name: String) = change { organizers.rename(organizer.id, name) }
 
     fun delete(organizer: Organizer) = change { organizers.delete(organizer.id) }

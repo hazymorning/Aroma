@@ -29,9 +29,9 @@ class MainActivity : AppCompatActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         val container = (application as AromaApplication).container
-        // The first page shows the phone's data, so it waits until what Aroma 1.1 kept is brought over.
+        // The first page shows the data, so wait for the 1.1 migration and the settings.
         splash.setKeepOnScreenCondition { !container.isReady.value || container.appSettings.value == null }
-        // The splash fades into the first page, on the page's own paper. Its mark stays as it is and never grows.
+        // Fade into the first page without scaling the icon.
         splash.setOnExitAnimationListener { screen ->
             screen.view
                 .animate()
@@ -42,7 +42,7 @@ class MainActivity : AppCompatActivity() {
                 .start()
         }
         if (savedInstanceState == null) launch.value = LaunchRequest.from(intent)
-        // AppCompat has read the language chosen by now, also one chosen before Aroma kept it itself.
+        // AppCompat has loaded the locale by now, including one chosen before Aroma kept its own copy.
         lifecycleScope.launch { container.settings.keepLanguage() }
         Shortcut.publish(this)
         container.updates.checkAtStart {
@@ -59,7 +59,7 @@ class MainActivity : AppCompatActivity() {
             AromaActivityTheme(settings) {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     if (ready) {
-                        // Deleting all data starts every page over at once, so nothing of it stays on screen.
+                        // Recreate every page when all data is deleted so none of it stays on screen.
                         key(generation) {
                             DataScope(generation) {
                                 AromaNavHost(launch = pendingLaunch, onLaunchConsume = { launch.value = null })
@@ -77,7 +77,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private companion object {
-        /** Motion.Decelerate's second control point, for the splash's fade outside Compose. */
+        /** Matches Motion.Decelerate's x2 for the splash fade, which runs outside Compose. */
         const val DECELERATE_X2 = 0.2f
     }
 }

@@ -42,11 +42,7 @@ import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.Space
 
-/**
- * A cookbook to make, or [cookbook] to change: its name and description, and which recipes it holds,
- * by their categories and tags. A rule from Mealie the user could not have made stays as it is, and
- * says so. A cookbook that is there can be deleted, as [onDelete] does, once that is confirmed.
- */
+/** Creates a cookbook or edits [cookbook]; a Mealie rule the editor cannot express is kept as is. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CookbookEditorSheet(
@@ -60,7 +56,7 @@ fun CookbookEditorSheet(
     val sheetState = rememberFullSheetState()
     val scope = rememberCoroutineScope()
     val initial = cookbook?.let { FilingChoice.of(it.rule) }
-    // A cookbook made here, or one whose rule the user could have made, has its recipes chosen here.
+    // Only rules expressible as a category and tag choice are editable here.
     val choosable = cookbook == null || initial != null
     var name by rememberSaveable { mutableStateOf(cookbook?.name.orEmpty()) }
     var description by rememberSaveable { mutableStateOf(cookbook?.description.orEmpty()) }
@@ -155,7 +151,7 @@ fun CookbookEditorSheet(
     }
 }
 
-/** A group of categories or tags to choose from, the [chosen] ones, by id, on the sage wash. */
+/** [chosen] holds organizer ids. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Choices(title: String, options: List<Organizer>, chosen: List<String>, onChange: (List<String>) -> Unit) {

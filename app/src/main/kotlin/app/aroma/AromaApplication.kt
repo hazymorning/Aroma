@@ -16,7 +16,7 @@ open class AromaApplication :
     lateinit var container: AppContainer
         private set
 
-    /** The app's long-lived objects; a test's app builds them on stand-ins for what only a phone has. */
+    /** Overridden by the test app to swap in fakes for device-only dependencies. */
     protected open fun createContainer(): AppContainer = AppContainer(this)
 
     override fun onCreate() {
@@ -29,10 +29,7 @@ open class AromaApplication :
         Widgets.follow(this, container)
     }
 
-    /**
-     * Images are the recipes' photos, which the phone keeps itself in the sizes it shows: the loader
-     * reads them from there and keeps no copies of its own on disk.
-     */
+    /** No disk cache, as the photo store already keeps every photo on disk in the sizes shown. */
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader
             .Builder(context)

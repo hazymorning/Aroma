@@ -22,10 +22,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/**
- * A service the AI can be had from: the AI of the user's Mealie, Claude through Anthropic, one that
- * answers as OpenAI's API does, or one at an address of the user's.
- */
+/** AI services offered in the picker; [OtherAddress] is a custom OpenAI-compatible endpoint. */
 sealed interface AiChoice {
     data object Mealie : AiChoice
 
@@ -38,7 +35,6 @@ sealed interface AiChoice {
     companion object {
         val All: List<AiChoice> = listOf(Mealie, Claude) + AiSetup.Compatible.map(::Compatible) + OtherAddress
 
-        /** The choice [setup] stands for. */
         fun of(setup: AiSetup): AiChoice =
             when (setup.provider) {
                 AiProvider.Anthropic -> {
@@ -57,7 +53,6 @@ sealed interface AiChoice {
     }
 }
 
-/** Where the test of the connection stands: not run, under way, answered with the models the service offers, or failed. */
 sealed interface ConnectionTest {
     data object None : ConnectionTest
 
@@ -68,7 +63,6 @@ sealed interface ConnectionTest {
     data class Failed(val error: AromaError) : ConnectionTest
 }
 
-/** The models a service offers, for the model sheet: none asked for yet, on their way, there, or not to be had. */
 sealed interface ModelList {
     data object None : ModelList
 
@@ -86,15 +80,11 @@ data class AiSettingsUiState(
 ) {
     val choice: AiChoice get() = AiChoice.of(ai.setup)
 
-    /** The services to choose from: Mealie's AI while Mealie is connected, or where it is the one chosen. */
+    /** Offers Mealie only while connected, or while it is still the current choice. */
     val choices: List<AiChoice> get() = AiChoice.All.filter { it != AiChoice.Mealie || ai.server.address != null || choice == it }
 }
 
-/**
- * The AI's settings: the service, its address, the key and the model, each kept as it is chosen. A
- * change to the service starts the test of the connection over, as its answer was another's. Mealie's
- * AI is tested by asking Mealie again what it reads, at the [server].
- */
+/** Saves each change immediately; Mealie's AI is tested by asking [server] what it can read. */
 class AiSettingsViewModel(private val settings: AiSettings, private val ai: Ai, private val server: ServerImports) : ViewModel() {
     private val test = MutableStateFlow<ConnectionTest>(ConnectionTest.None)
     private val models = MutableStateFlow<ModelList>(ModelList.None)
@@ -107,7 +97,7 @@ class AiSettingsViewModel(private val settings: AiSettings, private val ai: Ai, 
 
     fun setOn(on: Boolean) = viewModelScope.launch { settings.setOn(on) }
 
-    /** Takes the AI from [choice]; a service of the user's own keeps the address it had, as the address sheet asks for it next. */
+    /** Re-choosing a custom address keeps it, since the address sheet opens next to edit it. */
     fun choose(choice: AiChoice) =
         change { setup ->
             when (choice) {
@@ -137,7 +127,7 @@ class AiSettingsViewModel(private val settings: AiSettings, private val ai: Ai, 
             }
         }
 
-    /** Sets the address of a service of the user's own; false where [address] is no web address, which is not kept. */
+    /** Returns false, saving nothing, if [address] is not an http(s) URL. */
     fun setAddress(address: String): Boolean {
         val trimmed = address.trim()
         if (!isWebAddress(trimmed)) return false
@@ -147,7 +137,7 @@ class AiSettingsViewModel(private val settings: AiSettings, private val ai: Ai, 
 
     fun setModel(model: String) = change { it.copy(model = model.trim()) }
 
-    /** Keeps [key] for the service's server; a blank one takes the key away. */
+    /** Binds [key] to the current server; a blank key removes it. */
     fun setKey(key: String) =
         viewModelScope.launch {
             startOver()
@@ -156,7 +146,7 @@ class AiSettingsViewModel(private val settings: AiSettings, private val ai: Ai, 
 
     fun removeKey() = setKey("")
 
-    /** Asks the service for its models with the key kept for it: the test of address and key, and of the model where one is chosen. */
+    /** Lists the service's models with the saved key, which tests address, key and chosen model at once. */
     fun testConnection() {
         testing?.cancel()
         testing =
@@ -179,7 +169,7 @@ class AiSettingsViewModel(private val settings: AiSettings, private val ai: Ai, 
             }
     }
 
-    /** Loads the models the service offers, for the model sheet, unless they are there or on their way. */
+    /** No-op while the models are loaded or loading. */
     fun loadModels() {
         if (models.value is ModelList.Loaded || models.value == ModelList.Loading) return
         loading?.cancel()
@@ -192,10 +182,7 @@ class AiSettingsViewModel(private val settings: AiSettings, private val ai: Ai, 
             }
     }
 
-    /**
-     * Keeps the setup [transform] makes of the one there is. What the service said holds as long as it
-     * is the same service; for another, it goes before the new one shows, so it is never seen beside it.
-     */
+    /** Clears test results before saving another service so stale results never show beside it. */
     private fun change(transform: (AiSetup) -> AiSetup) =
         viewModelScope.launch {
             val current = settings.state.first().setup
@@ -205,7 +192,7 @@ class AiSettingsViewModel(private val settings: AiSettings, private val ai: Ai, 
             settings.save(changed)
         }
 
-    /** What the service said no longer holds once it is another, or asked with another key. */
+    /** Results are stale once the service or key changes. */
     private fun startOver() {
         testing?.cancel()
         loading?.cancel()
@@ -213,6 +200,5 @@ class AiSettingsViewModel(private val settings: AiSettings, private val ai: Ai, 
         models.value = ModelList.None
     }
 
-    /** Only a web address, http or https, can be the AI's. */
     private fun isWebAddress(address: String): Boolean = address.toHttpUrlOrNull() != null
 }

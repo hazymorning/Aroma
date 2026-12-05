@@ -75,11 +75,6 @@ data class MealieActions(
     val onDisconnect: (AfterDisconnect) -> Unit = {},
 )
 
-/**
- * Mealie: without a connection, what it does and the form that makes one; with one, the account, how
- * keeping in step goes, what Mealie reads for imports, and leaving it, with the choice of what stays
- * on the phone.
- */
 @Composable
 fun MealieScreen(state: MealieUiState, actions: MealieActions, modifier: Modifier = Modifier) {
     var disconnecting by rememberSaveable { mutableStateOf(false) }
@@ -109,14 +104,13 @@ private fun ColumnScope.ConnectForm(state: MealieUiState, actions: MealieActions
             onValueChange = actions.onAddressChange,
             label = stringResource(R.string.mealie_address),
             placeholder = stringResource(R.string.mealie_address_placeholder),
-            // While an error says what went wrong, the hint makes room for it.
             isError = state.error != null,
             modifier = Modifier.padding(top = SectionGap),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
             keyboardActions = KeyboardActions(onGo = { actions.onFind() }),
         )
         state.error?.let { error ->
-            // Without a scheme, plain http is tried at home only: a server elsewhere without https needs it typed.
+            // Without a scheme, http is only tried for local addresses; a remote http server needs it typed.
             val tryHttp =
                 (error is AromaError.Certificate || error is AromaError.Offline) &&
                     !state.address.trim().startsWith("http", ignoreCase = true)
@@ -252,7 +246,6 @@ private fun SyncFailure.messageRes(): Int =
         SyncFailure.ServerError -> R.string.mealie_failed_server
     }
 
-/** When the phone was last in step, with its day and time as the phone writes them. */
 @Composable
 private fun syncedAt(at: Instant): String =
     DateUtils.formatDateTime(
@@ -261,7 +254,7 @@ private fun syncedAt(at: Instant): String =
         DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
     )
 
-/** Leaving Mealie: what of Mealie's data stays on the phone, each choice saying what it does. */
+/** Asks whether Mealie's data stays on the device after disconnecting. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DisconnectSheet(address: String, onDisconnect: (AfterDisconnect) -> Unit, onDismiss: () -> Unit) {
@@ -308,7 +301,6 @@ private fun Note(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** What the action above does, under its label. */
 @Composable
 private fun Hint(text: String) {
     Text(

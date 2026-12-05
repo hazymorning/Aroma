@@ -124,17 +124,11 @@ data class SettingsActions(
     val onDeleteAll: () -> Unit = {},
 )
 
-/** Where Aroma is made. */
 private const val AROMA_REPOSITORY = "https://github.com/hazymorning/Aroma"
 
-/** A sheet the settings open: the look, what Home shows, the language, or everything for cooking. */
 private enum class SettingsSheet { Theme, HomeSections, Language, Cooking }
 
-/**
- * The settings, in the order they matter: who Aroma greets and what it holds, then where the data is
- * kept safe, how recipes are read and cooked, how the app looks, and Aroma itself. Erasing all data
- * stands apart at the end, above Aroma's signature.
- */
+/** Groups run in order of importance; deleting all data stands apart at the end. */
 @Composable
 fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: Modifier = Modifier) {
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
@@ -302,10 +296,6 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
     }
 }
 
-/**
- * The top of the settings: the user's monogram, as Home shows it, their name and what Aroma holds
- * for them. Without a name yet, it offers to add one.
- */
 @Composable
 private fun Profile(name: String?, recipes: Int, onClick: () -> Unit) {
     val colors = AromaTheme.colors
@@ -345,7 +335,7 @@ private fun Profile(name: String?, recipes: Int, onClick: () -> Unit) {
     }
 }
 
-/** Asks for the name Home greets the user by; an empty one forgets it. */
+/** Name for Home's greeting; saving an empty one clears it. */
 @Composable
 private fun NameDialog(name: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
     var text by rememberSaveable { mutableStateOf(name) }
@@ -369,10 +359,7 @@ private fun NameDialog(name: String, onConfirm: (String) -> Unit, onDismiss: () 
     )
 }
 
-/**
- * Where something that keeps the data stands: its sign on a circle, as Home's boxes have it, its
- * name, and under it how it stands now, in red where it needs a look.
- */
+/** Status of a data safeguard such as backup or sync, in red when it needs attention. */
 @Composable
 private fun StatusRow(
     @DrawableRes icon: Int,
@@ -414,7 +401,6 @@ private fun StatusRow(
     }
 }
 
-/** How the backups stand: when the last was made, that none was yet, or that the last failed. */
 @Composable
 private fun backupStatus(backup: AutoBackupState): String =
     when {
@@ -423,7 +409,6 @@ private fun backupStatus(backup: AutoBackupState): String =
         else -> stringResource(R.string.settings_backup_none)
     }
 
-/** How keeping in step with Mealie stands: off, under way, failed, or when it last ran. */
 @Composable
 private fun syncStatus(sync: SyncStatus): String =
     when {
@@ -434,7 +419,6 @@ private fun syncStatus(sync: SyncStatus): String =
         else -> stringResource(R.string.settings_mealie_connected)
     }
 
-/** A day and time as the phone writes them, the month short. */
 @Composable
 private fun dateTime(at: Instant): String =
     DateUtils.formatDateTime(
@@ -443,7 +427,7 @@ private fun dateTime(at: Instant): String =
         DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
     )
 
-/** The mark of a row that leads out of Aroma, to a page in the browser. */
+/** Marks a row that opens a page in the browser. */
 @Composable
 private fun OutsideMark() {
     Icon(
@@ -454,14 +438,12 @@ private fun OutsideMark() {
     )
 }
 
-/** A group of settings: its head, then the box that holds its rows. */
 @Composable
 private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
     GroupHead(title, Modifier.padding(top = SectionGap, bottom = Space.s12))
     TonalBox(contentPadding = PaddingValues(), content = content)
 }
 
-/** The look: light, dark or as the phone is, and the wallpaper's colours where the phone offers them. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ThemeSheet(state: SettingsUiState, actions: SettingsActions, onDismiss: () -> Unit) {
@@ -493,7 +475,7 @@ private fun ThemeSheet(state: SettingsUiState, actions: SettingsActions, onDismi
     }
 }
 
-/** What Home shows, each part ticked on or off; the sheet stays open until it is put away. */
+/** Stays open while toggling so several sections can be changed at once. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeSectionsSheet(shown: Set<HomeSection>, onToggle: (HomeSection, Boolean) -> Unit, onDismiss: () -> Unit) {
@@ -522,10 +504,7 @@ private fun HomeSection.labelRes(): Int =
         HomeSection.Newest -> R.string.home_newest
     }
 
-/**
- * The version and where its updates stand. Tapping the row looks for a newer one; once one is
- * found, its button downloads it and opens Android's installer.
- */
+/** Tapping checks for updates; a found update gets a button that downloads and installs it. */
 @Composable
 private fun UpdateRow(version: String, update: UpdateState, onCheck: () -> Unit, onInstall: (UpdateState.Available) -> Unit) {
     val status =
@@ -591,17 +570,17 @@ private fun AppLanguage.labelRes() =
         AppLanguage.English -> R.string.settings_language_english
     }
 
-/** The monogram at the top, larger than Home's. */
+/** Larger than Home's monogram. */
 private val ProfileMonogram = 56.dp
 
-/** A status row holds two lines beside its circle; its words start past the circle. */
+/** Fits two lines of text beside the icon circle. */
 private val StatusRowHeight = 72.dp
 private val StatusGap = Space.s16
 private val StatusTextEdge = BoxPadding + IconCircle + StatusGap
 
 /**
- * Room above the signature, so it closes the page rather than joins its last box, and more below it,
- * so the page ends in air; the signature's own room for the aroma rising off it counts in.
+ * Sets the signature apart from the last box, with more room below to end the page.
+ * The signature's own headroom for its rising steam adds to the visible gap above.
  */
 private val SignatureGap = Space.s40
 private val SignatureEnd = Space.s64

@@ -55,11 +55,6 @@ data class BackupActions(
     val onIntervalChange: (BackupInterval) -> Unit = {},
 )
 
-/**
- * Backups: one by hand into a file of the user's choice, a restore from one after a look at what it
- * holds, and backing up by itself into a folder, daily or weekly, with when it last did. At the end,
- * how many it keeps, and what is never in one.
- */
 @Composable
 fun BackupScreen(state: BackupUiState, actions: BackupActions, modifier: Modifier = Modifier) {
     var choosingInterval by rememberSaveable { mutableStateOf(false) }
@@ -139,7 +134,6 @@ private fun Note(text: String) {
     )
 }
 
-/** When the last backup was made, with its day and time as the phone writes them. */
 @Composable
 private fun lastBackup(at: Instant): String =
     DateUtils.formatDateTime(
@@ -155,10 +149,6 @@ internal fun BackupInterval.labelRes(): Int =
         BackupInterval.Weekly -> R.string.backup_interval_weekly
     }
 
-/**
- * What the backup the user picked holds, when and by which Aroma it was made, and the two ways to
- * restore it, each saying what it does: merging, or replacing all there is.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RestoreSheet(preview: BackupPreview, onRestore: (RestoreMode) -> Unit, onDismiss: () -> Unit) {
@@ -193,7 +183,6 @@ private fun RestoreSheet(preview: BackupPreview, onRestore: (RestoreMode) -> Uni
     }
 }
 
-/** What the action above does, under its label. */
 @Composable
 private fun Hint(text: String) {
     Text(
@@ -204,5 +193,5 @@ private fun Hint(text: String) {
     )
 }
 
-/** Where the label of a sheet's action starts: after its glyph and the gap beside it. */
+/** Label inset of a [SheetAction]: its glyph plus the gap. */
 private val SheetActionText = Glyph.control + Space.s16

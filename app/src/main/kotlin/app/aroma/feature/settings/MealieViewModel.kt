@@ -19,10 +19,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/**
- * The Mealie page: how keeping in step goes and what Mealie reads for imports, and while there is no
- * connection, the form that makes one: the address first, then signing in to the server found there.
- */
+/** Sync status plus the connect form, which finds the server by address before signing in. */
 data class MealieUiState(
     val status: SyncStatus = SyncStatus(),
     val reading: ServerReading = ServerReading(),
@@ -34,10 +31,7 @@ data class MealieUiState(
     val error: AromaError? = null,
 )
 
-/**
- * The connection to the user's Mealie. A password or token goes straight through to signing in: it is
- * never part of the state, which Android may write to disk.
- */
+/** Passwords and tokens go straight to sign-in and never into state, which Android may write to disk. */
 class MealieViewModel(private val sync: ServerSync, private val imports: ServerImports) : ViewModel() {
     private val form = MutableStateFlow(MealieUiState())
 
@@ -49,14 +43,12 @@ class MealieViewModel(private val sync: ServerSync, private val imports: ServerI
 
     fun setUsername(text: String) = form.update { it.copy(username = text, error = null) }
 
-    /** Looks for the server at the address typed. */
     fun find() =
         work {
             val server = sync.find(form.value.address)
             form.update { it.copy(server = server, useToken = !server.passwordSignIn) }
         }
 
-    /** Back to typing the address. */
     fun changeServer() = form.update { it.copy(server = null, error = null) }
 
     fun toggleToken() = form.update { it.copy(useToken = !it.useToken, error = null) }
@@ -85,7 +77,7 @@ class MealieViewModel(private val sync: ServerSync, private val imports: ServerI
 
     fun disconnect(data: AfterDisconnect) = work { sync.disconnect(data) }
 
-    /** Runs [block], one step at a time, with what went wrong shown under the form. */
+    /** Ignored while busy; any error shows under the form. */
     private fun work(block: suspend () -> Unit) {
         if (form.value.working) return
         form.update { it.copy(working = true, error = null) }

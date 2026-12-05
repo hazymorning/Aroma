@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** The settings; [deleteAllData] removes everything the user keeps in Aroma, as its row offers. */
 class SettingsViewModel(
     private val settings: SettingsRepository,
     private val updates: Updates,

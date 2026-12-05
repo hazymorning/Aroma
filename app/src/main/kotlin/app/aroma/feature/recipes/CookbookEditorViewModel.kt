@@ -18,22 +18,21 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** What became of a change to a cookbook. */
 sealed interface CookbookEvent {
     data object Deleted : CookbookEvent
 
     data class Failed(val error: AromaError) : CookbookEvent
 }
 
-/** Makes, changes and deletes cookbooks, wherever a page offers it. */
+/** Shared by every page that edits cookbooks. */
 class CookbookEditorViewModel(private val cookbooks: CookbookRepository, organizers: OrganizerRepository) : ViewModel() {
-    /** The categories and tags a cookbook can gather its recipes by; null until known. */
+    /** Null until loaded. */
     val organizers: StateFlow<Organizers?> = organizers.organizers().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val outbox = Channel<CookbookEvent>(Channel.BUFFERED)
     val events: Flow<CookbookEvent> = outbox.receiveAsFlow()
 
-    /** The cookbook [id] as it changes; null once there is none. */
+    /** Emits null once the cookbook is deleted. */
     fun cookbook(id: String): Flow<Cookbook?> = cookbooks.cookbook(id)
 
     fun create(name: String, description: String, choice: FilingChoice) = change { cookbooks.create(name, description, choice) }

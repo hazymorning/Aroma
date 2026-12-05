@@ -11,7 +11,7 @@ import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
 
-/** Everything that can go wrong, on the phone and in reaching a server, in terms the UI can explain. */
+/** Failures in terms the UI can explain to the user. */
 sealed class AromaError(message: String? = null, cause: Throwable? = null) : Exception(message, cause) {
     class Offline(cause: Throwable? = null) : AromaError(cause = cause)
 
@@ -31,74 +31,64 @@ sealed class AromaError(message: String? = null, cause: Throwable? = null) : Exc
 
     class UnsupportedVersion(val version: String) : AromaError(version)
 
-    /** No recipe came of the source; [detail] says why in words where a reason does not. */
+    /** [detail] is free text for causes that [Reason] does not cover. */
     class ImportFailed(val reason: Reason = Reason.NoRecipe, val detail: String? = null) : AromaError(detail ?: reason.name) {
         enum class Reason {
-            /** The page, text or post was read, but it holds no recipe. */
             NoRecipe,
 
-            /** The photos were read, but they show no recipe. */
             NoRecipeInPhotos,
 
-            /** The page could not be loaded. */
             PageUnreachable,
 
-            /** The post could not be read, and no text of it was given. */
+            /** The post could not be read and no text was supplied with it. */
             PostUnreadable,
 
-            /** The video of a post could not be loaded. */
             VideoUnavailable,
 
-            /** The server reading the recipe did not answer in time; what it makes of it after all goes again. */
+            /** The server timed out; a recipe it still creates later is deleted. */
             NoAnswer,
         }
     }
 
-    /** A picture that is no photo the phone can read. */
     class PhotoUnreadable : AromaError()
 
-    /** The AI did not read the recipe; [reason] says why. */
     class AiFailed(val reason: Reason, cause: Throwable? = null) : AromaError(reason.name, cause) {
         enum class Reason {
-            /** No AI is set up, or none in use, and the work needs one. */
+            /** No AI is set up or enabled. */
             Off,
 
-            /** The AI's service did not take the key. */
             KeyRejected,
 
-            /** The user's limit or credit with the AI's service is used up for now. */
+            /** Rate limit or credit used up for now. */
             Limit,
 
-            /** The AI's service is too busy to answer. */
             Busy,
 
-            /** The AI took longer to answer than Aroma waits. */
+            /** Timed out. */
             NoAnswer,
 
-            /** The AI would not read this. */
+            /** The model refused the content. */
             Refused,
 
-            /** The AI's service turned the request down, as for a model or address it does not know. */
+            /** Rejected request, e.g. an unknown model or address. */
             BadRequest,
 
-            /** The AI answered with something that is no recipe in the shape asked for. */
+            /** The answer is not a recipe in the requested shape. */
             Unreadable,
         }
     }
 
-    /** A file the user picked that could not be read or written, as when the phone is full. */
+    /** A user-picked file could not be read or written, e.g. because storage is full. */
     class FileFailed(cause: Throwable? = null) : AromaError(cause = cause)
 
-    /** A file that is no backup Aroma can restore; [reason] says why. */
     class BackupUnreadable(val reason: Reason, cause: Throwable? = null) : AromaError(reason.name, cause) {
         enum class Reason {
-            /** The file is no backup of Aroma's at all. */
             NotABackup,
 
-            /** A newer Aroma wrote it, in a format this one does not know yet. */
+            /** Written by a newer Aroma in a format this version cannot read. */
             Newer,
 
-            /** Part of it is broken, or more than any backup holds. */
+            /** Corrupt, or larger than any real backup. */
             Damaged,
         }
     }
@@ -109,9 +99,8 @@ sealed class AromaError(message: String? = null, cause: Throwable? = null) : Exc
 }
 
 /**
- * Whether the request that failed may have reached Mealie, which then finishes it all the same: its
- * connection dropped once open, or a reverse proxy in front of Mealie gave up waiting. A connection
- * that could not even be opened never started anything.
+ * True if Mealie may have received the request and will still complete it.
+ * That happens after a dropped connection or a proxy timeout, never when the connection failed to open.
  */
 fun AromaError.mayStillFinish(): Boolean =
     when (this) {
@@ -120,7 +109,7 @@ fun AromaError.mayStillFinish(): Boolean =
         else -> false
     }
 
-/** Bad gateway, unavailable and timeouts of reverse proxies, including Cloudflare's 52x. */
+/** Reverse proxy gateway, unavailable and timeout codes, including Cloudflare's 52x. */
 private val ProxyGaveUp = setOf(502, 503, 504, 520, 522, 524)
 
 fun Throwable.toAromaError(): AromaError =
@@ -137,8 +126,7 @@ fun Throwable.toAromaError(): AromaError =
             AromaError.HostNotFound(this)
         }
 
-        // Only a failed handshake is about trust; Android also reports a connection reset in the
-        // middle of an HTTPS response as an SSLException, which is just a dropped connection.
+        // Only handshake failures concern trust; Android also reports a mid-response reset as SSLException.
         is SSLHandshakeException, is SSLPeerUnverifiedException -> {
             AromaError.Certificate(this)
         }
@@ -160,7 +148,7 @@ fun Throwable.toAromaError(): AromaError =
             }
         }
 
-        // SerializationException is one, and so is .jsonObject on JSON that is not an object.
+        // Includes SerializationException and .jsonObject on JSON that is not an object.
         is IllegalArgumentException -> {
             AromaError.NotMealie(this)
         }
@@ -170,10 +158,7 @@ fun Throwable.toAromaError(): AromaError =
         }
     }
 
-/**
- * Runs [block] for a screen that shows what went wrong: its failure as an [AromaError]. Unlike
- * `runCatching`, it lets cancellation through, so work for a screen that is gone stops there.
- */
+/** Like `runCatching`, but maps failures to [AromaError] and lets cancellation propagate. */
 suspend inline fun <T> attempt(block: suspend () -> T): Result<T> =
     try {
         Result.success(block())

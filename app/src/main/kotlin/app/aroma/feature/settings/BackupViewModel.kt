@@ -30,7 +30,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
-/** Work on a backup under way: a backup being written, [done] recipes of [total], or one being restored. */
 sealed interface BackupWork {
     data class Exporting(val done: Int, val total: Int) : BackupWork
 
@@ -40,11 +39,11 @@ sealed interface BackupWork {
 data class BackupUiState(
     val auto: AutoBackupState = AutoBackupState(),
     val work: BackupWork? = null,
-    /** A backup the user picked, to restore once they chose how. */
+    /** The picked backup, awaiting the user's choice of [RestoreMode]. */
     val preview: BackupPreview? = null,
 )
 
-/** How a backup by hand ended, told once. */
+/** One-off results of manual backup and restore. */
 sealed interface BackupEvent {
     data class Exported(val recipes: Int) : BackupEvent
 
@@ -53,10 +52,7 @@ sealed interface BackupEvent {
     data class Failed(val error: AromaError) : BackupEvent
 }
 
-/**
- * The backup's settings: backing up by hand into a file the user picks, restoring from one after a
- * look at it, and backing up by itself into a folder. One piece of work at a time.
- */
+/** Manual export, restore after a preview, and auto-backup settings; runs one job at a time. */
 class BackupViewModel(
     private val backups: Backups,
     private val autoBackups: AutoBackups,
@@ -74,7 +70,6 @@ class BackupViewModel(
     private val outbox = Channel<BackupEvent>(Channel.BUFFERED)
     val events: Flow<BackupEvent> = outbox.receiveAsFlow()
 
-    /** Writes a backup into the file [uri] the user picked. */
     fun export(uri: Uri) =
         once {
             work.value = BackupWork.Exporting(0, 0)
@@ -83,7 +78,7 @@ class BackupViewModel(
                 .onFailure { outbox.send(BackupEvent.Failed(it.toAromaError())) }
         }
 
-    /** Writes the backup into [uri]; a file not written whole, as on a full disk or by leaving the page, is removed again. */
+    /** Deletes a partly written file, e.g. after a full disk or leaving the screen. */
     private suspend fun write(uri: Uri): Int =
         withContext(Dispatchers.IO) {
             var written = false
@@ -97,7 +92,7 @@ class BackupViewModel(
             }
         }
 
-    /** Takes a look at the backup in the file [uri] the user picked, before it is restored. */
+    /** Reads a preview so the user can choose how to restore. */
     fun pick(uri: Uri) =
         once {
             work.value = BackupWork.Restoring
@@ -106,7 +101,7 @@ class BackupViewModel(
                 .onFailure { outbox.send(BackupEvent.Failed(it.toAromaError())) }
         }
 
-    /** Restores the backup looked at as [mode] says. */
+    /** Restores the backup previewed by [pick]. */
     fun restore(mode: RestoreMode) {
         val (uri, _) = preview.value ?: return
         preview.value = null
@@ -114,7 +109,7 @@ class BackupViewModel(
             work.value = BackupWork.Restoring
             files { backups.restore({ documents.read(uri) }, mode) }
                 .onSuccess { language ->
-                    // Android sets the language of the app from its main thread only, which is this one.
+                    // setApplicationLocales must run on the main thread, which viewModelScope uses.
                     language?.let { settings.setLanguage(it) }
                     outbox.send(BackupEvent.Restored)
                 }.onFailure { outbox.send(BackupEvent.Failed(it.toAromaError())) }
@@ -130,7 +125,7 @@ class BackupViewModel(
 
     fun setInterval(interval: BackupInterval) = viewModelScope.launch { autoBackups.setInterval(interval) }
 
-    /** [block], a file that cannot be read or written told as that, not as a connection that failed. */
+    /** Reports I/O errors as [AromaError.FileFailed] rather than as a failed connection. */
     private suspend fun <T> files(block: suspend () -> T): Result<T> =
         attempt {
             try {
@@ -140,7 +135,7 @@ class BackupViewModel(
             }
         }
 
-    /** Runs [block] unless other work is under way, and marks the work done when it ends. */
+    /** Ignored while another job runs; clears [work] when [block] ends. */
     private fun once(block: suspend () -> Unit) {
         if (running?.isActive == true) return
         running =

@@ -21,11 +21,7 @@ import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.Space
 
-/**
- * The settings for cooking, on a sheet of their own: the measures, then what the steps show, then
- * what cooking mode does. A setting with a few values offers them on a row of words, chosen right
- * there, so no second sheet opens over this one.
- */
+/** Multi-value settings use inline selection rows so no second sheet opens over this one. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CookingSheet(state: SettingsUiState, actions: SettingsActions, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
@@ -56,7 +52,7 @@ internal fun CookingSheet(state: SettingsUiState, actions: SettingsActions, onDi
                 checked = state.amountsInSteps,
                 onCheckedChange = actions.onAmountsInStepsChange,
                 onSheet = true,
-                // As far from the words above as each setting stands from the next.
+                // Matches the gap between the other settings.
                 modifier = Modifier.padding(top = Space.s8),
             )
             SwitchRow(
@@ -75,10 +71,6 @@ internal fun CookingSheet(state: SettingsUiState, actions: SettingsActions, onDi
     }
 }
 
-/**
- * A setting with a few values on a sheet: its title and [hint] on the margin, then the values as a
- * row of words, the chosen one on its pill.
- */
 @Composable
 private fun SheetChoice(
     title: String,
@@ -101,7 +93,7 @@ private fun SheetChoice(
     }
 }
 
-/** The measures as a row of words: "Wie im Rezept", "Metrisch", "US". */
+/** Short labels that fit a selection row. */
 @StringRes
 private fun MeasureSystem.choiceLabelRes(): Int =
     when (this) {

@@ -71,15 +71,9 @@ data class AiSettingsActions(
     val onTest: () -> Unit = {},
 )
 
-/** A sheet the AI's settings open: the service, its address, the key or the model. */
 private enum class AiSheet { Service, Address, Key, Model }
 
-/**
- * The AI Aroma reads with, with the user's own key: whether it is used, the service, the address of
- * one of the user's own, the key, the model and a test of all of them together; or the AI of the
- * user's Mealie, with whether Mealie has one set up. At the end, what goes to the service, and what
- * never does.
- */
+/** Either a service with the user's own key or the connected Mealie's AI, plus a note on what is sent. */
 @Composable
 fun AiSettingsScreen(state: AiSettingsUiState, actions: AiSettingsActions, modifier: Modifier = Modifier) {
     var sheet by rememberSaveable { mutableStateOf<AiSheet?>(null) }
@@ -132,7 +126,7 @@ fun AiSettingsScreen(state: AiSettingsUiState, actions: AiSettingsActions, modif
                 optionLabel = { it.label() },
                 onSelect = { choice ->
                     actions.onChoose(choice)
-                    // A service of the user's own needs its address before anything else.
+                    // A custom service is unusable without an address, so ask for it first.
                     if (choice == AiChoice.OtherAddress) sheet = AiSheet.Address
                 },
                 onDismiss = { if (sheet == AiSheet.Service) sheet = null },
@@ -155,7 +149,7 @@ fun AiSettingsScreen(state: AiSettingsUiState, actions: AiSettingsActions, modif
     }
 }
 
-/** The rows of a service the user's key is for: the address of one of the user's own, the key, the model and the test. */
+/** Rows for a service used with the user's own key; only OpenAI-compatible ones have an address. */
 @Composable
 private fun ColumnScope.OwnService(state: AiSettingsUiState, actions: AiSettingsActions, open: (AiSheet) -> Unit) {
     val ai = state.ai
@@ -194,7 +188,6 @@ private fun ColumnScope.OwnService(state: AiSettingsUiState, actions: AiSettings
     )
 }
 
-/** A group of the AI's settings: its head, then the box that holds its rows. */
 @Composable
 private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
     GroupHead(title, Modifier.padding(top = SectionGap, bottom = Space.s12))
@@ -210,7 +203,7 @@ internal fun AiChoice.label(): String =
         AiChoice.OtherAddress -> stringResource(R.string.ai_service_other)
     }
 
-/** The AI as the settings name it: off, or the service it is had from, an address of the user's own by its host. */
+/** Summary for the settings row; a custom address shows as its host. */
 @Composable
 internal fun AiSettingsState.summary(): String =
     when {
@@ -219,7 +212,6 @@ internal fun AiSettingsState.summary(): String =
         else -> AiChoice.of(setup).label()
     }
 
-/** Whether a key is kept, missing where the service needs one, or not needed. */
 private fun AiSettingsState.keyStatus(): Int =
     when {
         hasKey -> R.string.ai_key_saved
@@ -227,7 +219,7 @@ private fun AiSettingsState.keyStatus(): Int =
         else -> R.string.ai_key_optional
     }
 
-/** Whether Mealie's AI can be asked, as Mealie said when it was last asked: a tap asks it again. */
+/** Mealie's AI status as of the last check; tapping the row checks again. */
 @Composable
 private fun mealieStatus(state: AiSettingsUiState): String {
     val server = state.ai.server
@@ -242,7 +234,7 @@ private fun mealieStatus(state: AiSettingsUiState): String {
     )
 }
 
-/** What the test found, once it ran: whether the service answered, and offers the model chosen. */
+/** Also reports whether the service offers the chosen model. */
 @Composable
 private fun testResult(state: AiSettingsUiState): String? {
     val model = state.ai.setup.model
@@ -269,7 +261,7 @@ private fun testResult(state: AiSettingsUiState): String? {
     }
 }
 
-/** The address of a service of the user's own, kept only as a web address. */
+/** [onSave] returns false for an address that is not a web URL. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddressSheet(address: String, onSave: (String) -> Boolean, onDismiss: () -> Unit) {
@@ -306,13 +298,10 @@ private fun AddressSheet(address: String, onSave: (String) -> Boolean, onDismiss
     }
 }
 
-/** How the address of a service on the home network looks. */
+/** A typical self-hosted address on the home network, using Ollama's default port. */
 private const val ADDRESS_EXAMPLE = "http://192.168.1.20:11434/v1"
 
-/**
- * The key, entered anew: it is never shown again once kept, and never kept in the screen's saved
- * state either, which Android writes to disk. A key kept can be taken away.
- */
+/** The key is never shown again and never put in saved state, which Android writes to disk. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun KeySheet(ai: AiSettingsState, onSave: (String) -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit) {
@@ -373,10 +362,7 @@ private fun KeySheet(ai: AiSettingsState, onSave: (String) -> Unit, onRemove: ()
     }
 }
 
-/**
- * The model: one of those the service offers, a tap away, or any name typed in, which also narrows
- * the list down. A service that offers none, or cannot say, leaves the name to type.
- */
+/** Typing filters the offered models; any name can be entered when the service lists none. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ModelSheet(model: String, models: ModelList, onSave: (String) -> Unit, onDismiss: () -> Unit) {
