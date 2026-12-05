@@ -6,7 +6,11 @@
 <br>
 <br>
 
-Aroma is a free and open-source Android app for your recipes, designed to feel like a cookbook. It works on its own and keeps in step with Mealie if you like. It's available in English and German.
+Aroma is an Android recipe manager with Mealie support, made for daily cooking. It is free and open source, and always will be.
+
+The idea is an app the whole household enjoys using, which is why usability gets special attention. It comes with recipe import, meal plans, a shopping list and more. Everything works offline and all data stays on the device, so no server is needed.
+
+Connecting a Mealie server is optional, as is using AI for better recipe import.
 
 <a href="https://github.com/hazymorning/Aroma/releases/latest/download/aroma.apk"><img src="docs/assets/download.png" width="260" alt="Download for Android"></a>
 
@@ -38,6 +42,7 @@ Aroma is a free and open-source Android app for your recipes, designed to feel l
 - Two-way sync with your own Mealie server, if you like
 - Widgets for the meal plan and the shopping list
 - Everything works offline and without an account
+- In English and German
 
 </details>
 <details>
