@@ -8,7 +8,6 @@ import app.aroma.core.format.SharedLink
 import app.aroma.data.AromaError
 import app.aroma.data.ai.AiSettings
 import app.aroma.data.ai.AiSettingsState
-import app.aroma.data.ai.place
 import app.aroma.data.importer.ImportRequest
 import app.aroma.data.repository.RecipeRepository
 import app.aroma.data.settings.SettingsRepository
@@ -110,10 +109,10 @@ class AddRecipeViewModel(
         }
     }
 
-    /** Photos can be read, and links and texts read with AI, while the AI is ready. */
+    /** Links and texts can be read with AI while the AI is ready, and photos where it reads them too. */
     private fun onAi(state: AiSettingsState) {
         aiNow = state
-        form.update { it.copy(aiAvailable = state.ready, photosAvailable = state.ready) }
+        form.update { it.copy(aiAvailable = state.ready, photosAvailable = state.readsPhotos) }
     }
 
     fun onInputChange(text: String) = edit { it.copy(input = text) }
@@ -190,7 +189,7 @@ class AddRecipeViewModel(
         if (!current.copy(import = currentJob()).canImport) return
         val setup = aiNow?.takeIf { current.usesAi && !it.disclosed }?.setup
         if (setup == null) return start()
-        form.update { it.copy(starting = false, sendsTo = setup.place()) }
+        form.update { it.copy(starting = false, sendsTo = setup) }
     }
 
     /** The user learnt what goes to the AI and goes on with the import. */

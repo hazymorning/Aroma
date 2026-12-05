@@ -28,6 +28,9 @@ enum class ImportStep {
     /** The post is read on the phone. */
     ReadingPost,
 
+    /** The import goes to the server, which reads the recipe and keeps it. */
+    ToServer,
+
     /** The recipe's page is loaded. */
     LoadingPage,
 

@@ -67,6 +67,7 @@
     <string name="error_import_photos">The AI couldn’t find a recipe in the photos. Sharp photos of the whole page work best.</string>
     <string name="error_import_post_unreadable">Aroma couldn’t read the post; it may only be visible when signed in. Copy its text, paste it below the link and import again.</string>
     <string name="error_import_video">The video couldn’t be loaded. It may be private or gone.</string>
+    <string name="error_import_no_answer">Mealie didn’t answer in time. Try again.</string>
     <string name="error_photo_title">Photo can’t be opened</string>
     <string name="error_photo_message">Aroma can’t open this file as a photo. Try another one.</string>
     <string name="error_ai_title">Problem with the AI</string>
@@ -494,6 +495,8 @@
     <string name="add_progress_photo">Adding the photo</string>
     <!-- The steps of an import, in the progress and its notification: while one runs, and once it is done. -->
     <string name="add_progress_reading_post_done">Read the post</string>
+    <string name="add_progress_server">Sending to Mealie</string>
+    <string name="add_progress_server_done">Sent to Mealie</string>
     <string name="add_progress_page">Opening the page</string>
     <string name="add_progress_page_done">Opened the page</string>
     <string name="add_progress_reading">Reading the recipe</string>
@@ -638,9 +641,10 @@
     <string name="backup_failed_message">Aroma couldn’t write into the backup folder. Tap to choose it again.</string>
     <string name="ai_title">AI</string>
     <string name="ai_use">Use AI</string>
-    <string name="ai_use_hint">With your own key, at a service of your choice. Without AI, Aroma reads recipe pages and texts by itself.</string>
+    <string name="ai_use_hint">With your own key, at a service of your choice, or with the AI of your Mealie. Without AI, Aroma reads recipe pages and texts by itself.</string>
     <string name="ai_connection">Connection</string>
     <string name="ai_service">Service</string>
+    <string name="ai_service_mealie">Mealie</string>
     <string name="ai_service_claude">Claude (Anthropic)</string>
     <string name="ai_service_other">Other address</string>
     <string name="ai_address">Address</string>
@@ -671,8 +675,15 @@
     <string name="ai_test_no_model">Connection works. Now choose a model.</string>
     <string name="ai_test_model_missing">Connection works, but the service doesn’t offer this model.</string>
     <string name="ai_privacy">With AI, Aroma sends only what the AI is to read to the service above: a page’s link and text, the text you paste, your photos without location or other details, or a recipe you ask it to rework. Your key stays encrypted on your phone, goes to this service only and is in no backup.</string>
+    <string name="ai_mealie">AI in Mealie</string>
+    <string name="ai_mealie_disconnected">Mealie isn’t connected. Connect it in Settings, Mealie.</string>
+    <string name="ai_mealie_none">Mealie has no AI set up, or is older than 3.23. Tap to check again.</string>
+    <string name="ai_mealie_ready">Ready for texts, links and photos.</string>
+    <string name="ai_mealie_ready_no_photos">Ready for texts and links. For photos, Mealie needs an AI for images too.</string>
+    <string name="ai_privacy_mealie">With Mealie’s AI, Aroma sends only what the AI is to read to your Mealie, which passes it on to the AI set up there: a page’s link, the text you paste, your photos without location or other details, or a recipe you ask it to rework. You need no key of your own for it.</string>
     <string name="ai_disclose_title">What goes to the AI</string>
     <string name="ai_disclose_message">For this, Aroma sends what the AI is to read to %1$s: a page’s link and text, the text you paste, your photos without location or other details, or the recipe to rework. Your key goes there only. Nothing else leaves your phone.</string>
+    <string name="ai_disclose_message_mealie">For this, Aroma sends what the AI is to read to your Mealie at %1$s, which passes it on to the AI set up there: a page’s link, the text you paste, your photos without location or other details, or the recipe to rework.</string>
     <string name="ai_disclose_continue">Continue</string>
     <string name="settings_delete_all">Delete all data</string>
     <string name="settings_delete_all_title">Delete all data?</string>
@@ -808,6 +819,11 @@
     <string name="mealie_stop">Stop</string>
     <string name="mealie_photos_offline">All photos offline</string>
     <string name="mealie_photos_offline_hint">Loads every photo onto the phone. Otherwise a photo comes from Mealie when it’s first shown.</string>
+    <string name="mealie_import_group">Import</string>
+    <string name="mealie_read_links">Read links with Mealie</string>
+    <string name="mealie_read_links_hint">If Aroma finds no recipe on a page or in a post, Mealie reads the link with its own import. The recipe is then in Mealie and on your phone at once.</string>
+    <string name="mealie_ai_ready">Mealie has an AI set up. You can use it for imports in Settings, AI, without a key of your own.</string>
+    <string name="mealie_ai_none">With Mealie 3.23 or newer and an AI set up there, you can use it for imports in Settings, AI, without a key of your own.</string>
     <string name="mealie_sync_note">Aroma keeps in step in the background: shortly after you change something, when the network is back, and every few hours. Stopping loses nothing; the next time it carries on.</string>
     <string name="mealie_disconnect">Disconnect</string>
     <string name="mealie_disconnect_title">Disconnect from Mealie?</string>

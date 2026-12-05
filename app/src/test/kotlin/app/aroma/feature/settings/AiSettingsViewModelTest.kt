@@ -4,6 +4,8 @@ import androidx.lifecycle.viewModelScope
 import app.aroma.data.AromaError
 import app.aroma.data.ai.AiProvider
 import app.aroma.data.ai.AiSetup
+import app.aroma.data.sync.AfterDisconnect
+import app.aroma.testing.FakeMealie
 import app.aroma.testing.ScreenTest
 import app.aroma.testing.TestApp
 import app.aroma.testing.json
@@ -12,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.After
@@ -48,7 +51,7 @@ class AiSettingsViewModelTest {
     }
 
     private fun open(): AiSettingsViewModel =
-        AiSettingsViewModel(app.container.aiSettings, app.container.ai).also {
+        AiSettingsViewModel(app.container.aiSettings, app.container.ai, app.container.serverImports).also {
             opened += it
             it.state.launchIn(screen)
         }
@@ -66,6 +69,29 @@ class AiSettingsViewModelTest {
         assertFalse(vm.shown.ai.on)
         assertEquals(AiChoice.Claude, vm.shown.choice)
         assertFalse(vm.shown.ai.hasKey)
+    }
+
+    @Test
+    fun `Mealie's AI is there to choose while Mealie is connected, and its test asks Mealie again`() {
+        val vm = open()
+        app.until { vm.shown.ai.setup == AiSetup() }
+        assertFalse(AiChoice.Mealie in vm.shown.choices)
+        FakeMealie().use { mealie ->
+            val sync = app.container.sync
+            runBlocking { sync.connect(sync.find(mealie.url), mealie.email, mealie.password) }
+            app.until { AiChoice.Mealie in vm.shown.choices }
+
+            vm.choose(AiChoice.Mealie)
+            vm.setOn(true)
+            app.until { vm.shown.choice == AiChoice.Mealie && vm.shown.ai.on }
+            assertFalse("Mealie has no AI yet", vm.shown.ai.ready)
+
+            mealie.ai = { FakeMealie.Made("Suppe") }
+            vm.testConnection()
+            app.until { vm.shown.ai.ready }
+            assertEquals(mealie.url, vm.shown.ai.setup.address)
+            runBlocking { sync.disconnect(AfterDisconnect.KeepData) }
+        }
     }
 
     @Test

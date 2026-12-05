@@ -33,6 +33,7 @@ import app.aroma.data.local.CookbookRules
 import app.aroma.data.settings.HomeSection
 import app.aroma.data.settings.SettingsRepository
 import app.aroma.data.settings.ThemeMode
+import app.aroma.data.sync.ServerReading
 import app.aroma.data.sync.mealie.MealieQueuedChange
 import app.aroma.data.sync.mealie.MealieRecipeLink
 import app.aroma.testing.LocalData
@@ -44,6 +45,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -111,7 +113,12 @@ class BackupsTest {
         val data = LocalData(clock)
         val store = Breakable(PreferenceDataStoreFactory.create(scope = scope) { File(folder.root, "$name.preferences_pb") })
         val settings = SettingsRepository(store)
-        val ai = AiSettings(PreferenceDataStoreFactory.create(scope = scope) { File(folder.root, "$name-ai.preferences_pb") }, PlainCipher)
+        val ai =
+            AiSettings(
+                PreferenceDataStoreFactory.create(scope = scope) { File(folder.root, "$name-ai.preferences_pb") },
+                PlainCipher,
+                flowOf(ServerReading()),
+            )
         val backups =
             Backups(data.database, data.recipes, data.photos, settings, ai, "1.2.0", clock, data.database.mealie()::forgetAll, limits)
 

@@ -120,5 +120,7 @@ object Migrations {
             "CREATE INDEX IF NOT EXISTS `index_mealie_item_listId` ON `mealie_item` (`listId`)",
             "CREATE TABLE IF NOT EXISTS `mealie_queue` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `listId` TEXT NOT NULL, " +
                 "`itemId` TEXT NOT NULL, `kind` TEXT NOT NULL, `payload` TEXT NOT NULL, `createdAt` INTEGER NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS `mealie_claim` (`id` TEXT NOT NULL, `kind` TEXT NOT NULL, `newest` TEXT, `source` TEXT, " +
+                "`askedAt` INTEGER NOT NULL, `heldUntil` INTEGER NOT NULL, PRIMARY KEY(`id`))",
         )
 }

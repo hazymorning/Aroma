@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import app.aroma.data.sync.mealie.MealieClaim
 import app.aroma.data.sync.mealie.MealieDao
 import app.aroma.data.sync.mealie.MealieItemLink
 import app.aroma.data.sync.mealie.MealieLink
@@ -35,6 +36,7 @@ import app.aroma.data.sync.mealie.MealieRecipeLink
         MealieLink::class,
         MealieItemLink::class,
         MealieQueuedChange::class,
+        MealieClaim::class,
     ],
     version = 2,
     exportSchema = true,

@@ -10,12 +10,14 @@ import app.aroma.core.model.Recipe
 import app.aroma.data.ai.AiSettings
 import app.aroma.data.backup.Backups
 import app.aroma.data.settings.SettingsRepository
+import app.aroma.data.sync.ServerReading
 import app.aroma.testing.PlainCipher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -263,7 +265,7 @@ class LivePlanningTest {
                 phone.data.recipes,
                 phone.data.photos,
                 SettingsRepository(store),
-                AiSettings(store, PlainCipher),
+                AiSettings(store, PlainCipher, flowOf(ServerReading())),
                 "1.2.0",
             )
         val zip = ByteArrayOutputStream().also { runBlocking { backups.export(it) } }.toByteArray()

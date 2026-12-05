@@ -9,8 +9,13 @@ import app.aroma.core.model.Recipe
 import app.aroma.core.model.Step
 import app.aroma.data.AromaError
 import app.aroma.data.AromaError.ImportFailed.Reason
+import app.aroma.data.sync.ServerImports
+import app.aroma.data.sync.ServerReading
+import app.aroma.data.sync.ServerSource
 import app.aroma.testing.FakeAi
 import app.aroma.testing.LocalData
+import app.aroma.testing.NoServer
+import app.aroma.testing.RecordingServer
 import app.aroma.testing.importer
 import app.aroma.testing.testServer
 import kotlinx.coroutines.flow.first
@@ -66,10 +71,10 @@ class RecipeImporterTest {
     private val page get() = "http://www.example.com:${server.port}/gnocchi"
     private val article get() = "http://www.example.com:${server.port}/article"
 
-    private fun importer(ai: FakeAi? = null): RecipeImporter {
+    private fun importer(ai: FakeAi? = null, atServer: ServerImports = NoServer, aiAtServer: Boolean = false): RecipeImporter {
         // Every host is the test server, so the post and the pages keep their real addresses.
         val client = OkHttpClient.Builder().dns(Dns { InetAddress.getAllByName(server.hostName).toList() }).build()
-        return data.importer(client, ai)
+        return data.importer(client, ai, atServer, aiAtServer)
     }
 
     private suspend fun import(
@@ -77,10 +82,12 @@ class RecipeImporterTest {
         ai: FakeAi? = null,
         id: String = UUID.randomUUID().toString(),
         steps: MutableList<ImportStep> = mutableListOf(),
-    ) = importer(ai).import(id, request) { steps += it }
+        atServer: ServerImports = NoServer,
+        aiAtServer: Boolean = false,
+    ) = importer(ai, atServer, aiAtServer).import(id, request) { steps += it }
 
-    private fun failure(request: ImportRequest, ai: FakeAi? = null): AromaError =
-        assertThrows(AromaError::class.java) { runBlocking { import(request, ai) } }
+    private fun failure(request: ImportRequest, ai: FakeAi? = null, atServer: ServerImports = NoServer): AromaError =
+        assertThrows(AromaError::class.java) { runBlocking { import(request, ai, atServer = atServer) } }
 
     @Test
     fun `a text becomes a recipe with its ingredients and steps, the link pasted with it kept as its source`() =
@@ -151,6 +158,71 @@ class RecipeImporterTest {
             assertEquals(AromaError.AiFailed.Reason.Off, (failure(photos) as AromaError.AiFailed).reason)
             assertEquals(Reason.NoRecipeInPhotos, (failure(photos, FakeAi()) as AromaError.ImportFailed).reason)
             assertEquals(0, data.recipes.count().first())
+        }
+
+    @Test
+    fun `a page the phone finds no recipe in is read by the server, where the user lets it`() =
+        runBlocking {
+            val mealie = RecordingServer(data)
+            val steps = mutableListOf<ImportStep>()
+
+            val recipe = import(ImportRequest(article), steps = steps, atServer = mealie)
+
+            assertEquals(listOf(ServerSource(url = article)), mealie.asked)
+            assertEquals("Vom Server", recipe.name)
+            assertEquals(article, recipe.sourceUrl)
+            assertEquals(listOf(ImportStep.LoadingPage, ImportStep.ReadingRecipe, ImportStep.ToServer), steps)
+        }
+
+    @Test
+    fun `where the server cannot say why it found no recipe either, the user is told what the phone found`() =
+        runBlocking {
+            val unreachable = RecordingServer(data) { throw AromaError.Offline() }
+            val gone = ImportRequest("http://www.example.com:${server.port}/gone")
+
+            assertEquals(Reason.PageUnreachable, (failure(gone, atServer = unreachable) as AromaError.ImportFailed).reason)
+            val empty = RecordingServer(data) { throw AromaError.ImportFailed(Reason.VideoUnavailable) }
+            assertEquals(Reason.VideoUnavailable, (failure(gone, atServer = empty) as AromaError.ImportFailed).reason)
+            assertEquals(0, data.recipes.count().first())
+        }
+
+    @Test
+    fun `where the user does not let it, the server reads nothing, and a pasted text never goes there`() =
+        runBlocking {
+            val closed = RecordingServer(data, ServerReading("https://mealie.test"))
+            val failed = failure(ImportRequest(article), atServer = closed) as AromaError.ImportFailed
+            val open = RecordingServer(data)
+
+            import(ImportRequest(article, text = "Zehn Tipps für den Markt"), atServer = open)
+
+            assertEquals(Reason.NoRecipe, failed.reason)
+            assertTrue(closed.asked.isEmpty())
+            assertTrue(open.asked.isEmpty())
+        }
+
+    @Test
+    fun `with the AI at the server, a page goes there as its link, translated as asked, and the phone does not load it`() =
+        runBlocking {
+            val mealie = RecordingServer(data)
+
+            import(ImportRequest(page, useAi = true, translateTo = "en-GB"), atServer = mealie, aiAtServer = true)
+
+            assertEquals(listOf(ServerSource(url = page, ai = true, translateTo = "en-GB")), mealie.asked)
+            assertTrue(requests.none { it.url.encodedPath == "/gnocchi" })
+        }
+
+    @Test
+    fun `with the AI at the server, a post's caption read on the phone goes there, and the post's photo is the recipe's`() =
+        runBlocking {
+            val mealie = RecordingServer(data)
+            val steps = mutableListOf<ImportStep>()
+
+            val recipe = import(ImportRequest(post, useAi = true), steps = steps, atServer = mealie, aiAtServer = true)
+
+            assertEquals(listOf(ServerSource(text = CAPTION, ai = true)), mealie.asked)
+            assertEquals(post, recipe.sourceUrl)
+            assertTrue(recipe.photo != null)
+            assertEquals(listOf(ImportStep.ReadingPost, ImportStep.ToServer, ImportStep.AddingPhoto), steps)
         }
 
     @Test

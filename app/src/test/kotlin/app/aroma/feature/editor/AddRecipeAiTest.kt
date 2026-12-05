@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import app.aroma.data.ai.AiProvider
 import app.aroma.data.ai.AiSetup
+import app.aroma.data.ai.place
 import app.aroma.testing.ScreenTest
 import app.aroma.testing.TestApp
 import app.aroma.testing.testServer
@@ -87,7 +88,11 @@ class AddRecipeAiTest {
 
         vm.import()
         app.until { vm.state.value.sendsTo != null }
-        assertEquals("127.0.0.1", vm.state.value.sendsTo)
+        assertEquals(
+            "127.0.0.1",
+            vm.state.value.sendsTo
+                ?.place(),
+        )
         assertFalse(vm.state.value.isImporting)
         assertEquals("nothing went to the AI yet", 0, server.requestCount)
 

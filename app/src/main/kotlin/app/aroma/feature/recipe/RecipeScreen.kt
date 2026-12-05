@@ -78,6 +78,7 @@ import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeNote
 import app.aroma.core.model.Step
 import app.aroma.data.AromaError
+import app.aroma.data.ai.AiSetup
 import app.aroma.data.settings.IngredientsInSteps
 import app.aroma.feature.editor.ReworkJob
 import app.aroma.feature.editor.WorkProgress
@@ -144,8 +145,8 @@ import java.util.Locale
 /**
  * The recipe page's state. [isFavorite] shows as a saved recipe with its ribbon; [userRating] is the
  * user's own. The AI may rework the recipe where it is ready ([aiAvailable]), translated by default
- * where the user last chose so ([translate]); [rework] is one under way. [sendsTo] names the AI's
- * service where the user was not told yet what goes there.
+ * where the user last chose so ([translate]); [rework] is one under way. [sendsTo] is the AI the
+ * recipe goes to where the user was not told yet what goes there.
  */
 data class RecipeUiState(
     val recipe: Recipe? = null,
@@ -160,7 +161,7 @@ data class RecipeUiState(
     val error: AromaError? = null,
     val confirmed: QuickAction? = null,
     val aiAvailable: Boolean = false,
-    val sendsTo: String? = null,
+    val sendsTo: AiSetup? = null,
     val translate: Boolean = false,
     val rework: ReworkJob? = null,
 )

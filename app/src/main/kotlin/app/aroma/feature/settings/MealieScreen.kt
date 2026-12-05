@@ -71,12 +71,14 @@ data class MealieActions(
     val onSyncNow: () -> Unit = {},
     val onStop: () -> Unit = {},
     val onPhotosOfflineChange: (Boolean) -> Unit = {},
+    val onReadLinksChange: (Boolean) -> Unit = {},
     val onDisconnect: (AfterDisconnect) -> Unit = {},
 )
 
 /**
  * Mealie: without a connection, what it does and the form that makes one; with one, the account, how
- * keeping in step goes, and leaving it, with the choice of what stays on the phone.
+ * keeping in step goes, what Mealie reads for imports, and leaving it, with the choice of what stays
+ * on the phone.
  */
 @Composable
 fun MealieScreen(state: MealieUiState, actions: MealieActions, modifier: Modifier = Modifier) {
@@ -87,7 +89,7 @@ fun MealieScreen(state: MealieUiState, actions: MealieActions, modifier: Modifie
             if (account == null) {
                 ConnectForm(state, actions)
             } else {
-                Connected(account, state.status, actions) { disconnecting = true }
+                Connected(account, state, actions) { disconnecting = true }
             }
             Spacer(Modifier.navigationBarsPadding().height(SectionGap))
         }
@@ -194,7 +196,8 @@ private fun ColumnScope.ConnectForm(state: MealieUiState, actions: MealieActions
 }
 
 @Composable
-private fun ColumnScope.Connected(account: SyncAccount, status: SyncStatus, actions: MealieActions, onDisconnect: () -> Unit) {
+private fun ColumnScope.Connected(account: SyncAccount, state: MealieUiState, actions: MealieActions, onDisconnect: () -> Unit) {
+    val status = state.status
     TonalBox(Modifier.padding(top = HeaderGap), contentPadding = PaddingValues()) {
         SettingsRow(
             title = account.address,
@@ -230,6 +233,15 @@ private fun ColumnScope.Connected(account: SyncAccount, status: SyncStatus, acti
         )
     }
     Note(stringResource(R.string.mealie_sync_note))
+    Group(stringResource(R.string.mealie_import_group)) {
+        SwitchRow(
+            title = stringResource(R.string.mealie_read_links),
+            description = stringResource(R.string.mealie_read_links_hint),
+            checked = state.reading.links,
+            onCheckedChange = actions.onReadLinksChange,
+        )
+    }
+    Note(stringResource(if (state.reading.ai) R.string.mealie_ai_ready else R.string.mealie_ai_none))
     TonalBox(Modifier.padding(top = SectionGap), contentPadding = PaddingValues()) {
         SettingsRow(
             title = stringResource(R.string.mealie_disconnect),

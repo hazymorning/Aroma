@@ -56,11 +56,14 @@ internal class RecipeSync(private val round: SyncRound) {
         val full = round.full || ids.isNotEmpty()
         list(full)
         val known = links.recipeLinks().associateBy { it.mealieId }
+        // A recipe Mealie makes for an import is the import's to take, or to remove again.
+        val now = round.now()
+        val held = claimed(links.claims().filter { it.heldUntil > now }, listed.values.filter { it.id !in known }, round.session.userId)
         for (summary in listed.values) {
             currentCoroutineContext().ensureActive()
             val link = known[summary.id]
             when {
-                link == null -> adopt(summary)
+                link == null -> if (summary.id !in held) adopt(summary)
                 !link.complete || !sameVersion(summary.updatedAt, link.serverVersion) -> merge(link, api.recipeJson(summary.id))
             }
         }
@@ -134,6 +137,9 @@ internal class RecipeSync(private val round: SyncRound) {
             return id
         }
     }
+
+    /** Takes Mealie's new recipe [server], made for an import, onto the phone as the recipe [id], linked to it. */
+    suspend fun take(id: String, server: JsonObject) = bring(id, server)
 
     /** Takes Mealie's recipe [server] onto the phone as the recipe [id], linked to it. */
     private suspend fun bring(id: String, server: JsonObject) {

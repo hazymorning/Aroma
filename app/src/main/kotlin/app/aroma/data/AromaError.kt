@@ -48,6 +48,9 @@ sealed class AromaError(message: String? = null, cause: Throwable? = null) : Exc
 
             /** The video of a post could not be loaded. */
             VideoUnavailable,
+
+            /** The server reading the recipe did not answer in time; what it makes of it after all goes again. */
+            NoAnswer,
         }
     }
 

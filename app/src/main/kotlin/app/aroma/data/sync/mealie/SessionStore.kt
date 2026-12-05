@@ -13,6 +13,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 
+/**
+ * The connection to the user's Mealie as it stands: the server, the token and the user it signs in as,
+ * and what the server can do; whether its group has an AI set up, [ai], which also reads photos,
+ * [aiPhotos], as Mealie said when it was last asked.
+ */
 @Serializable
 data class Session(
     val serverUrl: String,
@@ -25,6 +30,8 @@ data class Session(
     val groupSlug: String? = null,
     val serverVersion: String = "",
     val allowPasswordLogin: Boolean = true,
+    val ai: Boolean = false,
+    val aiPhotos: Boolean = false,
 )
 
 /** A token Aroma created for a session that has ended, to be revoked in Mealie. */

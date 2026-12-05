@@ -8,10 +8,12 @@ import java.net.InetAddress
 data class AiSetup(val provider: AiProvider = AiProvider.Anthropic, val address: String = ANTHROPIC, val model: String = CLAUDE) {
     /**
      * Whether a key would go to [address] without encryption across the internet: over plain HTTP to
-     * anything but this phone or the home network, where Ollama or LM Studio may answer.
+     * anything but this phone or the home network, where Ollama or LM Studio may answer. Mealie's AI
+     * takes no key of Aroma's.
      */
     val sendsKeyInTheClear: Boolean
         get() {
+            if (provider == AiProvider.Mealie) return false
             val url = address.toHttpUrlOrNull() ?: return false
             return !url.isHttps && !isLocal(url.host)
         }
@@ -28,6 +30,7 @@ data class AiSetup(val provider: AiProvider = AiProvider.Anthropic, val address:
             when (provider) {
                 AiProvider.Anthropic -> "Anthropic"
                 AiProvider.OpenAiCompatible -> Compatible.firstOrNull { serverOf(it.address) == server }?.name
+                AiProvider.Mealie -> "Mealie"
             }
 
     companion object {
@@ -66,8 +69,11 @@ data class AiSetup(val provider: AiProvider = AiProvider.Anthropic, val address:
 /** Where requests to the AI at [this] setup go, as the user is told: the service by its name and host, or the host alone. */
 fun AiSetup.place(): String = serviceName?.let { name -> "$name (${host ?: address})" } ?: host ?: address
 
-/** Anthropic's own API, or any that answers as OpenAI's chat completions do: OpenAI, Mistral, OpenRouter, Ollama, LM Studio. */
-enum class AiProvider { Anthropic, OpenAiCompatible }
+/**
+ * Anthropic's own API, or any that answers as OpenAI's chat completions do: OpenAI, Mistral, OpenRouter,
+ * Ollama, LM Studio; or the AI the admin of the user's Mealie set up there, which needs no key of Aroma's.
+ */
+enum class AiProvider { Anthropic, OpenAiCompatible, Mealie }
 
 /** A service that answers as OpenAI's API does, by its [name] and the [address] of its API. */
 data class CompatibleService(val name: String, val address: String)

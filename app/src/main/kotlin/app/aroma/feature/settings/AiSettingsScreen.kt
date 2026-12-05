@@ -35,6 +35,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import app.aroma.R
 import app.aroma.data.ai.AiProvider
 import app.aroma.data.ai.AiSettingsState
+import app.aroma.data.sync.ServerReading
 import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.ChoiceRow
 import app.aroma.ui.components.ChoiceSheet
@@ -76,8 +77,9 @@ private enum class AiSheet { Service, Address, Key, Model }
 
 /**
  * The AI Aroma reads with, with the user's own key: whether it is used, the service, the address of
- * one of the user's own, the key, the model and a test of all of them together. At the end, what
- * goes to the service, and what never does.
+ * one of the user's own, the key, the model and a test of all of them together; or the AI of the
+ * user's Mealie, with whether Mealie has one set up. At the end, what goes to the service, and what
+ * never does.
  */
 @Composable
 fun AiSettingsScreen(state: AiSettingsUiState, actions: AiSettingsActions, modifier: Modifier = Modifier) {
@@ -100,41 +102,21 @@ fun AiSettingsScreen(state: AiSettingsUiState, actions: AiSettingsActions, modif
                     value = state.choice.label(),
                     onClick = { sheet = AiSheet.Service },
                 )
-                if (setup.provider == AiProvider.OpenAiCompatible) {
+                if (setup.provider == AiProvider.Mealie) {
                     Separator()
                     SettingsRow(
-                        title = stringResource(R.string.ai_address),
-                        value = setup.address.ifBlank { stringResource(R.string.ai_address_missing) },
-                        description = stringResource(R.string.ai_address_in_clear).takeIf { setup.sendsKeyInTheClear },
-                        onClick = { sheet = AiSheet.Address },
+                        title = stringResource(R.string.ai_mealie),
+                        description = mealieResult(state),
+                        onClick = actions.onTest.takeIf { state.test != ConnectionTest.Running && ai.server.address != null },
+                        chevron = false,
+                        modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
                     )
+                } else {
+                    OwnService(state, actions) { sheet = it }
                 }
-                Separator()
-                SettingsRow(
-                    title = stringResource(R.string.ai_key),
-                    value = stringResource(ai.keyStatus()),
-                    onClick = { sheet = AiSheet.Key },
-                )
-                Separator()
-                SettingsRow(
-                    title = stringResource(R.string.ai_model),
-                    value = setup.model.ifBlank { stringResource(R.string.ai_model_choose) },
-                    onClick = {
-                        actions.onLoadModels()
-                        sheet = AiSheet.Model
-                    },
-                )
-                Separator()
-                SettingsRow(
-                    title = stringResource(R.string.ai_test),
-                    description = testResult(state),
-                    onClick = actions.onTest.takeIf { state.test != ConnectionTest.Running },
-                    chevron = false,
-                    modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-                )
             }
             Text(
-                text = stringResource(R.string.ai_privacy),
+                text = stringResource(if (setup.provider == AiProvider.Mealie) R.string.ai_privacy_mealie else R.string.ai_privacy),
                 style = AromaTheme.type.bodySmall,
                 color = AromaTheme.colors.inkSecondary,
                 modifier = Modifier.padding(top = Space.s12, start = Space.s4, end = Space.s4),
@@ -146,7 +128,7 @@ fun AiSettingsScreen(state: AiSettingsUiState, actions: AiSettingsActions, modif
         AiSheet.Service -> {
             ChoiceSheet(
                 title = stringResource(R.string.ai_service),
-                options = AiChoice.All,
+                options = state.choices,
                 selected = state.choice,
                 optionLabel = { it.label() },
                 onSelect = { choice ->
@@ -174,6 +156,45 @@ fun AiSettingsScreen(state: AiSettingsUiState, actions: AiSettingsActions, modif
     }
 }
 
+/** The rows of a service the user's key is for: the address of one of the user's own, the key, the model and the test. */
+@Composable
+private fun ColumnScope.OwnService(state: AiSettingsUiState, actions: AiSettingsActions, open: (AiSheet) -> Unit) {
+    val ai = state.ai
+    val setup = ai.setup
+    if (setup.provider == AiProvider.OpenAiCompatible) {
+        Separator()
+        SettingsRow(
+            title = stringResource(R.string.ai_address),
+            value = setup.address.ifBlank { stringResource(R.string.ai_address_missing) },
+            description = stringResource(R.string.ai_address_in_clear).takeIf { setup.sendsKeyInTheClear },
+            onClick = { open(AiSheet.Address) },
+        )
+    }
+    Separator()
+    SettingsRow(
+        title = stringResource(R.string.ai_key),
+        value = stringResource(ai.keyStatus()),
+        onClick = { open(AiSheet.Key) },
+    )
+    Separator()
+    SettingsRow(
+        title = stringResource(R.string.ai_model),
+        value = setup.model.ifBlank { stringResource(R.string.ai_model_choose) },
+        onClick = {
+            actions.onLoadModels()
+            open(AiSheet.Model)
+        },
+    )
+    Separator()
+    SettingsRow(
+        title = stringResource(R.string.ai_test),
+        description = testResult(state),
+        onClick = actions.onTest.takeIf { state.test != ConnectionTest.Running },
+        chevron = false,
+        modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+    )
+}
+
 /** A group of the AI's settings: its head, then the box that holds its rows. */
 @Composable
 private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
@@ -184,6 +205,7 @@ private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
 @Composable
 internal fun AiChoice.label(): String =
     when (this) {
+        AiChoice.Mealie -> stringResource(R.string.ai_service_mealie)
         AiChoice.Claude -> stringResource(R.string.ai_service_claude)
         is AiChoice.Compatible -> service.name
         AiChoice.OtherAddress -> stringResource(R.string.ai_service_other)
@@ -204,6 +226,28 @@ private fun AiSettingsState.keyStatus(): Int =
         hasKey -> R.string.ai_key_saved
         setup.provider == AiProvider.Anthropic -> R.string.ai_key_missing
         else -> R.string.ai_key_optional
+    }
+
+/**
+ * Whether Mealie's AI can be asked: Mealie connected, with an AI set up, which reads photos too, as
+ * Mealie said when it was last asked; or what went wrong asking it again.
+ */
+@Composable
+private fun mealieResult(state: AiSettingsUiState): String {
+    val server = state.ai.server
+    return when (val test = state.test) {
+        ConnectionTest.Running -> stringResource(R.string.ai_test_running)
+        is ConnectionTest.Failed -> stringResource(test.error.messageRes())
+        else -> stringResource(server.mealieStatus())
+    }
+}
+
+private fun ServerReading.mealieStatus(): Int =
+    when {
+        address == null -> R.string.ai_mealie_disconnected
+        !ai -> R.string.ai_mealie_none
+        aiPhotos -> R.string.ai_mealie_ready
+        else -> R.string.ai_mealie_ready_no_photos
     }
 
 /** What the test found: whether the service answered, and offers the model chosen. */

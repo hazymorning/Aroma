@@ -10,6 +10,8 @@ import app.aroma.data.ai.RecipeAi
 import app.aroma.data.photo.PhotoStore
 import app.aroma.data.repository.OrganizerRepository
 import app.aroma.data.repository.RecipeRepository
+import app.aroma.data.sync.ServerImports
+import app.aroma.data.sync.ServerSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -24,6 +26,10 @@ import kotlinx.coroutines.withContext
  * translates in the same go; photos only an AI can read. The AI files the recipe under the categories
  * and tags of [organizers] where they fit. [untitled] names a recipe whose text starts straight with
  * its ingredients.
+ *
+ * The [server] the phone keeps in step with reads at the server: with its AI, where that is the AI the
+ * user chose ([aiAtServer]), and links the phone finds no recipe in, where the user lets it. Its recipe
+ * is the server's too, as the server made it.
  */
 class RecipeImporter(
     private val recipes: RecipeRepository,
@@ -32,6 +38,8 @@ class RecipeImporter(
     private val pages: WebPages,
     private val posts: SocialPosts,
     private val ai: suspend () -> RecipeAi?,
+    private val server: ServerImports,
+    private val aiAtServer: suspend () -> Boolean,
     private val untitled: () -> String,
 ) {
     /**
@@ -42,8 +50,15 @@ class RecipeImporter(
     suspend fun import(id: String, request: ImportRequest, onStep: (ImportStep) -> Unit): Recipe {
         recipes.get(id)?.let { return it }
         val wanted = request.useAi || request.photos.isNotEmpty() || request.translateTo != null
+        if (wanted && aiAtServer()) return atServer(id, request, withAi = true, onStep)
         val reader = if (wanted) ai()?.let { Reader(it, request.translateTo, organizers.organizers().first()) } else null
-        val found = find(request, reader, onStep)
+        val found =
+            try {
+                find(request, reader, onStep)
+            } catch (failure: AromaError.ImportFailed) {
+                if (!serverReads(request, failure)) throw failure
+                return readAtServer(id, request, failure, onStep)
+            }
         // A recipe read without the AI is translated by it on its own.
         val recipe =
             if (reader != null && request.translateTo != null && !found.byAi) {
@@ -104,6 +119,64 @@ class RecipeImporter(
         return Found(recipeFromText(text, untitled()))
     }
 
+    /**
+     * Has the server read [request], with its AI where [withAi] says so, as the recipe [id]: a post's
+     * caption, read on the phone, as a post shows the server just its sign-in page. The recipe is kept
+     * tidy, with the post's photo where the server found none.
+     */
+    private suspend fun atServer(id: String, request: ImportRequest, withAi: Boolean, onStep: (ImportStep) -> Unit): Recipe {
+        val link = request.url.trim().ifEmpty { null }
+        val post =
+            if (withAi && request.text.isBlank() && link != null && SocialPosts.isPost(link)) {
+                onStep(ImportStep.ReadingPost)
+                posts.read(link)?.takeIf { it.caption.isNotBlank() }
+            } else {
+                null
+            }
+        val source =
+            ServerSource(
+                url = link.takeIf { post == null },
+                text = post?.caption ?: request.text,
+                photos = request.photos,
+                ai = withAi,
+                translateTo = request.translateTo,
+            )
+        val made = server.import(id, source, onStep)
+        val photo =
+            post?.image?.takeIf { made.photo == null }?.let { url ->
+                onStep(ImportStep.AddingPhoto)
+                pages.photo(url)?.let { photos.save(it) }
+            }
+        val tidied = tidy(made, request.url).let { if (photo != null) it.copy(photo = photo) else it }
+        if (tidied != made) recipes.update(tidied)
+        return recipes.get(made.id) ?: throw AromaError.NotFound()
+    }
+
+    /**
+     * The server's recipe of the link in [request], which the phone found no recipe at, as [failure]
+     * says. Where the server cannot say why it found none either, as when it is out of reach, what the
+     * phone found is what the user is told.
+     */
+    private suspend fun readAtServer(
+        id: String,
+        request: ImportRequest,
+        failure: AromaError.ImportFailed,
+        onStep: (ImportStep) -> Unit,
+    ): Recipe =
+        try {
+            atServer(id, request, withAi = false, onStep)
+        } catch (atServer: AromaError) {
+            throw atServer as? AromaError.ImportFailed ?: failure
+        }
+
+    /** Whether the server reads [request] where the phone found [failure]: a link alone, which it may read. */
+    private suspend fun serverReads(request: ImportRequest, failure: AromaError.ImportFailed): Boolean =
+        failure.reason in ServerReads &&
+            request.text.isBlank() &&
+            request.photos.isEmpty() &&
+            WebLink.matches(request.url.trim()) &&
+            server.reading.first().links
+
     /** A recipe as a source gave it: where its photo is, and whether the AI read it, translated where asked. */
     private data class Found(val recipe: Recipe, val photoUrl: String? = null, val byAi: Boolean = false)
 
@@ -160,6 +233,11 @@ internal fun paragraphs(text: String): String =
         .joinToString("\n")
         .replace(EmptyLines, "\n\n")
         .trim()
+
+/** What the phone finds of a link that the server may read better: no recipe, a page it could not load, or a post it could not read. */
+private val ServerReads = setOf(Reason.NoRecipe, Reason.PageUnreachable, Reason.PostUnreadable)
+
+private val WebLink = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
 
 private val Spaces = Regex("""\s+""")
 private val LineSpaces = Regex("""[^\S\n]+""")

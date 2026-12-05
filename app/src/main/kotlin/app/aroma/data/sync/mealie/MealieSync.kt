@@ -218,7 +218,7 @@ class MealieSync(
             val round = SyncRound(connection.api(), session, database, recipes, photos, words(), clock, full || stale)
             try {
                 connection.revokeEndedTokens()
-                connection.refreshUser()
+                connection.refresh()
                 OrganizerSync(round).run()
                 RecipeSync(round).run()
                 HistorySync(round).run()
@@ -244,6 +244,9 @@ class MealieSync(
 
     /** How a run ended: done, as far as it goes, or to be tried again in a while. */
     enum class Outcome { Done, TryAgain }
+
+    /** Runs [block] while no run does, as an import taking a recipe of Mealie's onto the phone, which a run would take too. */
+    internal suspend fun <T> exclusive(block: suspend () -> T): T = running.withLock { block() }
 
     private fun failureOf(error: Throwable): SyncFailure {
         if (signedOut(error)) return SyncFailure.SignedOut

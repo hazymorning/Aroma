@@ -14,7 +14,6 @@ import app.aroma.core.model.ShoppingListInfo
 import app.aroma.data.AromaError
 import app.aroma.data.ai.AiSettings
 import app.aroma.data.ai.AiSettingsState
-import app.aroma.data.ai.place
 import app.aroma.data.attempt
 import app.aroma.data.repository.CookbookRepository
 import app.aroma.data.repository.MealPlanRepository
@@ -187,7 +186,7 @@ class RecipeViewModel(
         viewModelScope.launch {
             ai.state.collect { now ->
                 aiNow = now
-                mutableState.update { it.copy(aiAvailable = now.ready, sendsTo = now.setup.place().takeIf { !now.disclosed }) }
+                mutableState.update { it.copy(aiAvailable = now.ready, sendsTo = now.setup.takeIf { !now.disclosed }) }
             }
         }
     }

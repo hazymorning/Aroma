@@ -2,11 +2,14 @@ package app.aroma.data.ai
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.aroma.data.secret.SecretCipher
+import app.aroma.data.sync.ServerReading
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -30,7 +33,7 @@ class AiSettingsTest {
     private lateinit var file: File
     private val settings by lazy {
         file = File(folder.root, "settings.preferences_pb")
-        AiSettings(PreferenceDataStoreFactory.create(scope = scope) { file }, Reversed)
+        AiSettings(PreferenceDataStoreFactory.create(scope = scope) { file }, Reversed, flowOf(ServerReading()))
     }
 
     @After
@@ -112,5 +115,30 @@ class AiSettingsTest {
             settings.forget()
             val state = settings.state.first()
             assertEquals(AiSettingsState(AiSetup(), on = false, hasKey = false, disclosed = false), state)
+        }
+
+    @Test
+    fun `Mealie's AI needs neither key nor model, but a Mealie with an AI, and is told of once for each Mealie`() =
+        runBlocking {
+            val mealie = MutableStateFlow(ServerReading())
+            val store = PreferenceDataStoreFactory.create(scope = scope) { File(folder.root, "mealie.preferences_pb") }
+            val withMealie = AiSettings(store, Reversed, mealie)
+            withMealie.setOn(true)
+            withMealie.save(AiSetup(AiProvider.Mealie, address = "", model = ""))
+            assertFalse("no Mealie connected", withMealie.state.first().ready)
+            assertFalse(withMealie.atServer())
+
+            mealie.value = ServerReading("https://mealie.home", links = true, ai = true, aiPhotos = false)
+            val state = withMealie.state.first()
+            assertTrue(state.ready)
+            assertFalse("photos need an AI for images", state.readsPhotos)
+            assertTrue(withMealie.atServer())
+            assertEquals(AiSetup(AiProvider.Mealie, "https://mealie.home", "") to null, withMealie.current())
+
+            withMealie.disclose(state.setup)
+            assertTrue(withMealie.state.first().disclosed)
+            mealie.value = ServerReading("https://other.mealie", ai = true, aiPhotos = true)
+            assertFalse("another Mealie asks again", withMealie.state.first().disclosed)
+            assertTrue(withMealie.state.first().readsPhotos)
         }
 }

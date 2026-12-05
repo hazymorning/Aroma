@@ -1015,7 +1015,7 @@ fun OrganizersDestination(nav: NavController, snackbar: SnackbarHostState) {
 /** The AI Aroma reads with: the service, its key and the model. */
 @Composable
 fun AiSettingsDestination(nav: NavController) {
-    val vm = aromaViewModel { AiSettingsViewModel(aiSettings, ai) }
+    val vm = aromaViewModel { AiSettingsViewModel(aiSettings, ai, serverImports) }
     val state by vm.state.collectAsStateWithLifecycle()
     AiSettingsScreen(
         state = state,
@@ -1037,7 +1037,7 @@ fun AiSettingsDestination(nav: NavController) {
 /** The connection to the user's Mealie, and how keeping in step with it goes. */
 @Composable
 fun MealieDestination(nav: NavController) {
-    val vm = aromaViewModel { MealieViewModel(sync) }
+    val vm = aromaViewModel { MealieViewModel(sync, serverImports) }
     val state by vm.state.collectAsStateWithLifecycle()
     MealieScreen(
         state = state,
@@ -1054,6 +1054,7 @@ fun MealieDestination(nav: NavController) {
                 onSyncNow = vm::syncNow,
                 onStop = vm::stop,
                 onPhotosOfflineChange = { vm.setPhotosOffline(it) },
+                onReadLinksChange = { vm.setReadLinks(it) },
                 onDisconnect = { vm.disconnect(it) },
             ),
     )

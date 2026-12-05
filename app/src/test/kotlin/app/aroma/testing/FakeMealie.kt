@@ -38,9 +38,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * - a recipe's photo is sent by its slug; only the newest Mealie takes a photo away;
  * - Mealie 2.0 keeps when a recipe was last made in the recipe, the newest one apart from it;
  * - a shopping item may bring its own id, and joins an open item of the same words;
- * - a listing writes a time otherwise than a recipe does.
+ * - a listing writes a time otherwise than a recipe does;
+ * - only the newest Mealie tells each step of an import, and has an AI to import with.
  *
- * A test can hold requests to a path, fail them, or have the server stop answering.
+ * A test can hold requests to a path, fail them, lose their answers, or have the server stop answering.
  */
 class FakeMealie(val version: Version = Version.Latest) : Closeable {
     enum class Version(val folder: String) { V2("v2"), Latest("latest") }
@@ -85,6 +86,14 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
     private val cookbooks = mutableListOf<JsonObject>()
     private val plan = mutableListOf<JsonObject>()
     private val lists = mutableListOf<ShoppingList>()
+    private val pages = mutableMapOf<String, Made>()
+    private val lostAnswers = mutableSetOf<String>()
+
+    /** What Mealie's AI makes of what it is sent, where the group has one; null where it finds no recipe. */
+    @Volatile var ai: ((AiInput) -> Made?)? = null
+
+    /** Whether the group's AI reads photos too. */
+    @Volatile var aiReadsPhotos = true
 
     init {
         server.dispatcher = Answering()
@@ -95,6 +104,17 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     /** The password the fake takes. */
     val password = PASSWORD
+
+    /** A recipe Mealie makes as it imports one: its name, and [fields] as Mealie keeps them. */
+    class Made(val name: String, vararg val fields: Pair<String, Any?>)
+
+    /** What Mealie's AI was sent: the words, the link, the language to translate into, and how many photos. */
+    data class AiInput(
+        val content: String?,
+        val url: String?,
+        val translateLanguage: String?,
+        val photos: Int,
+    )
 
     class ShoppingList(var json: JsonObject) {
         val id: String get() = json.string("id")
@@ -223,6 +243,12 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
             list.items[index] = list.items[index].with("checked" to true, "updatedAt" to tick())
         }
 
+    /** What Mealie's importer finds at [url]: the recipe [made]. A link it was not told of holds no recipe. */
+    fun page(url: String, made: Made) = synchronized(this) { pages[url] = made }
+
+    /** Requests to [path] are done, but their answers never reach the phone, as when the connection drops while Mealie works. */
+    fun loseAnswers(path: String) = synchronized(this) { lostAnswers += path }
+
     /** Requests to [path] wait for [Hold.release]; with [method], only those. */
     fun hold(path: String, method: String? = null): Hold = Hold(path) { method == null || it == method }.also { holds += it }
 
@@ -265,11 +291,13 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
             }
             holds.filter { it.matches(call) }.forEach { it.await() }
             return synchronized(this@FakeMealie) {
-                failures[call.path]?.let { errorAnswer(it) } ?: try {
-                    answer(call, request)
-                } catch (refusal: Refusal) {
-                    json(refusal.body, refusal.code)
-                }
+                val answer =
+                    failures[call.path]?.let { errorAnswer(it) } ?: try {
+                        answer(call, request)
+                    } catch (refusal: Refusal) {
+                        json(refusal.body, refusal.code)
+                    }
+                if (call.path in lostAnswers) dropped() else answer
             }
         }
     }
@@ -326,7 +354,28 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
             }
 
             method == "GET" && path == "groups/self" -> {
-                json(recorded.load("group"))
+                json(group())
+            }
+
+            method == "POST" && path == "recipes/create/url" -> {
+                importPage(call.json(), stream = false)
+            }
+
+            // Mealie 2.0 has neither the steps of an import nor an AI to import with.
+            method == "POST" && path.startsWith("recipes/create/") && version == Version.V2 -> {
+                json(obj("detail" to "Not Found"), NOT_FOUND)
+            }
+
+            method == "POST" && path == "recipes/create/url/stream" -> {
+                importPage(call.json(), stream = true)
+            }
+
+            method == "POST" && path == "recipes/create/ai" -> {
+                importWithAi(request, stream = false)
+            }
+
+            method == "POST" && path == "recipes/create/ai/stream" -> {
+                importWithAi(request, stream = true)
             }
 
             method == "GET" && path == "recipes" -> {
@@ -680,23 +729,27 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
     }
 
     /** The part [name] of a multipart request, as its bytes. */
-    private fun part(request: RecordedRequest, name: String): ByteArray? {
-        val boundary = request.headers["Content-Type"]?.substringAfter("boundary=", "")?.takeIf { it.isNotEmpty() } ?: return null
-        val body = request.body?.toByteArray() ?: return null
+    private fun part(request: RecordedRequest, name: String): ByteArray? = parts(request, name).firstOrNull()
+
+    /** The parts [name] of a multipart request, as their bytes, in order. */
+    private fun parts(request: RecordedRequest, name: String): List<ByteArray> {
+        val boundary = request.headers["Content-Type"]?.substringAfter("boundary=", "")?.takeIf { it.isNotEmpty() } ?: return emptyList()
+        val body = request.body?.toByteArray() ?: return emptyList()
         val marker = "--$boundary".toByteArray()
+        val found = mutableListOf<ByteArray>()
         var start = indexOf(body, marker, 0)
         while (start >= 0) {
             val next = indexOf(body, marker, start + marker.size)
-            if (next < 0) return null
+            if (next < 0) break
             val chunk = body.copyOfRange(start + marker.size, next)
             val split = indexOf(chunk, "\r\n\r\n".toByteArray(), 0)
             if (split >= 0 && String(chunk, 0, split).contains("name=\"$name\"")) {
                 // The part ends with the line break before the next boundary.
-                return chunk.copyOfRange(split + SEPARATOR, chunk.size - LINE_BREAK)
+                found += chunk.copyOfRange(split + SEPARATOR, chunk.size - LINE_BREAK)
             }
             start = next
         }
-        return null
+        return found
     }
 
     private fun indexOf(bytes: ByteArray, wanted: ByteArray, from: Int): Int =
@@ -741,6 +794,65 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     private fun ratingJson(id: String, rating: Pair<Double?, Boolean>) =
         obj("recipeId" to id, "rating" to rating.first, "isFavorite" to rating.second)
+
+    // Imports.
+
+    /** The group, with an AI set up where a test gives Mealie one; Mealie 2.0 has no AI to tell of. */
+    private fun group(): JsonObject {
+        val group = recorded.load("group")
+        val settings = group["aiProviderSettings"] as? JsonObject ?: return group
+        val on = ai != null
+        return group.with("aiProviderSettings" to settings.with("aiEnabled" to on, "imageProviderEnabled" to (on && aiReadsPhotos)))
+    }
+
+    /** Mealie's importer reads the page a test told of, and keeps its recipe, with the link it came from. */
+    private fun importPage(body: JsonObject, stream: Boolean): MockResponse {
+        val url = body.string("url")
+        val made = pages[url] ?: return importRefused("BAD_RECIPE_DATA", stream)
+        val recipe = make(made, url)
+        return if (stream) {
+            events("progress" to obj("message" to "Fetching webpage..."), "done" to obj("slug" to recipe.string("slug")))
+        } else {
+            created(JsonPrimitive(recipe.string("slug")))
+        }
+    }
+
+    /** Mealie's AI reads what it is sent, as the test has it, and Mealie keeps its recipe, with the first photo as the recipe's. */
+    private fun importWithAi(request: RecordedRequest, stream: Boolean): MockResponse {
+        val reads = ai ?: return importRefused("AI services are not enabled", stream)
+        val photos = parts(request, "images")
+        if (photos.isNotEmpty() && !aiReadsPhotos) return importRefused("AI image services are not enabled", stream)
+        val words = { name: String -> part(request, name)?.decodeToString() }
+        val input = AiInput(words("content"), words("url"), words("translateLanguage"), photos.size)
+        val made = reads(input) ?: return importRefused("No recipe was found in the provided source", stream)
+        var recipe = make(made, input.url)
+        photos.firstOrNull()?.let { putImage(recipe, it) }
+        recipe = recipeById(recipe.string("id"))!!
+        return if (stream) {
+            events("progress" to obj("message" to "Reading source with AI..."), "done" to obj("slug" to recipe.string("slug")))
+        } else {
+            created(JsonPrimitive(recipe.string("slug")))
+        }
+    }
+
+    /** Keeps the recipe an import [made], from [source] where it came from a link. */
+    private fun make(made: Made, source: String?): JsonObject = save(steps(createRecipe(made.name).with(*made.fields, "orgURL" to source)))
+
+    /** Mealie found no recipe: an error event, or a refusal where it answers once it is done. */
+    private fun importRefused(message: String, stream: Boolean): MockResponse =
+        if (stream) {
+            events("error" to obj("message" to message))
+        } else {
+            json(obj("detail" to obj("message" to message, "error" to true, "exception" to null)), BAD_REQUEST)
+        }
+
+    /** A stream of server-sent events, each its name and its data. */
+    private fun events(vararg events: Pair<String, JsonObject>): MockResponse =
+        MockResponse
+            .Builder()
+            .addHeader("Content-Type", "text/event-stream")
+            .body(events.joinToString("") { (event, data) -> "event: $event\ndata: $data\n\n" })
+            .build()
 
     // The timeline.
 

@@ -65,6 +65,7 @@
     <string name="error_import_photos">Die KI hat auf den Fotos kein Rezept gefunden. Am besten klappt es mit scharfen Fotos der ganzen Seite.</string>
     <string name="error_import_post_unreadable">Aroma konnte den Beitrag nicht lesen. Vielleicht sieht man ihn nur, wenn man angemeldet ist. Kopiere den Text des Beitrags, füge ihn unter dem Link ein und versuche es noch einmal.</string>
     <string name="error_import_video">Das Video ließ sich nicht laden. Vielleicht ist es privat oder gelöscht.</string>
+    <string name="error_import_no_answer">Mealie hat nicht rechtzeitig geantwortet. Versuche es noch einmal.</string>
     <string name="error_photo_title">Foto lässt sich nicht öffnen</string>
     <string name="error_photo_message">Diese Datei kann Aroma nicht als Foto öffnen. Nimm ein anderes.</string>
     <string name="error_ai_title">Problem mit der KI</string>
@@ -485,6 +486,8 @@
     <string name="add_progress_saving">Rezept wird angelegt</string>
     <string name="add_progress_photo">Foto wird hinzugefügt</string>
     <string name="add_progress_reading_post_done">Beitrag gelesen</string>
+    <string name="add_progress_server">Wird an Mealie geschickt</string>
+    <string name="add_progress_server_done">An Mealie geschickt</string>
     <string name="add_progress_page">Seite wird geöffnet</string>
     <string name="add_progress_page_done">Seite geöffnet</string>
     <string name="add_progress_reading">Rezept wird gelesen</string>
@@ -629,9 +632,10 @@
     <string name="backup_failed_message">Aroma konnte nicht in den Sicherungsordner schreiben. Tippe, um ihn neu zu wählen.</string>
     <string name="ai_title">KI</string>
     <string name="ai_use">KI verwenden</string>
-    <string name="ai_use_hint">Mit deinem eigenen Schlüssel, bei einem Dienst deiner Wahl. Ohne KI liest Aroma Rezeptseiten und Texte selbst.</string>
+    <string name="ai_use_hint">Mit deinem eigenen Schlüssel bei einem Dienst deiner Wahl, oder mit der KI deines Mealie. Ohne KI liest Aroma Rezeptseiten und Texte selbst.</string>
     <string name="ai_connection">Verbindung</string>
     <string name="ai_service">Dienst</string>
+    <string name="ai_service_mealie">Mealie</string>
     <string name="ai_service_claude">Claude (Anthropic)</string>
     <string name="ai_service_other">Andere Adresse</string>
     <string name="ai_address">Adresse</string>
@@ -662,8 +666,15 @@
     <string name="ai_test_no_model">Die Verbindung klappt. Wähle jetzt ein Modell.</string>
     <string name="ai_test_model_missing">Die Verbindung klappt, aber der Dienst bietet dieses Modell nicht an.</string>
     <string name="ai_privacy">Mit KI schickt Aroma nur, was die KI lesen soll, an den Dienst oben: Link und Text einer Seite, deinen eingefügten Text, deine Fotos ohne Ort und andere Angaben oder ein Rezept, das du überarbeiten lässt. Dein Schlüssel bleibt verschlüsselt auf dem Handy, geht nur an diesen Dienst und steht in keiner Sicherung.</string>
+    <string name="ai_mealie">KI in Mealie</string>
+    <string name="ai_mealie_disconnected">Mealie ist nicht verbunden. Verbinde es unter Einstellungen, Mealie.</string>
+    <string name="ai_mealie_none">In Mealie ist keine KI eingerichtet, oder Mealie ist älter als 3.23. Tippe, um es erneut zu prüfen.</string>
+    <string name="ai_mealie_ready">Bereit für Texte, Links und Fotos.</string>
+    <string name="ai_mealie_ready_no_photos">Bereit für Texte und Links. Für Fotos braucht Mealie auch eine KI für Bilder.</string>
+    <string name="ai_privacy_mealie">Mit der KI von Mealie schickt Aroma nur, was die KI lesen soll, an dein Mealie, das es an die dort eingerichtete KI weitergibt: den Link einer Seite, deinen eingefügten Text, deine Fotos ohne Ort und andere Angaben oder ein Rezept, das du überarbeiten lässt. Einen eigenen Schlüssel brauchst du dafür nicht.</string>
     <string name="ai_disclose_title">Was an die KI geht</string>
     <string name="ai_disclose_message">Dafür schickt Aroma, was die KI lesen soll, an %1$s: Link und Text einer Seite, deinen eingefügten Text, deine Fotos ohne Ort und andere Angaben oder das Rezept zum Überarbeiten. Dein Schlüssel geht nur dorthin. Sonst verlässt nichts dein Handy.</string>
+    <string name="ai_disclose_message_mealie">Dafür schickt Aroma, was die KI lesen soll, an dein Mealie unter %1$s, das es an die dort eingerichtete KI weitergibt: den Link einer Seite, deinen eingefügten Text, deine Fotos ohne Ort und andere Angaben oder das Rezept zum Überarbeiten.</string>
     <string name="ai_disclose_continue">Weiter</string>
     <string name="settings_delete_all">Alle Daten löschen</string>
     <string name="settings_delete_all_title">Alle Daten löschen?</string>
@@ -799,6 +810,11 @@
     <string name="mealie_stop">Anhalten</string>
     <string name="mealie_photos_offline">Alle Fotos offline</string>
     <string name="mealie_photos_offline_hint">Lädt alle Fotos aufs Handy. Sonst kommt ein Foto aus Mealie, wenn es zum ersten Mal gezeigt wird.</string>
+    <string name="mealie_import_group">Importieren</string>
+    <string name="mealie_read_links">Links mit Mealie lesen</string>
+    <string name="mealie_read_links_hint">Findet Aroma auf einer Seite oder in einem Beitrag kein Rezept, liest Mealie den Link mit seinem eigenen Import. Das Rezept ist dann gleich in Mealie und auf dem Handy.</string>
+    <string name="mealie_ai_ready">In Mealie ist eine KI eingerichtet. Du kannst sie unter Einstellungen, KI, für Importe nutzen, ohne eigenen Schlüssel.</string>
+    <string name="mealie_ai_none">Ab Mealie 3.23 und mit einer dort eingerichteten KI kannst du sie unter Einstellungen, KI, für Importe nutzen, ohne eigenen Schlüssel.</string>
     <string name="mealie_sync_note">Aroma gleicht im Hintergrund ab: kurz nachdem du etwas änderst, wenn das Netz zurück ist, und alle paar Stunden. Anhalten kostet nichts; beim nächsten Mal geht es weiter.</string>
     <string name="mealie_disconnect">Trennen</string>
     <string name="mealie_disconnect_title">Von Mealie trennen?</string>

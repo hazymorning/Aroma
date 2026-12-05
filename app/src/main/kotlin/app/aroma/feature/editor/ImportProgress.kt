@@ -178,6 +178,7 @@ internal enum class ImportPhase(
     @param:StringRes val done: Int,
 ) {
     Post(R.string.add_progress_reading_post, R.string.add_progress_reading_post_done),
+    Server(R.string.add_progress_server, R.string.add_progress_server_done),
     Page(R.string.add_progress_page, R.string.add_progress_page_done),
     Reading(R.string.add_progress_reading, R.string.add_progress_reading_done),
     Photos(R.string.add_progress_photos, R.string.add_progress_photos_done),
@@ -190,6 +191,7 @@ internal enum class ImportPhase(
 internal fun ImportStep.phase(): ImportPhase =
     when (this) {
         ImportStep.ReadingPost -> ImportPhase.Post
+        ImportStep.ToServer -> ImportPhase.Server
         ImportStep.LoadingPage -> ImportPhase.Page
         ImportStep.ReadingRecipe -> ImportPhase.Reading
         ImportStep.ReadingPhotos -> ImportPhase.Photos

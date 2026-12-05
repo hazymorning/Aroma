@@ -99,12 +99,31 @@ class MealieConnection(private val store: SessionStore, private val clients: Mea
         return start(server, token.trim(), null, user)
     }
 
-    /** Reads the signed-in user again, so a new name given in Mealie is the one the timeline gets. */
-    suspend fun refreshUser() {
-        val user = mealieCall { api().currentUser() }
+    /**
+     * Reads the signed-in user and the server again: a new name given in Mealie is the one the timeline
+     * gets, and an update of Mealie, or an AI its admin set up since, is what Aroma goes by.
+     */
+    suspend fun refresh() {
+        val api = api()
+        val user = mealieCall { api.currentUser() }
+        val version = mealieCall { api.about() }.version.removePrefix("v")
+        val ai =
+            if (MealieVersion.isAtLeast(version, AI_MAJOR, AI_MINOR)) {
+                mealieCall { api.group() }.aiProviderSettings
+            } else {
+                null
+            }
         changes.withLock {
             val session = current.value?.takeIf { it.userId == user.id } ?: return
-            val changed = session.copy(username = user.username, fullName = user.fullName.orEmpty(), email = user.email)
+            val changed =
+                session.copy(
+                    username = user.username,
+                    fullName = user.fullName.orEmpty(),
+                    email = user.email,
+                    serverVersion = version.ifBlank { session.serverVersion },
+                    ai = ai?.aiEnabled == true,
+                    aiPhotos = ai?.aiEnabled == true && ai.imageProviderEnabled,
+                )
             if (changed == session) return
             store.save(changed)
             current.value = changed
@@ -183,6 +202,10 @@ class MealieConnection(private val store: SessionStore, private val clients: Mea
         fun baseUrl(serverUrl: String): HttpUrl = "$serverUrl/".toHttpUrl()
 
         private val REVOKE_PATIENCE = 5.seconds
+
+        /** Mealie 3.23 brought the import with the group's AI. */
+        private const val AI_MAJOR = 3
+        private const val AI_MINOR = 23
     }
 }
 

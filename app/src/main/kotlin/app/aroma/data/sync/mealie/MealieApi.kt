@@ -2,8 +2,11 @@ package app.aroma.data.sync.mealie
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import okhttp3.MediaType
 import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import okhttp3.ResponseBody
+import okio.BufferedSink
 import retrofit2.Call
 import retrofit2.SkipCallbackExecutor
 import retrofit2.http.Body
@@ -95,9 +98,13 @@ interface MealieApi {
         @Path("slug") slug: String,
     )
 
+    /**
+     * Makes a recipe of the page a link leads to, sent as [ImportRecipeDto]; its slug. The body is sent
+     * once at most (see [Once]): each request makes a recipe.
+     */
     @POST("api/recipes/create/url")
     suspend fun importRecipe(
-        @Body body: ImportRecipeDto,
+        @Body body: Once,
     ): String
 
     /**
@@ -108,22 +115,20 @@ interface MealieApi {
     @SkipCallbackExecutor
     @POST("api/recipes/create/url/stream")
     fun importRecipeStream(
-        @Body body: ImportRecipeDto,
+        @Body body: Once,
     ): Call<ResponseBody>
 
-    /** Builds a recipe from a link, text or both with the group's AI provider (Mealie 3.23 and newer). */
-    @Multipart
+    /** Builds a recipe from a link, text or photos with the group's AI provider (Mealie 3.23 and newer), sent as a form. */
     @POST("api/recipes/create/ai")
     suspend fun importRecipeWithAi(
-        @Part parts: List<MultipartBody.Part>,
+        @Body body: Once,
     ): String
 
-    @Multipart
     @Streaming
     @SkipCallbackExecutor
     @POST("api/recipes/create/ai/stream")
     fun importRecipeWithAiStream(
-        @Part parts: List<MultipartBody.Part>,
+        @Body body: Once,
     ): Call<ResponseBody>
 
     @GET("api/groups/self")
@@ -334,4 +339,19 @@ interface MealieApi {
     suspend fun deleteShoppingItem(
         @Path("id") id: String,
     )
+}
+
+/**
+ * A request's [body], sent once at most. OkHttp sends a request again by itself where the connection
+ * failed on the way, which would have Mealie make a recipe twice: a request that makes one is asked
+ * again only as the import decides, once it knows Mealie did not make it.
+ */
+class Once(private val body: RequestBody) : RequestBody() {
+    override fun contentType(): MediaType? = body.contentType()
+
+    override fun contentLength(): Long = body.contentLength()
+
+    override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+
+    override fun isOneShot(): Boolean = true
 }

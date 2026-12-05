@@ -36,9 +36,11 @@ import app.aroma.data.settings.SettingsRepository
 import app.aroma.data.settings.appLocales
 import app.aroma.data.settings.inAppLanguage
 import app.aroma.data.sync.AfterDisconnect
+import app.aroma.data.sync.ServerImports
 import app.aroma.data.sync.ServerSync
 import app.aroma.data.sync.mealie.MealieClientFactory
 import app.aroma.data.sync.mealie.MealieConnection
+import app.aroma.data.sync.mealie.MealieImports
 import app.aroma.data.sync.mealie.MealieLegacyImport
 import app.aroma.data.sync.mealie.MealieSync
 import app.aroma.data.sync.mealie.SessionStore
@@ -141,31 +143,6 @@ class AppContainer(
         }
     }
 
-    /** The AI the user set up, and its key, kept apart from the data. */
-    val aiSettings = AiSettings(dataStore, cipher)
-    val ai = Ai(aiSettings, web) { appLocales().firstOrNull() ?: Locale.getDefault() }
-
-    val imports =
-        RecipeImports(
-            appContext,
-            RecipeImporter(
-                recipes,
-                organizers,
-                photos,
-                pages = WebPages(web) { browserUserAgent },
-                posts = SocialPosts(web, appUserAgent) { browserUserAgent },
-                ai = ai::reader,
-                untitled = { words().getString(R.string.add_untitled) },
-            ),
-        )
-
-    val reworks = RecipeReworks(appContext, RecipeReworker(recipes, organizers, ai::reader))
-
-    val backups =
-        Backups(database, recipes, photos, settings, aiSettings, BuildConfig.VERSION_NAME, clock, onReplaced = database.mealie()::forgetAll)
-    val autoBackups = AutoBackups(appContext, dataStore, database, backups)
-    val documents: Documents = ContentDocuments(appContext.contentResolver)
-
     private val legacy = MealieLegacyImport(database, photos, imageCache = appContext.cacheDir.resolve(LEGACY_IMAGES), clock = clock)
     private val mealieSession = SessionStore(dataStore, cipher)
     private val mealieClients: MealieClientFactory = MealieClientFactory(appUserAgent) { mealieConnection.credentials() }
@@ -191,8 +168,42 @@ class AppContainer(
     /** The sync with the user's Mealie, where one is connected. */
     val mealieSync: MealieSync = MealieSync(appContext, mealieConnection, dataStore, database, recipes, photos, { syncWords }, scope, clock)
 
+    /** The recipes Mealie reads for the phone, with its own importer and its AI. */
+    private val mealieImports: MealieImports =
+        MealieImports(mealieConnection, mealieSync, dataStore, database, recipes, photos, { syncWords }, scope, clock)
+
     /** The server the phone keeps in step with, as the screens see it. */
     val sync: ServerSync get() = mealieSync
+
+    /** What the server the phone keeps in step with reads for it. */
+    val serverImports: ServerImports get() = mealieImports
+
+    /** The AI the user set up, and its key, kept apart from the data. */
+    val aiSettings = AiSettings(dataStore, cipher, mealieImports.reading)
+    val ai = Ai(aiSettings, web, { appLocales().firstOrNull() ?: Locale.getDefault() }, mealieImports::ai)
+
+    val imports =
+        RecipeImports(
+            appContext,
+            RecipeImporter(
+                recipes,
+                organizers,
+                photos,
+                pages = WebPages(web) { browserUserAgent },
+                posts = SocialPosts(web, appUserAgent) { browserUserAgent },
+                ai = ai::reader,
+                server = mealieImports,
+                aiAtServer = aiSettings::atServer,
+                untitled = { words().getString(R.string.add_untitled) },
+            ),
+        )
+
+    val reworks = RecipeReworks(appContext, RecipeReworker(recipes, organizers, ai::reader))
+
+    val backups =
+        Backups(database, recipes, photos, settings, aiSettings, BuildConfig.VERSION_NAME, clock, onReplaced = database.mealie()::forgetAll)
+    val autoBackups = AutoBackups(appContext, dataStore, database, backups)
+    val documents: Documents = ContentDocuments(appContext.contentResolver)
 
     private val generation = MutableStateFlow(0)
 
@@ -229,6 +240,7 @@ class AppContainer(
         scope.launch {
             ready()
             mealieSync.start()
+            mealieImports.start()
         }
     }
 

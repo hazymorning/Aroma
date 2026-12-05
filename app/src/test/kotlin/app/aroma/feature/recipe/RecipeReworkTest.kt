@@ -2,6 +2,7 @@ package app.aroma.feature.recipe
 
 import app.aroma.data.ai.AiProvider
 import app.aroma.data.ai.AiSetup
+import app.aroma.data.ai.place
 import app.aroma.feature.editor.ReworkOutcome
 import app.aroma.testing.ScreenTest
 import app.aroma.testing.TestApp
@@ -48,7 +49,12 @@ class RecipeReworkTest {
         val events = app.collect(page.events)
         val rework = app.collect(page.rework)
         app.until { page.state.value.aiAvailable && page.state.value.recipe != null }
-        assertEquals("the page tells where the recipe goes, the first time", "127.0.0.1", page.state.value.sendsTo)
+        assertEquals(
+            "the page tells where the recipe goes, the first time",
+            "127.0.0.1",
+            page.state.value.sendsTo
+                ?.place(),
+        )
 
         page.rework(translate = false)
         app.until { rework.lastOrNull()?.outcome != null }

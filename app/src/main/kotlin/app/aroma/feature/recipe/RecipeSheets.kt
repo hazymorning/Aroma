@@ -42,6 +42,7 @@ import app.aroma.core.format.IngredientLine
 import app.aroma.core.model.MealType
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.ShoppingListInfo
+import app.aroma.data.ai.AiSetup
 import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.CheckCircle
 import app.aroma.ui.components.GroupHead
@@ -54,6 +55,7 @@ import app.aroma.ui.components.SheetFooter
 import app.aroma.ui.components.Stepper
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.TextAction
+import app.aroma.ui.components.aiDisclosure
 import app.aroma.ui.components.currentLocale
 import app.aroma.ui.components.hideThen
 import app.aroma.ui.components.mealTypeLabel
@@ -404,7 +406,7 @@ internal fun RatingSheet(rating: Double?, onRate: (Int) -> Unit, onDismiss: () -
 @Composable
 internal fun ReworkSheet(
     translate: Boolean,
-    sendsTo: String?,
+    sendsTo: AiSetup?,
     onRework: (translate: Boolean) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -426,7 +428,7 @@ internal fun ReworkSheet(
         )
         if (sendsTo != null) {
             Text(
-                text = stringResource(R.string.ai_disclose_message, sendsTo),
+                text = aiDisclosure(sendsTo),
                 style = AromaTheme.type.bodySmall,
                 color = AromaTheme.colors.inkSecondary,
                 modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s12),

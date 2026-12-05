@@ -15,6 +15,8 @@ import java.io.File
 import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * The real Mealie server the live tests run against, set by MEALIE_TEST_URL, MEALIE_TEST_USER and
@@ -67,8 +69,9 @@ object TestWords : SyncWords {
 }
 
 /**
- * A phone of a sync test: its own data, its own settings, signed in to a Mealie, and the sync as the app
- * runs it. [clock] is the phone's; against a real server, the real one, so the two agree on what is newer.
+ * A phone of a sync test: its own data, its own settings, signed in to a Mealie, and the sync and the
+ * imports as the app runs them, the imports waiting for Mealie a short while only. [clock] is the
+ * phone's; against a real server, the real one, so the two agree on what is newer.
  */
 class SyncPhone(
     name: String,
@@ -83,6 +86,21 @@ class SyncPhone(
     val connection: MealieConnection =
         MealieConnection(SessionStore(dataStore, PlainCipher), MealieClientFactory(userAgent) { connection.credentials() }, name)
     val sync: MealieSync = MealieSync(context, connection, dataStore, data.database, data.recipes, data.photos, { TestWords }, scope, clock)
+    val imports: MealieImports =
+        MealieImports(
+            connection,
+            sync,
+            dataStore,
+            data.database,
+            data.recipes,
+            data.photos,
+            { TestWords },
+            scope,
+            clock,
+            patience = IMPORT_PATIENCE,
+            lookout = IMPORT_LOOKOUT,
+            checkEvery = IMPORT_CHECKS,
+        )
 
     val api: MealieApi get() = connection.api()
 
@@ -93,5 +111,11 @@ class SyncPhone(
     override fun close() {
         runBlocking { connection.end() }
         data.close()
+    }
+
+    private companion object {
+        val IMPORT_PATIENCE = 3.seconds
+        val IMPORT_LOOKOUT = 60.seconds
+        val IMPORT_CHECKS = 100.milliseconds
     }
 }

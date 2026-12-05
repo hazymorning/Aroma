@@ -89,6 +89,36 @@ data class MealieQueuedChange(
     val createdAt: Long,
 )
 
+/** What became of a recipe Mealie was asked to make for the phone, while it has not come yet. */
+enum class ClaimKind {
+    /** The recipe of an import still under way, or to be run again after Android ended the app. */
+    Import,
+
+    /** The recipe of an import that failed or was stopped, which goes from Mealie again once it comes. */
+    Stopped,
+
+    /** A draft of Mealie's AI, read for its content, which goes from Mealie again once it is read. */
+    Draft,
+}
+
+/**
+ * A recipe Mealie was asked to make for the phone, as [kind] says what for, until it comes: for an
+ * import, as the phone's recipe [id]. Mealie keeps all it makes, also once the phone stopped waiting,
+ * so the recipe is told by when it was made: the first one of the user's after the one that was
+ * Mealie's newest when the phone asked, made at [newest], from the link the phone asked about,
+ * [source], or from none. [askedAt] is when the phone asked; until [heldUntil], both by the phone's
+ * clock, the sync leaves such a recipe alone, and one of a stopped import is looked out for to go again.
+ */
+@Entity(tableName = "mealie_claim")
+data class MealieClaim(
+    @PrimaryKey val id: String,
+    val kind: ClaimKind,
+    val newest: String?,
+    val source: String?,
+    val askedAt: Long,
+    val heldUntil: Long,
+)
+
 @Dao
 abstract class MealieDao {
     @Upsert
@@ -102,6 +132,9 @@ abstract class MealieDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     abstract suspend fun queue(changes: List<MealieQueuedChange>)
+
+    @Upsert
+    abstract suspend fun upsertClaim(claim: MealieClaim)
 
     @Query("SELECT * FROM mealie_recipe")
     abstract suspend fun recipeLinks(): List<MealieRecipeLink>
@@ -117,6 +150,19 @@ abstract class MealieDao {
 
     @Query("SELECT * FROM mealie_recipe WHERE localId = :localId")
     abstract suspend fun recipeLink(localId: String): MealieRecipeLink?
+
+    @Query("SELECT * FROM mealie_recipe WHERE mealieId = :mealieId")
+    abstract suspend fun recipeLinkOf(mealieId: String): MealieRecipeLink?
+
+    /** The recipes Mealie was asked to make for the phone, in the order it was asked. */
+    @Query("SELECT * FROM mealie_claim ORDER BY askedAt")
+    abstract suspend fun claims(): List<MealieClaim>
+
+    @Query("SELECT * FROM mealie_claim WHERE id = :id")
+    abstract suspend fun claim(id: String): MealieClaim?
+
+    @Query("DELETE FROM mealie_claim WHERE id = :id")
+    abstract suspend fun deleteClaim(id: String)
 
     /** The recipe whose photo [photoId] is the copy of one of Mealie's. */
     @Query("SELECT * FROM mealie_recipe WHERE photoId = :photoId LIMIT 1")
@@ -151,9 +197,9 @@ abstract class MealieDao {
     abstract suspend fun dequeue(id: Long)
 
     /**
-     * Forgets which of the phone's things are which of Mealie's, and the changes still to send, as after
-     * the phone's data was replaced: nothing of the data that went counts as removed, and the next sync
-     * matches what there is anew.
+     * Forgets which of the phone's things are which of Mealie's, the changes still to send and the
+     * recipes still to come, as after the phone's data was replaced: nothing of the data that went
+     * counts as removed, and the next sync matches what there is anew.
      */
     @Transaction
     open suspend fun forgetAll() {
@@ -161,6 +207,7 @@ abstract class MealieDao {
         clearLinks()
         clearItemLinks()
         clearQueue()
+        clearClaims()
     }
 
     @Query("DELETE FROM mealie_recipe")
@@ -174,4 +221,7 @@ abstract class MealieDao {
 
     @Query("DELETE FROM mealie_queue")
     protected abstract suspend fun clearQueue()
+
+    @Query("DELETE FROM mealie_claim")
+    protected abstract suspend fun clearClaims()
 }

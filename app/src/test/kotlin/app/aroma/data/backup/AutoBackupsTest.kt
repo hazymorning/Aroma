@@ -12,6 +12,7 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import app.aroma.core.model.Recipe
 import app.aroma.data.ai.AiSettings
 import app.aroma.data.settings.SettingsRepository
+import app.aroma.data.sync.ServerReading
 import app.aroma.testing.LocalData
 import app.aroma.testing.PlainCipher
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -63,7 +65,7 @@ class AutoBackupsTest {
 
     private val backups by lazy {
         val settings = SettingsRepository(dataStore)
-        val ai = AiSettings(dataStore, PlainCipher)
+        val ai = AiSettings(dataStore, PlainCipher, flowOf(ServerReading()))
         Backups(data.database, data.recipes, data.photos, settings, ai, "1.2.0", data.clock)
     }
     private val auto by lazy { AutoBackups(context, dataStore, data.database, backups, { folder }, clock) }

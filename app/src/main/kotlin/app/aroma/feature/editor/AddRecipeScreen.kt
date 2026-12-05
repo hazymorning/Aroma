@@ -44,6 +44,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import app.aroma.R
 import app.aroma.data.AromaError
+import app.aroma.data.ai.AiSetup
 import app.aroma.ui.components.AromaAlertDialog
 import app.aroma.ui.components.DetailPage
 import app.aroma.ui.components.ErrorNote
@@ -61,6 +62,7 @@ import app.aroma.ui.components.SettingsTextEdge
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.TextAction
 import app.aroma.ui.components.TonalBox
+import app.aroma.ui.components.aiDisclosure
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
@@ -74,8 +76,8 @@ import java.util.UUID
  * The add screen's state. [input] is the one field: a link, the text of a recipe, or both.
  * [starting] covers the moment before an import exists; from then on [import] is the import the
  * screen follows, running or ended. [photos] of the recipe can be added where the AI reads them
- * ([photosAvailable]). [copied] is what the clipboard offers to paste. [sendsTo] names the AI's
- * service while the user is asked to go on sending to it.
+ * ([photosAvailable]). [copied] is what the clipboard offers to paste. [sendsTo] is the AI the
+ * import goes to while the user is asked to go on sending to it.
  */
 data class AddRecipeUiState(
     val input: String = "",
@@ -91,7 +93,7 @@ data class AddRecipeUiState(
     val creating: Boolean = false,
     val import: ImportJob? = null,
     val createError: AromaError? = null,
-    val sendsTo: String? = null,
+    val sendsTo: AiSetup? = null,
 ) {
     /** AI is only offered where it is set up and switched on; photos are always read with it. */
     val usesAi: Boolean get() = (aiAvailable && useAi) || photos.isNotEmpty()
@@ -166,11 +168,11 @@ fun AddRecipeScreen(state: AddRecipeUiState, actions: AddRecipeActions, modifier
             )
         }
     }
-    state.sendsTo?.let { place ->
+    state.sendsTo?.let { setup ->
         AromaAlertDialog(
             onDismissRequest = actions.onAiDeclined,
             title = stringResource(R.string.ai_disclose_title),
-            text = stringResource(R.string.ai_disclose_message, place),
+            text = aiDisclosure(setup),
             confirmLabel = stringResource(R.string.ai_disclose_continue),
             onConfirm = actions.onAiDisclosed,
             dismissLabel = stringResource(R.string.action_cancel),
