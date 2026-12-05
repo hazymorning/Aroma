@@ -90,6 +90,3 @@ private fun stepsOf(lines: List<String>): List<Step> {
         }
     }
 }
-
-/** Whether Aroma finds ingredients or steps in [text]. */
-fun holdsRecipe(text: String): Boolean = SocialCaption.parse(text).let { it.ingredients.isNotEmpty() || it.steps.isNotEmpty() }

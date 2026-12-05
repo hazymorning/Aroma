@@ -114,9 +114,6 @@ abstract class RecipeDao {
     @Query("DELETE FROM recipe_organizer WHERE recipeId = :id")
     abstract suspend fun clearOrganizers(id: String)
 
-    @Query("DELETE FROM recipe_organizer WHERE recipeId = :id AND organizerId IN (SELECT id FROM organizer WHERE type != 'Tool')")
-    abstract suspend fun clearFiling(id: String)
-
     @Query("DELETE FROM recipe_search WHERE recipeId = :id")
     abstract suspend fun clearSearch(id: String)
 

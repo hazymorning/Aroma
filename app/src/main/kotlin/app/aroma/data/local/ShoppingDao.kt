@@ -52,9 +52,6 @@ abstract class ShoppingDao {
     @Insert
     abstract suspend fun insertList(list: ShoppingListEntity)
 
-    @Upsert
-    abstract suspend fun upsertList(list: ShoppingListEntity)
-
     @Query("UPDATE shopping_list SET name = :name, updatedAt = :at WHERE id = :id")
     abstract suspend fun renameList(id: String, name: String, at: Long): Int
 

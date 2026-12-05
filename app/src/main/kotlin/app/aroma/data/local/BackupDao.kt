@@ -56,9 +56,6 @@ abstract class BackupDao {
     abstract suspend fun upsertCookbooks(rows: List<CookbookEntity>)
 
     @Upsert
-    abstract suspend fun upsertCookbookRecipes(rows: List<CookbookRecipeEntity>)
-
-    @Upsert
     abstract suspend fun upsertMealPlan(rows: List<MealPlanEntity>)
 
     @Upsert

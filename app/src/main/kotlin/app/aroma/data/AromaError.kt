@@ -108,9 +108,6 @@ sealed class AromaError(message: String? = null, cause: Throwable? = null) : Exc
     class Unknown(cause: Throwable? = null) : AromaError(cause = cause)
 }
 
-/** True when the server could not be reached at all, as opposed to answering with an error. */
-val AromaError.isConnectivity: Boolean get() = this is AromaError.Offline || this is AromaError.HostNotFound
-
 /**
  * Whether the request that failed may have reached Mealie, which then finishes it all the same: its
  * connection dropped once open, or a reverse proxy in front of Mealie gave up waiting. A connection
