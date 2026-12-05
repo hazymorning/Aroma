@@ -2,13 +2,10 @@ package app.aroma.core.model
 
 data class ShoppingListInfo(val id: String, val name: String)
 
-/** A part of the shop, such as fruit and vegetables or the dairy aisle, that a shopping list is sorted by. */
+/** A shop section, such as produce or dairy, that sorts a shopping list. */
 data class Aisle(val id: String, val name: String)
 
-/**
- * A line of a shopping list: a [quantity] of a [food] in a [unit] with a [note], or the line as typed in
- * [note]. [recipeNames] are the recipes it is on the list for.
- */
+/** Without [unit] and [food], [note] holds the line as typed; [recipeNames] are the recipes it is for. */
 data class ShoppingItem(
     val id: String,
     val listId: String,
@@ -22,7 +19,7 @@ data class ShoppingItem(
     val recipeNames: List<String> = emptyList(),
 )
 
-/** A shopping list: its items, and the aisles in the order the list keeps them, to sort the items by and to file one under. */
+/** [aisles] are in the list's own order, used to sort items and to file one under. */
 data class ShoppingList(
     val id: String,
     val name: String,

@@ -1,10 +1,6 @@
 package app.aroma.core.format
 
-/**
- * A recipe's yield as its text gives it: a count, perhaps a range, and what it counts, with what
- * stands before the count ("ca. 24 Stück", "1 Blech", "4–6 Portionen"). Where the count is kept
- * apart, as Mealie keeps it, the text is what it counts alone ("Stück") and [quantity] is null.
- */
+/** A yield like "ca. 24 Stück" or "4–6 Portionen"; [quantity] is null when Mealie keeps the count apart. */
 data class YieldText(
     val prefix: String,
     val quantity: Double?,
@@ -14,7 +10,6 @@ data class YieldText(
     companion object {
         private val Counted = Regex("""^(.*?)(\d+(?:[.,]\d+)?)(?:\s*[–-]\s*(\d+(?:[.,]\d+)?))?\s*(.*)$""")
 
-        /** The yield in [text], or null where there is none. */
         fun parse(text: String?): YieldText? {
             val trimmed = text?.trim()?.takeIf { it.isNotEmpty() } ?: return null
             val match = Counted.matchEntire(trimmed) ?: return YieldText("", null, null, trimmed)

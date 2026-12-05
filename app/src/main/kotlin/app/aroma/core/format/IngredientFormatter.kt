@@ -6,10 +6,7 @@ import app.aroma.core.model.IngredientUnit
 import java.util.Locale
 import kotlin.math.abs
 
-/**
- * One ingredient split into the parts Aroma lays out separately:
- * the measure column (amount and unit) and the text column (food and note).
- */
+/** An ingredient split into the measure column (amount, unit) and the text column (food, note). */
 data class IngredientLine(
     val amount: DisplayQuantity?,
     val amountUpper: DisplayQuantity?,
@@ -19,7 +16,7 @@ data class IngredientLine(
 ) {
     val hasMeasure: Boolean get() = amount != null || !unit.isNullOrBlank()
 
-    /** "250 g", the amount and its unit; on screen they are held together by a narrow no-break space ([separator]). */
+    /** Amount and unit, such as "250 g"; screens pass a narrow no-break space as [separator] to keep them together. */
     fun measureText(separator: String = " "): String =
         listOfNotNull(
             amount?.let { a -> amountUpper?.let { "${a.toPlainText()}–${it.toPlainText()}" } ?: a.toPlainText() },
@@ -33,7 +30,7 @@ data class IngredientLine(
 }
 
 object IngredientFormatter {
-    /** [ingredient] scaled by [scale], with its amount converted to [system] where that reads well. */
+    /** Converts to [system] only where the result reads well. */
     fun format(ingredient: Ingredient, scale: Double, locale: Locale, system: MeasureSystem = MeasureSystem.AsWritten): IngredientLine =
         if (ingredient.isParsed) {
             parsed(ingredient.quantity, ingredient.unit, ingredient.food, ingredient.note, scale, locale, system)
@@ -41,7 +38,7 @@ object IngredientFormatter {
             freeText(ingredient.note, ingredient.quantity, scale, locale, system)
         }
 
-    /** Lays out a structured ingredient or shopping item as Mealie does, leaving out emoji in the note. */
+    /** Mirrors Mealie's layout for structured ingredients and shopping items, minus emoji in the note. */
     fun parsed(
         quantity: Double,
         unit: IngredientUnit?,
@@ -64,10 +61,7 @@ object IngredientFormatter {
         }
     }
 
-    /**
-     * Free text keeps its wording but not its emoji, which would hide the amount of "🌾 500 g Mehl". A leading amount
-     * is detected so it can be scaled and converted.
-     */
+    /** Drops emoji, which would hide the amount of "🌾 500 g Mehl", so a leading amount can be scaled and converted. */
     fun freeText(
         text: String,
         quantity: Double,
@@ -92,7 +86,7 @@ object IngredientFormatter {
         )
     }
 
-    /** An amount of [unit] in [system], unless the [note] gives an amount too. */
+    /** Null when the [note] gives a measure too. */
     private fun parsedConversion(
         amount: Double,
         unit: IngredientUnit,
@@ -106,7 +100,7 @@ object IngredientFormatter {
         return UnitConversion.convert(amount, null, measure, weight, system)
     }
 
-    /** "2 cups flour" as "240 g flour", unless the text gives another amount, as "2 cups (250 g) flour" does. */
+    /** "2 cups flour" to "240 g flour", skipped when the text gives another measure, as in "2 cups (250 g) flour". */
     private fun convertedFreeText(leading: LeadingQuantity, scale: Double, locale: Locale, system: MeasureSystem): IngredientLine? {
         if (system == MeasureSystem.AsWritten) return null
         val (unit, rest) = Measures.leading(leading.rest) ?: return null

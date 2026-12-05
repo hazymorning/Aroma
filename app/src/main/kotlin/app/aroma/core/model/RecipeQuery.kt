@@ -6,13 +6,10 @@ enum class RecipeSort { Newest, Name, Rating, LastMade, Random }
 
 enum class OrganizerKind { Category, Tag }
 
-/** What counts as quick: on the table in this many minutes or less, all in; the titles that name it say so too. */
+/** Total minutes for a recipe to count as quick; titles state this number too, so change them together. */
 const val QUICK_MINUTES = 30
 
-/**
- * Which recipes to list, and in what order. Within [categories] and within [tags] any one will do; a
- * recipe must meet every kind of filter that is set.
- */
+/** Any one of [categories] or of [tags] matches, but every filter that is set must hold. */
 data class RecipeQuery(
     val search: String = "",
     val favoritesOnly: Boolean = false,
@@ -20,16 +17,16 @@ data class RecipeQuery(
     val categories: List<String> = emptyList(),
     /** Ids of tags. */
     val tags: List<String> = emptyList(),
-    /** The id of the cookbook whose recipes to list. */
+    /** Cookbook id. */
     val cookbook: String? = null,
-    /** Names of the categories and tags of one meal; a recipe in any of them matches. */
+    /** Category and tag names of one meal; any of them matches. */
     val mealNames: List<String> = emptyList(),
-    /** The most minutes a recipe may take all in. */
+    /** Maximum total minutes. */
     val readyWithin: Int? = null,
-    /** Only recipes cooked before, but not since, this day. */
+    /** Only recipes last cooked before this day. */
     val cookedBefore: LocalDate? = null,
     val sort: RecipeSort = RecipeSort.Newest,
-    /** Orders [RecipeSort.Random] the same way for as long as it stays the same. */
+    /** The same seed gives the same [RecipeSort.Random] order. */
     val seed: String? = null,
 )
 

@@ -12,10 +12,8 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 /**
- * Keeps the view models made within [content] for the one [generation] of the phone's data, and
- * clears them once [content] leaves for good. Navigation keeps its screens' view models with the
- * activity, so without this the screens of data that was deleted would live on unseen. A rotation
- * or a change of language keeps them, as the activity does.
+ * Scopes view models in [content] to one data [generation] and clears them once it leaves for good.
+ * Navigation keeps view models per activity, so screens of deleted data would otherwise live on unseen.
  */
 @Composable
 internal fun DataScope(generation: Int, scopes: DataScopes = viewModel { DataScopes() }, content: @Composable () -> Unit) {
@@ -27,7 +25,7 @@ internal fun DataScope(generation: Int, scopes: DataScopes = viewModel { DataSco
     CompositionLocalProvider(LocalViewModelStoreOwner provides owner, content = content)
 }
 
-/** The view models of each generation of data shown, kept with the activity through configuration changes. */
+/** Per-generation view model stores that survive configuration changes. */
 internal class DataScopes : ViewModel() {
     private val stores = mutableMapOf<Int, ViewModelStore>()
 

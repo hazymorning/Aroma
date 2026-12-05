@@ -11,7 +11,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.time.Duration.Companion.days
 
-/** A recipe cooked with Aroma that has no rating yet, with its name and photo as they were then. */
+/** An unrated recipe cooked in Aroma; name and photo are as they were at the time. */
 @Serializable
 data class CookedRecipe(
     val recipeId: String,
@@ -20,10 +20,7 @@ data class CookedRecipe(
     val cookedAt: Long,
 )
 
-/**
- * Remembers the last recipe cooked without rating it, so Home can ask how it was once it has been
- * eaten. Only one at a time: the reminder is meant as a gentle nudge, not a to-do list.
- */
+/** Keeps only the last unrated cooked recipe for Home to ask about, as a nudge rather than a to-do list. */
 class RatingReminder(private val dataStore: DataStore<Preferences>, private val now: () -> Long = System::currentTimeMillis) {
     private val key = stringPreferencesKey("rating_reminder")
 
@@ -39,7 +36,7 @@ class RatingReminder(private val dataStore: DataStore<Preferences>, private val 
         dataStore.edit { it[key] = ReminderJson.encodeToString(CookedRecipe.serializer(), cooked) }
     }
 
-    /** Forgets the reminder, for [recipeId] only when given, so rating one recipe leaves another's alone. */
+    /** With [recipeId], clears only that recipe's reminder, so rating one leaves another's alone. */
     suspend fun clear(recipeId: String? = null) {
         dataStore.edit { prefs ->
             val current = prefs[key]?.let { runCatching { ReminderJson.decodeFromString(CookedRecipe.serializer(), it) }.getOrNull() }
@@ -51,7 +48,7 @@ class RatingReminder(private val dataStore: DataStore<Preferences>, private val 
         /** After a few days nobody remembers how it tasted. */
         val KEEP = 3.days
 
-        /** A reminder kept by an earlier version, written another way, is no reminder any more. */
+        /** A reminder an older version stored in another shape reads as none. */
         val ReminderJson = Json { ignoreUnknownKeys = true }
     }
 }

@@ -13,21 +13,15 @@ import java.text.Normalizer
 import java.util.Locale
 
 /**
- * What the user has at hand, held against the recipes: which of them it goes into and what each still
- * needs. A recipe's lines are read as its list shows them, taken apart into amount, unit and food or
- * not (see [needs]). One of the user's ingredients covers a line only where the two name the same food
- * (see [covers]): where in doubt, a line counts as missing rather than as there, as "Kokosmilch" is no
- * "Milch".
+ * Matches what the user has at hand against recipes and lists what each still needs.
+ * When in doubt a line counts as missing, since "Kokosmilch" is no "Milch" (see [covers]).
  */
 object Pantry {
-    /** What [recipe] asks for, line by line in the order of its list; a line that names no food asks for nothing. */
     fun needs(recipe: Recipe): List<PantryNeed> = recipe.ingredients.flatMap(::needs)
 
     /**
-     * What one line asks for. A parsed line asks for its food, or for the one its note offers instead, as
-     * "oder Margarine". A line of text asks for each food its name joins with "und", and for any one of those
-     * it joins with "oder": "Salz und Pfeffer" asks for two, "Butter oder Margarine" for either. A heading
-     * such as "Für die Soße:" asks for nothing.
+     * "Salz und Pfeffer" needs both, "Butter oder Margarine" either, and a note like "oder Margarine" adds an option.
+     * Headings such as "Für die Soße:" need nothing.
      */
     fun needs(ingredient: Ingredient): List<PantryNeed> {
         val line = IngredientFormatter.format(ingredient, 1.0, Locale.ROOT)
@@ -51,9 +45,8 @@ object Pantry {
     }
 
     /**
-     * The recipes [have] goes into, the best first: those that miss least, then those that use most of it,
-     * then the saved ones, then by name, so that rows never swap places between two equal ones. A line
-     * [staples] answer is neither missing nor one of the user's; a recipe that uses none of [have] is left out.
+     * Recipes using any of [have], fewest missing first; the name tiebreak keeps equal rows from swapping places.
+     * Lines covered by [staples] count neither as missing nor as used.
      */
     fun matches(
         recipes: List<PantryRecipe>,
@@ -91,11 +84,7 @@ object Pantry {
 
     private fun PantryNeed.answeredBy(staples: Set<Staple>): Boolean = options.any { food -> food.staples.any { it in staples } }
 
-    /**
-     * Whether the line [ingredient] asks only for what is at hand: each food it names one of the [staples]
-     * or one of [have], so it need not be bought. A line that names no food Aroma can tell asks for
-     * something all the same.
-     */
+    /** True when each food the line names is in [staples] or [have]; a line with no recognisable food is never at hand. */
     fun atHand(ingredient: Ingredient, have: List<String>, staples: Set<Staple>): Boolean {
         val needs = needs(ingredient)
         if (needs.isEmpty()) return false
@@ -103,10 +92,7 @@ object Pantry {
         return needs.all { need -> need.answeredBy(staples) || need.options.any { food -> picks.any { covers(it, food) } } }
     }
 
-    /**
-     * Every food the [recipes] ask for that is not one of the [staples], as the user can say they have it:
-     * named as the recipes most often write it, the most used first.
-     */
+    /** Non-staple foods of [recipes] for the user to pick, named as most often written, most used first. */
     fun vocabulary(recipes: List<PantryRecipe>, staples: Set<Staple>, locale: Locale = Locale.getDefault()): List<PantryWord> {
         val tallies = linkedMapOf<String, Tally>()
         recipes.forEach { recipe ->
@@ -120,7 +106,7 @@ object Pantry {
             }
         }
         val byName = Collator.getInstance(locale)
-        // Of two ways to write a food equally often, the longer, which is the plural as a rule: "Eier" rather than "Ei".
+        // On a tie, prefer the longer spelling, usually the plural: "Eier" over "Ei".
         return tallies
             .map { (key, tally) ->
                 PantryWord(
@@ -135,11 +121,7 @@ object Pantry {
 
     private class Tally(val names: MutableMap<String, Int> = linkedMapOf(), val recipes: MutableSet<String> = mutableSetOf())
 
-    /**
-     * What to offer for [query] from the [vocabulary], without what the user already [has]. Without a query,
-     * the most used foods; with one, those that start so first, then those that hold it, as "tomat" holds in
-     * "Kirschtomaten", then those it misses by one letter, each in the vocabulary's order.
-     */
+    /** Ranks prefix matches, then substrings ("tomat" in "Kirschtomaten"), then one-letter typos, skipping [has]. */
     fun suggestions(vocabulary: List<PantryWord>, query: String, has: List<String>, limit: Int): List<PantryWord> {
         val had = has.mapTo(mutableSetOf()) { key(Pick(it).identity) }
         val open = vocabulary.filter { it.key !in had }
@@ -163,11 +145,11 @@ object Pantry {
         }
     }
 
-    /** Whether [word] reads as [typed] with one letter wrong, missing, added or two swapped: as typed so far, or whole. */
+    /** Within one edit of [typed], against the word's prefix of that length or one more, or the whole word. */
     private fun typo(word: String, typed: String): Boolean =
         listOf(word.take(typed.length), word.take(typed.length + 1), word).any { distance(it, typed) <= 1 }
 
-    /** How many letters to change, add, drop or swap to make [a] into [b]. */
+    /** Edit distance that counts swapping two adjacent letters as one edit. */
     private fun distance(a: String, b: String): Int {
         val d =
             Array(a.length + 1) { i ->
@@ -192,9 +174,8 @@ object Pantry {
     }
 
     /**
-     * What the user typed, as the foods it names: parted at commas and at "und", and at its spaces where it
-     * is no food of the [vocabulary] as a whole but each of its words is one, so "Zucchini Feta Reis" makes
-     * three and "Creme fraiche" stays one. Each is named as the vocabulary names it, where it has it.
+     * Splits at commas and "und", and at spaces when only the single words are known: "Zucchini Feta Reis" makes three.
+     * Known foods take the [vocabulary]'s spelling.
      */
     fun parse(text: String, vocabulary: List<PantryWord>): List<String> {
         val byWords = vocabulary.associateBy { key(Pick(it.name).words) }
@@ -212,10 +193,9 @@ object Pantry {
             .distinctBy { key(Pick(it).identity) }
     }
 
-    /** Whether the user's [a] and [b] name one food, so that one of them is enough. */
     fun sameFood(a: String, b: String): Boolean = key(Pick(a).identity) == key(Pick(b).identity)
 
-    /** A food as the user names it: the [words] of its [name], read as a line's are ("2 Eier" is "eier"), and its [identity]. */
+    /** A food the user typed, read like a recipe line: "2 Eier" gives the word "eier". */
     class Pick(val name: String) {
         private val named = name(name)
         val words: List<String> = words(named)
@@ -223,11 +203,8 @@ object Pantry {
     }
 
     /**
-     * Whether the user's [pick] covers a line's [food]: the two name each other by the words that tell what they
-     * are. A word that only describes a food is left out of those ("festkochende Kartoffeln" are Kartoffeln,
-     * "chicken breasts" are chicken), one that makes it another food is not: "coconut milk" is no milk, "sweet
-     * potatoes" are no potatoes. A compound counts only whole: "Kokosmilch" is no "Milch", "Kirschtomaten" are no
-     * "Tomaten". A piece counts as the food it comes from: "Knoblauchzehen" are Knoblauch.
+     * Each side must hold the other's identity words, so "coconut milk" is no milk but "chicken breasts" are chicken.
+     * Compounds count only whole ("Kokosmilch" is no "Milch"), while pieces count as their food ("Knoblauchzehen").
      */
     internal fun covers(pick: Pick, food: PantryFood): Boolean =
         pick.words.isNotEmpty() &&
@@ -237,11 +214,8 @@ object Pantry {
     private fun same(a: String, b: String): Boolean = key(a) == key(b) || StepLinks.piece(a, b) || StepLinks.piece(b, a)
 
     /**
-     * The words of a food's name [label], whose name [words] these are, that tell it from other foods. German
-     * writes its nouns with a capital: they tell it, with what follows the last of them ("Crème fraîche"), while a
-     * word before them without one describes it ("festkochende Kartoffeln"). Without a capital, as English writes
-     * foods, the last word tells it, or the one before an English cut ("chicken breasts"). Anywhere, a word that
-     * makes the food another one tells it too ("coconut milk", "passierte Tomaten").
+     * Words that tell a food apart. German: capitalised nouns and what follows them ("Crème fraîche"), not adjectives before.
+     * English: the last word, or the word before a cut ("chicken breasts"). [MarkerKeys] count in both ("coconut milk").
      */
     private fun identity(label: String, words: List<String>): List<String> {
         if (words.isEmpty()) return words
@@ -265,12 +239,11 @@ object Pantry {
         return telling.filterNot { it in Cuts && telling.size > 1 }.ifEmpty { words.takeLast(1) }
     }
 
-    /** Where the word that tells an English food stands among its [words]: the last, or the one before a cut. */
     private fun headOf(words: List<String>): Int = if (words.size > 1 && words.last() in Cuts) words.size - 2 else words.size - 1
 
     private fun key(words: List<String>): String = words.joinToString(" ") { key(it) }
 
-    /** The food's name as [label] writes the words of its [identity], with a capital first, as a word to tap. */
+    /** Spells the [identity] words as [label] does, capitalised. */
     private fun display(label: String, identity: List<String>): String {
         val written =
             StepLinks.Word
@@ -282,7 +255,7 @@ object Pantry {
         return name.replaceFirstChar { it.titlecase(Locale.ROOT) }
     }
 
-    /** The food [text] names, with the [staples][Staples] it counts as, judged by its whole [line] and [unit]; null if it names none. */
+    /** [line] and [unit] help decide the food's [Staples], such as dried rather than fresh herbs. */
     private fun food(text: String, line: String, unit: String?): PantryFood? {
         val label = text.trim()
         val words = words(label)
@@ -291,10 +264,7 @@ object Pantry {
         return PantryFood(label, words, identity(label, words), staples)
     }
 
-    /**
-     * The part of a line that names its foods: without an amount at its start, what follows a comma or stands in
-     * brackets, and what it is for: "Mehl zum Bestäuben", "Pfeffer aus der Mühle", "salt to taste".
-     */
+    /** Strips the amount, what follows a comma or bracket, and the purpose: "Mehl zum Bestäuben", "salt to taste". */
     private fun name(text: String): String {
         val plain = text.withoutPictographs()
         val rest = (LeadingQuantityParser.parse(plain)?.rest ?: plain).trim()
@@ -303,13 +273,13 @@ object Pantry {
         return (if (purpose != null) named.substring(0, purpose.range.first) else named).trim()
     }
 
-    /** The unit a line starts with, as a line keeps "g rote Linsen" once its amount was taken apart; null where there is none. */
+    /** A leading unit, as in "g rote Linsen" left after the amount was split off. */
     private fun leadingUnit(text: String): String? {
         val first = text.trim().substringBefore(' ', missingDelimiterValue = "")
         return first.trimEnd('.').lowercase(Locale.ROOT).takeIf { it in IngredientFormatter.KNOWN_UNITS }
     }
 
-    /** The words of [text] that name a food, in lower case, as [StepLinks] reads them; "Ei" and "Öl" too, which it finds too short. */
+    /** Lowercase food words as [StepLinks] reads them, plus "ei" and "öl", which it finds too short. */
     fun words(text: String): List<String> =
         StepLinks.Word
             .findAll(text.withoutPictographs())
@@ -317,31 +287,27 @@ object Pantry {
             .filter { (it.length >= MIN_WORD || it in ShortFoods) && it !in IngredientFormatter.KNOWN_UNITS && !StepLinks.describes(it) }
             .toList()
 
-    /** Whether [line] says it is not needed: "optional", "nach Belieben", "zum Garnieren", "to serve". */
     private fun optional(line: String): Boolean {
         val plain = fold(line.lowercase(Locale.ROOT))
         return OptionalPhrases.any { it in plain }
     }
 
-    /** A word as the pantry compares it: in lower case, without its endings (see [StepLinks.stem]), accents and umlauts. */
+    /** Comparison key: lowercase, stemmed (see [StepLinks.stem]), without accents or umlauts. */
     internal fun key(word: String): String = fold(StepLinks.stem(word.lowercase(Locale.ROOT))).let { Irregular[it] ?: it }
 
     internal fun fold(text: String): String = Normalizer.normalize(text.replace("ß", "ss"), Normalizer.Form.NFD).replace(Marks, "")
 
     private val Marks = Regex("""\p{Mn}+""")
 
-    /** Plurals the endings do not reach. */
+    /** Plurals that stemming misses. */
     private val Irregular = mapOf("eier" to "ei")
 
     private const val MIN_WORD = 3
 
-    /** Foods whose names are shorter than the words [StepLinks] reads. */
+    /** Food names shorter than [MIN_WORD]. */
     private val ShortFoods = setOf("ei", "öl")
 
-    /**
-     * Words for a piece or a measure of a food rather than for the food: the English after it, "chicken breasts",
-     * "bay leaf", the German before it, "1 Knolle Knoblauch", "1 Kopf Salat".
-     */
+    /** Piece words, after the food in English ("chicken breasts") and before it in German ("1 Knolle Knoblauch"). */
     private val Cuts =
         setOf(
             "knolle",
@@ -381,7 +347,7 @@ object Pantry {
             "florets",
         )
 
-    /** Words that make the food after them another one: "coconut milk", "sweet potatoes", "passierte Tomaten". */
+    /** Words that make the next food a different one: "coconut milk", "sweet potatoes", "passierte Tomaten". */
     private val MarkerKeys =
         listOf(
             "coconut",
@@ -422,21 +388,19 @@ object Pantry {
             "passierte",
         ).map(::key).toSet()
 
-    /** What joins two foods a line asks for both of, and two it asks for either of. */
     private val And = Regex("""\s+(?:und|and|&)\s+""", RegexOption.IGNORE_CASE)
     private val Or = Regex("""\s+(?:oder|or|bzw\.)\s+""", RegexOption.IGNORE_CASE)
 
     /** A note that offers another food: "oder Margarine". */
     private val OrFirst = Regex("""(?:oder|or|bzw\.)\s+(.+)""", RegexOption.IGNORE_CASE)
 
-    /** What starts the part of a line that says what a food is for: "zum Braten", "aus der Mühle", "for frying". */
+    /** Starts a purpose phrase: "zum Braten", "aus der Mühle", "for frying". */
     private val Purpose = Regex("""(?<!\p{L})(?:zum|zur|für|nach|aus|vom|mit|ohne|for|to|with|without)(?!\p{L})""", RegexOption.IGNORE_CASE)
 
-    /** What parts several foods typed at once. */
     private val Separators = Regex("""\s*[,;\n]\s*|\s+(?:und|and|sowie|&)\s+""", RegexOption.IGNORE_CASE)
     private val Whitespace = Regex("""\s+""")
 
-    /** What says a line is not needed, without accents and umlauts. */
+    /** Written without accents or umlauts, since lines are folded before matching. */
     private val OptionalPhrases =
         listOf(
             "optional",
@@ -469,17 +433,16 @@ object Pantry {
     private const val HOLDS = 2
     private const val MISTYPED = 1
 
-    /** The fewest letters typed before a word with one letter wrong is offered. */
+    /** Minimum query length for typo matches. */
     private const val TYPO_FROM = 4
 }
 
 /**
- * Which [Staple]s a food counts as. Each knows its words in German and English, as a recipe may be in either
- * whatever the app's language; a German compound ending in one counts too ("Olivenöl", "Meersalz"), unless
- * a part of it makes it something a kitchen does not always have ("Sesamöl", "Puderzucker").
+ * Which [Staple]s a food counts as, in German and English whatever the app language.
+ * German compounds count too ("Olivenöl"), unless a part makes them less common ("Sesamöl", "Puderzucker").
  */
 internal object Staples {
-    /** The staples a food of these name [words] counts as, from its whole [line] in lower case and its [unit]. */
+    /** [line] is the whole line in lower case, for cues such as "bell" pepper or "dried" herbs. */
     fun of(words: List<String>, line: String, unit: String?): Set<Staple> {
         val head = words.last()
         val said = StepLinks.Word.findAll(line).mapTo(mutableSetOf()) { it.value }
@@ -490,10 +453,7 @@ internal object Staples {
         }
     }
 
-    /**
-     * A staple's words: [german] ones count in compounds that end in them, where [compounds] says so, [english]
-     * ones as whole words, and none where a word of the food holds one of [except].
-     */
+    /** [german] words also match as compound endings if [compounds], [english] only whole; any [except] part vetoes. */
     private class Rule(
         val german: List<String>,
         val english: List<String>,
@@ -650,10 +610,7 @@ internal object Staples {
             Staple.Honey to Rule(listOf("honig"), listOf("honey")),
         )
 
-    /**
-     * Pepper the spice: "Pfeffer" and what ends in it, peppercorns, and an English "pepper" alone where the line
-     * gives no sign of the vegetable, such as "red" or "bell". "Peppers" are always the vegetable.
-     */
+    /** Pepper the spice; a lone English "pepper" counts unless the line hints at the vegetable ("red", "bell"). */
     private fun pepper(words: List<String>, head: String, said: Set<String>): Boolean =
         head.endsWith("pfeffer") ||
             head.startsWith("pfefferk") ||
@@ -683,9 +640,8 @@ internal object Staples {
         )
 
     /**
-     * Spices and dried herbs. Most are spices by name; a powder or a seasoning by what it is, unless it is for
-     * baking; herbs and what may as well be fresh, as "Paprika", only where the line says they are dried or ground,
-     * or measures them in pinches or teaspoons, and nowhere it says they are fresh.
+     * Spices, powders not meant for baking, and herbs (or paprika) the line marks as dried or measures by pinch or teaspoon.
+     * Any fresh cue, such as "Bund" or "gehackt", rules a herb out.
      */
     private fun spice(words: List<String>, head: String, said: Set<String>, unit: String?): Boolean {
         if (words.any { it in Spices }) return true
@@ -827,7 +783,6 @@ internal object Staples {
             "topf",
         ).mapTo(mutableSetOf()) { StepLinks.stem(it) }
 
-    /** Measures dried spices come in. */
     private val DriedUnits =
         setOf("tl", "teelöffel", "teel", "msp", "messerspitze", "prise", "prisen", "tsp", "teaspoon", "teaspoons", "pinch")
 }

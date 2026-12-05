@@ -4,9 +4,8 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /**
- * The kinds of dish the meal plan knows, and the names households give them as categories or tags.
- * A recipe has no such field: a category of one of these [names] says it. [hints] only suggest a
- * meal, as cake does the afternoon; the home tab finds such recipes for the time of day all the same.
+ * Meal kinds, recognised by category or tag [names] since recipes have no meal field.
+ * [hints] only suggest a meal, like cake for the afternoon, for the home tab's time-of-day picks.
  */
 enum class Meal(private val names: List<String>, private val hints: Set<String> = emptySet()) {
     Breakfast(listOf("frühstück", "breakfast"), hints = setOf("brunch")),
@@ -21,14 +20,13 @@ enum class Meal(private val names: List<String>, private val hints: Set<String> 
     Drink(listOf("getränk", "getränke", "drink", "drinks", "beverage", "beverages")),
     ;
 
-    /** The categories and tags among [organizers] named for this meal or hinting at it, as they are spelled. */
+    /** Organizer names for this meal or its hints, as spelled. */
     fun namesIn(organizers: Organizers): List<String> =
         (organizers.categories + organizers.tags)
             .map { it.name }
             .filter { it.key() in names || it.key() in hints }
             .distinct()
 
-    /** The meal plan's meal of the same name. */
     val mealType: MealType
         get() =
             when (this) {
@@ -41,13 +39,10 @@ enum class Meal(private val names: List<String>, private val hints: Set<String> 
                 Drink -> MealType.Drink
             }
 
-    /** Whether [organizer] says a recipe is this meal: named for it, not merely hinting at it. */
+    /** Only [names] count, not [hints]. */
     fun matches(organizer: Organizer): Boolean = organizer.name.key() in names
 
-    /**
-     * The category to file a recipe under for this meal: one of the [available] ones, the one called
-     * [label] first, or else a new one called [label], made when the recipe is saved.
-     */
+    /** Prefers an [available] category called [label], then any matching one, else a new one created on save. */
     fun categoryIn(available: List<Organizer>, label: String): Organizer {
         val own = available.filter(::matches)
         return own.firstOrNull { it.name.key() == label.key() }
@@ -56,7 +51,7 @@ enum class Meal(private val names: List<String>, private val hints: Set<String> 
     }
 
     companion object {
-        /** The meal the time of day calls for; one of the first four, which follow the day. */
+        /** Only breakfast, lunch, snack or dinner, which follow the day. */
         fun at(time: LocalTime): Meal =
             when (time.hour) {
                 in 5..10 -> Breakfast
@@ -69,14 +64,10 @@ enum class Meal(private val names: List<String>, private val hints: Set<String> 
 
 private fun String.key() = trim().lowercase()
 
-/** What a recipe is filed under: its categories and tags, the [meals] among them. */
 data class Filing(val categories: List<Organizer>, val tags: List<Organizer>) {
     val meals: Set<Meal> get() = Meal.entries.filterTo(mutableSetOf()) { meal -> (categories + tags).any(meal::matches) }
 
-    /**
-     * Files the recipe under [meal] too, with its category from the [available] ones (see
-     * [Meal.categoryIn]), or no longer: then every category and tag named for it goes.
-     */
+    /** Adds a [meal] category (see [Meal.categoryIn]), or removes every category and tag named for it. */
     fun toggle(meal: Meal, available: List<Organizer>, label: String): Filing =
         if (meal in meals) {
             Filing(categories.filterNot(meal::matches), tags.filterNot(meal::matches))
@@ -87,7 +78,7 @@ data class Filing(val categories: List<Organizer>, val tags: List<Organizer>) {
 
 enum class MealType { Breakfast, Lunch, Dinner, Side, Snack, Drink, Dessert }
 
-/** A meal planned for a day: a [recipe], or a dish of its own by [title] and [note]. */
+/** A planned [recipe], or a free dish described by [title] and [note]. */
 data class MealPlanEntry(
     val id: String,
     val date: LocalDate,

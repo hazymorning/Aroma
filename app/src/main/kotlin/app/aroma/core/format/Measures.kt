@@ -5,24 +5,17 @@ import java.util.Locale
 
 internal enum class Dimension { Mass, Volume }
 
-/**
- * What a unit measures: [size] grams or millilitres, in [system]. Old units of neither system, such
- * as the German Pfund of 500 g, have none and convert to both.
- */
+/** [size] is in grams or ml; old units such as the German Pfund (500 g) have no [system] and convert to both. */
 internal data class Measure(val dimension: Dimension, val size: Double, val system: MeasureSystem?)
 
-/*
- * US volumes in the sizes of US nutrition labels: a cup of 240 ml holds 16 tablespoons of 15 ml.
- * They are within 1.5 % of the customary sizes, far closer than anyone fills a cup, and keep
- * 1 cup at 240 ml and 250 ml at 1 cup.
- */
+// US nutrition-label sizes: within 1.5 % of the customary ones, and 1 cup shows as 240 ml and 250 ml as 1 cup.
 internal const val CUP = 240.0
 internal const val TABLESPOON = 15.0
 internal const val FLUID_OUNCE = 30.0
 internal const val OUNCE = 28.349523125
 internal const val POUND = 453.59237
 
-/** Tells what a unit of a recipe measures, from Mealie's standard fields or from its name. */
+/** Resolves a recipe unit from Mealie's standard fields or from its name. */
 internal object Measures {
     private val sticks = arrayOf("stick", "sticks")
 
@@ -35,7 +28,7 @@ internal object Measures {
     private val fluidOunce = Measure(Dimension.Volume, FLUID_OUNCE, MeasureSystem.US)
     private val cup = Measure(Dimension.Volume, CUP, MeasureSystem.US)
 
-    /** The units Mealie 3.13 and newer describe every other unit with. */
+    /** Base units that Mealie 3.13+ describes all other units with. */
     private val standards =
         mapOf(
             "gram" to gram,
@@ -48,12 +41,7 @@ internal object Measures {
             "cup" to cup,
         )
 
-    /**
-     * English and German names, abbreviations and plurals, in lower case and without dots. Spoons
-     * are missing on purpose and stay as written: kitchens of both systems measure with the same
-     * spoons (an Australian tablespoon even holds 20 ml), and a kitchen scale is too coarse for the
-     * 4 g of a teaspoon of baking powder.
-     */
+    /** Spoons are left out on purpose: both systems use them, and a scale is too coarse for a teaspoon of baking powder. */
     private val names: Map<String, Measure> =
         buildMap {
             fun add(measure: Measure, vararg keys: String) = keys.forEach { put(it, measure) }
@@ -80,7 +68,7 @@ internal object Measures {
     private val amountWithUnit = Regex("""\d\s*-?\s*(\p{L}+(?:\.?\s*oz)?)""")
     private val spaces = Regex("""\s+""")
 
-    /** [unit] as Mealie describes it, falling back to its names for servers before 3.13. */
+    /** Prefers Mealie's standard fields, falling back to the unit's names for servers before 3.13. */
     fun of(unit: IngredientUnit, food: CupWeight?): Measure? {
         val standard = standards[unit.standardUnit]
         val quantity = unit.standardQuantity
@@ -91,7 +79,7 @@ internal object Measures {
             .firstNotNullOfOrNull { named(it, food) }
     }
 
-    /** The unit called [name]. A stick is butter's: cinnamon and celery come in sticks too. */
+    /** Sticks count only for butter, since cinnamon and celery come in sticks too. */
     fun named(name: String, food: CupWeight?): Measure? {
         val key = key(name)
         return if (key in sticks && food != CupWeight.Butter) null else names[key]
@@ -106,8 +94,8 @@ internal object Measures {
     }
 
     /**
-     * Whether [text] gives another amount, as "(240 ml)" does in "1 cup (240 ml) milk" or "2 tbsp"
-     * in "1 cup plus 2 tbsp flour". Converting only the first would show it twice or half of it.
+     * Whether [text] has another measure, as in "1 cup (240 ml) milk" or "1 cup plus 2 tbsp flour".
+     * Converting just the first one would then show the amount twice or only in part.
      */
     fun mentioned(text: String): Boolean =
         amountWithUnit.findAll(text).map { it.groupValues[1] }.any { key(it) in spoons || named(it, null) != null }

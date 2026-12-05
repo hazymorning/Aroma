@@ -50,7 +50,7 @@ object TimerNotifications {
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
-                // The alarm and the running app can both post it when a timer ends; only the first rings.
+                // Both the alarm and the running app may post it; only the first should ring.
                 .setOnlyAlertOnce(true)
                 .setContentIntent(open)
                 .build()
