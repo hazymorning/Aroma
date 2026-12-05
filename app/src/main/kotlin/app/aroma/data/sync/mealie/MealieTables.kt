@@ -115,6 +115,41 @@ abstract class MealieDao {
     @Query("SELECT * FROM mealie_queue ORDER BY id")
     abstract suspend fun queued(): List<MealieQueuedChange>
 
+    @Query("SELECT * FROM mealie_recipe WHERE localId = :localId")
+    abstract suspend fun recipeLink(localId: String): MealieRecipeLink?
+
+    /** The recipe whose photo [photoId] is the copy of one of Mealie's. */
+    @Query("SELECT * FROM mealie_recipe WHERE photoId = :photoId LIMIT 1")
+    abstract suspend fun recipeLinkOfPhoto(photoId: String): MealieRecipeLink?
+
+    @Query("DELETE FROM mealie_recipe WHERE localId = :localId")
+    abstract suspend fun deleteRecipeLink(localId: String)
+
+    /** The phone's recipes Mealie does not have yet. */
+    @Query("SELECT id FROM recipe WHERE id NOT IN (SELECT localId FROM mealie_recipe) ORDER BY createdAt")
+    abstract suspend fun unlinkedRecipes(): List<String>
+
+    @Query("SELECT * FROM mealie_link WHERE kind = :kind AND localId = :localId")
+    abstract suspend fun link(kind: MealieKind, localId: String): MealieLink?
+
+    @Query("SELECT * FROM mealie_link WHERE kind = :kind AND mealieId = :mealieId")
+    abstract suspend fun linkOf(kind: MealieKind, mealieId: String): MealieLink?
+
+    @Query("DELETE FROM mealie_link WHERE kind = :kind AND localId = :localId")
+    abstract suspend fun deleteLink(kind: MealieKind, localId: String)
+
+    @Query("SELECT * FROM mealie_item WHERE listId = :listId")
+    abstract suspend fun itemLinks(listId: String): List<MealieItemLink>
+
+    @Query("DELETE FROM mealie_item WHERE localId = :localId")
+    abstract suspend fun deleteItemLink(localId: String)
+
+    @Query("DELETE FROM mealie_item WHERE listId = :listId")
+    abstract suspend fun deleteItemLinks(listId: String)
+
+    @Query("DELETE FROM mealie_queue WHERE id = :id")
+    abstract suspend fun dequeue(id: Long)
+
     /**
      * Forgets which of the phone's things are which of Mealie's, and the changes still to send, as after
      * the phone's data was replaced: nothing of the data that went counts as removed, and the next sync

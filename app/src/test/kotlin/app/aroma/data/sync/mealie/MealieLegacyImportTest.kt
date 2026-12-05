@@ -2,11 +2,13 @@ package app.aroma.data.sync.mealie
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import app.aroma.core.model.CookbookRule
 import app.aroma.core.model.FilingCondition
 import app.aroma.core.model.MealType
 import app.aroma.core.model.OrganizerKind
+import app.aroma.core.model.RecipeQuery
 import app.aroma.data.local.AromaDatabase
 import app.aroma.data.photo.PhotoStore
 import app.aroma.data.repository.CookbookRepository
@@ -14,6 +16,8 @@ import app.aroma.data.repository.MealPlanRepository
 import app.aroma.data.repository.OrganizerRepository
 import app.aroma.data.repository.RecipeRepository
 import app.aroma.data.repository.ShoppingRepository
+import app.aroma.testing.FakeMealie
+import app.aroma.testing.PlainCipher
 import app.aroma.testing.SteppingClock
 import app.aroma.testing.TestApp
 import kotlinx.coroutines.flow.first
@@ -21,6 +25,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -30,6 +35,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
 import java.time.LocalDate
+import java.util.UUID
 
 /**
  * The update from Aroma 1.1, whose database only kept copies of Mealie's answers: the database
@@ -149,6 +155,86 @@ class MealieLegacyImportTest {
             // The copies are gone; the import is done for good.
             assertTrue(tables().none { it.startsWith("legacy_") })
             assertNull(legacy().run())
+        }
+
+    @Test
+    fun `after the update the phone is still connected, sends what waited, and the first sync makes nothing twice`() =
+        runBlocking {
+            FakeMealie().use { mealie ->
+                // Mealie as 1.1 knew it.
+                val soups = mealie.addOrganizer("categories", "Suppen", id = "c-soup")
+                mealie.addOrganizer("tags", "Schnell", id = "t-quick")
+                mealie.addRecipe(
+                    "Linsensuppe",
+                    "recipeCategory" to MealieJson.parseToJsonElement("""[{"id":"$soups","name":"Suppen","slug":"suppen"}]"""),
+                    "recipeIngredient" to MealieJson.parseToJsonElement("""[{"note":"200 g rote Linsen","referenceId":"i1"}]"""),
+                    "recipeInstructions" to MealieJson.parseToJsonElement("""[{"id":"s1","title":"","text":"Linsen kochen."}]"""),
+                    id = "r-soup",
+                )
+                mealie.addRecipe(
+                    "Apfelkuchen",
+                    "recipeInstructions" to MealieJson.parseToJsonElement("""[{"id":"s2","title":"","text":"Backen."}]"""),
+                    id = "r-cake",
+                )
+                mealie.addCookbook("Suppen", """recipe_category.id IN ["c-soup"]""")
+                mealie.plan(MONDAY.toString(), "dinner", "r-soup", id = 7)
+                mealie.addLabel("Obst & Gemüse", id = "lb-produce")
+                mealie.addLabel("Milchprodukte", id = "lb-dairy")
+                mealie.addList(
+                    "Wocheneinkauf",
+                    "l-weekly",
+                    listOf("i-milk" to "Milch", "i-apples" to "Äpfel"),
+                    mapOf("i-milk" to "lb-dairy", "i-apples" to "lb-produce"),
+                )
+                val dataStore = PreferenceDataStoreFactory.create { File(context.filesDir, "settings-${UUID.randomUUID()}.preferences_pb") }
+                // The session 1.1 kept, which 1.2 takes up as it is.
+                val store = SessionStore(dataStore, PlainCipher)
+                store.save(
+                    Session(
+                        serverUrl = mealie.url,
+                        token = mealie.token(),
+                        userId = mealie.userId,
+                        username = "admin",
+                        serverVersion = "3.32.0",
+                    ),
+                )
+                legacy().run()
+
+                val photos = PhotoStore(photoFolder)
+                lateinit var connection: MealieConnection
+                connection = MealieConnection(store, MealieClientFactory("Aroma-Test") { connection.credentials() }, "Test")
+                val sync =
+                    MealieSync(
+                        context,
+                        connection,
+                        dataStore,
+                        database,
+                        RecipeRepository(database, clock),
+                        photos,
+                        { TestWords },
+                        this,
+                        clock,
+                    )
+                connection.restore()
+                assertNotNull("still connected after the update", connection.session.value)
+
+                assertEquals(MealieSync.Outcome.Done, sync.run(full = true))
+
+                assertEquals(listOf("Apfelkuchen", "Linsensuppe"), mealie.recipeNames.sorted())
+                assertEquals(listOf("Suppen"), mealie.organizerNames("categories"))
+                assertEquals(listOf("Suppen"), mealie.cookbookNames)
+                assertEquals(1, mealie.planned.size)
+                assertEquals(listOf("Wocheneinkauf"), mealie.listNames)
+                assertEquals(listOf("Milch", "Äpfel"), mealie.items("l-weekly").map { it["note"].toString().trim('"') })
+                assertEquals(listOf("Obst & Gemüse", "Milchprodukte"), mealie.labelNames)
+                assertTrue("what waited went", database.mealie().queued().isEmpty())
+                val recipes = RecipeRepository(database, clock)
+                assertEquals(2, recipes.read(RecipeQuery()).size)
+                val cake = recipes.read(RecipeQuery()).single { it.name == "Apfelkuchen" }
+                assertEquals("the recipe 1.1 had only listed comes whole", listOf("Backen."), recipes.get(cake.id)!!.steps.map { it.text })
+                assertTrue(database.mealie().recipeLinks().all { it.complete })
+                connection.end()
+            }
         }
 
     /** What Aroma 1.1 kept: two recipes, one whole and one listed, a cookbook, a plan, a list and a change still to send. */

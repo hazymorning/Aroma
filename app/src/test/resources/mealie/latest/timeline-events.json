@@ -1,0 +1,24 @@
+{
+  "page": 1,
+  "per_page": 1,
+  "total": 2,
+  "total_pages": 2,
+  "items": [
+    {
+      "recipeId": "068d3d5f-24f4-4046-89f1-9ae3f6e90d08",
+      "userId": "75906e69-b8ab-4aec-a154-a4ff1c10ddc3",
+      "subject": "Mara made this",
+      "eventType": "comment",
+      "eventMessage": null,
+      "image": "does not have image",
+      "timestamp": "2026-11-23T18:30:00Z",
+      "id": "0113b018-967d-4a53-b831-26493cd4fccf",
+      "groupId": "7c07bb3d-e7bb-428b-bbd4-66a875a8e25b",
+      "householdId": "44afb6f7-83aa-4c55-be05-bf77f2cd65c8",
+      "createdAt": "2026-12-05T02:11:06.845439Z",
+      "updatedAt": "2026-12-05T02:11:06.845441Z"
+    }
+  ],
+  "next": "/timeline/events?orderBy=None&orderByNullPosition=None&orderDirection=desc&queryFilter=eventType+IN+%5B%22comment%22%5D&paginationSeed=None&page=2&perPage=1",
+  "previous": null
+}

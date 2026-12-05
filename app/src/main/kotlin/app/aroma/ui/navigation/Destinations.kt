@@ -101,6 +101,9 @@ import app.aroma.feature.settings.BackupEvent
 import app.aroma.feature.settings.BackupScreen
 import app.aroma.feature.settings.BackupViewModel
 import app.aroma.feature.settings.LicensesScreen
+import app.aroma.feature.settings.MealieActions
+import app.aroma.feature.settings.MealieScreen
+import app.aroma.feature.settings.MealieViewModel
 import app.aroma.feature.settings.OrganizersActions
 import app.aroma.feature.settings.OrganizersScreen
 import app.aroma.feature.settings.OrganizersViewModel
@@ -957,7 +960,7 @@ fun EditorDestination(id: String, nav: NavController) {
 @Composable
 fun SettingsDestination(nav: NavController) {
     val context = LocalContext.current
-    val vm = aromaViewModel { SettingsViewModel(settings, updates, aiSettings, autoBackups, ::deleteAllData) }
+    val vm = aromaViewModel { SettingsViewModel(settings, updates, aiSettings, autoBackups, sync, ::deleteAllData) }
     val state by vm.state.collectAsStateWithLifecycle()
     SettingsScreen(
         state = state,
@@ -977,6 +980,7 @@ fun SettingsDestination(nav: NavController) {
                 onOpenOrganizers = { nav.navigate(OrganizersRoute) },
                 onOpenAi = { nav.navigate(AiSettingsRoute) },
                 onOpenBackup = { nav.navigate(BackupRoute) },
+                onOpenMealie = { nav.navigate(MealieRoute) },
                 onCheckForUpdates = vm::checkForUpdates,
                 onInstallUpdate = vm::installUpdate,
                 onCheckUpdatesAtStartChange = { vm.setCheckUpdatesAtStart(it) },
@@ -1026,6 +1030,31 @@ fun AiSettingsDestination(nav: NavController) {
                 onModelChange = { vm.setModel(it) },
                 onLoadModels = vm::loadModels,
                 onTest = vm::testConnection,
+            ),
+    )
+}
+
+/** The connection to the user's Mealie, and how keeping in step with it goes. */
+@Composable
+fun MealieDestination(nav: NavController) {
+    val vm = aromaViewModel { MealieViewModel(sync) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    MealieScreen(
+        state = state,
+        actions =
+            MealieActions(
+                onBack = { nav.popBackStack() },
+                onAddressChange = vm::setAddress,
+                onFind = { vm.find() },
+                onChangeServer = vm::changeServer,
+                onUsernameChange = vm::setUsername,
+                onToggleToken = vm::toggleToken,
+                onConnect = { vm.connect(it) },
+                onConnectWithToken = { vm.connectWithToken(it) },
+                onSyncNow = vm::syncNow,
+                onStop = vm::stop,
+                onPhotosOfflineChange = { vm.setPhotosOffline(it) },
+                onDisconnect = { vm.disconnect(it) },
             ),
     )
 }

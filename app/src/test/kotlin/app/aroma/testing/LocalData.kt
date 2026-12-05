@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.aroma.data.local.AromaDatabase
 import app.aroma.data.photo.PhotoStore
+import app.aroma.data.photo.RemotePhotos
 import app.aroma.data.repository.CookbookRepository
 import app.aroma.data.repository.MealPlanRepository
 import app.aroma.data.repository.OrganizerRepository
@@ -13,6 +14,7 @@ import app.aroma.data.repository.RecipeRepository
 import app.aroma.data.repository.ShoppingRepository
 import java.io.Closeable
 import java.io.File
+import java.time.Clock
 import java.util.UUID
 
 /**
@@ -21,7 +23,11 @@ import java.util.UUID
  * the aisles of its language. Two phones of one test share a [clock], so what each makes keeps its
  * order in time.
  */
-class LocalData(val clock: SteppingClock = SteppingClock()) : Closeable {
+class LocalData(
+    val clock: Clock = SteppingClock(),
+    /** Where photos the phone has not loaded come from, as a server it syncs with. */
+    remote: () -> RemotePhotos? = { null },
+) : Closeable {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     val database: AromaDatabase =
@@ -31,7 +37,7 @@ class LocalData(val clock: SteppingClock = SteppingClock()) : Closeable {
             .build()
 
     val photoFolder = File(context.filesDir, "photos-${UUID.randomUUID()}")
-    val photos = PhotoStore(photoFolder)
+    val photos = PhotoStore(photoFolder, remote)
     val recipes = RecipeRepository(database, clock)
     val organizers = OrganizerRepository(database, clock)
     val cookbooks = CookbookRepository(database, recipes, clock)

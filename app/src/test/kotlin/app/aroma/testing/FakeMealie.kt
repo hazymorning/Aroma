@@ -6,12 +6,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -19,33 +16,41 @@ import mockwebserver3.RecordedRequest
 import mockwebserver3.SocketEffect
 import okhttp3.HttpUrl
 import java.io.Closeable
-import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.ServerSocket
-import java.net.Socket
 import java.net.URLDecoder
+import java.text.Normalizer
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
-import javax.net.ServerSocketFactory
-import kotlin.random.Random
 
 /**
- * Mealie in memory: it keeps recipes, ratings, the meal plan, shopping lists and cookbooks, and
- * answers what Aroma asks in the shape of Mealie 3.31's real answers, recorded under
- * resources/mealie, so every test also checks that Aroma reads what Mealie sends. A test fills it,
- * makes it slow, failing, silent or refusing where it needs to, and reads in [requests] what Aroma sent.
+ * A Mealie in memory, as the sync meets it. It answers in the JSON the real Mealie 2.0 or the newest
+ * one wrote, as [version] says, recorded in test/resources/mealie, and keeps what it is sent as Mealie
+ * keeps it, with what each version does its own way:
+ *
+ * - a recipe's name is one recipe's only: a new one of a taken name gets " (1)", a rename to one is refused;
+ * - Mealie 2.0 keeps a recipe's slug when a patch renames it, and cannot change that recipe after;
+ * - a unit or food must be one Mealie has, by its id, and a line's reference a random UUID;
+ * - a recipe's photo is sent by its slug; only the newest Mealie takes a photo away;
+ * - Mealie 2.0 keeps when a recipe was last made in the recipe, the newest one apart from it;
+ * - a shopping item may bring its own id, and joins an open item of the same words;
+ * - a listing writes a time otherwise than a recipe does.
+ *
+ * A test can hold requests to a path, fail them, or have the server stop answering.
  */
-class FakeMealie : Closeable {
+class FakeMealie(val version: Version = Version.Latest) : Closeable {
+    enum class Version(val folder: String) { V2("v2"), Latest("latest") }
+
     private val server = MockWebServer()
     private val log = CopyOnWriteArrayList<Request>()
     private val holds = CopyOnWriteArrayList<Hold>()
     private val failures = mutableMapOf<String, Int>()
     private val quiet = CountDownLatch(1)
+    private val recorded = Recorded(version.folder)
 
     /** What Aroma sent, in order. */
     val requests: List<Request> get() = log
@@ -53,74 +58,46 @@ class FakeMealie : Closeable {
     /** Requests the fake could not make sense of; a test that leaves any fails, as the fake would only have guessed. */
     val problems = CopyOnWriteArrayList<String>()
 
-    /**
-     * Each page after the first starts this many recipes before the end of the one before, as when
-     * recipes are added at the top while Aroma pages through.
-     */
-    @Volatile var pageOverlap = 0
-
-    /** Takes every request and answers none, as a server the phone's network no longer reaches; what it took stays unanswered. */
+    /** Takes every request and answers none, as a server the phone's network no longer reaches. */
     @Volatile var silent = false
 
     /** Drops every connection at once, as a server that is down. */
     @Volatile var refusing = false
 
-    private val user: JsonObject = Recorded.user
+    private val user: JsonObject = recorded.load("user")
     val userId: String = user.string("id")
     val email: String = user.string("email")
     private val tokens = mutableSetOf<String>()
     private val apiTokens = mutableMapOf<Int, String>()
     private var serial = 0
+    private var clock = Instant.parse("2026-11-23T17:30:00Z")
 
-    private val recipes = mutableListOf<Recipe>()
-    private val ratings = mutableMapOf<String, Rating>()
-    private val categories = mutableListOf<Organizer>()
-    private val tags = mutableListOf<Organizer>()
-    private val cookbooks = mutableListOf<Cookbook>()
-    private val plan = mutableListOf<PlanEntry>()
+    private val recipes = mutableListOf<JsonObject>()
+
+    /** A recipe Mealie 2.0 renamed by a patch: its slug in the database, which no longer fits its name. */
+    private val keptSlugs = mutableMapOf<String, String>()
+    private val images = mutableMapOf<String, ByteArray>()
+    private val ratings = mutableMapOf<String, Pair<Double?, Boolean>>()
+    private val lastMade = mutableMapOf<String, String>()
+    private val events = mutableListOf<JsonObject>()
+    private val organizers = mapOf("categories" to mutableListOf<JsonObject>(), "tags" to mutableListOf(), "tools" to mutableListOf())
+    private val labels = mutableListOf<JsonObject>()
+    private val cookbooks = mutableListOf<JsonObject>()
+    private val plan = mutableListOf<JsonObject>()
     private val lists = mutableListOf<ShoppingList>()
 
     init {
-        server.serverSocketFactory = SendingAtOnce
         server.dispatcher = Answering()
         server.start()
     }
 
     val url: String = server.url("/").toString().trimEnd('/')
 
-    data class Organizer(val id: String, val name: String, val slug: String)
+    /** The password the fake takes. */
+    val password = PASSWORD
 
-    data class Recipe(
-        val id: String,
-        val slug: String,
-        val name: String,
-        val totalTime: String?,
-        val prepTime: String?,
-        val performTime: String?,
-        val categories: List<Organizer>,
-        val tags: List<Organizer>,
-        /** What the household's other members gave it, which Mealie's average counts with the user's own. */
-        val othersRatings: List<Double>,
-        val createdAt: Instant,
-        val lastMade: LocalDate?,
-        /** Its ingredient lines as written, or null for the recorded recipe's own. */
-        val ingredients: List<String>? = null,
-        val updatedAt: Instant = createdAt,
-    )
-
-    /** The signed-in user's own rating, 0.0 once taken back, as Mealie keeps it. */
-    data class Rating(val rating: Double?, val isFavorite: Boolean)
-
-    data class PlanEntry(
-        val id: Int,
-        val date: LocalDate,
-        val entryType: String,
-        val recipeId: String?,
-    )
-
-    data class Cookbook(val id: String, val name: String, val recipeIds: Set<String>)
-
-    class ShoppingList(val id: String, val name: String) {
+    class ShoppingList(var json: JsonObject) {
+        val id: String get() = json.string("id")
         val items = mutableListOf<JsonObject>()
     }
 
@@ -138,75 +115,113 @@ class FakeMealie : Closeable {
 
     fun requests(method: String, path: String): List<Request> = log.filter { it.method == method && it.path == path }
 
-    fun addRecipe(
-        name: String,
-        totalTime: String? = null,
-        prepTime: String? = null,
-        performTime: String? = null,
-        categories: List<String> = emptyList(),
-        tags: List<String> = emptyList(),
-        othersRatings: List<Double> = emptyList(),
-        lastMade: LocalDate? = null,
-        ingredients: List<String>? = null,
-    ): Recipe =
+    // What tests set up and look at, as one does in Mealie's own pages.
+
+    /** Makes a recipe as Mealie's editor does, with [fields] as Mealie keeps them; its id. */
+    fun addRecipe(name: String, vararg fields: Pair<String, Any?>, id: String = UUID.randomUUID().toString()): String =
         synchronized(this) {
-            val slug = slugOf(name)
-            Recipe(
-                id = UUID.nameUUIDFromBytes(slug.toByteArray()).toString(),
-                slug = slug,
-                name = name,
-                totalTime = totalTime,
-                prepTime = prepTime,
-                performTime = performTime,
-                categories = categories.map { organizer(this.categories, it) },
-                tags = tags.map { organizer(this.tags, it) },
-                othersRatings = othersRatings,
-                // Apart in time, so the newest first is the last added first.
-                createdAt = FIRST_ADDED.plusSeconds((++serial).toLong()),
-                lastMade = lastMade,
-                ingredients = ingredients,
-            ).also { recipes += it }
+            val made = newRecipe(name).with("id" to id)
+            recipes += made
+            if (fields.isNotEmpty()) change(made.string("id"), *fields)
+            made.string("id")
         }
 
-    /** Gives [recipe] other [ingredients], as an edit in Mealie does, which marks it changed. */
-    fun change(recipe: Recipe, ingredients: List<String>): Recipe =
+    /** Changes the recipe [id] as Mealie's editor does, which marks it changed. */
+    fun change(id: String, vararg fields: Pair<String, Any?>) = synchronized(this) { save(recipeById(id)!!.with(*fields)) }
+
+    fun recipe(id: String): JsonObject? = synchronized(this) { recipeById(id)?.let(::recipeJson) }
+
+    fun recipeNamed(name: String): JsonObject? = synchronized(this) { recipes.firstOrNull { it.string("name") == name }?.let(::recipeJson) }
+
+    val recipeNames: List<String> get() = synchronized(this) { recipes.map { it.string("name") } }
+
+    fun removeRecipe(id: String) = synchronized(this) { drop(id) }
+
+    fun photo(id: String): ByteArray? = synchronized(this) { images[id] }
+
+    fun setPhoto(id: String, bytes: ByteArray) = synchronized(this) { putImage(recipeById(id)!!, bytes) }
+
+    fun rate(id: String, rating: Double?, favorite: Boolean) = synchronized(this) { ratings[id] = rating to favorite }
+
+    fun ratingOf(id: String): Pair<Double?, Boolean>? = synchronized(this) { ratings[id] }
+
+    /** Notes the recipe [id] made at [timestamp], as Mealie's "I made this" does. */
+    fun made(id: String, timestamp: String): String =
         synchronized(this) {
-            val index = recipes.indexOfFirst { it.id == recipe.id }
-            recipes[index].copy(ingredients = ingredients, updatedAt = recipes[index].updatedAt.plusSeconds(CHANGED_AFTER)).also {
-                recipes[index] = it
-            }
+            val event = newEvent(id, "Someone made this", "comment", timestamp)
+            events += event
+            event.string("id")
         }
 
-    fun rate(recipe: Recipe, stars: Double?, favorite: Boolean = false) =
-        synchronized(this) { ratings[recipe.id] = Rating(stars, favorite) }
+    val timeline: List<JsonObject> get() = synchronized(this) { events.toList() }
 
-    fun ratingOf(recipe: Recipe): Rating? = synchronized(this) { ratings[recipe.id] }
+    fun lastMadeOf(id: String): String? =
+        synchronized(this) { if (version == Version.V2) recipeById(id)?.stringOrNull("lastMade") else lastMade[id] }
 
-    fun recipeNamed(name: String): Recipe? = synchronized(this) { recipes.firstOrNull { it.name == name } }
+    fun addOrganizer(kind: String, name: String, id: String = UUID.randomUUID().toString()): String =
+        synchronized(this) { newOrganizer(kind, name, id).string("id") }
 
-    fun addCookbook(name: String, vararg recipes: Recipe): Cookbook =
+    fun organizerNames(kind: String): List<String> = synchronized(this) { organizers.getValue(kind).map { it.string("name") } }
+
+    fun renameOrganizer(kind: String, id: String, name: String) =
         synchronized(this) {
-            Cookbook(UUID.randomUUID().toString(), name, recipes.mapTo(mutableSetOf()) { it.id }).also { cookbooks += it }
+            val known = organizers.getValue(kind)
+            replace(known, id, known.first { it.string("id") == id }.with("name" to name, "slug" to slugOf(name)))
         }
 
-    fun plan(date: LocalDate, recipe: Recipe, entryType: String = "dinner"): PlanEntry =
-        synchronized(this) { PlanEntry(++serial, date, entryType, recipe.id).also { plan += it } }
+    fun addLabel(name: String, id: String = UUID.randomUUID().toString()): String = synchronized(this) { newLabel(name, id).string("id") }
 
-    val planned: List<PlanEntry> get() = synchronized(this) { plan.toList() }
+    val labelNames: List<String> get() = synchronized(this) { labels.map { it.string("name") } }
 
-    /** A shopping list holding [notes], each an item of its own, those in [checked] in the basket; returns its id. */
-    fun addList(name: String, vararg notes: String, checked: Set<String> = emptySet()): String =
+    fun addCookbook(name: String, filter: String): String =
+        synchronized(this) { newCookbook(name, filter, cookbooks.size + 1).string("id") }
+
+    val cookbookNames: List<String> get() = synchronized(this) { cookbooks.map { it.string("name") } }
+
+    fun cookbook(name: String): JsonObject? = synchronized(this) { cookbooks.firstOrNull { it.string("name") == name } }
+
+    fun plan(
+        date: String,
+        entryType: String,
+        recipeId: String? = null,
+        title: String = "",
+        text: String = "",
+        id: Int? = null,
+    ): Int = synchronized(this) { newMeal(date, entryType, title, text, recipeId, id).string("id").toInt() }
+
+    val planned: List<JsonObject> get() = synchronized(this) { plan.toList() }
+
+    /** A shopping list holding [notes], each an item of its own; its id. */
+    fun addList(name: String, vararg notes: String): String =
+        addList(
+            name,
+            UUID.randomUUID().toString(),
+            notes.map {
+                UUID.randomUUID().toString() to
+                    it
+            },
+        )
+
+    /** A shopping list [id] holding [items], each by its id and words, filed under the label of [labelOf] its id. */
+    fun addList(name: String, id: String, items: List<Pair<String, String>>, labelOf: Map<String, String> = emptyMap()): String =
         synchronized(this) {
-            val list = ShoppingList(UUID.randomUUID().toString(), name)
-            notes.forEachIndexed { position, note ->
-                list.items += item(list.id, note, position).with("checked" to (note in checked))
-            }
-            lists += list
+            val list = newList(name, id)
+            items.forEach { (itemId, note) -> list.items += newItem(list, obj("note" to note, "labelId" to labelOf[itemId]), itemId) }
             list.id
         }
 
-    /** The items of list [listId] as Mealie keeps them. */
     fun items(listId: String): List<JsonObject> = synchronized(this) { lists.first { it.id == listId }.items.toList() }
+
+    fun listNamed(name: String): String? = synchronized(this) { lists.firstOrNull { it.json.string("name") == name }?.id }
+
+    val listNames: List<String> get() = synchronized(this) { lists.map { it.json.string("name") } }
+
+    fun checkItem(listId: String, note: String) =
+        synchronized(this) {
+            val list = lists.first { it.id == listId }
+            val index = list.items.indexOfFirst { it.stringOrNull("note") == note }
+            list.items[index] = list.items[index].with("checked" to true, "updatedAt" to tick())
+        }
 
     /** Requests to [path] wait for [Hold.release]; with [method], only those. */
     fun hold(path: String, method: String? = null): Hold = Hold(path) { method == null || it == method }.also { holds += it }
@@ -249,57 +264,234 @@ class FakeMealie : Closeable {
                 return dropped()
             }
             holds.filter { it.matches(call) }.forEach { it.await() }
-            return synchronized(this@FakeMealie) { failures[call.path]?.let { errorAnswer(it) } ?: answer(call) }
+            return synchronized(this@FakeMealie) {
+                failures[call.path]?.let { errorAnswer(it) } ?: try {
+                    answer(call, request)
+                } catch (refusal: Refusal) {
+                    json(refusal.body, refusal.code)
+                }
+            }
         }
     }
 
-    /** Mealie's answer to [call]; a list it is asked for that no test fills is empty, as Mealie has none of them. */
-    private fun answer(call: Request): MockResponse {
+    /** Mealie's answer to [call]. */
+    private fun answer(call: Request, request: RecordedRequest): MockResponse {
         val method = call.method
+        // Only Mealie's API answers; any other address is no Mealie.
+        if (!call.path.startsWith("/api/")) return notFound()
         val path = call.path.removePrefix("/api/")
         val parts = path.split('/')
         return when {
-            method == "GET" && path == "app/about" -> json(Recorded.about)
-            method == "POST" && path == "auth/token" -> signIn(call.body)
-            call.token !in tokens -> errorAnswer(UNAUTHORIZED)
-            method == "GET" && path == "users/self" -> json(user)
-            method == "POST" && path == "users/api-tokens" -> newApiToken(call.json())
-            method == "DELETE" && parts.matches("users", "api-tokens", "*") -> revoke(parts[2].toInt())
-            method == "GET" && path == "users/self/ratings" -> json(ratingsJson())
-            method == "POST" && parts.matches("users", "*", "ratings", "*") -> rate(parts[3], call.json())
-            method == "GET" && path == "groups/self" -> json(Recorded.group)
-            method == "GET" && path == "recipes" -> recipesPage(call)
-            method == "GET" && parts.matches("recipes", "*") -> recipe(parts[1])?.let { json(recipeJson(it)) } ?: errorAnswer(NOT_FOUND)
-            method == "DELETE" && parts.matches("recipes", "*") -> deleteRecipe(parts[1])
-            method == "GET" && path == "organizers/categories" -> json(page(categories.map(::organizerJson)))
-            method == "GET" && path == "organizers/tags" -> json(page(tags.map(::organizerJson)))
-            method == "GET" && path == "households/cookbooks" -> json(page(cookbooks.mapIndexed(::cookbookJson)))
-            method == "GET" && path == "households/mealplans" -> mealPlans(call.url)
-            method == "POST" && path == "households/mealplans" -> addPlanned(call.json())
-            method == "DELETE" && parts.matches("households", "mealplans", "*") -> deleted { plan.removeAll { it.id == parts[2].toInt() } }
-            method == "GET" && path == "households/shopping/lists" -> json(page(lists.map { listJson(it, Recorded.listSummary) }))
-            method == "GET" && parts.matches("households", "shopping", "lists", "*") -> shoppingList(parts[3])
-            method == "DELETE" && parts.matches("households", "shopping", "lists", "*") -> deleted { lists.removeAll { it.id == parts[3] } }
-            method == "POST" && path == "households/shopping/items" -> saveItem(call.json(), creating = true)
-            method == "PUT" && parts.matches("households", "shopping", "items", "*") -> saveItem(call.json(), creating = false)
-            method == "DELETE" && parts.matches("households", "shopping", "items", "*") -> removeItem(parts[3])
-            method == "GET" && parts.last().matches(Regex("[a-z-]+")) -> json(page(emptyList()))
-            else -> notModelled(call)
+            method == "GET" && path == "app/about" -> {
+                json(recorded.load("about"))
+            }
+
+            method == "POST" && path == "auth/token" -> {
+                signIn(call.body)
+            }
+
+            parts.matches("media", "recipes", "*", "images", "*") -> {
+                images[parts[2]]?.let(::bytes) ?: errorAnswer(NOT_FOUND)
+            }
+
+            call.token !in tokens -> {
+                errorAnswer(UNAUTHORIZED)
+            }
+
+            method == "GET" && path == "users/self" -> {
+                json(user)
+            }
+
+            method == "POST" && path == "users/api-tokens" -> {
+                newApiToken(call.json())
+            }
+
+            method == "DELETE" && parts.matches("users", "api-tokens", "*") -> {
+                deleted {
+                    apiTokens.remove(parts[2].toInt())?.let {
+                        tokens -=
+                            it
+                    }
+                }
+            }
+
+            method == "GET" && path == "users/self/ratings" -> {
+                json(
+                    obj("ratings" to JsonArray(ratings.map { (id, rating) -> ratingJson(id, rating) })),
+                )
+            }
+
+            method == "POST" && parts.matches("users", "*", "ratings", "*") -> {
+                rate(parts[3], call.json())
+            }
+
+            method == "GET" && path == "groups/self" -> {
+                json(recorded.load("group"))
+            }
+
+            method == "GET" && path == "recipes" -> {
+                recipesPage(call.url)
+            }
+
+            method == "POST" && path == "recipes" -> {
+                created(JsonPrimitive(createRecipe(call.json().string("name")).string("slug")))
+            }
+
+            method == "GET" && parts.matches("recipes", "*") -> {
+                recipeBy(parts[1])?.let { json(recipeJson(it)) } ?: notFound()
+            }
+
+            method == "PATCH" && parts.matches("recipes", "*") -> {
+                json(patchRecipe(parts[1], call.json()))
+            }
+
+            method == "PUT" && parts.matches("recipes", "*") -> {
+                json(putRecipe(parts[1], call.json()))
+            }
+
+            method == "DELETE" && parts.matches("recipes", "*") -> {
+                recipeBy(parts[1])?.let { json(it.also { gone -> drop(gone.string("id")) }) }
+                    ?: notFound()
+            }
+
+            method == "PUT" && parts.matches("recipes", "*", "image") -> {
+                uploadImage(parts[1], request)
+            }
+
+            method == "DELETE" && parts.matches("recipes", "*", "image") -> {
+                deleteImage(parts[1])
+            }
+
+            method == "PATCH" && parts.matches("recipes", "*", "last-made") -> {
+                markMade(parts[1], call.json())
+            }
+
+            method == "GET" && path == "recipes/timeline/events" -> {
+                eventsPage(call.url)
+            }
+
+            method == "POST" && path == "recipes/timeline/events" -> {
+                createEvent(call.json())
+            }
+
+            method == "DELETE" && parts.matches("recipes", "timeline", "events", "*") -> {
+                deleted { events.removeAll { it.id == parts[3] } }
+            }
+
+            parts.size >= 2 && parts[0] == "organizers" -> {
+                organizerCall(method, parts, call)
+            }
+
+            method == "GET" && path == "groups/labels" -> {
+                json(page(labels))
+            }
+
+            method == "POST" && path == "groups/labels" -> {
+                json(newLabel(call.json().string("name")))
+            }
+
+            method == "PUT" && parts.matches("groups", "labels", "*") -> {
+                json(updateLabel(parts[2], call.json()))
+            }
+
+            method == "DELETE" && parts.matches("groups", "labels", "*") -> {
+                deleted { deleteLabel(parts[2]) }
+            }
+
+            method == "GET" && path == "households/cookbooks" -> {
+                json(page(cookbooks))
+            }
+
+            method == "POST" && path == "households/cookbooks" -> {
+                val body = call.json()
+                val filter = body.stringOrNull("queryFilterString").orEmpty()
+                json(newCookbook(body.string("name"), filter, cookbooks.size + 1, body.stringOrNull("description").orEmpty()))
+            }
+
+            method == "PUT" && parts.matches("households", "cookbooks", "*") -> {
+                json(updateCookbook(parts[2], call.json()))
+            }
+
+            method == "DELETE" && parts.matches("households", "cookbooks", "*") -> {
+                deleted { cookbooks.removeAll { it.id == parts[2] } }
+            }
+
+            method == "GET" && path == "households/mealplans" -> {
+                mealPlans(call.url)
+            }
+
+            method == "POST" && path == "households/mealplans" -> {
+                val body = call.json()
+                val words = body.stringOrNull("title").orEmpty() to body.stringOrNull("text").orEmpty()
+                created(newMeal(body.string("date"), body.string("entryType"), words.first, words.second, body.stringOrNull("recipeId")))
+            }
+
+            method == "PUT" && parts.matches("households", "mealplans", "*") -> {
+                json(updateMeal(parts[2], call.json()))
+            }
+
+            method == "DELETE" && parts.matches("households", "mealplans", "*") -> {
+                deleted { plan.removeAll { it.id == parts[2] } }
+            }
+
+            method == "GET" && path == "households/shopping/lists" -> {
+                json(page(lists.map { it.json }))
+            }
+
+            method == "POST" && path == "households/shopping/lists" -> {
+                created(newList(call.json().string("name")).json)
+            }
+
+            method == "GET" && parts.matches("households", "shopping", "lists", "*") -> {
+                listAnswer(parts[3])
+            }
+
+            method == "PUT" && parts.matches("households", "shopping", "lists", "*") -> {
+                renameList(parts[3], call.json())
+            }
+
+            method == "DELETE" && parts.matches("households", "shopping", "lists", "*") -> {
+                deleted { lists.removeAll { it.id == parts[3] } }
+            }
+
+            method == "PUT" && parts.matches("households", "shopping", "lists", "*", "label-settings") -> {
+                labelSettings(parts[3], call.body)
+            }
+
+            method == "POST" && path == "households/shopping/items" -> {
+                created(saveItem(call.json()))
+            }
+
+            method == "PUT" && parts.matches("households", "shopping", "items", "*") -> {
+                json(updateItem(parts[3], call.json()))
+            }
+
+            method == "DELETE" && parts.matches("households", "shopping", "items", "*") -> {
+                deleted {
+                    lists.forEach {
+                        it.items.removeAll { item ->
+                            item.id ==
+                                parts[3]
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                notModelled(call)
+            }
         }
     }
 
-    /** Mealie answers the removal of an item it no longer has as if it had removed it. */
-    private fun removeItem(id: String) = deleted { lists.forEach { it.remove(id) } }
-
-    private fun ratingsJson() = Recorded.ratings.with("ratings" to ratings.map { (id, rating) -> ratingJson(id, rating) })
+    // Sign-in and tokens.
 
     private fun signIn(form: String): MockResponse {
         val fields = form.split('&').associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
         val known = fields["username"] == email || fields["username"] == user.string("username")
-        if (!known || fields["password"] != PASSWORD) return json(Recorded.wrongPassword, UNAUTHORIZED)
+        if (!known || fields["password"] != PASSWORD) return json(obj("detail" to "Unauthorized"), UNAUTHORIZED)
         val token = "session-token-${++serial}"
         tokens += token
-        return json(Recorded.token.with("access_token" to token))
+        return json(recorded.load("token").with("access_token" to token))
     }
 
     private fun newApiToken(body: JsonObject): MockResponse {
@@ -307,240 +499,647 @@ class FakeMealie : Closeable {
         val token = "api-token-$id"
         apiTokens[id] = token
         tokens += token
-        return json(Recorded.apiToken.with("name" to body.stringOrNull("name"), "id" to id, "token" to token), CREATED)
+        return created(recorded.load("api-token").with("name" to body.stringOrNull("name"), "id" to id, "token" to token))
     }
 
-    private fun revoke(id: Int) = deleted { apiTokens.remove(id)?.let { tokens -= it } }
+    /** Sets Mealie's clock: what changes from now on changes after [at]. */
+    fun timeIs(at: Instant) = synchronized(this) { clock = at }
 
-    private fun rate(slug: String, body: JsonObject): MockResponse {
-        val recipe = recipe(slug) ?: return errorAnswer(NOT_FOUND)
-        val before = ratings[recipe.id] ?: Rating(null, false)
-        val stars = if ("rating" in body) body.getValue("rating").jsonPrimitive.doubleOrNull else before.rating
-        ratings[recipe.id] = Rating(stars, body["isFavorite"]?.jsonPrimitive?.booleanOrNull ?: before.isFavorite)
+    /** Signs a test's phone in with a token Mealie knows, as one made in Mealie's settings. */
+    fun token(): String = synchronized(this) { "user-token-${++serial}".also { tokens += it } }
+
+    /** Revokes every token, as when the user is removed or signs out everywhere. */
+    fun revokeAll() = synchronized(this) { tokens.clear() }
+
+    // Recipes.
+
+    private fun newRecipe(name: String): JsonObject {
+        val taken = recipes.mapTo(mutableSetOf()) { slugOf(it.string("name")) } + keptSlugs.values
+        var unique = name
+        var count = 0
+        while (slugOf(unique) in taken) unique = "$name (${++count})"
+        val now = tick()
+        return recorded.load("recipe-new").with(
+            "id" to UUID.randomUUID().toString(),
+            "name" to unique,
+            "slug" to slugOf(unique),
+            "userId" to userId,
+            "createdAt" to now,
+            "dateAdded" to now.take(DATE_LENGTH),
+            "dateUpdated" to now,
+            "updatedAt" to now,
+            "image" to null,
+        )
+    }
+
+    private fun createRecipe(name: String): JsonObject = newRecipe(name).also { recipes += it }
+
+    private fun recipeById(id: String) = recipes.firstOrNull { it.string("id") == id }
+
+    /** The recipe [key] names: its id, or the slug Mealie keeps it under; Mealie 2.0 finds one renamed by a patch only by its old slug. */
+    private fun recipeBy(key: String): JsonObject? = recipes.firstOrNull { it.string("id") == key || slugKept(it) == key }
+
+    private fun slugKept(recipe: JsonObject): String = keptSlugs[recipe.string("id")] ?: recipe.string("slug")
+
+    /** The recipe as Mealie answers with it: its photo's key, and in Mealie 2.0 when it was last made. */
+    private fun recipeJson(recipe: JsonObject): JsonObject = recipe
+
+    private fun patchRecipe(key: String, body: JsonObject): JsonObject {
+        val recipe = recipeBy(key) ?: throw Refusal(NOT_FOUND, recorded.load("not-found"))
+        stuck(recipe)
+        checkLines(body)
+        var changed = JsonObject(recipe + body.filterKeys { it in recipe && it != "id" && it != "slug" })
+        if ("name" in body) {
+            val name = body.string("name")
+            val slug = body.stringOrNull("slug") ?: slugOf(name)
+            if (taken(slug, recipe)) throw Refusal(BAD_REQUEST, alreadyExists())
+            changed = changed.with("slug" to slugOf(name))
+            when {
+                // Mealie 2.0 keeps the slug a patch does not name, and its recipe cannot be found by its new name.
+                version == Version.V2 && "slug" !in body -> keptSlugs[recipe.string("id")] = slugKept(recipe)
+
+                else -> keptSlugs.remove(recipe.string("id"))
+            }
+        }
+        return save(steps(changed))
+    }
+
+    private fun putRecipe(key: String, body: JsonObject): JsonObject {
+        val recipe = recipeBy(key) ?: throw Refusal(NOT_FOUND, recorded.load("not-found"))
+        stuck(recipe)
+        checkLines(body)
+        val name = body.stringOrNull("name") ?: recipe.string("name")
+        if (taken(slugOf(name), recipe)) throw Refusal(BAD_REQUEST, alreadyExists())
+        keptSlugs.remove(recipe.string("id"))
+        val changed = JsonObject(recipe + body.filterKeys { it in recipe && it != "id" }).with("name" to name, "slug" to slugOf(name))
+        return save(steps(changed))
+    }
+
+    /** Mealie 2.0 cannot change a recipe a patch renamed: it looks for it under the slug of its name, which it does not keep. */
+    private fun stuck(recipe: JsonObject) {
+        if (recipe.string("id") in keptSlugs) throw Refusal(SERVER_ERROR, unknownError("NoResultFound"))
+    }
+
+    private fun taken(slug: String, recipe: JsonObject) =
+        recipes.any { it !== recipe && (slugKept(it) == slug || slugOf(it.string("name")) == slug) }
+
+    /** A unit or food must be Mealie's own, by its id, and a line's reference a random UUID. */
+    private fun checkLines(body: JsonObject) {
+        for (line in body["recipeIngredient"].objects()) {
+            for (field in listOf("unit", "food")) {
+                val value = line[field] as? JsonObject ?: continue
+                if (value.stringOrNull("id") == null) throw Refusal(SERVER_ERROR, unknownError("ValueError"))
+            }
+            line.stringOrNull("referenceId")?.let { if (!isUuid4(it)) throw Refusal(UNPROCESSABLE, invalid("referenceId")) }
+        }
+        for (step in body["recipeInstructions"].objects()) {
+            step["ingredientReferences"].objects().forEach { reference ->
+                reference.stringOrNull("referenceId")?.let { if (!isUuid4(it)) throw Refusal(UNPROCESSABLE, invalid("referenceId")) }
+            }
+        }
+    }
+
+    /** Mealie gives every step a new id as it keeps it, and keeps of it only what its version knows. */
+    private fun steps(recipe: JsonObject): JsonObject {
+        val template =
+            recorded
+                .load("recipe")
+                .getValue("recipeInstructions")
+                .jsonArray[0]
+                .jsonObject
+        val steps =
+            recipe["recipeInstructions"].objects().map { step ->
+                JsonObject(template.mapValues { (field, value) -> step[field] ?: value }).with("id" to UUID.randomUUID().toString())
+            }
+        val lineTemplate =
+            recorded
+                .load("recipe")
+                .getValue("recipeIngredient")
+                .jsonArray[0]
+                .jsonObject
+        val lines =
+            recipe["recipeIngredient"].objects().map { line ->
+                JsonObject(lineTemplate.mapValues { (field, value) -> line[field] ?: value })
+            }
+        return recipe.with("recipeInstructions" to JsonArray(steps), "recipeIngredient" to JsonArray(lines))
+    }
+
+    private fun save(recipe: JsonObject): JsonObject {
+        val now = tick()
+        val saved = recipe.with("updatedAt" to now, "dateUpdated" to now)
+        replace(recipes, saved.string("id"), saved)
+        return saved
+    }
+
+    private fun drop(id: String) {
+        recipes.removeAll { it.string("id") == id }
+        keptSlugs.remove(id)
+        images.remove(id)
+        ratings.remove(id)
+        events.removeAll { it.string("recipeId") == id }
+    }
+
+    private fun recipesPage(url: HttpUrl): MockResponse {
+        val pageNumber = url.queryParameter("page")?.toInt() ?: 1
+        val perPage = url.queryParameter("perPage")?.toInt() ?: PER_PAGE
+        val cookbook = url.queryParameter("cookbook")
+        var chosen = recipes.toList()
+        if (cookbook != null) {
+            val book = cookbooks.firstOrNull { it.id == cookbook } ?: return json(obj("detail" to "cookbook not found"), NOT_FOUND)
+            chosen = chosen.filter { held(book.string("queryFilterString"), it) }
+        }
+        chosen =
+            when (url.queryParameter("orderBy")) {
+                "updated_at" -> chosen.sortedBy { it.string("updatedAt") }
+                else -> chosen.sortedBy { it.string("createdAt") }
+            }
+        if (url.queryParameter("orderDirection") == "desc") chosen = chosen.reversed()
+        val summaries = chosen.map { summary(it) }
+        return json(page(summaries, pageNumber, perPage))
+    }
+
+    /** A recipe as Mealie lists it: without its ingredients and steps, its time written with "+00:00". */
+    private fun summary(recipe: JsonObject): JsonObject {
+        val template =
+            recorded
+                .load("recipes")
+                .getValue("items")
+                .jsonArray[0]
+                .jsonObject
+        val listed = JsonObject(template.keys.associateWith { field -> recipe[field] ?: JsonNull })
+        return listed.with("updatedAt" to recipe.string("updatedAt").replace("Z", "+00:00"), "slug" to slugKept(recipe))
+    }
+
+    private fun uploadImage(slug: String, request: RecordedRequest): MockResponse {
+        // A photo goes by the recipe's slug; Mealie finds none by its id.
+        val recipe =
+            recipes.firstOrNull { slugKept(it) == slug }
+                ?: return if (version == Version.V2) notFound() else json(unknownError("NoResultFound"), SERVER_ERROR)
+        val image = part(request, "image") ?: return json(invalid("image"), UNPROCESSABLE)
+        return json(JsonObject(mapOf("image" to JsonPrimitive(putImage(recipe, image)))))
+    }
+
+    /** The part [name] of a multipart request, as its bytes. */
+    private fun part(request: RecordedRequest, name: String): ByteArray? {
+        val boundary = request.headers["Content-Type"]?.substringAfter("boundary=", "")?.takeIf { it.isNotEmpty() } ?: return null
+        val body = request.body?.toByteArray() ?: return null
+        val marker = "--$boundary".toByteArray()
+        var start = indexOf(body, marker, 0)
+        while (start >= 0) {
+            val next = indexOf(body, marker, start + marker.size)
+            if (next < 0) return null
+            val chunk = body.copyOfRange(start + marker.size, next)
+            val split = indexOf(chunk, "\r\n\r\n".toByteArray(), 0)
+            if (split >= 0 && String(chunk, 0, split).contains("name=\"$name\"")) {
+                // The part ends with the line break before the next boundary.
+                return chunk.copyOfRange(split + SEPARATOR, chunk.size - LINE_BREAK)
+            }
+            start = next
+        }
+        return null
+    }
+
+    private fun indexOf(bytes: ByteArray, wanted: ByteArray, from: Int): Int =
+        (from..bytes.size - wanted.size).firstOrNull { at -> wanted.indices.all { bytes[at + it] == wanted[it] } } ?: -1
+
+    private fun putImage(recipe: JsonObject, bytes: ByteArray): String {
+        val key = UUID.randomUUID().toString().take(IMAGE_KEY)
+        images[recipe.string("id")] = bytes
+        save(recipe.with("image" to key))
+        return key
+    }
+
+    private fun deleteImage(slug: String): MockResponse {
+        if (version == Version.V2) return json(JsonObject(mapOf("detail" to JsonPrimitive("Method Not Allowed"))), METHOD_NOT_ALLOWED)
+        val recipe = recipes.firstOrNull { slugKept(it) == slug } ?: return notFound()
+        images.remove(recipe.string("id"))
+        save(recipe.with("image" to null))
+        return deleted {}
+    }
+
+    private fun markMade(key: String, body: JsonObject): MockResponse {
+        val recipe = recipeBy(key) ?: return notFound()
+        stuck(recipe)
+        val at = body.string("timestamp")
+        return if (version == Version.V2) {
+            json(save(recipe.with("lastMade" to at)))
+        } else {
+            lastMade[recipe.string("id")] = at
+            json(save(recipe))
+        }
+    }
+
+    private fun rate(key: String, body: JsonObject): MockResponse {
+        val recipe = recipeBy(key) ?: return notFound()
+        val id = recipe.string("id")
+        val before = ratings[id]
+        ratings[id] = (body.doubleOrNull("rating") ?: before?.first) to (body.booleanOrNull("isFavorite") ?: before?.second ?: false)
+        // The newest Mealie counts a rating as a change of the recipe.
+        if (version == Version.Latest) save(recipe)
         return json(JsonNull)
     }
 
-    private fun recipesPage(call: Request): MockResponse {
-        val url = call.url
-        val filter = url.queryParameter("queryFilter")?.let { query -> filterFrom(query) ?: return notModelled(call) }
-        val search = url.queryParameter("search")?.lowercase()
-        val wantedCategories = url.queryParameterValues("categories").filterNotNull()
-        val wantedTags = url.queryParameterValues("tags").filterNotNull()
-        val cookbook = url.queryParameter("cookbook")?.let { id -> cookbooks.firstOrNull { it.id == id } }
-        val found =
-            recipes.filter { recipe ->
-                (search == null || search in recipe.name.lowercase()) &&
-                    (wantedCategories.isEmpty() || recipe.categories.any { it.id in wantedCategories || it.slug in wantedCategories }) &&
-                    (wantedTags.isEmpty() || recipe.tags.any { it.id in wantedTags || it.slug in wantedTags }) &&
-                    (cookbook == null || recipe.id in cookbook.recipeIds) &&
-                    (filter == null || filter(recipe))
-            }
-        val ascending = url.queryParameter("orderDirection") != "desc"
-        val ordered =
-            when (url.queryParameter("orderBy")) {
-                "random" -> found.shuffled(Random(url.queryParameter("paginationSeed").hashCode()))
-                "name" -> found.sortedBy { it.name.lowercase() }.inOrder(ascending)
-                "rating" -> found.sortedWith(compareBy(nullsFirst()) { average(it) }).inOrder(ascending)
-                "last_made" -> found.sortedWith(compareBy(nullsFirst()) { it.lastMade }).inOrder(ascending)
-                else -> found.sortedBy { it.createdAt }.inOrder(ascending)
-            }
-        val number = url.queryParameter("page")?.toInt() ?: 1
-        val perPage = url.queryParameter("perPage")?.toInt() ?: DEFAULT_PER_PAGE
-        val size = if (perPage < 0) ordered.size else perPage
-        val start = ((number - 1) * (size - pageOverlap)).coerceAtLeast(0)
-        return json(page(ordered.drop(start).take(size).map(::summaryJson), number, size, ordered.size))
+    private fun ratingJson(id: String, rating: Pair<Double?, Boolean>) =
+        obj("recipeId" to id, "rating" to rating.first, "isFavorite" to rating.second)
+
+    // The timeline.
+
+    private fun newEvent(recipeId: String, subject: String, type: String, timestamp: String): JsonObject {
+        val now = tick()
+        return recorded.load("timeline-event").with(
+            "id" to UUID.randomUUID().toString(),
+            "recipeId" to recipeId,
+            "subject" to subject,
+            "eventType" to type,
+            "timestamp" to timestamp,
+            "createdAt" to now,
+            "updatedAt" to now,
+        )
     }
 
-    private fun List<Recipe>.inOrder(ascending: Boolean) = if (ascending) this else reversed()
-
-    /** Mealie's query filter, in the forms Aroma writes; null for any other. */
-    private fun filterFrom(query: String): ((Recipe) -> Boolean)? {
-        val clauses = query.removePrefix("(").removeSuffix(")").split(") AND (")
-        val tests =
-            clauses.map { clause ->
-                IdsFilter.matchEntire(clause)?.let { match ->
-                    val ids = quoted(match.groupValues[1])
-                    return@map { recipe: Recipe -> recipe.id in ids }
-                }
-                NamesFilter.matchEntire(clause)?.let { match ->
-                    val names = quoted(match.groupValues[1])
-                    return@map { recipe: Recipe -> (recipe.categories + recipe.tags).any { it.name in names } }
-                }
-                MadeFilter.matchEntire(clause)?.let { match ->
-                    val (after, before) = match.destructured
-                    return@map { recipe: Recipe -> recipe.lastMade?.toString()?.let { it > after && it < before } == true }
-                }
-                return null
-            }
-        return { recipe -> tests.all { it(recipe) } }
+    private fun createEvent(body: JsonObject): MockResponse {
+        val recipe = recipeById(body.string("recipeId")) ?: return notFound()
+        val at = body.stringOrNull("timestamp") ?: tick()
+        val event = newEvent(recipe.string("id"), body.string("subject"), body.string("eventType"), at)
+        events += event
+        return created(event)
     }
 
-    private fun quoted(list: String): Set<String> = Regex("\"([^\"]*)\"").findAll(list).mapTo(mutableSetOf()) { it.groupValues[1] }
+    private fun eventsPage(url: HttpUrl): MockResponse {
+        val filter = url.queryParameter("queryFilter").orEmpty()
+        val types =
+            Regex("""eventType IN \[(.*)]""")
+                .find(filter)
+                ?.groupValues
+                ?.get(1)
+                ?.let(::quoted)
+        val recipe = Regex("""recipeId = "([^"]+)"""").find(filter)?.groupValues?.get(1)
+        val chosen =
+            events.filter { (types == null || it.string("eventType") in types) && (recipe == null || it.string("recipeId") == recipe) }
+        return json(page(chosen, url.queryParameter("page")?.toInt() ?: 1, url.queryParameter("perPage")?.toInt() ?: PER_PAGE))
+    }
 
-    private fun deleteRecipe(slug: String): MockResponse {
-        val recipe = recipe(slug) ?: return errorAnswer(NOT_FOUND)
-        recipes.remove(recipe)
-        ratings.remove(recipe.id)
-        return json(recipeJson(recipe))
+    // Categories, tags and tools.
+
+    private fun organizerCall(method: String, parts: List<String>, call: Request): MockResponse {
+        val kind = parts[1]
+        val known = organizers[kind] ?: return notModelled(call)
+        return when {
+            method == "GET" && parts.size == 2 -> {
+                json(page(known))
+            }
+
+            method == "POST" && parts.size == 2 -> {
+                json(newOrganizer(kind, call.json().string("name")), CREATED)
+            }
+
+            method == "PUT" && parts.size == 3 -> {
+                val renamed = call.json().let { body -> body.with("slug" to slugOf(body.string("name"))) }
+                replace(known, parts[2], JsonObject(known.first { it.string("id") == parts[2] } + renamed))
+                renameInRecipes(kind, renamed)
+                json(known.first { it.string("id") == parts[2] })
+            }
+
+            method == "DELETE" && parts.size == 3 -> {
+                deleted { removeOrganizer(kind, parts[2]) }
+            }
+
+            else -> {
+                notModelled(call)
+            }
+        }
+    }
+
+    private fun newOrganizer(kind: String, name: String, id: String = UUID.randomUUID().toString()): JsonObject {
+        val known = organizers.getValue(kind)
+        // Mealie gives each slug to one organizer; the newest says so with 409, Mealie 2.0 with 400.
+        if (known.any { it.string("slug") == slugOf(name) }) {
+            throw Refusal(if (version == Version.V2) BAD_REQUEST else CONFLICT, unknownError("IntegrityError"))
+        }
+        val template =
+            recorded.load(
+                if (kind == "tools") {
+                    "tool"
+                } else if (kind == "tags") {
+                    "tag"
+                } else {
+                    "category"
+                },
+            )
+        return template.with("id" to id, "name" to name, "slug" to slugOf(name)).also { known += it }
+    }
+
+    private fun field(kind: String) = mapOf("categories" to "recipeCategory", "tags" to "tags", "tools" to "tools").getValue(kind)
+
+    private fun renameInRecipes(kind: String, organizer: JsonObject) {
+        val field = field(kind)
+        recipes.toList().forEach { recipe ->
+            val filed = recipe[field].objects()
+            if (filed.any { it.string("id") == organizer.string("id") }) {
+                val renamed = filed.map { if (it.id == organizer.id) JsonObject(it + organizer.filterKeys { key -> key in it }) else it }
+                replace(recipes, recipe.id, recipe.with(field to JsonArray(renamed)))
+            }
+        }
+    }
+
+    private fun removeOrganizer(kind: String, id: String) {
+        organizers.getValue(kind).removeAll { it.string("id") == id }
+        val field = field(kind)
+        recipes.toList().forEach { recipe ->
+            replace(recipes, recipe.string("id"), recipe.with(field to JsonArray(recipe[field].objects().filter { it.string("id") != id })))
+        }
+    }
+
+    // Labels, which are the aisles.
+
+    private fun newLabel(name: String, id: String = UUID.randomUUID().toString()): JsonObject {
+        val label = recorded.load("label").with("id" to id, "name" to name)
+        labels += label
+        // A new label goes at the end of every list's order.
+        lists.forEach { list ->
+            list.json = list.json.with("labelSettings" to JsonArray(settingsOf(list) + setting(list, label, settingsOf(list).size)))
+        }
+        return label
+    }
+
+    private fun updateLabel(id: String, body: JsonObject): JsonObject {
+        val label = JsonObject(labels.first { it.string("id") == id } + body.filterKeys { it == "name" || it == "color" })
+        replace(labels, id, label)
+        return label
+    }
+
+    private fun deleteLabel(id: String) {
+        labels.removeAll { it.string("id") == id }
+        lists.forEach { list ->
+            list.json = list.json.with("labelSettings" to JsonArray(settingsOf(list).filter { it.stringOrNull("labelId") != id }))
+            list.items.replaceAll { if (it.stringOrNull("labelId") == id) it.with("labelId" to null, "label" to null) else it }
+        }
+    }
+
+    private fun settingsOf(list: ShoppingList) = list.json["labelSettings"].objects()
+
+    private fun setting(list: ShoppingList, label: JsonObject, position: Int) =
+        JsonObject(
+            mapOf(
+                "shoppingListId" to JsonPrimitive(list.id),
+                "labelId" to JsonPrimitive(label.string("id")),
+                "position" to JsonPrimitive(position),
+                "id" to JsonPrimitive(UUID.randomUUID().toString()),
+                "label" to label,
+            ),
+        )
+
+    // Cookbooks.
+
+    private fun newCookbook(name: String, filter: String, position: Int, description: String = ""): JsonObject {
+        val book =
+            recorded.load("cookbook").with(
+                "id" to UUID.randomUUID().toString(),
+                "name" to name,
+                "slug" to slugOf(name),
+                "description" to description,
+                "position" to position,
+                "queryFilterString" to filter,
+                "queryFilter" to queryFilter(filter),
+            )
+        cookbooks += book
+        return book
+    }
+
+    private fun updateCookbook(id: String, body: JsonObject): JsonObject {
+        val filter = body.stringOrNull("queryFilterString")
+        val book =
+            JsonObject(cookbooks.first { it.id == id } + body.filterKeys { it in CookbookFields })
+                .let { if (filter != null) it.with("queryFilter" to queryFilter(filter)) else it }
+                .let { it.with("slug" to slugOf(it.string("name"))) }
+        replace(cookbooks, id, book)
+        return book
+    }
+
+    /** Mealie's reading of a cookbook's filter: its parts, each an attribute, an operator and the values. */
+    private fun queryFilter(filter: String): JsonObject {
+        val parts =
+            filter.split(" AND ").filter { it.isNotBlank() }.mapIndexed { index, part ->
+                val match = Regex("""(\S+) (IN|CONTAINS ALL|NOT IN) \[(.*)]""").find(part.trim())
+                JsonObject(
+                    mapOf(
+                        "leftParenthesis" to JsonNull,
+                        "rightParenthesis" to JsonNull,
+                        "logicalOperator" to if (index == 0) JsonNull else JsonPrimitive("AND"),
+                        "attributeName" to JsonPrimitive(match?.groupValues?.get(1)),
+                        "relationalOperator" to JsonPrimitive(match?.groupValues?.get(2)),
+                        "value" to JsonArray(quoted(match?.groupValues?.get(3).orEmpty()).map(::JsonPrimitive)),
+                    ),
+                )
+            }
+        return JsonObject(mapOf("parts" to JsonArray(parts)))
+    }
+
+    /** Whether [recipe] is in a cookbook of [filter]. */
+    private fun held(filter: String, recipe: JsonObject): Boolean =
+        queryFilter(filter).getValue("parts").jsonArray.all { element ->
+            val part = element.jsonObject
+            val ids =
+                part
+                    .getValue("value")
+                    .jsonArray
+                    .map { it.jsonPrimitive().content }
+                    .toSet()
+            val field = if (part.string("attributeName").startsWith("recipe_category")) "recipeCategory" else "tags"
+            val filed = recipe[field].objects().map { it.string("id") }.toSet()
+            when (part.string("relationalOperator")) {
+                "IN" -> filed.any { it in ids }
+                "CONTAINS ALL" -> filed.containsAll(ids)
+                else -> filed.none { it in ids }
+            }
+        }
+
+    // The meal plan.
+
+    private fun newMeal(
+        date: String,
+        entryType: String,
+        title: String,
+        text: String,
+        recipeId: String?,
+        id: Int? = null,
+    ): JsonObject {
+        val meal =
+            recorded
+                .load("mealplan")
+                .with(
+                    "id" to (id ?: ++serial),
+                    "date" to date,
+                    "entryType" to entryType,
+                    "title" to title,
+                    "text" to text,
+                    "recipeId" to recipeId,
+                    "recipe" to recipeId?.let { recipeById(it)?.let(::summary) },
+                ).let { if ("updatedAt" in it) it.with("updatedAt" to tick()) else it }
+        plan += meal
+        return meal
+    }
+
+    private fun updateMeal(id: String, body: JsonObject): JsonObject {
+        val before = plan.first { it.string("id") == id }
+        val meal =
+            JsonObject(before + body.filterKeys { it in setOf("date", "entryType", "title", "text", "recipeId") })
+                .let { if ("updatedAt" in it) it.with("updatedAt" to tick()) else it }
+        replace(plan, id, meal)
+        return meal
     }
 
     private fun mealPlans(url: HttpUrl): MockResponse {
-        val days = LocalDate.parse(url.queryParameter("start_date"))..LocalDate.parse(url.queryParameter("end_date"))
-        return json(page(plan.filter { it.date in days }.sortedBy { it.date }.map(::planJson)))
+        val start = url.queryParameter("start_date").orEmpty()
+        val end = url.queryParameter("end_date").orEmpty()
+        return json(page(plan.filter { it.string("date") in start..end }.sortedBy { it.string("date") }))
     }
 
-    private fun addPlanned(body: JsonObject): MockResponse {
-        val entry = PlanEntry(++serial, LocalDate.parse(body.string("date")), body.string("entryType"), body.stringOrNull("recipeId"))
-        plan += entry
-        return json(planJson(entry), CREATED)
+    // Shopping lists.
+
+    private fun newList(name: String, id: String = UUID.randomUUID().toString()): ShoppingList {
+        val now = tick()
+        val list =
+            ShoppingList(
+                recorded.load("shopping-list-new").with(
+                    "id" to id,
+                    "name" to name,
+                    "createdAt" to now,
+                    "updatedAt" to now,
+                    "listItems" to JsonArray(emptyList()),
+                ),
+            )
+        list.json = list.json.with("labelSettings" to JsonArray(labels.mapIndexed { position, label -> setting(list, label, position) }))
+        lists += list
+        return list
     }
 
-    private fun shoppingList(id: String): MockResponse {
-        val list = lists.firstOrNull { it.id == id } ?: return errorAnswer(NOT_FOUND)
-        return json(listJson(list, Recorded.list))
+    private fun listById(id: String) = lists.firstOrNull { it.id == id }
+
+    private fun listJson(list: ShoppingList): JsonObject =
+        list.json.with("listItems" to JsonArray(list.items.sortedBy { it.int("position") }))
+
+    private fun listAnswer(id: String): MockResponse = listById(id)?.let { json(listJson(it)) } ?: notFound()
+
+    private fun renameList(id: String, body: JsonObject): MockResponse {
+        val list = listById(id) ?: return notFound()
+        list.json = list.json.with("name" to body.string("name"), "updatedAt" to tick())
+        return json(listJson(list))
     }
 
-    /**
-     * Mealie takes a new item with the id of one it has as a change to that one, and answers a
-     * change to one it no longer has with nothing done.
-     */
-    private fun saveItem(body: JsonObject, creating: Boolean): MockResponse {
-        val id = body.stringOrNull("id") ?: UUID.randomUUID().toString()
-        val list = lists.firstOrNull { list -> list.items.any { it.string("id") == id } }
-        if (list != null) {
-            val index = list.items.indexOfFirst { it.string("id") == id }
-            list.items[index] = JsonObject(list.items[index] + body)
-            return json(itemsAnswer(updated = list.items[index]), if (creating) CREATED else OK)
+    private fun labelSettings(id: String, body: String): MockResponse {
+        val list = listById(id) ?: return notFound()
+        val sent = Json.parseToJsonElement(body).jsonArray.map { it.jsonObject }
+        val positions = sent.associate { it.string("labelId") to it.int("position") }
+        val placed = settingsOf(list).map { it.with("position" to (positions[it.string("labelId")] ?: it.int("position"))) }
+        list.json = list.json.with("labelSettings" to JsonArray(placed.sortedBy { it.int("position") }))
+        return json(listJson(list))
+    }
+
+    private fun newItem(list: ShoppingList, body: JsonObject, id: String = UUID.randomUUID().toString()): JsonObject {
+        val now = tick()
+        val template =
+            recorded
+                .load("shopping-list")
+                .getValue("listItems")
+                .jsonArray[0]
+                .jsonObject
+        val label = body.stringOrNull("labelId")?.let { labelId -> labels.firstOrNull { it.string("id") == labelId } }
+        return JsonObject(template + body.filterKeys { it in template })
+            .with(
+                "id" to id,
+                "shoppingListId" to list.id,
+                "display" to body.stringOrNull("note").orEmpty(),
+                "labelId" to label?.string("id"),
+                "label" to label,
+                "createdAt" to now,
+                "updatedAt" to now,
+                "position" to (body.intOrNull("position") ?: list.items.size),
+                "checked" to (body.booleanOrNull("checked") ?: false),
+                "quantity" to (body.doubleOrNull("quantity") ?: 0.0),
+            )
+    }
+
+    /** An item made, or joined with an open one of the same words, as Mealie does; under the id it brings, where it brings one. */
+    private fun saveItem(body: JsonObject): JsonObject {
+        val list = listById(body.string("shoppingListId")) ?: throw Refusal(NOT_FOUND, recorded.load("not-found"))
+        val id = body.stringOrNull("id")
+        val same = list.items.firstOrNull { it.string("id") == id }
+        val joined =
+            same ?: list.items.firstOrNull {
+                !it.boolean("checked") && it.stringOrNull("note") == body.stringOrNull("note") && it.stringOrNull("foodId") == null
+            }
+        if (joined != null) {
+            val kept = joined.with("updatedAt" to tick())
+            list.items.replaceAll { if (it.string("id") == kept.string("id")) kept else it }
+            return answerOf(updated = listOf(kept))
         }
-        val target = lists.firstOrNull { it.id == body.stringOrNull("shoppingListId") }
-        if (!creating || target == null) return json(itemsAnswer())
-        val created = JsonObject(Recorded.item + body).with("id" to id, "display" to body.stringOrNull("note"))
-        target.items += created
-        return json(itemsAnswer(created = created), CREATED)
+        val item = newItem(list, body, id ?: UUID.randomUUID().toString())
+        list.items += item
+        return answerOf(created = listOf(item))
     }
 
-    private fun ShoppingList.remove(itemId: String) = items.removeAll { it.string("id") == itemId }
-
-    private fun item(listId: String, note: String, position: Int): JsonObject {
-        val id = UUID.randomUUID().toString()
-        return Recorded.item.with("id" to id, "shoppingListId" to listId, "note" to note, "display" to note, "position" to position)
+    private fun updateItem(id: String, body: JsonObject): JsonObject {
+        val list = lists.firstOrNull { list -> list.items.any { it.id == id } } ?: throw Refusal(NOT_FOUND, recorded.load("not-found"))
+        val before = list.items.first { it.string("id") == id }
+        val label = body.stringOrNull("labelId")?.let { labelId -> labels.firstOrNull { it.string("id") == labelId } }
+        val item =
+            JsonObject(before + body.filterKeys { it in before && it != "id" && it != "label" })
+                .with("label" to label, "display" to (body.stringOrNull("note") ?: before.stringOrNull("note")), "updatedAt" to tick())
+        list.items.replaceAll { if (it.string("id") == id) item else it }
+        return answerOf(updated = listOf(item))
     }
 
-    private fun itemsAnswer(created: JsonObject? = null, updated: JsonObject? = null) =
-        Recorded.itemsAnswer.with(
-            "createdItems" to listOfNotNull(created),
-            "updatedItems" to listOfNotNull(updated),
-            "deletedItems" to emptyList<JsonObject>(),
-        )
+    private fun answerOf(created: List<JsonObject> = emptyList(), updated: List<JsonObject> = emptyList()) =
+        obj("createdItems" to JsonArray(created), "updatedItems" to JsonArray(updated), "deletedItems" to JsonArray(emptyList()))
 
-    private fun summaryJson(recipe: Recipe): JsonObject = recipeFields(Recorded.summary, recipe)
+    // Answers.
 
-    private fun recipeJson(recipe: Recipe): JsonObject =
-        recipeFields(Recorded.recipe, recipe).let { json ->
-            recipe.ingredients?.let { lines -> json.with("recipeIngredient" to lines.map(::ingredientJson)) } ?: json
-        }
-
-    /** A line of text as Mealie 3 keeps one it has not parsed: its leading amount apart, the rest as the note. */
-    private fun ingredientJson(line: String): JsonObject {
-        val amount = LeadingAmount.find(line)
-        return Recorded.ingredient.with(
-            "quantity" to (
-                amount
-                    ?.groupValues
-                    ?.get(1)
-                    ?.replace(',', '.')
-                    ?.toDouble() ?: 0.0
-            ),
-            "note" to (amount?.let { line.substring(it.range.last + 1) } ?: line),
-            "display" to line,
-            "originalText" to line,
-            "referenceId" to UUID.nameUUIDFromBytes(line.toByteArray()).toString(),
-        )
-    }
-
-    private fun recipeFields(template: JsonObject, recipe: Recipe): JsonObject {
-        val stamp = recipe.createdAt.toString()
-        return template.with(
-            "id" to recipe.id,
-            "userId" to userId,
-            "name" to recipe.name,
-            "slug" to recipe.slug,
-            "totalTime" to recipe.totalTime,
-            "prepTime" to recipe.prepTime,
-            "performTime" to recipe.performTime,
-            "description" to "",
-            "recipeCategory" to recipe.categories.map(::organizerJson),
-            "tags" to recipe.tags.map(::organizerJson),
-            "rating" to average(recipe),
-            "orgURL" to null,
-            "dateAdded" to LocalDate.ofInstant(recipe.createdAt, ZoneOffset.UTC).toString(),
-            "dateUpdated" to stamp,
-            "createdAt" to stamp,
-            "updatedAt" to recipe.updatedAt.toString(),
-        )
-    }
-
-    /** Mealie's average leaves out ratings taken back, which it keeps as 0. */
-    private fun average(recipe: Recipe): Double? {
-        val counted = (recipe.othersRatings + listOfNotNull(ratings[recipe.id]?.rating)).filter { it > 0 }
-        return counted.takeIf { it.isNotEmpty() }?.average()
-    }
-
-    private fun ratingJson(recipeId: String, rating: Rating) =
-        Recorded.rating.with("recipeId" to recipeId, "rating" to rating.rating, "isFavorite" to rating.isFavorite)
-
-    private fun organizerJson(organizer: Organizer) =
-        Recorded.organizer.with("id" to organizer.id, "name" to organizer.name, "slug" to organizer.slug)
-
-    private fun cookbookJson(position: Int, book: Cookbook) =
-        Recorded.cookbook.with("id" to book.id, "name" to book.name, "slug" to slugOf(book.name), "position" to position)
-
-    private fun planJson(entry: PlanEntry) =
-        Recorded.planEntry.with(
-            "id" to entry.id,
-            "date" to entry.date.toString(),
-            "entryType" to entry.entryType,
-            "recipeId" to entry.recipeId,
-            "recipe" to recipes.firstOrNull { it.id == entry.recipeId }?.let(::summaryJson),
-            "userId" to userId,
-        )
-
-    /** A list in the shape of [template]; Aroma puts recipes' ingredients on lists, but no test needs Mealie to say which. */
-    private fun listJson(list: ShoppingList, template: JsonObject) =
-        template.with(
-            "id" to list.id,
-            "name" to list.name,
-            "listItems" to list.items.toList(),
-            "recipeReferences" to emptyList<JsonObject>(),
-        )
-
-    private fun page(items: List<JsonObject>, number: Int = 1, perPage: Int = items.size, total: Int = items.size) =
-        Recorded.page.with(
+    private fun page(items: List<JsonObject>, number: Int = 1, perPage: Int = -1): JsonObject {
+        val size = if (perPage <= 0) items.size.coerceAtLeast(1) else perPage
+        val chunk = items.drop((number - 1) * size).take(size)
+        val pages = (items.size + size - 1) / size
+        return recorded.load("recipes").with(
             "page" to number,
             "per_page" to perPage,
-            "total" to total,
-            "total_pages" to if (perPage <= 0) 0 else (total + perPage - 1) / perPage,
-            "items" to items,
+            "total" to items.size,
+            "total_pages" to pages,
+            "items" to JsonArray(chunk),
+            "next" to null,
+            "previous" to null,
         )
+    }
 
-    private fun recipe(slug: String) = recipes.firstOrNull { it.slug == slug || it.id == slug }
-
-    private fun organizer(known: MutableList<Organizer>, name: String) =
-        known.firstOrNull { it.name == name } ?: Organizer(UUID.randomUUID().toString(), name, slugOf(name)).also { known += it }
+    private fun tick(): String {
+        clock = clock.plusSeconds(1)
+        return DateTimeFormatter.ISO_INSTANT.format(clock.atOffset(ZoneOffset.UTC).toInstant()).replace("Z", ".000000Z")
+    }
 
     private fun deleted(change: () -> Unit): MockResponse {
         change()
-        return json(Recorded.deleted)
+        return json(JsonObject(mapOf("message" to JsonPrimitive(""), "error" to JsonPrimitive(false))))
     }
 
     private fun notModelled(call: Request): MockResponse {
-        problems += "$call"
-        return errorAnswer(NOT_FOUND)
+        problems += "not modelled: $call"
+        return errorAnswer(NOT_IMPLEMENTED)
     }
+
+    private fun notFound() = json(recorded.load("not-found"), NOT_FOUND)
+
+    private fun alreadyExists() = obj("detail" to obj("message" to "Recipe already exists", "error" to true))
+
+    private fun unknownError(exception: String) =
+        obj("detail" to obj("message" to "Unknown Error", "error" to true, "exception" to exception))
+
+    private fun invalid(field: String) =
+        obj("detail" to JsonArray(listOf(obj("type" to "uuid_version", "loc" to JsonArray(listOf(JsonPrimitive(field)))))))
 
     private fun dropped() = MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build()
 
-    private fun errorAnswer(code: Int) = json(if (code == UNAUTHORIZED) Recorded.unauthorized else Recorded.notFound, code)
+    private fun errorAnswer(code: Int) = json(JsonObject(mapOf("detail" to JsonPrimitive("HTTP $code"))), code)
+
+    private fun created(body: JsonElement) = json(body, CREATED)
 
     private fun json(body: JsonElement, code: Int = OK) =
         MockResponse
@@ -550,71 +1149,72 @@ class FakeMealie : Closeable {
             .body(body.toString())
             .build()
 
+    private fun bytes(body: ByteArray) =
+        MockResponse
+            .Builder()
+            .addHeader("Content-Type", "image/webp")
+            .body(okio.Buffer().write(body))
+            .build()
+
     private fun Request.json(): JsonObject = Json.parseToJsonElement(body).jsonObject
+
+    /** A request Mealie refuses, with its answer. */
+    private class Refusal(val code: Int, val body: JsonElement) : RuntimeException()
 
     companion object {
         const val PASSWORD = "MyPassword"
+
         private const val OK = 200
         private const val CREATED = 201
+        private const val BAD_REQUEST = 400
         private const val UNAUTHORIZED = 401
         private const val NOT_FOUND = 404
-        private const val DEFAULT_PER_PAGE = 50
-        private val FIRST_ADDED: Instant = Instant.parse("2026-10-01T08:00:00Z")
-        private val IdsFilter = Regex("""^id IN \[(.*)]$""")
-        private val NamesFilter = Regex("""^recipe_category\.name IN \[(.*)] OR tags\.name IN \[.*]$""")
-        private val MadeFilter = Regex("""^lastMade > "(.+)" AND lastMade < "(.+)"$""")
-        private val LeadingAmount = Regex("""^(\d+(?:[.,]\d+)?)\s+""")
+        private const val METHOD_NOT_ALLOWED = 405
+        private const val CONFLICT = 409
+        private const val UNPROCESSABLE = 422
+        private const val SERVER_ERROR = 500
+        private const val NOT_IMPLEMENTED = 501
+        private const val PER_PAGE = 50
+        private const val IMAGE_KEY = 4
+        private const val DATE_LENGTH = 10
+        private const val SEPARATOR = 4
+        private const val LINE_BREAK = 2
 
-        /** How much later a recipe changed counts, in seconds. */
-        private const val CHANGED_AFTER = 60L
+        /** The slug Mealie makes of a name, as its slugify does. */
+        fun slugOf(name: String): String =
+            Normalizer
+                .normalize(name.lowercase(Locale.ROOT).replace("ß", "ss"), Normalizer.Form.NFKD)
+                .replace(Regex("""\p{Mn}+"""), "")
+                .replace(Regex("""[^a-z0-9]+"""), "-")
+                .trim('-')
 
-        private fun slugOf(name: String): String = name.lowercase().replace(Regex("[^a-z0-9äöüß]+"), "-").trim('-')
+        private fun isUuid4(id: String) = runCatching { UUID.fromString(id).version() == 4 }.getOrDefault(false)
     }
 }
 
-/** Mealie 3.31's answers as recorded from a real server; the fake answers in their shape. */
-private object Recorded {
-    private fun load(name: String): JsonObject {
-        val text = FakeMealie::class.java.getResource("/mealie/$name.json")!!.readText()
-        return Json.parseToJsonElement(text).jsonObject
-    }
+/** The answers the real Mealie of one version gave, recorded in test/resources/mealie/[folder]. */
+private class Recorded(private val folder: String) {
+    private val cache = mutableMapOf<String, JsonObject>()
 
-    private fun JsonObject.first(field: String) = getValue(field).jsonArray[0].jsonObject
-
-    val about = load("about")
-    val token = load("token")
-    val user = load("user")
-    val apiToken = load("api-token")
-    val group = load("group")
-    val page = load("recipes")
-    val summary = page.first("items")
-    val recipe = load("recipe")
-
-    /** A line of the recorded recipe that Mealie has not parsed and that opens no section. */
-    val ingredient = recipe.getValue("recipeIngredient").jsonArray[1].jsonObject
-    val ratings = load("ratings")
-    val rating = ratings.first("ratings")
-    val organizer = load("categories").first("items")
-    val cookbook = load("cookbooks").first("items")
-    val planEntry = load("mealplans").first("items")
-    val listSummary = load("shopping-lists").first("items")
-    val list = load("shopping-list")
-    val itemsAnswer = load("shopping-items")
-    val item = itemsAnswer.first("createdItems")
-
-    /** How Mealie answers a deletion, a wrong password, a token it does not take, and something it does not have. */
-    val deleted = Json.parseToJsonElement("""{"message":"","error":false}""")
-    val wrongPassword = Json.parseToJsonElement("""{"detail":"Unauthorized"}""")
-    val unauthorized = Json.parseToJsonElement("""{"detail":"Could not validate credentials"}""")
-    val notFound = Json.parseToJsonElement("""{"detail":{"message":"No Entry Found","error":true,"exception":null}}""")
+    fun load(name: String): JsonObject =
+        cache.getOrPut(name) {
+            val text = FakeMealie::class.java.getResource("/mealie/$folder/$name.json")!!.readText()
+            Json.parseToJsonElement(text).jsonObject
+        }
 }
 
-/** Whether a path's parts are [pattern]'s, where "*" stands for any one part. */
 private fun List<String>.matches(vararg pattern: String) =
-    size == pattern.size && zip(pattern).all { (part, wanted) -> wanted == "*" || part == wanted }
+    size == pattern.size && pattern.indices.all { pattern[it] == "*" || pattern[it] == this[it] }
 
 private fun JsonObject.with(vararg fields: Pair<String, Any?>): JsonObject =
-    JsonObject(this + fields.map { (key, value) -> key to toJson(value) })
+    JsonObject(this + fields.associate { (key, value) -> key to toJson(value) })
+
+private fun obj(vararg fields: Pair<String, Any?>): JsonObject = JsonObject(fields.associate { (key, value) -> key to toJson(value) })
+
+private val JsonObject.id: String get() = string("id")
+
+/** What of a cookbook a change may name. */
+private val CookbookFields = setOf("name", "description", "position", "queryFilterString", "public")
 
 private fun toJson(value: Any?): JsonElement =
     when (value) {
@@ -623,10 +1223,30 @@ private fun toJson(value: Any?): JsonElement =
         is String -> JsonPrimitive(value)
         is Number -> JsonPrimitive(value)
         is Boolean -> JsonPrimitive(value)
-        is List<*> -> JsonArray(value.map(::toJson))
-        else -> error("No JSON for $value")
+        else -> error("Cannot write $value")
     }
 
-private fun JsonObject.string(field: String): String = getValue(field).jsonPrimitive.content
+private fun JsonElement?.objects(): List<JsonObject> = (this as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
 
-private fun JsonObject.stringOrNull(field: String): String? = (this[field] as? JsonPrimitive)?.contentOrNull
+private fun JsonElement.jsonPrimitive(): JsonPrimitive = this as JsonPrimitive
+
+private fun quoted(list: String): List<String> = Regex("\"([^\"]*)\"").findAll(list).map { it.groupValues[1] }.toList()
+
+private fun JsonObject.string(field: String): String = (getValue(field) as JsonPrimitive).content
+
+private fun JsonObject.stringOrNull(field: String): String? = (this[field] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull
+
+private fun JsonObject.int(field: String): Int = stringOrNull(field)?.toDoubleOrNull()?.toInt() ?: 0
+
+private fun JsonObject.intOrNull(field: String): Int? = stringOrNull(field)?.toDoubleOrNull()?.toInt()
+
+private fun JsonObject.doubleOrNull(field: String): Double? = stringOrNull(field)?.toDoubleOrNull()
+
+private fun JsonObject.boolean(field: String): Boolean = stringOrNull(field) == "true"
+
+private fun JsonObject.booleanOrNull(field: String): Boolean? = stringOrNull(field)?.toBooleanStrictOrNull()
+
+private fun replace(list: MutableList<JsonObject>, id: String, with: JsonObject) {
+    val index = list.indexOfFirst { it.string("id") == id }
+    if (index >= 0) list[index] = with
+}

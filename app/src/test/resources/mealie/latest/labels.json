@@ -1,0 +1,16 @@
+{
+  "page": 1,
+  "per_page": 1,
+  "total": 5,
+  "total_pages": 5,
+  "items": [
+    {
+      "name": "Fixture Gang 8bce",
+      "color": "#959595",
+      "groupId": "7c07bb3d-e7bb-428b-bbd4-66a875a8e25b",
+      "id": "390df1c6-3550-43b3-88fd-9d0dbb862a00"
+    }
+  ],
+  "next": "/groups/labels?orderBy=None&orderByNullPosition=None&orderDirection=desc&queryFilter=None&paginationSeed=None&page=2&perPage=1",
+  "previous": null
+}

@@ -35,13 +35,20 @@ import app.aroma.data.settings.AppSettings
 import app.aroma.data.settings.SettingsRepository
 import app.aroma.data.settings.appLocales
 import app.aroma.data.settings.inAppLanguage
+import app.aroma.data.sync.AfterDisconnect
+import app.aroma.data.sync.ServerSync
+import app.aroma.data.sync.mealie.MealieClientFactory
+import app.aroma.data.sync.mealie.MealieConnection
 import app.aroma.data.sync.mealie.MealieLegacyImport
+import app.aroma.data.sync.mealie.MealieSync
 import app.aroma.data.sync.mealie.SessionStore
+import app.aroma.data.sync.mealie.SyncWords
 import app.aroma.data.update.Updates
 import app.aroma.feature.editor.RecipeImports
 import app.aroma.feature.editor.RecipeReworks
 import app.aroma.feature.editor.forgetCameraPhotos
 import app.aroma.timer.CookingTimers
+import app.aroma.ui.components.formatDuration
 import app.aroma.widget.Widgets
 import app.aroma.widget.moveChosenLists
 import coil3.SingletonImageLoader
@@ -63,6 +70,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
 import java.time.Clock
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -104,7 +114,8 @@ class AppContainer(
     /** How Aroma names itself to a platform whose embed shows a post only to apps, not to browsers. */
     private val appUserAgent = "Aroma/${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.RELEASE})"
 
-    val photos = PhotoStore(appContext.filesDir.resolve(PHOTOS))
+    // Photos of Mealie's recipes come from Mealie when they are first shown.
+    val photos: PhotoStore = PhotoStore(appContext.filesDir.resolve(PHOTOS)) { mealieSync }
     val recipes = RecipeRepository(database, clock)
     val organizers = OrganizerRepository(database, clock)
     val cookbooks = CookbookRepository(database, recipes, clock)
@@ -157,6 +168,31 @@ class AppContainer(
 
     private val legacy = MealieLegacyImport(database, photos, imageCache = appContext.cacheDir.resolve(LEGACY_IMAGES), clock = clock)
     private val mealieSession = SessionStore(dataStore, cipher)
+    private val mealieClients: MealieClientFactory = MealieClientFactory(appUserAgent) { mealieConnection.credentials() }
+    private val mealieConnection: MealieConnection = MealieConnection(mealieSession, mealieClients, deviceName = Build.MODEL)
+
+    /** The words the sync writes into Mealie and into recipes it keeps apart, in the app's language. */
+    private val syncWords =
+        object : SyncWords {
+            override fun duration(seconds: Int): String = words().formatDuration(seconds).replace(NARROW_SPACE, ' ')
+
+            override fun madeThis(user: String): String = words().getString(R.string.sync_made_this, user)
+
+            override fun otherVersion(name: String, day: LocalDate): String {
+                val locale = words().configuration.locales[0]
+                return words().getString(
+                    R.string.sync_other_version,
+                    name,
+                    DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(day),
+                )
+            }
+        }
+
+    /** The sync with the user's Mealie, where one is connected. */
+    val mealieSync: MealieSync = MealieSync(appContext, mealieConnection, dataStore, database, recipes, photos, { syncWords }, scope, clock)
+
+    /** The server the phone keeps in step with, as the screens see it. */
+    val sync: ServerSync get() = mealieSync
 
     private val generation = MutableStateFlow(0)
 
@@ -188,6 +224,11 @@ class AppContainer(
         scope.launch {
             ready()
             attempt { photos.keepOnly(recipes.photoIds()) }
+        }
+        // Keeping in step with Mealie starts on the data as it is after the update from 1.1.
+        scope.launch {
+            ready()
+            mealieSync.start()
         }
     }
 
@@ -226,6 +267,8 @@ class AppContainer(
     private suspend fun deleteAll() =
         deleting.withLock {
             ready()
+            // Disconnected first: Mealie's data stays in Mealie, and no run takes the phone's empty data for removals to send.
+            if (mealieConnection.session.value != null) attempt { mealieSync.disconnect(AfterDisconnect.KeepData) }
             imports.cancelAll()
             reworks.forgetAll()
             timers.dismissAll()
@@ -237,7 +280,6 @@ class AppContainer(
             settings.forgetData()
             aiSettings.forget()
             autoBackups.forget()
-            mealieSession.clear()
             ratingReminder.clear()
             SingletonImageLoader.get(appContext).memoryCache?.clear()
             // Import results and finished timers name the recipes.
@@ -255,6 +297,9 @@ class AppContainer(
 
         /** 1.1's background work: offline copies of the recipes, the widgets' refresh and sending shopping changes. */
         val LEGACY_WORK = listOf("offline-recipes", "widget-refresh", "shopping-sync")
+
+        /** The narrow space between a number and its unit, which a time written into Mealie does without. */
+        const val NARROW_SPACE = '\u202F'
     }
 }
 

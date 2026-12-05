@@ -21,7 +21,10 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 import retrofit2.http.Streaming
 
-/** The parts of the Mealie API Aroma uses. Paths are relative so servers below a sub path work. */
+/**
+ * The parts of the Mealie API Aroma uses. Paths are relative so servers below a sub path work. A
+ * recipe is named by its id wherever Mealie takes one; its photo only by its slug, as Mealie 2.0 asks.
+ */
 interface MealieApi {
     @GET("api/app/about")
     suspend fun about(): AboutDto
@@ -57,18 +60,8 @@ interface MealieApi {
         @Query("perPage") perPage: Int,
         @Query("orderBy") orderBy: String? = null,
         @Query("orderDirection") orderDirection: String? = null,
-        @Query("search") search: String? = null,
-        @Query("categories") categories: List<String>? = null,
-        @Query("tags") tags: List<String>? = null,
         @Query("cookbook") cookbook: String? = null,
-        @Query("queryFilter") queryFilter: String? = null,
-        @Query("paginationSeed") paginationSeed: String? = null,
     ): PageDto<RecipeSummaryDto>
-
-    @GET("api/recipes/{slug}")
-    suspend fun recipe(
-        @Path("slug") slug: String,
-    ): RecipeDto
 
     @GET("api/recipes/{slug}")
     suspend fun recipeJson(
@@ -80,11 +73,22 @@ interface MealieApi {
         @Body body: CreateRecipeDto,
     ): String
 
+    /**
+     * Changes the recipe as a whole, as Mealie's own pages do: [body] is the recipe as Mealie just gave
+     * it, with what changes. A new name gets its slug this way, also in Mealie 2.0.
+     */
+    @PUT("api/recipes/{slug}")
+    suspend fun updateRecipe(
+        @Path("slug") slug: String,
+        @Body body: JsonObject,
+    ): JsonObject
+
+    /** Changes the fields of [body] alone; Mealie answers with the whole recipe as it is then. */
     @PATCH("api/recipes/{slug}")
     suspend fun patchRecipe(
         @Path("slug") slug: String,
         @Body body: JsonObject,
-    ): RecipeDto
+    ): JsonObject
 
     @DELETE("api/recipes/{slug}")
     suspend fun deleteRecipe(
@@ -125,11 +129,12 @@ interface MealieApi {
     @GET("api/groups/self")
     suspend fun group(): GroupDto
 
-    /** A recipe's photo in the format Mealie keeps it in. */
+    /** A recipe's photo, in one of the files Mealie keeps it in, such as "original.webp". */
     @Streaming
-    @GET("api/media/recipes/{id}/images/original.webp")
+    @GET("api/media/recipes/{id}/images/{file}")
     suspend fun recipePhoto(
         @Path("id") id: String,
+        @Path("file") file: String,
     ): ResponseBody
 
     @Multipart
@@ -138,6 +143,12 @@ interface MealieApi {
         @Path("slug") slug: String,
         @Part image: MultipartBody.Part,
         @Part extension: MultipartBody.Part,
+    ): ImageDto
+
+    /** Takes a recipe's photo away; Mealie 2.0 cannot. */
+    @DELETE("api/recipes/{slug}/image")
+    suspend fun deleteImage(
+        @Path("slug") slug: String,
     )
 
     @PATCH("api/recipes/{slug}/last-made")
@@ -146,9 +157,23 @@ interface MealieApi {
         @Body body: LastMadeDto,
     )
 
+    @GET("api/recipes/timeline/events")
+    suspend fun timelineEvents(
+        @Query("page") page: Int,
+        @Query("perPage") perPage: Int,
+        @Query("queryFilter") queryFilter: String,
+        @Query("orderBy") orderBy: String = "created_at",
+        @Query("orderDirection") orderDirection: String = "asc",
+    ): PageDto<TimelineEventDto>
+
     @POST("api/recipes/timeline/events")
     suspend fun createTimelineEvent(
         @Body body: CreateTimelineEventDto,
+    ): TimelineEventDto
+
+    @DELETE("api/recipes/timeline/events/{id}")
+    suspend fun deleteTimelineEvent(
+        @Path("id") id: String,
     )
 
     @GET("api/users/self/ratings")
@@ -161,30 +186,76 @@ interface MealieApi {
         @Body body: RatingUpdateDto,
     )
 
-    @GET("api/organizers/categories")
-    suspend fun categories(
+    /** The household's categories, tags or tools, as [kind] names them: "categories", "tags" or "tools". */
+    @GET("api/organizers/{kind}")
+    suspend fun organizers(
+        @Path("kind") kind: String,
         @Query("perPage") perPage: Int = -1,
-    ): PageDto<OrganizerDto>
+    ): PageDto<JsonObject>
 
-    @POST("api/organizers/categories")
-    suspend fun createCategory(
+    @POST("api/organizers/{kind}")
+    suspend fun createOrganizer(
+        @Path("kind") kind: String,
         @Body body: CreateOrganizerDto,
-    ): OrganizerDto
+    ): JsonObject
 
-    @GET("api/organizers/tags")
-    suspend fun tags(
+    /** Changes an organizer; [body] is it as Mealie gave it, with what changes, so what Aroma does not know of it stays. */
+    @PUT("api/organizers/{kind}/{id}")
+    suspend fun updateOrganizer(
+        @Path("kind") kind: String,
+        @Path("id") id: String,
+        @Body body: JsonObject,
+    ): JsonObject
+
+    @DELETE("api/organizers/{kind}/{id}")
+    suspend fun deleteOrganizer(
+        @Path("kind") kind: String,
+        @Path("id") id: String,
+    )
+
+    /** The group's labels, which are Aroma's aisles. */
+    @GET("api/groups/labels")
+    suspend fun labels(
         @Query("perPage") perPage: Int = -1,
-    ): PageDto<OrganizerDto>
+    ): PageDto<JsonObject>
 
-    @POST("api/organizers/tags")
-    suspend fun createTag(
-        @Body body: CreateOrganizerDto,
-    ): OrganizerDto
+    @POST("api/groups/labels")
+    suspend fun createLabel(
+        @Body body: CreateLabelDto,
+    ): JsonObject
+
+    /** Changes a label; [body] is it as Mealie gave it, with what changes, such as its name. */
+    @PUT("api/groups/labels/{id}")
+    suspend fun updateLabel(
+        @Path("id") id: String,
+        @Body body: JsonObject,
+    ): JsonObject
+
+    @DELETE("api/groups/labels/{id}")
+    suspend fun deleteLabel(
+        @Path("id") id: String,
+    )
 
     @GET("api/households/cookbooks")
     suspend fun cookbooks(
         @Query("perPage") perPage: Int = -1,
-    ): PageDto<CookbookDto>
+    ): PageDto<JsonObject>
+
+    @POST("api/households/cookbooks")
+    suspend fun createCookbook(
+        @Body body: JsonObject,
+    ): JsonObject
+
+    @PUT("api/households/cookbooks/{id}")
+    suspend fun updateCookbook(
+        @Path("id") id: String,
+        @Body body: JsonObject,
+    ): JsonObject
+
+    @DELETE("api/households/cookbooks/{id}")
+    suspend fun deleteCookbook(
+        @Path("id") id: String,
+    )
 
     @GET("api/households/mealplans")
     suspend fun mealPlans(
@@ -193,27 +264,22 @@ interface MealieApi {
         @Query("perPage") perPage: Int = -1,
         @Query("orderBy") orderBy: String = "date",
         @Query("orderDirection") orderDirection: String = "asc",
-    ): PageDto<MealPlanEntryDto>
+    ): PageDto<JsonObject>
 
     @POST("api/households/mealplans")
     suspend fun createMealPlanEntry(
         @Body body: CreateMealPlanDto,
-    ): MealPlanEntryDto
-
-    @DELETE("api/households/mealplans/{id}")
-    suspend fun deleteMealPlanEntry(
-        @Path("id") id: Int,
-    )
-
-    @GET("api/households/mealplans/{id}")
-    suspend fun mealPlanEntryJson(
-        @Path("id") id: Int,
     ): JsonObject
 
     @PUT("api/households/mealplans/{id}")
     suspend fun updateMealPlanEntry(
         @Path("id") id: Int,
         @Body body: JsonObject,
+    ): JsonObject
+
+    @DELETE("api/households/mealplans/{id}")
+    suspend fun deleteMealPlanEntry(
+        @Path("id") id: Int,
     )
 
     @GET("api/households/shopping/lists")
@@ -231,8 +297,9 @@ interface MealieApi {
     @POST("api/households/shopping/lists")
     suspend fun createShoppingList(
         @Body body: CreateShoppingListDto,
-    ): ShoppingListSummaryDto
+    ): JsonObject
 
+    /** Changes a list; Mealie takes it whole, its items as they are, so it is sent as Mealie just gave it. */
     @PUT("api/households/shopping/lists/{id}")
     suspend fun updateShoppingList(
         @Path("id") id: String,
@@ -251,14 +318,7 @@ interface MealieApi {
         @Body body: JsonArray,
     ): JsonObject
 
-    /** Single-recipe endpoint: Mealie 2.0 has no bulk variant, newer versions support both. */
-    @POST("api/households/shopping/lists/{id}/recipe/{recipeId}")
-    suspend fun addRecipeToList(
-        @Path("id") listId: String,
-        @Path("recipeId") recipeId: String,
-        @Body body: AddRecipeToListDto,
-    ): JsonObject
-
+    /** Makes an item, under the id it brings where it brings one; Mealie may join it with one of the same thing. */
     @POST("api/households/shopping/items")
     suspend fun createShoppingItem(
         @Body body: JsonObject,

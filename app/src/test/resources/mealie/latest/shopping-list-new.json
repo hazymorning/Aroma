@@ -1,0 +1,74 @@
+{
+  "name": "Fixture Liste",
+  "extras": {},
+  "createdAt": "2026-12-05T02:11:06.928618Z",
+  "updatedAt": "2026-12-05T02:11:06.928621Z",
+  "groupId": "7c07bb3d-e7bb-428b-bbd4-66a875a8e25b",
+  "userId": "75906e69-b8ab-4aec-a154-a4ff1c10ddc3",
+  "id": "1a3ce61d-1242-41ef-9040-599dad13dd70",
+  "listItems": [],
+  "householdId": "44afb6f7-83aa-4c55-be05-bf77f2cd65c8",
+  "recipeReferences": [],
+  "labelSettings": [
+    {
+      "shoppingListId": "1a3ce61d-1242-41ef-9040-599dad13dd70",
+      "labelId": "e8675e98-d7d4-4f19-aa53-35d86580f32e",
+      "position": 0,
+      "id": "01d9d477-5c19-4d44-87b0-a70deb39b3fa",
+      "label": {
+        "name": "Backen und Gewürze",
+        "color": "#959595",
+        "groupId": "7c07bb3d-e7bb-428b-bbd4-66a875a8e25b",
+        "id": "e8675e98-d7d4-4f19-aa53-35d86580f32e"
+      }
+    },
+    {
+      "shoppingListId": "1a3ce61d-1242-41ef-9040-599dad13dd70",
+      "labelId": "85406a8e-b700-4260-ae27-58971d8d0c1b",
+      "position": 1,
+      "id": "e20add8e-5992-4890-964a-677bd6db9b54",
+      "label": {
+        "name": "Bäckerei",
+        "color": "#959595",
+        "groupId": "7c07bb3d-e7bb-428b-bbd4-66a875a8e25b",
+        "id": "85406a8e-b700-4260-ae27-58971d8d0c1b"
+      }
+    },
+    {
+      "shoppingListId": "1a3ce61d-1242-41ef-9040-599dad13dd70",
+      "labelId": "390df1c6-3550-43b3-88fd-9d0dbb862a00",
+      "position": 2,
+      "id": "03129b0d-78d8-4706-b3a4-924294bae1fb",
+      "label": {
+        "name": "Fixture Gang 8bce",
+        "color": "#959595",
+        "groupId": "7c07bb3d-e7bb-428b-bbd4-66a875a8e25b",
+        "id": "390df1c6-3550-43b3-88fd-9d0dbb862a00"
+      }
+    },
+    {
+      "shoppingListId": "1a3ce61d-1242-41ef-9040-599dad13dd70",
+      "labelId": "f98de8c1-d455-4ec6-a90d-cdf07d3fcdb2",
+      "position": 3,
+      "id": "746d0afb-d6dc-49f4-adf6-965960150c2b",
+      "label": {
+        "name": "Milchprodukte und Eier",
+        "color": "#959595",
+        "groupId": "7c07bb3d-e7bb-428b-bbd4-66a875a8e25b",
+        "id": "f98de8c1-d455-4ec6-a90d-cdf07d3fcdb2"
+      }
+    },
+    {
+      "shoppingListId": "1a3ce61d-1242-41ef-9040-599dad13dd70",
+      "labelId": "ec21f33d-f027-4516-b963-3a4bd34ff123",
+      "position": 4,
+      "id": "32c6d9d7-8d88-4eea-a3fd-95c2e4a1c4eb",
+      "label": {
+        "name": "Obst und Gemüse",
+        "color": "#959595",
+        "groupId": "7c07bb3d-e7bb-428b-bbd4-66a875a8e25b",
+        "id": "ec21f33d-f027-4516-b963-3a4bd34ff123"
+      }
+    }
+  ]
+}

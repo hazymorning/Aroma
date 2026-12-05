@@ -64,6 +64,9 @@ class OrganizerRepository(private val database: AromaDatabase, private val clock
             if (other != null) {
                 val filed = recipesOf(id)
                 dao.merge(from = id, into = other.id)
+                // The recipes are filed anew, which is a change of theirs a sync sends on.
+                val now = clock.millis()
+                filed.chunked(RecipeRepository.MAX_IDS).forEach { recipes.touch(it, now) }
                 reindex(filed)
             } else {
                 dao.update(organizer.copy(name = trimmed, key = nameKey(trimmed), updatedAt = clock.millis()))

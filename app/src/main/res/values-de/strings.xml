@@ -761,4 +761,50 @@
         <item quantity="one">%1$d\u00A0Gericht</item>
         <item quantity="other">%1$d\u00A0Gerichte</item>
     </plurals>
+    <!-- The sync with Mealie: the timeline's line for a recipe cooked on the phone, and a version of a recipe kept beside it where both sides changed it, with the day. -->
+    <string name="sync_made_this">%1$s hat das gekocht</string>
+    <string name="sync_other_version">%1$s (andere Fassung, %2$s)</string>
+    <!-- Mealie: connecting Aroma with the user's own Mealie server, and how keeping in step goes. -->
+    <string name="settings_mealie">Mealie</string>
+    <string name="settings_mealie_hint">Rezepte, Plan und Listen mit deinem eigenen Mealie-Server abgleichen</string>
+    <string name="settings_mealie_connected">Verbunden</string>
+    <string name="settings_mealie_off">Aus</string>
+    <string name="mealie_title">Mealie</string>
+    <string name="mealie_intro">Verbinde Aroma mit deinem eigenen Mealie-Server, Version 2.0 oder neuer. Rezepte mit Fotos, Kategorien, Tags und Werkzeuge, Bewertungen, was du gekocht hast, Kochbücher, Essensplan und Einkaufslisten mit ihren Gängen sind dann auf beiden Seiten gleich. Aroma funktioniert auch ganz ohne Mealie.</string>
+    <string name="mealie_address">Adresse deines Mealie</string>
+    <string name="mealie_address_placeholder">mealie.home oder 192.168.1.5:9000</string>
+    <string name="mealie_address_hint">Ohne https:// versucht Aroma zuerst https, einfaches http nur für Adressen in deinem Heimnetz.</string>
+    <string name="mealie_http_hint">Ist dein Mealie nur über einfaches http erreichbar, gib die Adresse mit http:// ein.</string>
+    <string name="mealie_find">Weiter</string>
+    <string name="mealie_server">Mealie %1$s</string>
+    <string name="mealie_change_server">Ändern</string>
+    <string name="mealie_username">E-Mail oder Benutzername</string>
+    <string name="mealie_password">Passwort</string>
+    <string name="mealie_token">API-Token</string>
+    <string name="mealie_token_hint">Leg eins in Mealie unter deinem Profil bei den API-Tokens an. Es bleibt deins: Trennen widerruft es nicht.</string>
+    <string name="mealie_use_token">Stattdessen mit API-Token anmelden</string>
+    <string name="mealie_use_password">Stattdessen mit Passwort anmelden</string>
+    <string name="mealie_connect">Verbinden</string>
+    <string name="mealie_connect_note">Beim ersten Mal führt Aroma zusammen, was auf deinem Handy und was in Mealie ist. Rezepte mit gleichem Namen oder gleicher Quelle werden eins, nichts wird doppelt. Dein Passwort wird nicht gespeichert: Aroma legt in Mealie ein eigenes Token für dieses Handy an.</string>
+    <string name="mealie_account">Angemeldet als %1$s</string>
+    <string name="mealie_version">Mealie %1$s</string>
+    <string name="mealie_sync_group">Abgleich</string>
+    <string name="mealie_last_sync">Zuletzt abgeglichen</string>
+    <string name="mealie_never">Noch nicht</string>
+    <string name="mealie_running">Läuft …</string>
+    <string name="mealie_failed_unreachable">Mealie war nicht erreichbar. Aroma versucht es von selbst wieder.</string>
+    <string name="mealie_failed_signed_out">Mealie nimmt die Anmeldung nicht mehr an, etwa weil das Token widerrufen wurde. Trenne und verbinde neu.</string>
+    <string name="mealie_failed_server">Mealie hat einen Fehler gemeldet. Aroma versucht es von selbst wieder.</string>
+    <string name="mealie_sync_now">Jetzt abgleichen</string>
+    <string name="mealie_stop">Anhalten</string>
+    <string name="mealie_photos_offline">Alle Fotos offline</string>
+    <string name="mealie_photos_offline_hint">Lädt alle Fotos aufs Handy. Sonst kommt ein Foto aus Mealie, wenn es zum ersten Mal gezeigt wird.</string>
+    <string name="mealie_sync_note">Aroma gleicht im Hintergrund ab: kurz nachdem du etwas änderst, wenn das Netz zurück ist, und alle paar Stunden. Anhalten kostet nichts; beim nächsten Mal geht es weiter.</string>
+    <string name="mealie_disconnect">Trennen</string>
+    <string name="mealie_disconnect_title">Von Mealie trennen?</string>
+    <string name="mealie_disconnect_text">Aroma gleicht nicht mehr mit %1$s ab und widerruft sein Token. In Mealie bleibt alles. Was soll mit den Daten aus Mealie auf diesem Handy passieren?</string>
+    <string name="mealie_keep">Auf dem Handy behalten</string>
+    <string name="mealie_keep_hint">Rezepte, Plan und Listen bleiben auf dem Handy, als deine eigenen.</string>
+    <string name="mealie_remove">Vom Handy entfernen</string>
+    <string name="mealie_remove_hint">Entfernt vom Handy alles, was auch in Mealie ist. Was nur auf dem Handy ist, bleibt.</string>
 </resources>

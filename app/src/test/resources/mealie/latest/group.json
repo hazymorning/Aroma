@@ -1,0 +1,22 @@
+{
+  "name": "Home",
+  "id": "7c07bb3d-e7bb-428b-bbd4-66a875a8e25b",
+  "slug": "home",
+  "preferences": {
+    "privateGroup": true,
+    "showAnnouncements": true,
+    "groupId": "7c07bb3d-e7bb-428b-bbd4-66a875a8e25b",
+    "id": "b4b746a7-d90c-4080-96d5-5d07c6c7e2db"
+  },
+  "aiProviderSettings": {
+    "defaultProviderId": null,
+    "audioProviderId": null,
+    "imageProviderId": null,
+    "enrichNonAiImports": false,
+    "providers": [],
+    "aiEnabled": false,
+    "audioProviderEnabled": false,
+    "imageProviderEnabled": false,
+    "enrichNonAiImportsEnabled": false
+  }
+}

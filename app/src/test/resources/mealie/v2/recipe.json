@@ -1,0 +1,101 @@
+{
+  "id": "967382ca-efb4-4357-8e03-cd2459df3484",
+  "userId": "47c79eee-b83c-4336-aed8-7f7293adcd53",
+  "householdId": "d812dbe4-773f-4d2a-9ce3-36f23fc6e27d",
+  "groupId": "5bac6569-20c4-4696-a04f-c7d6fbf870da",
+  "name": "Fixture a972a5",
+  "slug": "fixture-a972a5",
+  "image": null,
+  "recipeYield": "4 Portionen",
+  "totalTime": null,
+  "prepTime": "20 Min.",
+  "cookTime": null,
+  "performTime": null,
+  "description": "Wie bei Oma.",
+  "recipeCategory": [
+    {
+      "id": "ca1eeea3-983e-47dc-b9f5-d3392746b992",
+      "name": "Fixture Kat 946c",
+      "slug": "fixture-kat-946c"
+    }
+  ],
+  "tags": [
+    {
+      "id": "f59083b3-4256-4361-9dba-ec255d4393d8",
+      "name": "Fixture Tag 448d",
+      "slug": "fixture-tag-448d"
+    }
+  ],
+  "tools": [
+    {
+      "id": "c5397d57-b91a-4d1c-afb0-82be984f732a",
+      "name": "Fixture Topf 499e",
+      "slug": "fixture-topf-499e",
+      "onHand": false
+    }
+  ],
+  "rating": null,
+  "orgURL": "https://example.com/suppe",
+  "dateAdded": "2026-12-05",
+  "dateUpdated": "2026-12-05T02:11:05.999074Z",
+  "createdAt": "2026-12-05T02:11:05.911586Z",
+  "updatedAt": "2026-12-05T02:11:06.000535Z",
+  "lastMade": null,
+  "recipeIngredient": [
+    {
+      "quantity": 0.0,
+      "unit": null,
+      "food": null,
+      "note": "200 g Linsen",
+      "isFood": false,
+      "disableAmount": true,
+      "display": "200 g Linsen",
+      "title": "Suppe",
+      "originalText": "200 g Linsen",
+      "referenceId": "e622872d-3ace-4c2b-b096-6e4f5ff68e61"
+    }
+  ],
+  "recipeInstructions": [
+    {
+      "id": "a61caebb-903e-482b-b418-9ff29143aaf7",
+      "title": "",
+      "text": "Linsen kochen.",
+      "ingredientReferences": [
+        {
+          "referenceId": "e622872d-3ace-4c2b-b096-6e4f5ff68e61"
+        }
+      ]
+    }
+  ],
+  "nutrition": {
+    "calories": "320 kcal",
+    "carbohydrateContent": null,
+    "cholesterolContent": null,
+    "fatContent": null,
+    "fiberContent": null,
+    "proteinContent": null,
+    "saturatedFatContent": null,
+    "sodiumContent": null,
+    "sugarContent": null,
+    "transFatContent": null,
+    "unsaturatedFatContent": null
+  },
+  "settings": {
+    "public": false,
+    "showNutrition": false,
+    "showAssets": false,
+    "landscapeView": false,
+    "disableComments": false,
+    "disableAmount": true,
+    "locked": false
+  },
+  "assets": [],
+  "notes": [
+    {
+      "title": "Tipp",
+      "text": "Mit Speck."
+    }
+  ],
+  "extras": {},
+  "comments": []
+}

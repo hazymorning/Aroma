@@ -1,0 +1,10 @@
+{
+  "name": "Home",
+  "id": "5bac6569-20c4-4696-a04f-c7d6fbf870da",
+  "slug": "home",
+  "preferences": {
+    "privateGroup": true,
+    "groupId": "5bac6569-20c4-4696-a04f-c7d6fbf870da",
+    "id": "7d3ce77a-25fe-4ce2-8181-3f8e2358efd7"
+  }
+}

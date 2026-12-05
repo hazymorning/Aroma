@@ -54,6 +54,13 @@ internal fun servingsFrom(servings: Double?, yieldText: String?): Double =
 
 private val LeadingNumber = Regex("""^\d+(?:[.,]\d+)?""")
 
+/** The yield as one text: newer servers keep its amount apart ("1" and "Blech"), as the phone shows them together. */
+internal fun yieldTextOf(quantity: Double?, text: String?): String? {
+    val written = text?.trim().orEmpty()
+    val amount = quantity?.takeIf { it > 0 }?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
+    return listOfNotNull(amount, written.takeIf { it.isNotEmpty() }).joinToString(" ").takeIf { it.isNotEmpty() }
+}
+
 /** Mealie's timestamps, with or without a zone ("2026-11-24T18:30:00", "…Z", "…+00:00"); as UTC where it names none. */
 internal fun instantOf(value: String?): Instant? {
     val text = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
@@ -92,7 +99,7 @@ internal fun RecipeDto.toRecipe(
         prepTime = timeOf(prepTimeSeconds, prepTime),
         cookTime = timeOf(performTimeSeconds, performTime ?: cookTime),
         servings = servingsFrom(recipeServings, recipeYield),
-        yieldText = recipeYield?.trim()?.takeIf { it.isNotEmpty() },
+        yieldText = yieldTextOf(recipeYieldQuantity, recipeYield),
         categories = recipeCategory.mapNotNull { organizers.of(MealieKind.Category, it) },
         tags = tags.mapNotNull { organizers.of(MealieKind.Tag, it) },
         tools = tools.mapNotNull { organizers.of(MealieKind.Tool, it) },
@@ -115,8 +122,8 @@ internal fun RecipeDto.toRecipe(
                 val text = note.text.orEmpty().trim()
                 if (text.isEmpty() && note.title.isNullOrBlank()) null else RecipeNote(note.title.orEmpty().trim(), text)
             },
-        // Mealie keeps nutrition a recipe does not show; it is the household's to show or not.
-        nutrition = if (settings?.showNutrition == true) nutrition?.toValues().orEmpty() else emptyList(),
+        // The phone keeps all of a recipe; whether Mealie's own pages show its nutrition is Mealie's setting.
+        nutrition = nutrition?.toValues().orEmpty(),
         createdAt = createdAt,
         updatedAt = updatedAt,
     )
@@ -173,6 +180,23 @@ private fun NutritionDto.toValues(): List<NutritionValue> =
         NutritionKind.Sodium to sodiumContent,
         NutritionKind.Cholesterol to cholesterolContent,
     ).mapNotNull { (kind, value) -> value?.takeIf { it.isNotBlank() }?.let { NutritionValue(kind, it.trim()) } }
+
+/** The field of Mealie's nutrition that holds [kind]. */
+internal fun nutritionField(kind: NutritionKind): String =
+    when (kind) {
+        NutritionKind.Calories -> "calories"
+        NutritionKind.Protein -> "proteinContent"
+        NutritionKind.Fat -> "fatContent"
+        NutritionKind.SaturatedFat -> "saturatedFatContent"
+        NutritionKind.Carbohydrates -> "carbohydrateContent"
+        NutritionKind.Sugar -> "sugarContent"
+        NutritionKind.Fiber -> "fiberContent"
+        NutritionKind.Sodium -> "sodiumContent"
+        NutritionKind.Cholesterol -> "cholesterolContent"
+    }
+
+/** The fields of Mealie's nutrition Aroma knows. */
+internal val NutritionFields: List<String> = NutritionKind.entries.map(::nutritionField)
 
 /** Mealie's names of the meals of the plan. */
 internal fun mealTypeOf(value: String?): MealType =

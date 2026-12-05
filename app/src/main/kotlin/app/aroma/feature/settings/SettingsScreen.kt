@@ -84,6 +84,7 @@ data class SettingsUiState(
     val checkUpdatesAtStart: Boolean = false,
     val ai: AiSettingsState = AiSettingsState(AiSetup(), on = false, hasKey = false, disclosed = false),
     val backup: AutoBackupState = AutoBackupState(),
+    val mealieConnected: Boolean = false,
 )
 
 data class SettingsActions(
@@ -101,6 +102,7 @@ data class SettingsActions(
     val onOpenOrganizers: () -> Unit = {},
     val onOpenAi: () -> Unit = {},
     val onOpenBackup: () -> Unit = {},
+    val onOpenMealie: () -> Unit = {},
     val onCheckForUpdates: () -> Unit = {},
     val onInstallUpdate: (UpdateState.Available) -> Unit = {},
     val onCheckUpdatesAtStartChange: (Boolean) -> Unit = {},
@@ -137,6 +139,14 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
                     description = stringResource(R.string.settings_backup_hint),
                     value = stringResource(state.backup.interval.labelRes()),
                     onClick = actions.onOpenBackup,
+                )
+                Separator()
+                SettingsRow(
+                    title = stringResource(R.string.settings_mealie),
+                    icon = R.drawable.ic_refresh,
+                    description = stringResource(R.string.settings_mealie_hint),
+                    value = stringResource(if (state.mealieConnected) R.string.settings_mealie_connected else R.string.settings_mealie_off),
+                    onClick = actions.onOpenMealie,
                 )
             }
             Group(stringResource(R.string.settings_appearance)) {

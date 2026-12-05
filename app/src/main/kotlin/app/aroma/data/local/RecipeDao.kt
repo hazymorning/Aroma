@@ -169,8 +169,15 @@ abstract class RecipeDao {
     @Query("UPDATE recipe SET photoId = :photoId, updatedAt = :at WHERE id = :id")
     abstract suspend fun setPhoto(id: String, photoId: String?, at: Long): Int
 
+    /** Notes that the recipes [ids] changed [at], as when they were filed anew. */
+    @Query("UPDATE recipe SET updatedAt = :at WHERE id IN (:ids)")
+    abstract suspend fun touch(ids: List<String>, at: Long)
+
     @Insert
     abstract suspend fun insertCooked(row: CookedEntity)
+
+    @Query("DELETE FROM cooked WHERE id = :id")
+    abstract suspend fun deleteCooked(id: String)
 
     @Query("SELECT * FROM cooked WHERE recipeId = :id ORDER BY cookedAt DESC")
     abstract suspend fun cooked(id: String): List<CookedEntity>

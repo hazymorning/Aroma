@@ -3,7 +3,6 @@ package app.aroma.data.sync.mealie
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
 
 /*
  * Wire formats of the Mealie API (v2 and v3). Fields of responses have defaults where servers may
@@ -85,6 +84,7 @@ data class RecipeDto(
     val description: String? = null,
     val image: String? = null,
     val recipeServings: Double? = null,
+    val recipeYieldQuantity: Double? = null,
     val recipeYield: String? = null,
     val totalTime: String? = null,
     val prepTime: String? = null,
@@ -107,7 +107,6 @@ data class RecipeDto(
     val recipeInstructions: List<StepDto>? = null,
     val notes: List<NoteDto>? = null,
     val nutrition: NutritionDto? = null,
-    val settings: RecipeSettingsDto? = null,
 )
 
 @Serializable
@@ -177,9 +176,6 @@ data class NutritionDto(
 )
 
 @Serializable
-data class RecipeSettingsDto(val showNutrition: Boolean = false)
-
-@Serializable
 data class RatingsDto(val ratings: List<RatingDto> = emptyList())
 
 @Serializable
@@ -211,6 +207,20 @@ data class CreateTimelineEventDto(
     val eventType: String,
     val timestamp: String,
 )
+
+/** An entry of a recipe's timeline; one of type "system" Mealie writes itself, the others say it was made. */
+@Serializable
+data class TimelineEventDto(
+    val id: String,
+    val recipeId: String,
+    val subject: String = "",
+    val eventType: String = "",
+    val timestamp: String? = null,
+)
+
+/** The key of a recipe's photo, new with each photo. */
+@Serializable
+data class ImageDto(val image: String? = null)
 
 @Serializable
 data class CookbookDto(
@@ -267,6 +277,10 @@ data class ShoppingListSummaryDto(val id: String, val name: String? = null)
 @Serializable
 data class LabelDto(val id: String, val name: String = "", val color: String? = null)
 
+/** A new label, in Mealie's grey, as its own screens make one. */
+@Serializable
+data class CreateLabelDto(val name: String, val color: String = "#959595")
+
 @Serializable
 data class LabelSettingDto(val labelId: String? = null, val position: Int = 0, val label: LabelDto? = null)
 
@@ -303,6 +317,3 @@ data class RecipeNameDto(val name: String? = null)
 
 @Serializable
 data class CreateShoppingListDto(val name: String)
-
-@Serializable
-data class AddRecipeToListDto(val recipeIncrementQuantity: Double, val recipeIngredients: List<JsonObject>?)

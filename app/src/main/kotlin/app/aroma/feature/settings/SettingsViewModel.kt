@@ -12,6 +12,7 @@ import app.aroma.data.settings.HomeSection
 import app.aroma.data.settings.IngredientsInSteps
 import app.aroma.data.settings.SettingsRepository
 import app.aroma.data.settings.ThemeMode
+import app.aroma.data.sync.ServerSync
 import app.aroma.data.update.UpdateState
 import app.aroma.data.update.Updates
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,12 +28,19 @@ class SettingsViewModel(
     private val updates: Updates,
     ai: AiSettings,
     backups: AutoBackups,
+    sync: ServerSync,
     private val deleteAllData: () -> Unit,
 ) : ViewModel() {
     private val language = MutableStateFlow(settings.language)
 
     val state: StateFlow<SettingsUiState> =
-        combine(settings.settings, language, updates.state, ai.state, backups.state) { app, lang, update, aiState, backup ->
+        combine(settings.settings, language, updates.state, ai.state, combine(backups.state, sync.status, ::Pair)) {
+            app,
+            lang,
+            update,
+            aiState,
+            (backup, status),
+            ->
             SettingsUiState(
                 themeMode = app.themeMode,
                 dynamicColor = app.dynamicColor,
@@ -50,6 +58,7 @@ class SettingsViewModel(
                 checkUpdatesAtStart = app.checkUpdatesAtStart,
                 ai = aiState,
                 backup = backup,
+                mealieConnected = status.account != null,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 

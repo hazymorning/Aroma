@@ -212,7 +212,7 @@ class RecipeRepository(private val database: AromaDatabase, private val clock: C
         const val HOME_ROW = 12
 
         /** Fewer ids than a query takes at once. */
-        private const val MAX_IDS = 900
+        internal const val MAX_IDS = 900
 
         /** The tables a list of recipes reads. */
         private val LISTED = arrayOf("recipe", "recipe_organizer", "organizer", "recipe_search", "cookbook", "cookbook_recipe")
