@@ -74,7 +74,6 @@ import app.aroma.ui.components.rememberFullSheetState
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.BoxPadding
 import app.aroma.ui.theme.Glyph
-import app.aroma.ui.theme.HeaderGap
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.Space
@@ -315,7 +314,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
 @Composable
 private fun Profile(name: String?, recipes: Int, onClick: () -> Unit) {
     val colors = AromaTheme.colors
-    TonalBox(onClick = onClick, modifier = Modifier.padding(top = HeaderGap)) {
+    TonalBox(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Monogram(name, ProfileMonogram, style = AromaTheme.type.monogramLarge)
             Column(

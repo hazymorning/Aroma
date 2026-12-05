@@ -33,7 +33,6 @@ import app.aroma.ui.components.SettingsRow
 import app.aroma.ui.components.SettingsTextEdge
 import app.aroma.ui.components.TonalBox
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.HeaderGap
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.Space
@@ -61,7 +60,6 @@ fun OrganizersScreen(state: OrganizersUiState, actions: OrganizersActions, modif
                 onAdd = { dialog = OrganizerDialog(OrganizerDialog.Kind.Create, OrganizerKind.Category, "", "") },
                 onRename = { dialog = OrganizerDialog(OrganizerDialog.Kind.Rename, OrganizerKind.Category, it.id, it.name) },
                 onDelete = { dialog = OrganizerDialog(OrganizerDialog.Kind.Delete, OrganizerKind.Category, it.id, it.name) },
-                modifier = Modifier.padding(top = HeaderGap),
             )
             OrganizerGroup(
                 title = stringResource(R.string.recipes_tags),

@@ -53,7 +53,6 @@ import app.aroma.ui.components.hideThen
 import app.aroma.ui.components.rememberFullSheetState
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Glyph
-import app.aroma.ui.theme.HeaderGap
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.Space
@@ -96,7 +95,7 @@ fun MealieScreen(state: MealieUiState, actions: MealieActions, modifier: Modifie
 
 @Composable
 private fun ColumnScope.ConnectForm(state: MealieUiState, actions: MealieActions) {
-    Note(stringResource(R.string.mealie_intro), Modifier.padding(top = HeaderGap))
+    Note(stringResource(R.string.mealie_intro))
     val server = state.server
     if (server == null) {
         LabeledTextField(
@@ -193,7 +192,7 @@ private fun ColumnScope.ConnectForm(state: MealieUiState, actions: MealieActions
 @Composable
 private fun ColumnScope.Connected(account: SyncAccount, state: MealieUiState, actions: MealieActions, onDisconnect: () -> Unit) {
     val status = state.status
-    TonalBox(Modifier.padding(top = HeaderGap), contentPadding = PaddingValues()) {
+    TonalBox(contentPadding = PaddingValues()) {
         SettingsRow(
             title = account.address,
             description = account.user + " · " + stringResource(R.string.mealie_version, account.version),

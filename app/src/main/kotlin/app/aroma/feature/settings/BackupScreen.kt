@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.data.backup.BackupInterval
 import app.aroma.data.backup.BackupPreview
@@ -39,7 +40,6 @@ import app.aroma.ui.components.hideThen
 import app.aroma.ui.components.rememberFullSheetState
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Glyph
-import app.aroma.ui.theme.HeaderGap
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.Space
@@ -120,7 +120,7 @@ fun BackupScreen(state: BackupUiState, actions: BackupActions, modifier: Modifie
 
 @Composable
 private fun Group(title: String, first: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    GroupHead(title, Modifier.padding(top = if (first) HeaderGap else SectionGap, bottom = Space.s12))
+    GroupHead(title, Modifier.padding(top = if (first) 0.dp else SectionGap, bottom = Space.s12))
     TonalBox(contentPadding = PaddingValues(), content = content)
 }
 

@@ -18,7 +18,6 @@ import app.aroma.ui.components.SettingsTextEdge
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.TonalBox
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.HeaderGap
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.Space
@@ -48,7 +47,7 @@ fun PrivacyScreen(state: SettingsUiState, mealieReadsLinks: Boolean, actions: Pr
                 stringResource(R.string.privacy_lead),
                 style = AromaTheme.type.body,
                 color = AromaTheme.colors.inkSecondary,
-                modifier = Modifier.padding(top = HeaderGap, start = Space.s4, end = Space.s4),
+                modifier = Modifier.padding(horizontal = Space.s4),
             )
             Group(stringResource(R.string.privacy_out)) {
                 Fact(R.drawable.ic_globe, R.string.privacy_imports, stringResource(R.string.privacy_imports_text))

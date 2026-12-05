@@ -54,7 +54,6 @@ import app.aroma.ui.components.hideThen
 import app.aroma.ui.components.messageRes
 import app.aroma.ui.components.rememberFullSheetState
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.HeaderGap
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.Space
@@ -81,7 +80,7 @@ fun AiSettingsScreen(state: AiSettingsUiState, actions: AiSettingsActions, modif
     val setup = ai.setup
     DetailPage(title = stringResource(R.string.ai_title), onBack = actions.onBack, modifier = modifier) {
         Column(Modifier.padding(horizontal = PageMargin)) {
-            TonalBox(Modifier.padding(top = HeaderGap), contentPadding = PaddingValues()) {
+            TonalBox(contentPadding = PaddingValues()) {
                 SwitchRow(
                     title = stringResource(R.string.ai_use),
                     checked = ai.on,
