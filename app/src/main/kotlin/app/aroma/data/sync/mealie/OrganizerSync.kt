@@ -146,22 +146,39 @@ internal class OrganizerSync(private val round: SyncRound) {
         }
     }
 
-    /** Makes the phone's [entity] in Mealie; one Mealie has of that name already is the same. */
+    /**
+     * Makes the phone's [entity] in Mealie. Mealie gives each slug to one organizer only, so one it has
+     * of a name that comes to the same slug, as "One-Pot" for "One Pot", is the same; where that one is
+     * another of the phone's already, the phone's two become one, as they are in Mealie.
+     */
     private suspend fun make(kind: MealieKind, entity: OrganizerEntity) {
         val path = kind.path()
         val made =
             try {
                 Listed(round.api.createOrganizer(path, CreateOrganizerDto(entity.name)))
             } catch (error: HttpException) {
-                // Mealie gives each name to one organizer only: the one it has is this one.
                 if (!refusedForGood(error)) throw error
+                val slug = mealieSlug(entity.name)
                 round.api
                     .organizers(path)
                     .items
                     .map(::Listed)
-                    .firstOrNull { nameKey(it.name) == entity.key } ?: throw error
+                    .firstOrNull { it.json.text("slug") == slug || nameKey(it.name) == entity.key } ?: throw error
             }
-        round.links.upsertLinks(listOf(MealieLink(kind, entity.id, made.id, entity.updatedAt, made.json.toString())))
+        round.transaction {
+            val same =
+                round.links
+                    .linkOf(kind, made.id)
+                    ?.localId
+                    ?.takeIf { it != entity.id }
+            if (same == null) {
+                round.links.upsertLinks(listOf(MealieLink(kind, entity.id, made.id, entity.updatedAt, made.json.toString())))
+                return@transaction
+            }
+            val filed = dao.recipesOf(entity.id)
+            dao.merge(from = entity.id, into = same)
+            filed.chunked(RecipeRepository.MAX_IDS).forEach { round.rows.touch(it, round.now()) }
+        }
     }
 
     /** One of Mealie's organizers as it sends it, all of which goes back when it is renamed. */

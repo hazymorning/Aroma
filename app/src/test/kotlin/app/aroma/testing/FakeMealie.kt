@@ -193,6 +193,8 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     val labelNames: List<String> get() = synchronized(this) { labels.map { it.string("name") } }
 
+    fun renameLabel(id: String, name: String) = synchronized(this) { updateLabel(id, obj("name" to name)) }
+
     fun addCookbook(name: String, filter: String): String =
         synchronized(this) { newCookbook(name, filter, cookbooks.size + 1).string("id") }
 
@@ -236,6 +238,14 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     val listNames: List<String> get() = synchronized(this) { lists.map { it.json.string("name") } }
 
+    /** Gives the item of [note] the words [to], as one does in Mealie's list. */
+    fun changeItem(listId: String, note: String, to: String) =
+        synchronized(this) {
+            val list = lists.first { it.id == listId }
+            val index = list.items.indexOfFirst { it.stringOrNull("note") == note }
+            list.items[index] = list.items[index].with("note" to to, "display" to to, "updatedAt" to tick())
+        }
+
     fun checkItem(listId: String, note: String) =
         synchronized(this) {
             val list = lists.first { it.id == listId }
@@ -254,6 +264,9 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     /** Requests to [path] get Mealie's error [code]. */
     fun fail(path: String, code: Int) = synchronized(this) { failures[path] = code }
+
+    /** Requests to [path] are answered again. */
+    fun recover(path: String) = synchronized(this) { failures.remove(path) }
 
     /** Answers requests to its path once released. */
     class Hold internal constructor(private val path: String, private val method: (String) -> Boolean) {

@@ -106,8 +106,9 @@ enum class ClaimKind {
  * import, as the phone's recipe [id]. Mealie keeps all it makes, also once the phone stopped waiting,
  * so the recipe is told by when it was made: the first one of the user's after the one that was
  * Mealie's newest when the phone asked, made at [newest], from the link the phone asked about,
- * [source], or from none. [askedAt] is when the phone asked; until [heldUntil], both by the phone's
- * clock, the sync leaves such a recipe alone, and one of a stopped import is looked out for to go again.
+ * [source], or from none, and of the [name] it is to have, where the phone knows it. [askedAt] is
+ * when the phone asked; until [heldUntil], both by the phone's clock, the sync leaves such a recipe
+ * alone, and one of a stopped import is looked out for to go again.
  */
 @Entity(tableName = "mealie_claim")
 data class MealieClaim(
@@ -115,9 +116,13 @@ data class MealieClaim(
     val kind: ClaimKind,
     val newest: String?,
     val source: String?,
+    val name: String?,
     val askedAt: Long,
     val heldUntil: Long,
-)
+) {
+    /** Whether the recipe Mealie makes for it is told apart from one the user made meanwhile, so it may go from Mealie again. */
+    val known: Boolean get() = source != null || name != null
+}
 
 @Dao
 abstract class MealieDao {

@@ -13,6 +13,7 @@ import app.aroma.data.ai.AiRequest
 import app.aroma.data.ai.RecipeAi
 import app.aroma.data.importer.ImportStep
 import app.aroma.data.local.AromaDatabase
+import app.aroma.data.local.nameKey
 import app.aroma.data.mayStillFinish
 import app.aroma.data.photo.PhotoStore
 import app.aroma.data.repository.RecipeRepository
@@ -126,7 +127,9 @@ class MealieImports(
      * where the AI found no recipe.
      */
     private suspend fun draft(request: AiRequest): Recipe? {
-        val claim = claim(UUID.randomUUID().toString(), ClaimKind.Draft, source = null)
+        // The draft of a recipe gone over, not translated, has the recipe's name, by which it is told apart.
+        val name = request.recipe?.name?.takeIf { request.language == null }
+        val claim = claim(UUID.randomUUID().toString(), ClaimKind.Draft, source = null, name = name)
         val content = request.recipe?.let { AiRecipe.Writer.encodeToString(AiRecipe.serializer(), AiRecipe.of(it, Locale.ROOT)) }
         val parts = aiParts(content ?: request.text, url = null, request.language, request.photos)
         return try {
@@ -135,6 +138,8 @@ class MealieImports(
                 sync.exclusive {
                     val api = connection.api()
                     val server = api.recipeJson(made)
+                    // One the phone has is no draft, whatever was asked.
+                    if (links.recipeLinkOf(server.text("id").orEmpty()) != null) throw AromaError.ImportFailed(Reason.NoAnswer)
                     orMissing { api.deleteRecipe(made) }
                     links.deleteClaim(claim.id)
                     MealieJson
@@ -147,13 +152,13 @@ class MealieImports(
         }
     }
 
-    /** Notes what the phone asks Mealie to make, before it asks: [source] is the link it asks about, if any. */
-    private suspend fun claim(id: String, kind: ClaimKind, source: String?): MealieClaim {
+    /** Notes what the phone asks Mealie to make, before it asks: [source] is the link it asks about, [name] the name its recipe is to have. */
+    private suspend fun claim(id: String, kind: ClaimKind, source: String?, name: String? = null): MealieClaim {
         val newest = mealieCall { newest(1) }.firstOrNull()
         val now = clock.millis()
         // An import may run again a good while later, after Android ended the app; a draft is waited for, then looked out for.
         val held = if (kind == ClaimKind.Import) IMPORT_HOLD else patience + lookout
-        return MealieClaim(id, kind, newest?.createdAt, source?.trim()?.ifEmpty { null }, now, now + held.inWholeMilliseconds)
+        return MealieClaim(id, kind, newest?.createdAt, source?.trim()?.ifEmpty { null }, name, now, now + held.inWholeMilliseconds)
             .also { links.upsertClaim(it) }
     }
 
@@ -166,9 +171,14 @@ class MealieImports(
             throw error
         }
 
-    /** The claim [id] got no recipe; where it still waits for one, what comes is looked out for, to go again. */
+    /**
+     * The claim [id] got no recipe; where it still waits for one, what comes is looked out for, to go
+     * again. One that cannot be told apart from a recipe the user made meanwhile is let go: what comes
+     * of it comes to the phone as any recipe of Mealie's.
+     */
     private suspend fun stopped(id: String) {
         val claim = links.claim(id) ?: return
+        if (!claim.known) return links.deleteClaim(id)
         val kind = if (claim.kind == ClaimKind.Import) ClaimKind.Stopped else claim.kind
         links.upsertClaim(claim.copy(kind = kind, heldUntil = clock.millis() + lookout.inWholeMilliseconds))
         watch()
@@ -237,6 +247,8 @@ class MealieImports(
      * phone stopped waiting for. Asked again after Android ended the app, it is looked for at least once.
      */
     private suspend fun awaitMade(claim: MealieClaim): String {
+        // A draft that cannot be told apart from a recipe the user made is not looked for: it would go from Mealie.
+        if (claim.kind == ClaimKind.Draft && !claim.known) throw AromaError.ImportFailed(Reason.NoAnswer)
         val left = (claim.askedAt + patience.inWholeMilliseconds - clock.millis()).coerceAtLeast(0)
         val until = TimeSource.Monotonic.markNow() + left.milliseconds
         while (true) {
@@ -255,13 +267,17 @@ class MealieImports(
         }
     }
 
-    /** The id of the recipe Mealie made for [claim], where it is among the newest. */
-    private suspend fun made(claim: MealieClaim): String? {
-        val session = connection.session.value ?: throw AromaError.Unauthorized()
-        val now = clock.millis()
-        val claims = links.claims().filter { it.heldUntil > now || it.id == claim.id }
-        return claimed(claims, unlinked(newest(NEWEST)), session.userId).entries.firstOrNull { it.value.id == claim.id }?.key
-    }
+    /**
+     * The id of the recipe Mealie made for [claim], where it is among the newest; looked for while no
+     * run of the sync makes one, which would be told apart from it only once linked.
+     */
+    private suspend fun made(claim: MealieClaim): String? =
+        sync.exclusive {
+            val session = connection.session.value ?: throw AromaError.Unauthorized()
+            val now = clock.millis()
+            val claims = links.claims().filter { it.heldUntil > now || it.id == claim.id }
+            claimed(claims, unlinked(newest(NEWEST)), session.userId).entries.firstOrNull { it.value.id == claim.id }?.key
+        }
 
     /**
      * Takes Mealie's recipe [made] for [claim] onto the phone as the import's recipe, linked; where the
@@ -302,7 +318,7 @@ class MealieImports(
             sync.exclusive {
                 val api = connection.api()
                 for ((recipe, claim) in claimed(links.claims(), unlinked(newest(NEWEST)), session.userId)) {
-                    if (claim.kind == ClaimKind.Import) continue
+                    if (claim.kind == ClaimKind.Import || !claim.known) continue
                     orMissing { api.deleteRecipe(recipe) }
                     links.deleteClaim(claim.id)
                 }
@@ -342,7 +358,8 @@ class MealieImports(
 /**
  * Which of Mealie's [recipes] is the one each of [claims] waits for, by Mealie's id: each claim, in the
  * order the phone asked, takes the first recipe made after the newest one when it asked, by the user
- * [userId], from the link it asked about, or from none. Each recipe goes to one claim at most.
+ * [userId], from the link it asked about, or from none, and of the name it is to have, where it knows
+ * one: Mealie numbers a name it has already, as "Gnocchi (1)". Each recipe goes to one claim at most.
  */
 internal fun claimed(claims: List<MealieClaim>, recipes: Collection<RecipeSummaryDto>, userId: String): Map<String, MealieClaim> {
     val made = recipes.mapNotNull { recipe -> instantOf(recipe.createdAt)?.let { recipe to it } }.sortedBy { it.second }
@@ -355,7 +372,8 @@ internal fun claimed(claims: List<MealieClaim>, recipes: Collection<RecipeSummar
                 recipe.id !in taken &&
                     (newest == null || at.isAfter(newest)) &&
                     (recipe.userId == null || recipe.userId == userId) &&
-                    recipe.orgURL?.let(::sourceKey) == source
+                    recipe.orgURL?.let(::sourceKey) == source &&
+                    (claim.name == null || nameKey(recipe.name.replace(Numbered, "")) == nameKey(claim.name))
             }?.let { (recipe, _) -> taken[recipe.id] = claim }
     }
     return taken
@@ -415,6 +433,9 @@ private fun MealieStep.importStep(): ImportStep =
             ImportStep.ReadingRecipe
         }
     }
+
+/** The number Mealie adds to a name it has already. */
+private val Numbered = Regex("""\s+\(\d+\)$""")
 
 private val CLIENT_ERRORS = 400..499
 private const val SERVER_ERROR = 500

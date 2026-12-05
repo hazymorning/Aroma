@@ -112,12 +112,25 @@ internal class PlanSync(private val round: SyncRound) {
         when {
             changedHere && changedThere && said(entity) != theirs -> {
                 val mealieNewer = (instantOf(meal.text("updatedAt"))?.toEpochMilli() ?: 0L) > entity.updatedAt
-                if (mealieNewer) {
-                    keepBeside(said(entity))
-                    take(link, entity, meal, theirs)
-                } else {
-                    keepBeside(theirs)
-                    push(link, entity, meal, mealieRecipe)
+                when {
+                    // Mealie's meal names a recipe the phone does not have yet: both wait until it comes.
+                    mealieNewer && theirs.recipe?.startsWith("mealie:") == true -> {
+                        Unit
+                    }
+
+                    mealieNewer -> {
+                        take(link, entity, meal, theirs, beside = said(entity))
+                    }
+
+                    else -> {
+                        // Mealie's version is kept beside the phone's before the phone's goes, as the one they last agreed on.
+                        val agreed = link.copy(base = meal.toString())
+                        round.transaction {
+                            keepBeside(theirs)
+                            round.links.upsertLinks(listOf(agreed))
+                        }
+                        push(agreed, entity, meal, mealieRecipe)
+                    }
                 }
             }
 
@@ -135,7 +148,14 @@ internal class PlanSync(private val round: SyncRound) {
         }
     }
 
-    private suspend fun take(link: MealieLink, entity: MealPlanEntity, meal: JsonObject, theirs: Said) {
+    /** Takes Mealie's [meal] onto the phone; where the phone's version lost, it stays [beside], in the same go. */
+    private suspend fun take(
+        link: MealieLink,
+        entity: MealPlanEntity,
+        meal: JsonObject,
+        theirs: Said,
+        beside: Said? = null,
+    ) {
         // A meal of a recipe the phone does not have stays as it is, until the recipe comes.
         if (theirs.recipe?.startsWith("mealie:") == true) return
         val now = round.now()
@@ -143,6 +163,7 @@ internal class PlanSync(private val round: SyncRound) {
             if (dao.get(entity.id)?.updatedAt != entity.updatedAt) return@transaction
             dao.upsert(entityOf(entity.id, theirs, now).copy(createdAt = entity.createdAt))
             round.links.upsertLinks(listOf(link.copy(localVersion = now, base = meal.toString())))
+            beside?.let { keepBeside(it) }
         }
     }
 

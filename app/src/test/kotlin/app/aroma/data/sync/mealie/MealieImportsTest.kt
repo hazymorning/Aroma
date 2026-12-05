@@ -204,6 +204,7 @@ class MealieImportsTest(private val version: FakeMealie.Version) {
                     ClaimKind.Import,
                     newest = null,
                     source = link,
+                    name = null,
                     askedAt = Clock.systemUTC().millis(),
                     heldUntil = Long.MAX_VALUE,
                 ),

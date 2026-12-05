@@ -136,15 +136,43 @@ class MealieSync(
         connection.end()
     }
 
-    /** Removes from the phone what is Mealie's too: every recipe, organizer, cookbook, meal, list and aisle linked to it. */
+    /**
+     * Removes from the phone what is Mealie's too: every recipe, organizer, cookbook, meal, list and
+     * aisle linked to it, as the two last agreed on it. What the phone changed since, and has not sent
+     * yet, is the phone's own: it stays.
+     */
     private suspend fun removeMealiesData() {
         val links = database.mealie()
-        links.recipeLinks().forEach { database.recipes().delete(it.localId) }
-        for (kind in OrganizerKinds) links.links(kind).forEach { database.organizers().delete(it.localId) }
-        links.links(MealieKind.Cookbook).forEach { database.cookbooks().delete(it.localId) }
-        links.links(MealieKind.Plan).forEach { database.mealPlan().delete(it.localId) }
-        links.links(MealieKind.List).forEach { database.shopping().deleteList(it.localId) }
-        links.links(MealieKind.Aisle).forEach { database.shopping().deleteAisle(it.localId) }
+        val recipes = database.recipes()
+        for (link in links.recipeLinks()) {
+            val row = recipes.recipe(link.localId) ?: continue
+            if (row.updatedAt == link.localVersion && row.photoId == link.photoId) recipes.delete(row.id)
+        }
+        val organizers = database.organizers()
+        for (kind in OrganizerKinds) {
+            val byId = organizers.all(kind.organizerType()).associateBy { it.id }
+            links.links(kind).filter { byId[it.localId]?.updatedAt == it.localVersion }.forEach { organizers.delete(it.localId) }
+        }
+        val cookbooks = database.cookbooks()
+        links.links(MealieKind.Cookbook).filter { cookbooks.get(it.localId)?.updatedAt == it.localVersion }.forEach {
+            cookbooks.delete(it.localId)
+        }
+        val plan = database.mealPlan()
+        links.links(MealieKind.Plan).filter { plan.get(it.localId)?.updatedAt == it.localVersion }.forEach { plan.delete(it.localId) }
+        val shopping = database.shopping()
+        val queued = links.queued().mapTo(mutableSetOf()) { it.listId }
+        for (link in links.links(MealieKind.List)) {
+            val list = shopping.list(link.localId) ?: continue
+            val items = links.itemLinks(list.id).associateBy { it.localId }
+            val agreed =
+                list.updatedAt == link.localVersion &&
+                    link.mealieId !in queued &&
+                    shopping.items(list.id).all { items[it.id]?.localVersion == it.updatedAt }
+            if (agreed) shopping.deleteList(list.id)
+        }
+        links.links(MealieKind.Aisle).filter { shopping.aisle(it.localId)?.updatedAt == it.localVersion }.forEach {
+            shopping.deleteAisle(it.localId)
+        }
     }
 
     override fun syncNow() {
@@ -168,9 +196,11 @@ class MealieSync(
     fun start(): Job =
         scope.launch {
             connection.restore()
-            if (connection.session.value == null) return@launch
-            schedule()
-            enqueue(full = false)
+            if (connection.session.value != null) {
+                schedule()
+                enqueue(full = false)
+            }
+            // Watched from the start: a connection made later sends what changes from then on as well.
             database.invalidationTracker
                 .createFlow(*WATCHED, emitInitialState = false)
                 .debounce(SETTLE_MILLIS)

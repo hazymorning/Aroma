@@ -94,12 +94,14 @@ internal class CookbookSync(private val round: SyncRound) {
             }
             return
         }
-        val link = MealieLink(MealieKind.Cookbook, same.id, id, same.updatedAt, book.toString())
-        round.links.upsertLinks(listOf(link))
-        if (said(same) != said(book)) {
-            keepBeside(book)
-            push(link, same, book)
+        val differs = said(same) != said(book)
+        // Mealie's version is kept beside the phone's in the same go as the two are joined; the phone's goes after.
+        val link = MealieLink(MealieKind.Cookbook, same.id, id, if (differs) NOT_AGREED else same.updatedAt, book.toString())
+        round.transaction {
+            round.links.upsertLinks(listOf(link))
+            if (differs) keepBeside(book)
         }
+        if (differs) push(link, same, book)
     }
 
     private suspend fun merge(link: MealieLink, entity: CookbookEntity, book: JsonObject) {
@@ -107,9 +109,16 @@ internal class CookbookSync(private val round: SyncRound) {
         val ours = entity.updatedAt != link.localVersion
         when {
             ours -> {
-                // Where Mealie changed it otherwise too, its version stays beside the phone's.
-                if (theirs && said(book) != said(entity)) keepBeside(book)
-                push(link, entity, book)
+                // Where Mealie changed it otherwise too, its version stays beside the phone's, and is what the two agree on from then.
+                var agreed = link
+                if (theirs && said(book) != said(entity)) {
+                    agreed = link.copy(base = book.toString())
+                    round.transaction {
+                        keepBeside(book)
+                        round.links.upsertLinks(listOf(agreed))
+                    }
+                }
+                push(agreed, entity, book)
             }
 
             theirs -> {
@@ -239,5 +248,8 @@ internal class CookbookSync(private val round: SyncRound) {
 
     private companion object {
         const val PAGE_SIZE = 200
+
+        /** The phone's version of a cookbook whose differences are still to send: none it ever has. */
+        const val NOT_AGREED = -1L
     }
 }

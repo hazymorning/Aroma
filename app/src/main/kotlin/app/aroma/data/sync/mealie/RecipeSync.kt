@@ -121,17 +121,25 @@ internal class RecipeSync(private val round: SyncRound) {
         if (same != null) join(same, server) else bring(UUID.randomUUID().toString(), server)
     }
 
-    /** The phone's recipes Mealie does not have, to be found by their source or name once each. */
+    /**
+     * The phone's recipes Mealie does not have, to be found by their source or name once each. Two of
+     * one name from different sources are different recipes.
+     */
     private class Unlinked(recipes: List<RecipeEntity>) {
+        private val sources = recipes.associate { it.id to it.sourceUrl?.let(::sourceKey) }
         private val bySource =
             recipes.filter { it.sourceUrl != null }.groupBy { sourceKey(it.sourceUrl!!) }.mapValues { (_, it) ->
                 it.map { r -> r.id }.toMutableList()
             }
         private val byName = recipes.groupBy { nameKey(it.name) }.mapValues { (_, it) -> it.map { r -> r.id }.toMutableList() }
 
-        /** The id of one of the recipes of [source], or else of [name], which is found no more after. */
+        /** The id of one of the recipes of [source], or else of [name] and no other source, which is found no more after. */
         fun take(source: String?, name: String): String? {
-            val id = source?.let(::sourceKey)?.let { bySource[it]?.firstOrNull() } ?: byName[nameKey(name)]?.firstOrNull() ?: return null
+            val key = source?.let(::sourceKey)
+            val id =
+                key?.let { bySource[it]?.firstOrNull() }
+                    ?: byName[nameKey(name)]?.firstOrNull { key == null || sources[it] == null }
+                    ?: return null
             bySource.values.forEach { it.remove(id) }
             byName.values.forEach { it.remove(id) }
             return id
@@ -185,7 +193,8 @@ internal class RecipeSync(private val round: SyncRound) {
             if (takeMealie) merged = merged.with(part, serverLocal)
         }
         val key = imageKey(dto.image)
-        val takePhoto = key != null && (local.photo == null || serverNewer)
+        // Where both have a photo, each keeps its own: neither is known to be newer, and none is lost.
+        val takePhoto = key != null && local.photo == null
         val photo = if (takePhoto) Photo(UUID.randomUUID().toString()) else local.photo
         val rating = ratings[dto.id]
         val serverRating = rating?.rating?.takeIf { it > 0 }
@@ -201,8 +210,8 @@ internal class RecipeSync(private val round: SyncRound) {
             if (rows.recipe(local.id)?.updatedAt != row.updatedAt) return@transaction
             round.recipes.restore(merged.copy(updatedAt = Instant.ofEpochMilli(now)), now)
             val agreed = agreed(merged, server, keeps)
-            // Joined, a photo the phone keeps over Mealie's goes to Mealie: it is no copy of Mealie's.
-            val photoId = if (takePhoto || (key == null && photo == null)) photo?.id else null
+            // A photo only the phone has goes to Mealie.
+            val photoId = if (key != null) photo?.id else null
             links.upsertRecipeLinks(
                 listOf(
                     linkOf(
@@ -229,7 +238,7 @@ internal class RecipeSync(private val round: SyncRound) {
         val local = row?.let { round.recipes.get(it.id) }
         if (row == null || local == null) {
             // Removed on the phone, but changed in Mealie since: the phone takes it back rather than lose those changes.
-            if (!sameVersion(server.text("updatedAt"), link.serverVersion)) bring(link.localId, server)
+            if (!sameVersion(server.text("updatedAt"), link.serverVersion)) bringBack(link, server)
             return
         }
         val dto = server.dto()
@@ -261,6 +270,13 @@ internal class RecipeSync(private val round: SyncRound) {
         if (takePhoto) merged = merged.copy(photo = key?.let { Photo(UUID.randomUUID().toString()) })
         merged = merged.copy(lastCooked = listOfNotNull(local.lastCooked, lastMade(dto)).maxOrNull())
         val conflict = conflicts.isNotEmpty() || (theirPhoto && ourPhoto)
+        // The version that loses is kept beside the recipe, as a recipe of its own, in the same go as the other wins.
+        val beside =
+            when {
+                !conflict -> null
+                serverNewer -> besideOf(local)
+                else -> besideOf(serverLocal.copy(rating = local.rating, isFavorite = local.isFavorite), mealiePhoto = key?.let { dto.id })
+            }
         val now = round.now()
         round.transaction {
             if (rows.recipe(local.id)?.updatedAt != row.updatedAt) return@transaction
@@ -269,20 +285,15 @@ internal class RecipeSync(private val round: SyncRound) {
             val photoId = if (takePhoto || !ourPhoto) merged.photo?.id else link.photoId
             val version = if (agreed && photoId == merged.photo?.id) (if (merged != local) now else row.updatedAt) else NOT_AGREED
             links.upsertRecipeLinks(listOf(linkOf(local.id, server, version, key, photoId, link.rating, link.favorite)))
-        }
-        // The version that lost is kept beside the recipe, as a recipe of its own.
-        when {
-            !conflict -> Unit
-            serverNewer -> keepBeside(local)
-            else -> keepBeside(serverLocal.copy(rating = local.rating, isFavorite = local.isFavorite), mealiePhoto = key?.let { dto.id })
+            beside?.let { round.recipes.add(it) }
         }
     }
 
     /**
-     * Keeps [version] of a recipe as a recipe of its own, named so it is told apart, with a photo of its
+     * [version] of a recipe as one to keep beside it, named so it is told apart, with a photo of its
      * own: a copy of the phone's, or Mealie's photo of the recipe [mealiePhoto].
      */
-    private suspend fun keepBeside(version: Recipe, mealiePhoto: String? = null) {
+    private suspend fun besideOf(version: Recipe, mealiePhoto: String? = null): Recipe {
         val photo =
             if (mealiePhoto != null) {
                 round.photos.save(api.recipePhoto(mealiePhoto, ORIGINAL).use { it.bytes() })
@@ -292,7 +303,7 @@ internal class RecipeSync(private val round: SyncRound) {
                 }
             }
         val name = round.words.otherVersion(version.name, LocalDate.now(round.clock))
-        round.recipes.add(version.copy(id = "", name = name, photo = photo))
+        return version.copy(id = "", name = name, photo = photo)
     }
 
     /** Whether the phone's [recipe] says all Mealie's [server] says, so nothing is left to send. */
@@ -354,8 +365,9 @@ internal class RecipeSync(private val round: SyncRound) {
 
     /**
      * Notes that Mealie's recipe is now [server], as the phone sent [local]. Where Mealie keeps a part
-     * otherwise than it was sent, as a name it gives one recipe only, the phone takes Mealie's. A
-     * change made on the phone meanwhile is sent with the next run.
+     * otherwise than it was sent, as a name it gives one recipe only, the phone takes Mealie's, into
+     * the recipe as it is now, with what the user did with it meanwhile. A change made on the phone
+     * meanwhile is sent with the next run.
      */
     private suspend fun settle(
         link: MealieRecipeLink,
@@ -370,14 +382,15 @@ internal class RecipeSync(private val round: SyncRound) {
         val mealie = compared(dto)
         val kept = RecipePart.entries.filter { local.said(it, keeps, round.organizers::key) != mealie.said(it, keeps, ::mealieKey) }
         round.transaction {
-            val now = rows.recipe(link.localId)
-            val still = now != null && now.updatedAt == row.updatedAt && now.photoId == row.photoId
+            val fresh = rows.recipe(link.localId)
+            val still = fresh != null && fresh.updatedAt == row.updatedAt && fresh.photoId == row.photoId
             var version = if (still && !unsent) row.updatedAt else NOT_AGREED
-            if (still && !unsent && kept.isNotEmpty()) {
+            val current = if (fresh != null && still && !unsent && kept.isNotEmpty()) round.recipes.get(fresh.id) else null
+            if (fresh != null && current != null) {
                 val serverLocal = local(dto, local.id, null)
-                val taken = kept.fold(local) { recipe, part -> recipe.with(part, serverLocal) }
+                val taken = kept.fold(current) { recipe, part -> recipe.with(part, serverLocal) }
                 version = round.now()
-                round.recipes.restore(taken.copy(updatedAt = Instant.ofEpochMilli(version)), row.userUpdatedAt)
+                round.recipes.restore(taken.copy(updatedAt = Instant.ofEpochMilli(version)), fresh.userUpdatedAt)
             }
             links.upsertRecipeLinks(listOf(linkOf(local.id, server, version, photoVersion, local.photo?.id, link.rating, link.favorite)))
         }
@@ -422,10 +435,14 @@ internal class RecipeSync(private val round: SyncRound) {
         return api.uploadImage(slug, image, extension).image
     }
 
-    /** The phone's change Mealie will not take: it is kept as a recipe of its own, and the recipe takes Mealie's version again. */
+    /**
+     * The phone's change Mealie will not take: it is kept as a recipe of its own, and the recipe takes
+     * Mealie's version again, in the same go, with what the user did with it. A change made on the
+     * phone meanwhile waits for the next run.
+     */
     private suspend fun refused(link: MealieRecipeLink, local: Recipe) {
         val server = orMissing { api.recipeJson(link.mealieId) } ?: return gone(link)
-        keepBeside(local)
+        val beside = besideOf(local)
         val now = round.now()
         val dto = server.dto()
         val key = imageKey(dto.image)
@@ -438,21 +455,20 @@ internal class RecipeSync(private val round: SyncRound) {
                 key?.let { Photo(UUID.randomUUID().toString()) }
             }
         round.transaction {
+            val fresh = rows.recipe(local.id)?.takeIf { it.updatedAt == local.updatedAt.toEpochMilli() } ?: return@transaction
+            val current = round.recipes.get(fresh.id) ?: return@transaction
             round.recipes.restore(
-                local(
-                    dto,
-                    local.id,
-                    photo,
-                ).copy(
-                    rating = local.rating,
-                    isFavorite = local.isFavorite,
-                    lastCooked = local.lastCooked,
-                    createdAt = local.createdAt,
+                local(dto, local.id, photo).copy(
+                    rating = current.rating,
+                    isFavorite = current.isFavorite,
+                    lastCooked = current.lastCooked,
+                    createdAt = current.createdAt,
                     updatedAt = Instant.ofEpochMilli(now),
                 ),
-                now,
+                fresh.userUpdatedAt,
             )
             links.upsertRecipeLinks(listOf(linkOf(local.id, server, now, key, photo?.id, link.rating, link.favorite)))
+            round.recipes.add(beside)
         }
     }
 
@@ -470,7 +486,24 @@ internal class RecipeSync(private val round: SyncRound) {
             }
 
             else -> {
-                bring(link.localId, server)
+                bringBack(link, server)
+            }
+        }
+    }
+
+    /**
+     * Takes back the recipe of [link] the phone removed, as Mealie's [server] changed since: when it
+     * was cooked and planned goes with the recipe on the phone, so it comes back from Mealie too,
+     * rather than going from there.
+     */
+    private suspend fun bringBack(link: MealieRecipeLink, server: JsonObject) {
+        round.transaction {
+            bring(link.localId, server)
+            for (kind in listOf(MealieKind.Cooked, MealieKind.Plan)) {
+                links
+                    .links(kind)
+                    .filter { it.base?.json()?.text("recipeId") == link.mealieId }
+                    .forEach { links.deleteLink(kind, it.localId) }
             }
         }
     }
@@ -500,11 +533,11 @@ internal class RecipeSync(private val round: SyncRound) {
         val now = round.now()
         round.transaction {
             val row = rows.recipe(id) ?: return@transaction
+            val current = round.recipes.get(id) ?: return@transaction
             val madeName = made.text("name") ?: name
-            if (madeName !=
-                local.name
-            ) {
-                round.recipes.restore(local.copy(name = madeName, updatedAt = Instant.ofEpochMilli(now)), row.userUpdatedAt)
+            // The name Mealie gave it, unless the user renamed it meanwhile; that name goes with the next run.
+            if (madeName != current.name && current.name == local.name) {
+                round.recipes.restore(current.copy(name = madeName, updatedAt = Instant.ofEpochMilli(now)), row.userUpdatedAt)
             }
             links.upsertRecipeLinks(listOf(linkOf(id, made, NOT_AGREED, imageKey(made.dto().image), null, null, false)))
         }
