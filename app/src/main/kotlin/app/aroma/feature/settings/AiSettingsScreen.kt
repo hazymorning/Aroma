@@ -35,7 +35,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import app.aroma.R
 import app.aroma.data.ai.AiProvider
 import app.aroma.data.ai.AiSettingsState
-import app.aroma.data.sync.ServerReading
 import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.ChoiceRow
 import app.aroma.ui.components.ChoiceSheet
@@ -91,7 +90,6 @@ fun AiSettingsScreen(state: AiSettingsUiState, actions: AiSettingsActions, modif
             TonalBox(Modifier.padding(top = HeaderGap), contentPadding = PaddingValues()) {
                 SwitchRow(
                     title = stringResource(R.string.ai_use),
-                    description = stringResource(R.string.ai_use_hint),
                     checked = ai.on,
                     onCheckedChange = actions.onOnChange,
                 )
@@ -106,7 +104,8 @@ fun AiSettingsScreen(state: AiSettingsUiState, actions: AiSettingsActions, modif
                     Separator()
                     SettingsRow(
                         title = stringResource(R.string.ai_mealie),
-                        description = mealieResult(state),
+                        value = mealieStatus(state),
+                        description = (state.test as? ConnectionTest.Failed)?.let { stringResource(it.error.messageRes()) },
                         onClick = actions.onTest.takeIf { state.test != ConnectionTest.Running && ai.server.address != null },
                         chevron = false,
                         modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
@@ -228,35 +227,28 @@ private fun AiSettingsState.keyStatus(): Int =
         else -> R.string.ai_key_optional
     }
 
-/**
- * Whether Mealie's AI can be asked: Mealie connected, with an AI set up, which reads photos too, as
- * Mealie said when it was last asked; or what went wrong asking it again.
- */
+/** Whether Mealie's AI can be asked, as Mealie said when it was last asked: a tap asks it again. */
 @Composable
-private fun mealieResult(state: AiSettingsUiState): String {
+private fun mealieStatus(state: AiSettingsUiState): String {
     val server = state.ai.server
-    return when (val test = state.test) {
-        ConnectionTest.Running -> stringResource(R.string.ai_test_running)
-        is ConnectionTest.Failed -> stringResource(test.error.messageRes())
-        else -> stringResource(server.mealieStatus())
-    }
+    return stringResource(
+        when {
+            state.test == ConnectionTest.Running -> R.string.ai_test_running
+            server.address == null -> R.string.ai_mealie_disconnected
+            !server.ai -> R.string.ai_mealie_none
+            server.aiPhotos -> R.string.ai_mealie_ready
+            else -> R.string.ai_mealie_ready_no_photos
+        },
+    )
 }
 
-private fun ServerReading.mealieStatus(): Int =
-    when {
-        address == null -> R.string.ai_mealie_disconnected
-        !ai -> R.string.ai_mealie_none
-        aiPhotos -> R.string.ai_mealie_ready
-        else -> R.string.ai_mealie_ready_no_photos
-    }
-
-/** What the test found: whether the service answered, and offers the model chosen. */
+/** What the test found, once it ran: whether the service answered, and offers the model chosen. */
 @Composable
-private fun testResult(state: AiSettingsUiState): String {
+private fun testResult(state: AiSettingsUiState): String? {
     val model = state.ai.setup.model
     return when (val test = state.test) {
         ConnectionTest.None -> {
-            stringResource(R.string.ai_test_hint)
+            null
         }
 
         ConnectionTest.Running -> {

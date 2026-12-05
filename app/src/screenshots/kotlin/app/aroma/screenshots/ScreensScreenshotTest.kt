@@ -1005,7 +1005,10 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     @Test
     fun settingsUpdate() =
-        shoot("settings_update", interact = { composeRule.onNodeWithWords("Version 1.2.0").performScrollTo() }) {
+        shoot(
+            "settings_update",
+            interact = { composeRule.onNodeWithWords(t("Open-Source-Lizenzen", "Open source licenses")).performScrollTo() },
+        ) {
             val state = settingsState.copy(update = UpdateState.Available("1.2.1", "", 1), checkUpdatesAtStart = true)
             SettingsScreen(state, SettingsActions())
         }

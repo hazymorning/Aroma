@@ -110,7 +110,6 @@ private fun ColumnScope.ConnectForm(state: MealieUiState, actions: MealieActions
             label = stringResource(R.string.mealie_address),
             placeholder = stringResource(R.string.mealie_address_placeholder),
             // While an error says what went wrong, the hint makes room for it.
-            supportingText = stringResource(R.string.mealie_address_hint).takeIf { state.error == null },
             isError = state.error != null,
             modifier = Modifier.padding(top = SectionGap),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
@@ -201,8 +200,7 @@ private fun ColumnScope.Connected(account: SyncAccount, state: MealieUiState, ac
     TonalBox(Modifier.padding(top = HeaderGap), contentPadding = PaddingValues()) {
         SettingsRow(
             title = account.address,
-            description =
-                stringResource(R.string.mealie_account, account.user) + " · " + stringResource(R.string.mealie_version, account.version),
+            description = account.user + " · " + stringResource(R.string.mealie_version, account.version),
         )
     }
     Group(stringResource(R.string.mealie_sync_group)) {
@@ -227,21 +225,16 @@ private fun ColumnScope.Connected(account: SyncAccount, state: MealieUiState, ac
         Separator()
         SwitchRow(
             title = stringResource(R.string.mealie_photos_offline),
-            description = stringResource(R.string.mealie_photos_offline_hint),
             checked = status.photosOffline,
             onCheckedChange = actions.onPhotosOfflineChange,
         )
-    }
-    Note(stringResource(R.string.mealie_sync_note))
-    Group(stringResource(R.string.mealie_import_group)) {
+        Separator()
         SwitchRow(
             title = stringResource(R.string.mealie_read_links),
-            description = stringResource(R.string.mealie_read_links_hint),
             checked = state.reading.links,
             onCheckedChange = actions.onReadLinksChange,
         )
     }
-    Note(stringResource(if (state.reading.ai) R.string.mealie_ai_ready else R.string.mealie_ai_none))
     TonalBox(Modifier.padding(top = SectionGap), contentPadding = PaddingValues()) {
         SettingsRow(
             title = stringResource(R.string.mealie_disconnect),

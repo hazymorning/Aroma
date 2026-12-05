@@ -123,33 +123,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
     var sheet by rememberSaveable { mutableStateOf<SettingsSheet?>(null) }
     DetailPage(title = stringResource(R.string.settings_title), onBack = actions.onBack, modifier = modifier) {
         Column(Modifier.padding(horizontal = PageMargin)) {
-            Group(stringResource(R.string.settings_ai), first = true) {
-                SettingsRow(
-                    title = stringResource(R.string.settings_ai),
-                    icon = R.drawable.ic_sparkle,
-                    description = stringResource(R.string.settings_ai_hint),
-                    value = state.ai.summary(),
-                    onClick = actions.onOpenAi,
-                )
-            }
-            Group(stringResource(R.string.settings_data)) {
-                SettingsRow(
-                    title = stringResource(R.string.settings_backup),
-                    icon = R.drawable.ic_document,
-                    description = stringResource(R.string.settings_backup_hint),
-                    value = stringResource(state.backup.interval.labelRes()),
-                    onClick = actions.onOpenBackup,
-                )
-                Separator()
-                SettingsRow(
-                    title = stringResource(R.string.settings_mealie),
-                    icon = R.drawable.ic_refresh,
-                    description = stringResource(R.string.settings_mealie_hint),
-                    value = stringResource(if (state.mealieConnected) R.string.settings_mealie_connected else R.string.settings_mealie_off),
-                    onClick = actions.onOpenMealie,
-                )
-            }
-            Group(stringResource(R.string.settings_appearance)) {
+            Group(stringResource(R.string.settings_appearance), first = true) {
                 SettingsRow(
                     title = stringResource(R.string.settings_theme),
                     icon = R.drawable.ic_contrast,
@@ -161,7 +135,6 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
                     SwitchRow(
                         title = stringResource(R.string.settings_dynamic_color),
                         icon = R.drawable.ic_drop,
-                        description = stringResource(R.string.settings_dynamic_color_hint),
                         checked = state.dynamicColor,
                         onCheckedChange = actions.onDynamicColorChange,
                     )
@@ -170,7 +143,6 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
                 SettingsRow(
                     title = stringResource(R.string.settings_home),
                     icon = R.drawable.ic_home,
-                    description = stringResource(R.string.settings_home_description),
                     value = stringResource(R.string.settings_home_shown, state.homeSections.size, HomeSection.entries.size),
                     onClick = { sheet = SettingsSheet.HomeSections },
                 )
@@ -189,19 +161,47 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
                     onClick = { sheet = SettingsSheet.Cooking },
                 )
                 Separator(start = SettingsTextEdge)
-                SwitchRow(
-                    title = stringResource(R.string.settings_offer_shopping),
-                    icon = R.drawable.ic_basket_add,
-                    description = stringResource(R.string.settings_offer_shopping_hint),
-                    checked = state.offerShopping,
-                    onCheckedChange = actions.onOfferShoppingChange,
+                SettingsRow(
+                    title = stringResource(R.string.settings_ai),
+                    icon = R.drawable.ic_sparkle,
+                    value = state.ai.summary(),
+                    onClick = actions.onOpenAi,
                 )
                 Separator(start = SettingsTextEdge)
                 SettingsRow(
                     title = stringResource(R.string.settings_organizers),
                     icon = R.drawable.ic_tag,
-                    description = stringResource(R.string.settings_organizers_hint),
                     onClick = actions.onOpenOrganizers,
+                )
+                Separator(start = SettingsTextEdge)
+                SwitchRow(
+                    title = stringResource(R.string.settings_offer_shopping),
+                    icon = R.drawable.ic_basket_add,
+                    checked = state.offerShopping,
+                    onCheckedChange = actions.onOfferShoppingChange,
+                )
+            }
+            Group(stringResource(R.string.settings_data)) {
+                SettingsRow(
+                    title = stringResource(R.string.settings_mealie),
+                    icon = R.drawable.ic_refresh,
+                    value = stringResource(if (state.mealieConnected) R.string.settings_mealie_connected else R.string.settings_mealie_off),
+                    onClick = actions.onOpenMealie,
+                )
+                Separator(start = SettingsTextEdge)
+                SettingsRow(
+                    title = stringResource(R.string.settings_backup),
+                    icon = R.drawable.ic_document,
+                    value = stringResource(state.backup.interval.labelRes()),
+                    onClick = actions.onOpenBackup,
+                )
+                Separator(start = SettingsTextEdge)
+                SettingsRow(
+                    title = stringResource(R.string.settings_delete_all),
+                    icon = R.drawable.ic_delete,
+                    onClick = { confirmDelete = true },
+                    chevron = false,
+                    titleColor = AromaTheme.colors.error,
                 )
             }
             Group(stringResource(R.string.settings_about)) {
@@ -210,7 +210,6 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
                 SwitchRow(
                     title = stringResource(R.string.settings_updates_at_start),
                     icon = R.drawable.ic_refresh,
-                    description = stringResource(R.string.settings_updates_at_start_hint),
                     checked = state.checkUpdatesAtStart,
                     onCheckedChange = actions.onCheckUpdatesAtStartChange,
                 )
@@ -219,14 +218,6 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
                     title = stringResource(R.string.settings_licenses),
                     icon = R.drawable.ic_document,
                     onClick = actions.onOpenLicenses,
-                )
-            }
-            TonalBox(Modifier.padding(top = SectionGap), contentPadding = PaddingValues()) {
-                SettingsRow(
-                    title = stringResource(R.string.settings_delete_all),
-                    onClick = { confirmDelete = true },
-                    chevron = false,
-                    titleColor = AromaTheme.colors.error,
                 )
             }
             Signature(
@@ -375,7 +366,7 @@ private fun UpdateRow(version: String, update: UpdateState, onCheck: () -> Unit,
     val status =
         when (update) {
             UpdateState.Unknown -> {
-                stringResource(R.string.settings_updates_check)
+                null
             }
 
             UpdateState.Checking -> {
@@ -406,9 +397,11 @@ private fun UpdateRow(version: String, update: UpdateState, onCheck: () -> Unit,
             }
         }
     val canCheck = update == UpdateState.Unknown || update == UpdateState.Current || update == UpdateState.Failed
+    // A tap looks for an update; what it finds shows under the version until it is done with.
     SettingsRow(
-        title = stringResource(R.string.settings_version, version),
+        title = stringResource(R.string.settings_version),
         icon = R.drawable.ic_info,
+        value = version.takeIf { update !is UpdateState.Available },
         description = status,
         onClick = onCheck.takeIf { canCheck },
         chevron = false,

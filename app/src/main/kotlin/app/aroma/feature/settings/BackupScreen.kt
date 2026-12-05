@@ -58,7 +58,7 @@ data class BackupActions(
 /**
  * Backups: one by hand into a file of the user's choice, a restore from one after a look at what it
  * holds, and backing up by itself into a folder, daily or weekly, with when it last did. At the end,
- * what a backup is, and what is never in one.
+ * how many it keeps, and what is never in one.
  */
 @Composable
 fun BackupScreen(state: BackupUiState, actions: BackupActions, modifier: Modifier = Modifier) {
@@ -70,12 +70,7 @@ fun BackupScreen(state: BackupUiState, actions: BackupActions, modifier: Modifie
                 val exporting = state.work as? BackupWork.Exporting
                 SettingsRow(
                     title = stringResource(R.string.backup_export),
-                    description =
-                        if (exporting != null && exporting.total > 0) {
-                            stringResource(R.string.backup_exporting, exporting.done, exporting.total)
-                        } else {
-                            stringResource(R.string.backup_export_hint)
-                        },
+                    description = exporting?.takeIf { it.total > 0 }?.let { stringResource(R.string.backup_exporting, it.done, it.total) },
                     onClick = actions.onExport.takeIf { !busy },
                     chevron = false,
                     modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
@@ -83,16 +78,7 @@ fun BackupScreen(state: BackupUiState, actions: BackupActions, modifier: Modifie
                 Separator()
                 SettingsRow(
                     title = stringResource(R.string.backup_restore),
-                    description =
-                        stringResource(
-                            if (state.work ==
-                                BackupWork.Restoring
-                            ) {
-                                R.string.backup_restoring
-                            } else {
-                                R.string.backup_restore_hint
-                            },
-                        ),
+                    description = stringResource(R.string.backup_restoring).takeIf { state.work == BackupWork.Restoring },
                     onClick = actions.onPickBackup.takeIf { !busy },
                     chevron = false,
                     modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
@@ -121,7 +107,6 @@ fun BackupScreen(state: BackupUiState, actions: BackupActions, modifier: Modifie
                 )
             }
             Note(stringResource(R.string.backup_auto_hint))
-            Note(stringResource(R.string.backup_about))
             Spacer(Modifier.navigationBarsPadding().height(SectionGap))
         }
     }

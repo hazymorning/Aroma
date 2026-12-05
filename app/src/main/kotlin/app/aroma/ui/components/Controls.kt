@@ -531,17 +531,17 @@ fun SettingsRow(
                     )
                     Spacer(Modifier.width(Space.s16))
                 }
-                // Title and value share the width: a long value, such as an address, is cut short rather than the title.
                 Text(title, style = AromaTheme.type.body, color = titleColor, modifier = Modifier.weight(1f))
                 if (value != null) {
+                    // On one line at the end, and never wider than leaves the title room: a long one, as an address, is cut short.
                     Spacer(Modifier.width(Space.s16))
                     Text(
                         value,
                         style = AromaTheme.type.meta,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.End,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier.widthIn(max = ValueWidth),
                     )
                 }
                 when {
@@ -580,6 +580,9 @@ fun SettingsRow(
 val SettingsTextEdge: Dp = BoxPadding + Glyph.control + Space.s16
 
 private val SettingsRowHeight = 56.dp
+
+/** The most a settings row's value takes of its width. */
+private val ValueWidth = 160.dp
 
 /** The title's line in a settings row, as tall as a switch, so every row's description starts alike. */
 private val TitleLine = 32.dp

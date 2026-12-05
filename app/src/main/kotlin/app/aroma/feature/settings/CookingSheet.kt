@@ -61,14 +61,12 @@ internal fun CookingSheet(state: SettingsUiState, actions: SettingsActions, onDi
             )
             SwitchRow(
                 title = stringResource(R.string.settings_keep_screen_on),
-                description = stringResource(R.string.settings_keep_screen_on_hint),
                 checked = state.keepScreenOn,
                 onCheckedChange = actions.onKeepScreenOnChange,
                 onSheet = true,
             )
             SwitchRow(
                 title = stringResource(R.string.settings_next_step),
-                description = stringResource(R.string.settings_next_step_hint),
                 checked = state.showNextStep,
                 onCheckedChange = actions.onShowNextStepChange,
                 onSheet = true,
