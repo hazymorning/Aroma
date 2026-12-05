@@ -39,19 +39,19 @@ data class PlanSearchState(val query: String = "", val results: List<RecipeSumma
 sealed interface MealPlanEvent {
     data class AddedToList(val listName: String) : MealPlanEvent
 
-    /** [recipe] is planned for [date], and its ingredients are to be offered for the shopping list. */
+    /** Asks to offer the ingredients of the recipe just planned. */
     data class Planned(val date: LocalDate, val recipe: RecipeSummary) : MealPlanEvent
 
     /** [count] recipes of the week went onto [listName]. */
     data class WeekAddedToList(val count: Int, val listName: String) : MealPlanEvent
 
-    /** [entry] is off the plan; [MealPlanViewModel.restore] plans it again. */
+    /** Undo with [MealPlanViewModel.restore]. */
     data class Removed(val entry: MealPlanEntry) : MealPlanEvent
 
     data class Failed(val error: AromaError) : MealPlanEvent
 }
 
-/** Shows a calendar week, Monday to Sunday, as a paper diary does; it opens on the week under way. */
+/** One Monday-to-Sunday week at a time, starting with the current one. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MealPlanViewModel(
     private val mealPlans: MealPlanRepository,
@@ -97,7 +97,7 @@ class MealPlanViewModel(
 
     private data class Week(val start: LocalDate, val days: List<MealPlanDay>, val items: Int?)
 
-    /** The plan of the week from [start], day by day, with how many ingredients its recipes need. */
+    /** Also counts the ingredients of the week's recipes, or null without any. */
     private suspend fun week(start: LocalDate, entries: List<MealPlanEntry>): Week {
         val byDay = entries.groupBy { it.date }
         val days = (0L until DAYS_OF_WEEK).map { start.plusDays(it) }.map { MealPlanDay(it, byDay[it].orEmpty()) }
@@ -111,7 +111,7 @@ class MealPlanViewModel(
 
     fun thisWeek() = showWeek(mondayOf(today))
 
-    /** The week [date] falls into, unless it shows already. */
+    /** Skips the reload when that week already shows. */
     fun showWeekOf(date: LocalDate) {
         val start = mondayOf(date)
         if (start != state.value.weekStart) showWeek(start)
@@ -129,7 +129,7 @@ class MealPlanViewModel(
                 .onFailure { outbox.send(MealPlanEvent.Failed(it.toAromaError())) }
         }
 
-    /** Plans a meal; a recipe planned anew goes on to offer its ingredients where the settings say so. */
+    /** A planned recipe sends [MealPlanEvent.Planned] when settings ask to offer its ingredients. */
     fun add(
         date: LocalDate,
         type: MealType,
@@ -148,13 +148,13 @@ class MealPlanViewModel(
             attempt { mealPlans.move(entry.id, date, type) }.onFailure { outbox.send(MealPlanEvent.Failed(it.toAromaError())) }
         }
 
-    /** Undoes a removal: the entry comes back as it was. */
+    /** Undoes a removal. */
     fun restore(entry: MealPlanEntry) =
         viewModelScope.launch {
             attempt { mealPlans.restore(entry) }.onFailure { outbox.send(MealPlanEvent.Failed(it.toAromaError())) }
         }
 
-    /** Puts all ingredients of a planned recipe on the shopping list used last. */
+    /** Adds the recipe's ingredients to the shopping list used last. */
     fun shop(entry: MealPlanEntry) =
         viewModelScope.launch {
             val planned = entry.recipe ?: return@launch
@@ -167,7 +167,7 @@ class MealPlanViewModel(
                 .onFailure { outbox.send(MealPlanEvent.Failed(it.toAromaError())) }
         }
 
-    /** Puts the ingredients of every recipe planned in the shown week on the shopping list used last. */
+    /** Adds the shown week's recipes to the shopping list used last. */
     fun shopWeek() =
         viewModelScope.launch {
             val planned =
@@ -191,7 +191,7 @@ class MealPlanViewModel(
         searchQuery.value = text
     }
 
-    /** A newer query cancels the search for an older one, so a slow answer never holds up the current. */
+    /** collectLatest cancels an older search, so a slow one never delays the current query. */
     @OptIn(FlowPreview::class)
     private fun observeSearch() =
         viewModelScope.launch {
@@ -209,5 +209,4 @@ class MealPlanViewModel(
     }
 }
 
-/** The Monday of the week [date] falls into. */
 private fun mondayOf(date: LocalDate): LocalDate = date.with(DayOfWeek.MONDAY)

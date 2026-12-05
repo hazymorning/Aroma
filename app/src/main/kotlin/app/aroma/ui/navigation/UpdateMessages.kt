@@ -21,8 +21,8 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * Says what became of an update, and opens Android's installer on a download. Messages wait while
- * Aroma is in the background, so the installer never opens behind another app.
+ * Update snackbars, and the installer once a download is ready.
+ * Collects only while started, so the installer never opens behind another app.
  */
 @Composable
 fun UpdateMessages(updates: Updates, snackbar: SnackbarHostState) {
@@ -71,7 +71,7 @@ fun UpdateMessages(updates: Updates, snackbar: SnackbarHostState) {
     }
 }
 
-/** Android's installer asks before it replaces the app, the first time also whether Aroma may install apps. */
+/** False if no installer is available; Android itself confirms the install. */
 private fun openInstaller(context: Context, apk: File): Boolean =
     try {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)

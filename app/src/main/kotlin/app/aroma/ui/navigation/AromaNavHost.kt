@@ -66,18 +66,18 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val destination = backStack?.destination
-    // A message stands above the tab bar where there is one. The bar hides while typing.
+    // Lifts snackbars above the tab bar, which hides while typing.
     val showBar = destination?.isTab() == true && !WindowInsets.isImeVisible
     val reselected = remember { MutableSharedFlow<Tab>(extraBufferCapacity = 1) }
     val snackbar = remember { SnackbarHostState() }
 
-    // Home's search opens the recipe tab with its search field focused, once.
+    // One-shot: Home's search opens the recipe tab with the field focused.
     val focusSearch = remember { mutableStateOf(false) }
 
-    // A shopping widget opens its list on the shopping tab, once; its "+" ready to add to the list.
+    // One-shot from a shopping widget: its list, with "+" also focusing the add field.
     val shoppingRequest = remember { mutableStateOf<LaunchRequest.Shopping?>(null) }
 
-    // A recipe's text or photos shared to Aroma go to the add screen they open, which takes them once.
+    // One-shot: shared text or photos for the add screen to take.
     val sharedRecipe = remember { mutableStateOf<LaunchRequest.Shared?>(null) }
     val launchConsume by rememberUpdatedState(onLaunchConsume)
     LaunchedEffect(launch) {
@@ -95,7 +95,7 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
                 nav.navigate(AddRecipeRoute())
             }
 
-            // An add screen already open would otherwise stay underneath and show the same import twice.
+            // Replaces an open add screen, which would otherwise show the same import twice.
             is LaunchRequest.ShowImport -> {
                 nav.navigate(AddRecipeRoute(job = launch.job.toString())) { popUpTo<AddRecipeRoute> { inclusive = true } }
             }
@@ -129,26 +129,22 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
         launchConsume()
     }
 
-    // The bar lies over the page instead of taking space from it, so showing and hiding it never
-    // resizes the screen underneath, and tab pages scroll on below it.
+    // The bar overlays the page, so showing or hiding it never resizes the content.
     val navigationInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val barInset = TabBarHeight + navigationInset
-    // A phone on its side has its navigation bar or cutout at a side edge. Keeping clear of them once,
-    // here, keeps every page's actions and margins out from under them.
+    // In landscape the navigation bar or cutout sits at a side; padding once here covers every page.
     Box(
         modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
     ) {
-        // Only tab pages lie under the bar, so only they keep its space free. Every page tells the bar
-        // that it is in view, and a tab page how far it shows.
+        // Pages report whether they are in view, and tab pages how far, so the bar can follow them.
         val presence = remember { PagesInView() }
         val underBar: @Composable AnimatedVisibilityScope.(NavBackStackEntry, Tab, @Composable () -> Unit) -> Unit = { entry, tab, page ->
             TabPage(entry, tab, presence, reselected, barInset, page)
         }
         val pushed: @Composable (NavBackStackEntry, @Composable () -> Unit) -> Unit = { entry, page -> PushedPage(entry, presence, page) }
         val planFocus = remember { PlanFocus() }
-        // With the system's animations off, pages only cross-fade.
         val quiet = reducedMotion()
         NavHost(
             nav,
@@ -185,7 +181,7 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
             }
             composable<RecipeRoute> { entry ->
                 pushed(entry) {
-                    // As soon as another page is on top, the recipe gives the status bar back.
+                    // The recipe styles the status bar only while it is on top.
                     RecipeDestination(entry.toRoute<RecipeRoute>().id, nav, snackbar, onTop = backStack?.id == entry.id)
                 }
             }
@@ -206,15 +202,14 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
             composable<BackupRoute> { entry -> pushed(entry) { BackupDestination(nav, snackbar) } }
             composable<MealieRoute> { entry -> pushed(entry) { MealieDestination(nav) } }
         }
-        // The bar is there while a tab page is, and shows as much as that page does: it leaves with
-        // its page and comes back with it, also while the back gesture brings the page back.
+        // The bar fades with its tab page, also while the back gesture brings that page back.
         val tabPage = presence.tabPages.values.firstOrNull()
         if (tabPage != null) {
-            // Between two tabs it stays; between a tab and a pushed page it follows the tab page.
+            // Between tabs the bar stays; to and from a pushed page it follows the tab page.
             val betweenTabs = presence.pushedPages.isEmpty()
             val follow = if (betweenTabs) null else tabPage.shown
             val barTab = if (betweenTabs) destination?.tab() else tabPage.tab
-            // Hidden while typing, so it never rides on top of the keyboard.
+            // Hidden while typing, so it never rides on the keyboard.
             AnimatedVisibility(
                 visible = !WindowInsets.isImeVisible,
                 enter = fadeIn(Motion.edge()),
@@ -231,7 +226,7 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
             }
         }
         UpdateMessages(appContainer().updates, snackbar)
-        // A message still showing as the page changes glides to its place on the new page.
+        // Animated, so a snackbar still showing glides to its place on the new page.
         val snackbarLift by animateDpAsState(
             when {
                 showBar -> barInset + Space.s8
@@ -257,10 +252,7 @@ private fun NavDestination.isTab(tab: Tab): Boolean = hasRoute(tab.route::class)
 
 private fun NavDestination.tab(): Tab? = Tab.entries.firstOrNull { isTab(it) }
 
-/**
- * A tab page: it keeps the bar's space free, scrolls back to its top when its tab is tapped again,
- * and tells [presence] how far it shows while it comes and goes.
- */
+/** Reserves the bar's space, scrolls to top on reselect and reports its visibility to [presence]. */
 @Composable
 private fun AnimatedVisibilityScope.TabPage(
     entry: NavBackStackEntry,
@@ -282,7 +274,7 @@ private fun AnimatedVisibilityScope.TabPage(
     CompositionLocalProvider(LocalBottomBarInset provides barInset, LocalScrollToTop provides scrollToTop, content = page)
 }
 
-/** A page pushed over the tabs, which tells [presence] while it is in view. */
+/** Reports to [presence] while in view. */
 @Composable
 private fun PushedPage(entry: NavBackStackEntry, presence: PagesInView, page: @Composable () -> Unit) {
     DisposableEffect(presence, entry.id) {
@@ -292,22 +284,18 @@ private fun PushedPage(entry: NavBackStackEntry, presence: PagesInView, page: @C
     page()
 }
 
-/**
- * The pages in view, as the navigation draws them, also those coming and going and the one a back
- * gesture brings back: tab pages with how far they show, and pages pushed over them. The tab bar
- * follows them.
- */
+/** Pages the navigation draws, including transitions and back-gesture previews; the tab bar follows them. */
 @Stable
 private class PagesInView {
     val tabPages = mutableStateMapOf<String, TabPageShown>()
     val pushedPages = mutableStateSetOf<String>()
 }
 
-/** A tab page in view, and how far it shows. */
+/** [shown] runs from 0 to 1 as the page fades in. */
 @Immutable
 private class TabPageShown(val tab: Tab, val shown: State<Float>)
 
-/** Switches tabs the way Android users expect: one copy per tab, state kept when coming back. */
+/** One entry per tab, with state saved and restored across switches. */
 fun NavController.navigateToTab(tab: Tab) {
     navigate(tab.route) {
         popUpTo(graph.findStartDestination().id) { saveState = true }

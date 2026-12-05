@@ -39,7 +39,6 @@ import app.aroma.ui.components.ButtonHeight
 import app.aroma.ui.components.PressTint
 import java.util.Locale
 
-/** The shapes of the theme, from [Radius]. */
 @Immutable
 class AromaShapes {
     val box = RoundedCornerShape(Radius.box)
@@ -48,11 +47,10 @@ class AromaShapes {
     val sheet = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet)
     val round = RoundedCornerShape(percent = 50)
 
-    /** What takes a button's place and grows from it, an import's steps: as round as the button while it is one line tall. */
+    /** For content that grows out of a button, like import steps; as round as the button at one line. */
     val grown = RoundedCornerShape(ButtonHeight / 2)
 }
 
-/** Material's shape slots, for the parts Aroma takes from Material. */
 private val MaterialShapes =
     Shapes(
         extraSmall = RoundedCornerShape(Space.s4),
@@ -68,13 +66,12 @@ val LocalAromaShapes = staticCompositionLocalOf { AromaShapes() }
 val LocalAromaShadows = staticCompositionLocalOf { AromaShadows(dark = false) }
 
 /**
- * The tonal fill of a control where it stands: [AromaColors.surface] on the page,
- * [AromaColors.surfaceInBox] inside a box, [AromaColors.surfaceOnBar] on a bar or a sheet. A box or
- * a sheet sets it for what it holds, so a button never sinks into the fill around it.
+ * Control fill for the surrounding container, set by boxes and sheets for their content
+ * so a button never blends into the fill around it.
  */
 val LocalTonalFill = staticCompositionLocalOf { Color.Unspecified }
 
-/** Aroma's design system: its colours, type, shapes and shadows; spacing is [Space], the same everywhere. */
+/** Themed tokens; spacing is not themed and lives in [Space]. */
 object AromaTheme {
     val colors: AromaColors
         @Composable @ReadOnlyComposable
@@ -92,7 +89,7 @@ object AromaTheme {
         @Composable @ReadOnlyComposable
         get() = LocalAromaShadows.current
 
-    /** The tonal fill for a control where it stands, see [LocalTonalFill]. */
+    /** See [LocalTonalFill]; defaults to [AromaColors.surface]. */
     val tonalFill: Color
         @Composable @ReadOnlyComposable
         get() = LocalTonalFill.current.takeOrElse { colors.surface }
@@ -100,10 +97,7 @@ object AromaTheme {
 
 private inline fun Color.takeOrElse(block: () -> Color): Color = if (this != Color.Unspecified) this else block()
 
-/**
- * The theme. With [dynamicColor], "Colours from your wallpaper", the wallpaper colours the sage
- * alone; paper and ink stay. Text breaks lines for the app's language.
- */
+/** [dynamicColor] takes only the accents from the wallpaper; text breaks lines by the app's language. */
 @Composable
 fun AromaTheme(darkTheme: Boolean = isSystemInDarkTheme(), dynamicColor: Boolean = false, content: @Composable () -> Unit) {
     val context = LocalContext.current
@@ -130,18 +124,14 @@ fun AromaTheme(darkTheme: Boolean = isSystemInDarkTheme(), dynamicColor: Boolean
             LocalContentColor provides colors.ink,
             LocalTextStyle provides type.body,
             LocalIndication provides PressTint,
-            // Material's parts press with the same quiet tint instead of a ripple.
+            // Material components press with the same tint instead of a ripple.
             LocalRippleConfiguration provides null,
             content = content,
         )
     }
 }
 
-/**
- * [AromaTheme] for a whole activity, light or dark as [settings] ask, with the system bars drawn
- * over the page and their icons dark or light to match. A new look chosen while the app is open
- * dissolves into view (see [LookFade]).
- */
+/** Also sets up edge-to-edge system bars to match, and cross-fades look changes ([LookFade]). */
 @Composable
 fun ComponentActivity.AromaActivityTheme(settings: AppSettings, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val dark =
@@ -155,7 +145,7 @@ fun ComponentActivity.AromaActivityTheme(settings: AppSettings, modifier: Modifi
     val fade = remember { LookFade() }
     LaunchedEffect(wanted) {
         if (wanted == look) return@LaunchedEffect
-        // The old look is pictured before the new one is drawn, and fades away over it.
+        // Capture the old look before switching, then fade it out over the new one.
         val covered = fade.cover(window)
         look = wanted
         if (covered) fade.dissolve()
@@ -171,10 +161,10 @@ fun ComponentActivity.AromaActivityTheme(settings: AppSettings, modifier: Modifi
     }
 }
 
-/** What the theme looks like: light or dark, and whether the wallpaper colours the sage. */
+/** [wallpaper] takes the accents from the wallpaper. */
 private data class Look(val dark: Boolean, val wallpaper: Boolean)
 
-/** German text breaks by German rules wherever it is set; a language without a region takes its home region. */
+/** Gives a bare language its home region, so German text breaks by German rules. */
 private fun textLocale(locale: Locale): LocaleList =
     when {
         locale.country.isNotEmpty() -> LocaleList(locale.toLanguageTag())

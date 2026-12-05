@@ -94,7 +94,7 @@ data class ShoppingUiState(
     val list: ShoppingList? = null,
     val newItem: String = "",
     val isLoading: Boolean = true,
-    /** Checks already shown on rows that have not moved yet, by item id. */
+    /** Checks shown before the list has them, by item id. */
     val settlingChecks: Map<String, Boolean> = emptyMap(),
 ) {
     fun isChecked(item: ShoppingItem): Boolean = settlingChecks[item.id] ?: item.checked
@@ -105,11 +105,11 @@ data class ShoppingActions(
     val onAddItem: () -> Unit = {},
     val onToggle: (ShoppingItem) -> Unit = {},
     val onDelete: (ShoppingItem) -> Unit = {},
-    /** New text for an item, where it changed, and the aisle it belongs in, or none. */
+    /** Text is null when unchanged; a null aisle means none. */
     val onEditItem: (ShoppingItem, String?, Aisle?) -> Unit = { _, _, _ -> },
-    /** The open items of one aisle, by id, in the order they were moved into. */
+    /** One aisle's open item ids in their new order. */
     val onReorder: (List<String>) -> Unit = {},
-    /** The list's aisles, by id, in the order of the shop. */
+    /** Aisle ids in store order. */
     val onOrderAisles: (List<String>) -> Unit = {},
     val onCreateAisle: (String) -> Unit = {},
     val onRenameAisle: (Aisle, String) -> Unit = { _, _ -> },
@@ -117,7 +117,7 @@ data class ShoppingActions(
     val onCheckAll: () -> Unit = {},
     val onPutAllBack: () -> Unit = {},
     val onClearChecked: () -> Unit = {},
-    /** The list as text, to send to someone. */
+    /** Receives the list as plain text. */
     val onShare: (String) -> Unit = {},
     /** Opens shopping mode for the list shown. */
     val onShop: () -> Unit = {},
@@ -131,12 +131,8 @@ data class ShoppingActions(
 private enum class ShoppingDialog { Create, Rename, Delete, Lists, Aisles }
 
 /**
- * The shopping list: its open items by aisle, a box per aisle, and what is in the basket folded
- * away under "Done". The head opens shopping mode, adds an item and opens the list's menu, where the
- * changes to the whole list are: ticking everything off or putting it back, the order of the aisles,
- * sending the list, the other lists and the list itself. An item held a moment moves within its
- * aisle with the finger, or opens to be edited. With [focusAdd], ready to add: the field shown, the
- * cursor in it and the keyboard up.
+ * Open items boxed by aisle, checked ones folded under "Done"; holding an item drags it within its aisle.
+ * [focusAdd] opens the add field with the keyboard up.
  */
 @Composable
 fun ShoppingScreen(
@@ -148,11 +144,11 @@ fun ShoppingScreen(
     onFocusAddConsume: () -> Unit = {},
 ) {
     var dialog by rememberSaveable { mutableStateOf<ShoppingDialog?>(null) }
-    // By id, so the sheet survives rotation and closes by itself once its item is gone.
+    // By id, so the sheet survives rotation and closes once its item is gone.
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var showDone by rememberSaveable { mutableStateOf(false) }
-    // Another list is another page rather than an edit of this one.
+    // Fresh scroll state per list, so another list starts at its top.
     val listState = key(state.list?.id) { rememberLazyListState() }
     ScrollToTopOnReselect(listState)
     val header = rememberHeaderState()
@@ -162,20 +158,20 @@ fun ShoppingScreen(
     LaunchedEffect(focusAdd) {
         if (focusAdd) {
             adding = true
-            // The field shows once a list does, as an item of the list under its head, laid out a frame later.
+            // The field is a list item, so wait for the list before scrolling and focusing.
             snapshotFlow { current.list != null }.first { it }
             listState.scrollToItem(0)
             addFocus.requestWhenAttached()
-            // Only now: consuming changes the key, which would end this effect.
+            // Last, since consuming changes the key and would cancel this effect.
             consumeFocusAdd()
         }
     }
     LaunchedEffect(adding) {
         if (adding) addFocus.requestWhenAttached()
     }
-    // The order an aisle is being dragged into, by its items' ids, until the list has it.
+    // Item order during a drag, shown until the list has saved it.
     var dragged by remember { mutableStateOf<List<String>?>(null) }
-    // Grouped here, not in the list's builder, which runs again on every keystroke in the add field.
+    // Grouped here, since the LazyColumn builder reruns on every keystroke in the add field.
     val groups = remember(state.list, dragged) { state.list?.grouped()?.inOrder(dragged) }
     val haptics = LocalHapticFeedback.current
     val barInset = LocalBottomBarInset.current
@@ -195,7 +191,7 @@ fun ShoppingScreen(
             startEdge = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TopBarHeight,
             endEdge = barInset,
         )
-    // The list has the new order, or changed otherwise: it is shown as it is again.
+    // Drops the drag order once the list changes, unless a row is still held.
     LaunchedEffect(state.list) { if (reorder.held == null) dragged = null }
     val onDrop = {
         val order = dragged
@@ -250,15 +246,13 @@ fun ShoppingScreen(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        // While typing, the list ends above the keyboard, which covers the bar, so all of it
-                        // can still be brought into view; its end follows the keyboard as it slides.
+                        // The keyboard covers the bar, so pad by the rest of its height to keep the end reachable.
                         .windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets(bottom = barInset))),
             ) {
                 item(key = "header") {
                     Header(state = state, groups = groups, header = header, headActions = headActions)
                 }
-                // The field and the quiet lines under the head are rows of their own, so the list glides
-                // aside as they come and back as they go.
+                // A separate item, so the list animates as the field comes and goes.
                 if (state.list != null && (adding || state.newItem.isNotEmpty())) {
                     item(key = "add") { AddField(state, addFocus, actions, Modifier.animateRow(this)) }
                 }
@@ -288,7 +282,7 @@ fun ShoppingScreen(
             Modifier
                 .align(Alignment.BottomCenter)
                 .imePadding()
-                // 8 dp above the bar; while typing the bar is gone and the keyboard takes its place.
+                // While typing the bar is hidden and imePadding lifts the snackbar instead.
                 .padding(bottom = if (WindowInsets.isImeVisible) Space.s16 else LocalBottomBarInset.current + Space.s8),
         )
     }
@@ -310,16 +304,16 @@ fun ShoppingScreen(
     }
 }
 
-/** The prefix of an open item's row key ([rowKey]). */
+/** Must match the prefix [rowKey] gives open items. */
 private const val OPEN = "open-"
 
-/** Whether the rows keyed [from] and [to] are open items of one aisle, so one can move past the other. */
+/** Rows only move past open items of the same aisle. */
 private fun ShoppingGroups.sameAisle(from: Any, to: Any): Boolean {
     val aisle = sections.firstOrNull { section -> section.items.any { rowKey(it) == from } } ?: return false
     return aisle.items.any { rowKey(it) == to }
 }
 
-/** These groups with the aisle that holds [order] in that order, while it is dragged into it. */
+/** Applies a drag's [order] to the aisle that holds those items. */
 private fun ShoppingGroups.inOrder(order: List<String>?): ShoppingGroups {
     if (order.isNullOrEmpty()) return this
     val rank = order.withIndex().associate { (index, id) -> id to index }
@@ -460,7 +454,6 @@ private fun Header(state: ShoppingUiState, groups: ShoppingGroups?, header: Head
     )
 }
 
-/** The field that adds an item, 16 dp under the head; its button adds what was typed. */
 @Composable
 private fun AddField(state: ShoppingUiState, addFocus: FocusRequester, actions: ShoppingActions, modifier: Modifier = Modifier) {
     PillField(
@@ -482,7 +475,7 @@ private fun AddField(state: ShoppingUiState, addFocus: FocusRequester, actions: 
     )
 }
 
-/** Which of the list's changes its menu offers: only those that would change something. */
+/** Only entries that would change something are shown. */
 private data class MenuChoices(
     val canSwitch: Boolean,
     val canCheckAll: Boolean,
@@ -490,10 +483,7 @@ private data class MenuChoices(
     val canOrderAisles: Boolean,
 )
 
-/**
- * The list's menu: changes to the whole list first, ticking everything off, putting it back,
- * clearing what is done, the order of the aisles and sending it, then the lists themselves.
- */
+/** Whole-list actions first, then list management. */
 @Composable
 private fun ListMenu(
     choices: MenuChoices,
@@ -562,11 +552,10 @@ private fun ListMenu(
     }
 }
 
-/** How long the skeleton's lines are: an aisle's name, then its items. */
+/** Skeleton line widths for an aisle name and its items. */
 private val HeadWidth = 96.dp
 private val LineWidths = listOf(176.dp, 128.dp, 216.dp, 152.dp, 192.dp)
 
-/** The skeleton of an aisle while the list loads: its head, then a box of checks and lines. */
 @Composable
 private fun Loading(modifier: Modifier = Modifier) {
     Column(modifier.padding(horizontal = PageMargin)) {

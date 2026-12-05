@@ -16,37 +16,35 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.aroma.R
 
-/** Newsreader cut for large sizes: titles and large figures (optical size 34). */
+/** Newsreader at optical size 34, for titles and large figures. */
 private val SerifDisplay = FontFamily(Font(R.font.newsreader_display, FontWeight.Normal))
 
-/** Newsreader cut for section titles and the collapsed head (optical size 22). */
+/** Newsreader at optical size 22, for section titles and the collapsed header. */
 private val SerifSubhead = FontFamily(Font(R.font.newsreader_subhead, FontWeight.Normal))
 
-/** Newsreader cut for names in cards and rows, and its italic for headnotes and groups (optical size 17). */
+/** Newsreader at optical size 17, for names in cards and rows; italic for headnotes and groups. */
 private val SerifText =
     FontFamily(
         Font(R.font.newsreader_text, FontWeight.Normal),
         Font(R.font.newsreader_text_italic, FontWeight.Normal, FontStyle.Italic),
     )
 
-/** Instrument Sans: everything that is read to use the app, in two weights. */
+/** Instrument Sans, for all UI text. */
 private val Sans =
     FontFamily(
         Font(R.font.instrument_sans_regular, FontWeight.Normal),
         Font(R.font.instrument_sans_medium, FontWeight.Medium),
     )
 
-/** Lines sit centred in their line height, so text and the boxes around it share one rhythm. */
+/** Centres lines in their line height, so text aligns with the boxes around it. */
 private val Centred = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
 
-/** Tabular figures, so amounts, times and counts do not jitter and stand in columns. */
+/** Tabular figures, so amounts, times and counts do not jitter and align in columns. */
 const val TABULAR = "tnum"
 
 /**
- * Aroma's type roles. The serif names things: pages, recipes, sections, large figures and the
- * italic accents. Everything that serves using the app is set in the sans. Nothing is set in
- * capitals or tracked out. Every role breaks lines for the reader's language: titles balance their
- * lines, running text breaks as a paragraph, and both hyphenate.
+ * Serif for names and titles, sans for UI, never all caps or tracked out.
+ * Every role hyphenates in the reader's language; titles balance their lines.
  */
 @Immutable
 class AromaTypography(colors: AromaColors, private val locale: LocaleList) {
@@ -93,37 +91,36 @@ class AromaTypography(colors: AromaColors, private val locale: LocaleList) {
     /** Page titles. */
     val display = title(SerifDisplay, 34, 40, tracking = -0.005)
 
-    /** A recipe's title on its own page. */
+    /** Title on the recipe page. */
     val recipeTitle = title(SerifDisplay, 30, 36, tracking = -0.005)
 
-    /** Sections of content ("Zutaten", "Ideen für heute"), and the recipe in the Today box. */
+    /** Section titles, and the recipe in the Today box. */
     val section = title(SerifSubhead, 22, 28)
 
     /** Recipe names in cards, rows and the plan. */
     val cardTitle = title(SerifText, 17, 22)
 
-    /** A recipe's headnote. */
     val headnote = title(SerifText, 17, 26, italic = true).copy(lineBreak = LineBreak.Paragraph)
 
-    /** A group of ingredients, "Mürbeteig". */
+    /** Ingredient group names, e.g. "Mürbeteig". */
     val groupLabel = title(SerifText, 17, 24, color = colors.accent, italic = true)
 
-    /** The number of the step in cook mode. */
+    /** Step number in cook mode. */
     val numeralLarge = title(SerifDisplay, 64, 64).copy(fontFeatureSettings = TABULAR)
 
-    /** A day's number in the plan, a step's number on the recipe page. */
+    /** Day numbers in the plan, step numbers on the recipe page. */
     val numeral = title(SerifDisplay, 28, 32).copy(fontFeatureSettings = TABULAR)
 
-    /** The title of the collapsed head. */
+    /** Collapsed header title. */
     val barTitle = title(SerifSubhead, 20, 24)
 
-    /** The user's initial on Home's way to the settings. */
+    /** The user's initial on Home's settings button. */
     val monogram = title(SerifSubhead, 20, 24)
 
-    /** The user's initial at the top of the settings. */
+    /** The user's initial at the top of the settings page. */
     val monogramLarge = title(SerifDisplay, 28, 32)
 
-    /** The line under a page's or a recipe's title. */
+    /** The line under a page or recipe title. */
     val subtitle = text(15, 20, colors.inkSecondary)
 
     /** Running text: ingredients, steps, settings. */
@@ -132,28 +129,27 @@ class AromaTypography(colors: AromaColors, private val locale: LocaleList) {
     /** Descriptions and explanations. */
     val bodySmall = text(14, 20, colors.inkSecondary)
 
-    /** The name in the profile. */
+    /** The profile name. */
     val labelLarge = text(17, 22, weight = FontWeight.Medium)
 
-    /** Buttons, the titles of boxes, the heads of groups. */
+    /** Buttons, box titles and group heads. */
     val label = text(15, 20, weight = FontWeight.Medium)
 
     /** Times, counts, sources. */
     val meta = text(13, 18, colors.inkSecondary, tabular = true)
 
-    /** The chosen destination of the navigation bar. */
+    /** Selected navigation bar label. */
     val navSelected = text(12, 16, weight = FontWeight.Medium)
 
-    /** The other destinations of the navigation bar. */
+    /** Unselected navigation bar labels. */
     val nav = text(12, 16)
 
-    /** The step on screen in cook mode, read at arm's length. */
+    /** Cook mode step, sized for reading at arm's length. */
     val cookStep = text(24, 34)
 
     /**
-     * Material's slots, for the parts Aroma takes from Material: each is one of the roles above,
-     * without its colour. Material sets its words in the colour of the ground it puts them on (the
-     * snackbar's paper on ink); a role's own second ink would win over it and fade them.
+     * Roles in Material's slots, uncoloured: Material colours text by its container (the snackbar's paper on
+     * ink), and a role's own secondary ink would override that.
      */
     internal val material =
         Typography(
@@ -177,5 +173,4 @@ class AromaTypography(colors: AromaColors, private val locale: LocaleList) {
     private fun TextStyle.uncoloured() = copy(color = Color.Unspecified)
 }
 
-/** Tabular figures for a role that does not have them: amounts, counts and clocks. */
 fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = TABULAR)

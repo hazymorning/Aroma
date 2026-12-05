@@ -9,12 +9,11 @@ import app.aroma.feature.shopping.grouped
 import app.aroma.feature.shopping.itemLine
 import java.util.Locale
 
-/** A row of the shopping widget's list. */
 internal sealed interface ShoppingRow {
-    /** Stable across changes to the list, so a tap on a row the launcher still shows reaches that row. */
+    /** Stable across list changes, so a tap on a row the launcher still shows reaches that item. */
     val id: Long
 
-    /** An aisle's name, or none for the items without one. */
+    /** A null [aisle] heads the items without one. */
     data class Heading(val aisle: Aisle?) : ShoppingRow {
         override val id: Long get() = "aisle:${aisle?.id}".hashCode().toLong()
     }
@@ -24,10 +23,7 @@ internal sealed interface ShoppingRow {
     }
 }
 
-/**
- * The open items under their aisles, grouped as the app's list groups them; items checked a moment
- * ago ([lingering]) keep their place among them, as they are.
- */
+/** Open items grouped by aisle as in the app; [lingering] items keep their place although checked. */
 internal fun shoppingRows(list: ShoppingList, lingering: Set<String>): List<ShoppingRow> {
     val items = list.items.associateBy { it.id }
     val shown = list.copy(items = list.items.map { if (it.id in lingering) it.copy(checked = false) else it })
@@ -36,34 +32,33 @@ internal fun shoppingRows(list: ShoppingList, lingering: Set<String>): List<Shop
     }
 }
 
-/** The list a widget shows: the one chosen for it, else the one open in the app, else the first. */
+/** Prefers the widget's chosen list, then the list open in the app, then the first. */
 internal fun pickList(lists: List<ShoppingListInfo>, chosen: String?, openInApp: String?): ShoppingListInfo? =
     lists.firstOrNull { it.id == chosen } ?: lists.firstOrNull { it.id == openInApp } ?: lists.firstOrNull()
 
-/** The item in the app's words for it, in one line: "500 g flour, sifted". */
+/** One line as the app formats it, e.g. "500 g flour, sifted". */
 internal fun ShoppingItem.text(locale: Locale): String {
     val line = itemLine(this, locale)
     val words = listOf(line.measureText(), line.text).filter { it.isNotBlank() }.joinToString(" ")
     return line.note?.let { "$words, $it" } ?: words
 }
 
-/** How the shopping widget arranges itself at a size. */
 internal enum class ShoppingLayout {
-    /** One cell: how many items are left. */
+    /** One cell: the open item count only. */
     Count,
 
-    /** One row: the list's name, how many are left, and "+". */
+    /** One row: list name, open count and the add button. */
     Bar,
 
-    /** The items to check off under a header. */
+    /** Checkable items under a header. */
     List,
 
-    /** Tall: the items under the names of their aisles. */
+    /** Tall: items under their aisle names. */
     Aisles,
     ;
 
     companion object {
-        /** The sizes laid out for; the launcher shows the closest that fits. */
+        /** Responsive breakpoints; the launcher uses the closest that fits. */
         val sizes: Set<DpSize> =
             setOf(
                 DpSize(WidgetSizes.Smallest, WidgetSizes.Smallest),

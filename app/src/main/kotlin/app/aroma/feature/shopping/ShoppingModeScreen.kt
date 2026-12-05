@@ -81,13 +81,8 @@ import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.Space
 
 /**
- * Shopping mode: the list made for the shop, on a page of its own, read at arm's length with a
- * trolley in the other hand. The head stays: the way out, the list's name, and how much of it is in
- * the basket, in words and in a fine sage bar. Below it the aisles in the shop's order, each aisle's
- * name staying at the top while its rows go by. What there was to buy as shopping began stays where
- * it is: a row ticked off is struck through in its place, so nothing moves under the thumb. Rows are
- * large and the whole row is the target; nothing here removes or edits, and the screen stays on.
- * Once everything is in the basket, "Done" stands at the foot.
+ * One-handed in-store view with large rows, no editing and the screen kept on.
+ * Checked rows stay in place, struck through, so nothing moves under the thumb.
  */
 @Composable
 fun ShoppingModeScreen(
@@ -99,7 +94,7 @@ fun ShoppingModeScreen(
 ) {
     KeepScreenOn(true)
     val list = state.list
-    // What there was to buy as shopping began, kept while it goes on, through rotation too.
+    // Items open when shopping began, saved so rotation keeps checked rows in place.
     var session by rememberSaveable { mutableStateOf<List<String>?>(null) }
     LaunchedEffect(list == null) {
         if (list != null && session == null) session = list.items.filterNot { it.checked }.map { it.id }
@@ -131,7 +126,7 @@ fun ShoppingModeScreen(
 
                     total == 0 -> {
                         item(key = "empty") {
-                            // Nothing was open as shopping began: an empty list, or one already in the basket.
+                            // Nothing was open at the start: the list is empty or fully checked.
                             val words = if (list?.items.isNullOrEmpty()) R.string.shopping_empty_title else R.string.shopping_all_in_basket
                             EmptyState(text = stringResource(words), modifier = Modifier.padding(top = Space.s24))
                         }
@@ -153,7 +148,7 @@ fun ShoppingModeScreen(
                 PrimaryButton(stringResource(R.string.action_done), onClick = onClose, modifier = Modifier.weight(1f))
             }
         }
-        // A message stands 8 dp above "Done" once it is there, as above any bar, else 16 dp above the system's navigation.
+        // As elsewhere: 8 dp above a bar, else 16 dp above the system navigation.
         AromaSnackbarHost(
             snackbar,
             Modifier
@@ -163,10 +158,7 @@ fun ShoppingModeScreen(
     }
 }
 
-/**
- * The aisles of shopping mode: each one's name stays at the top on the page's paper while its rows
- * scroll by, over a box of its rows.
- */
+/** Sticky aisle names on an opaque background, so rows scroll under them. */
 @OptIn(ExperimentalFoundationApi::class)
 private fun LazyListScope.modeAisles(aisles: List<ShoppingSection>, state: ShoppingUiState, onToggle: (ShoppingItem) -> Unit) {
     aisles.forEach { aisle ->
@@ -189,11 +181,7 @@ private fun LazyListScope.modeAisles(aisles: List<ShoppingSection>, state: Shopp
     }
 }
 
-/**
- * The head of shopping mode, which stays while the aisles scroll: the way out and the list's name in
- * the row of a collapsed head, then how much is in the basket, as words that roll as they count and
- * as a fine bar that fills with sage. Once everything is in, the words say so.
- */
+/** Fixed header with the close button, the list's name and basket progress. */
 @Composable
 private fun ModeHead(
     name: String,
@@ -237,7 +225,6 @@ private fun ModeHead(
     }
 }
 
-/** How far the shopping has come: a fine round bar on the page's edges that fills with sage. */
 @Composable
 private fun BasketBar(share: Float) {
     val filled by animateFloatAsState(share, Motion.state(), label = "basketBar")
@@ -255,10 +242,7 @@ private fun BasketBar(share: Float) {
 
 private val BasketBarHeight = 3.dp
 
-/**
- * One item in shopping mode: a large tick and the item in cook mode's large type, the recipes it is
- * for under it. The whole row ticks it off and back; it strikes through where it stands.
- */
+/** Set in cook mode's large type; checking strikes the row through in place. */
 @Composable
 private fun ModeRow(item: ShoppingItem, checked: Boolean, onToggle: () -> Unit) {
     val colors = AromaTheme.colors
@@ -300,11 +284,10 @@ private fun ModeRow(item: ShoppingItem, checked: Boolean, onToggle: () -> Unit) 
     }
 }
 
-/** The tick of shopping mode, large enough to find at a glance. */
+/** Large enough to find at a glance. */
 private val ModeCheckSize: Dp = 32.dp
 
-/** A row of shopping mode at least as tall as a large target. */
 private val ModeRowMin: Dp = 64.dp
 
-/** Where an item's text starts in shopping mode, and the separators with it. */
+/** Where the text starts, and the separators with it. */
 private val ModeTextEdge: Dp = BoxPadding + ModeCheckSize + Space.s12

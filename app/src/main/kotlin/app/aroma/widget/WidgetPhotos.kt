@@ -18,11 +18,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
 
-/**
- * A recipe's [photo] at [size], from its small copy on the phone, through the app's image loader.
- * Software bitmaps without alpha, the lightest a launcher can be handed; null where it does not
- * load in time.
- */
+/** The small local copy as a software RGB_565 bitmap, the lightest to hand a launcher; null on timeout. */
 internal suspend fun Context.recipePhoto(photo: Photo, size: Dp): Bitmap? =
     withTimeoutOrNull(PHOTO_PATIENCE) {
         val request =

@@ -86,9 +86,8 @@ import app.aroma.ui.theme.layeredShadow
 import java.util.Locale
 
 /**
- * An item to edit: its text, as it reads on the list, and the aisle it belongs in, among the list's
- * [aisles] or none. Saving sends only what changed: new text in place of the old, and the aisle, which
- * Aroma remembers for the next time the same thing is added.
+ * Edits an item's text and aisle. Text is sent only if it changed, and the aisle is remembered
+ * for the next time the same item is added.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -151,9 +150,8 @@ internal fun ItemSheet(item: ShoppingItem, aisles: List<Aisle>, onSave: (String?
 }
 
 /**
- * The list's aisles in the order of the shop, to drag into a new one by their handles, or by the
- * whole row once held a moment. The new order holds as the sheet closes, however it closes, and
- * before an aisle is added, renamed or removed. A tap on an aisle offers to rename or remove it.
+ * Reorders aisles by handle or long press; a tap offers rename and delete. The order is saved on any close
+ * and before any add, rename or delete, which would otherwise reset it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -306,12 +304,11 @@ internal fun AislesSheet(
     }
 }
 
-/** What the aisles' sheet asks about: a new aisle, or a new name for one or its removal. */
 private data class AisleDialog(val kind: Kind, val id: String, val name: String) {
     enum class Kind { Create, Rename, Delete }
 
     companion object {
-        /** Keeps the question open while Android rebuilds the screen. */
+        /** Keeps the dialog open across activity recreation. */
         val Saver: Saver<AisleDialog?, List<String>> =
             Saver(
                 save = { dialog -> dialog?.let { listOf(it.kind.name, it.id, it.name) } },
@@ -320,7 +317,7 @@ private data class AisleDialog(val kind: Kind, val id: String, val name: String)
     }
 }
 
-/** For TalkBack, moving [aisle] up or down by one place, as dragging it would; [up] and [down] name the moves. */
+/** Accessibility actions that move [aisle] one place, as a drag would. */
 private fun MutableList<Aisle>.movesOf(aisle: Aisle, up: String, down: String): List<CustomAccessibilityAction> {
     val index = indexOf(aisle)
     return buildList {
@@ -329,11 +326,7 @@ private fun MutableList<Aisle>.movesOf(aisle: Aisle, up: String, down: String): 
     }
 }
 
-/**
- * An aisle on the sheet that orders them: its name, and the handle to drag it by at the end. Taken
- * hold of, it rises off the sheet with the soft shadow of what floats, [lift] of the way. A tap opens
- * its menu, to rename or remove it.
- */
+/** [lift] fades in the floating shadow while the row is held. */
 @Composable
 private fun AisleRow(
     name: String,
@@ -384,7 +377,7 @@ private fun AisleRow(
             }
         }
         Spacer(Modifier.width(Space.s16))
-        // The handle takes hold at once, without the wait a row asks for.
+        // The handle drags at once, without the row's long press.
         Box(
             Modifier
                 .size(TouchTarget)
@@ -412,13 +405,10 @@ private fun AisleRow(
     }
 }
 
-/** An aisle's row on its sheet, as tall as a sheet's choices. */
+/** As tall as other sheet choices. */
 private val AisleHeight = 56.dp
 
-/**
- * The list as text to send: its name, then each aisle with what is still open in it, an item a line.
- * What is done stays out, since it is bought.
- */
+/** Open items by aisle, one per line; checked items are left out as already bought. */
 internal fun shareText(name: String, groups: ShoppingGroups, other: String, locale: Locale): String =
     buildString {
         append(name)

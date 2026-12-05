@@ -12,8 +12,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * The spacing scale: every distance between things is one of these and nothing else. Sizes of
- * things, a button's height or a thumbnail's side, are not distances and live with their parts.
+ * Every gap between elements comes from this scale.
+ * Component sizes, like a button's height, are not gaps and live with their components.
  */
 object Space {
     val s4: Dp = 4.dp
@@ -28,64 +28,56 @@ object Space {
     val s64: Dp = 64.dp
 }
 
-/** The page's edge for text, lists and boxes; a box's edge stands on the same line as the text. */
+/** Shared by text and boxes, so a box's edge lines up with the text. */
 val PageMargin: Dp = Space.s24
 
-/** Content inside a box keeps this far from the box's edge. */
 val BoxPadding: Dp = Space.s16
 
-/** Between boxes standing one under the other. */
+/** Between stacked boxes. */
 val BoxGap: Dp = Space.s12
 
-/** Between sections. */
 val SectionGap: Dp = Space.s40
 
-/** From a section's title to its content. */
 val SectionTitleGap: Dp = Space.s12
 
 /** From the status bar to a page's title. */
 val HeaderTop: Dp = Space.s16
 
-/** From the row of a pushed page's back button to its title, so the circle never sits on the title. */
+/** Below a pushed page's back button row, so its circle never touches the title. */
 val NavigationGap: Dp = Space.s16
 
-/** From a title to the line under it. */
 val SubtitleGap: Dp = Space.s4
 
-/** From a small line over a title, its eyebrow ("Heute Abend", "Wie hat es geschmeckt?"), to the title. */
+/** From the small line above a title (e.g. "Heute Abend") to the title. */
 val EyebrowGap: Dp = Space.s8
 
-/** From a page's head to its content. */
+/** From a page header to its content. */
 val HeaderGap: Dp = Space.s24
 
 /** Scrolling content ends this far above any bar. */
 val EndSpace: Dp = Space.s24
 
-/** Between the columns of the recipe grid. */
 val GridColumnGap: Dp = Space.s16
 
-/**
- * Between the rows of the recipe grid. The one distance off the scale: a row of cards carries its
- * title and meta under the photo, and needs a little more than 24 dp.
- */
+/** Off the scale on purpose: cards carry title and meta under the photo and need a bit more than 24 dp. */
 val GridRowGap: Dp = 28.dp
 
-/** Content wider than this is centred, so lines stay readable on large screens and on a phone held sideways. */
+/** Wider content is centred, keeping lines readable on tablets and in landscape. */
 val ContentMaxWidth: Dp = 600.dp
 
-/** The least size of anything that takes a tap, however small it looks. */
+/** Minimum tap area, however small the visible control. */
 val TouchTarget: Dp = 48.dp
 
-/** A photo or a face at the start of a row. */
+/** A photo or avatar leading a row. */
 val ThumbnailSize: Dp = 56.dp
 
-/** The least height of a row: of one line, and of two lines or a thumbnail. */
+/** Minimum row heights; [twoLines] also applies to rows with a thumbnail. */
 object RowHeight {
     val oneLine: Dp = 56.dp
     val twoLines: Dp = 72.dp
 }
 
-/** Glyph sizes: beside meta text, in buttons, rows and icon buttons, and in the navigation. */
+/** [meta] beside meta text, [control] in buttons and rows, [nav] in the navigation bar. */
 object Glyph {
     val meta: Dp = 16.dp
     val control: Dp = 20.dp
@@ -101,9 +93,8 @@ object Radius {
 }
 
 /**
- * Motion: 150 ms for edges and things that fade in, 250 ms for a change of state and the selection
- * pill, 220 ms for a quiet change of page. Everything decelerates; springs never overshoot, and
- * nothing zooms.
+ * Durations in ms: [EDGE] for edges and fades, [STATE] for state changes, [PAGE] for page changes.
+ * Everything decelerates, springs never overshoot and nothing zooms.
  */
 object Motion {
     const val EDGE = 150
@@ -113,16 +104,15 @@ object Motion {
     /** A photo fading in over its placeholder. */
     const val IMAGE = 200
 
-    /** One breath of a skeleton, from 60 % to full and back. */
+    /** One skeleton pulse, from 60 % to full opacity and back. */
     const val PULSE = 1200
 
-    /** How small a card or box gets while pressed. */
+    /** Scale of a pressed card or box. */
     const val PRESSED_SCALE = 0.98f
 
-    /** The standard deceleration curve: fast away, slow to rest. */
     val Decelerate: Easing = CubicBezierEasing(0f, 0f, 0.2f, 1f)
 
-    /** A spring for what a finger drags and lets go: it carries on at the finger's speed and never overshoots. */
+    /** For dragged content after release: keeps the finger's velocity and never overshoots. */
     val LetGo: AnimationSpec<Float> = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
 
     fun <T> edge() = tween<T>(EDGE, easing = Decelerate)
@@ -131,43 +121,39 @@ object Motion {
 
     fun <T> page() = tween<T>(PAGE, easing = Decelerate)
 
-    /**
-     * The soft edge under the status bar: content that scrolls beneath it fades out over this much
-     * instead of being cut by a line. It comes with the scroll, so nothing at rest stands in it.
-     */
+    /** Height of the fade under the status bar, shown only once content scrolls beneath it. */
     val ScrollEdge: Dp = Space.s16
 
-    /** How far a menu, a snackbar or a dialog drifts into place as it fades in. */
+    /** How far menus, snackbars and dialogs drift as they fade in. */
     val Drift: Dp = Space.s8
 
-    /** How far a sheet follows the back gesture down before it is let go. */
+    /** How far a sheet follows the back gesture before release. */
     val SheetBack: Dp = Space.s48
 
-    /** A skeleton waits this long before it fades in, so what loads at once never flashes one. */
+    /** Delay before a skeleton fades in, so fast loads never flash one. */
     const val SKELETON_DELAY = 150
 
-    /** Spring stiffnesses that come to rest in about the time of an edge, a change of state and a slow move. */
+    /** Spring stiffnesses that settle in about [EDGE], [STATE] and a slow move's duration. */
     const val STIFFNESS_EDGE = 1500f
     const val STIFFNESS_STATE = 550f
     const val STIFFNESS_SLOW = 300f
 
-    /** How far a figure that changes drifts as it rolls, a share of its line: up as it counts up, down as it counts down. */
+    /** Roll offset of a changing figure, as a share of its line height, in the direction it counts. */
     const val ROLL = 0.4f
 
-    /** What takes another's place, a label in its button: it fades in once the other has all but faded, so the two never blur. */
+    /** For content replacing other content, like a button label, delayed so the two never blur. */
     fun <T> after() = tween<T>(EDGE, delayMillis = EDGE / 2, easing = Decelerate)
 
-    /** How fast the photo at the head of a page moves as the page scrolls over it, against the page's own pace. */
+    /** Header photo scroll speed relative to the page. */
     const val PARALLAX = 0.5f
 
-    /** How much of a swipe the page under the finger follows, held back, before letting go turns it. */
+    /** Fraction of a swipe's distance the page follows while dragged. */
     const val SWIPE_PULL = 0.4f
 }
 
 /**
- * Material's parts move as Aroma's own do: sheets, the pull to refresh and the few other parts Aroma
- * takes from Material come to rest on springs that never overshoot, as quickly as an edge or a
- * change of state. A sheet that is put away glides off instead of vanishing in a few frames.
+ * Non-bouncy springs for borrowed Material components, timed like [Motion]'s edges and state changes.
+ * A dismissed sheet then glides off instead of vanishing in a few frames.
  */
 object AromaMotionScheme : MotionScheme {
     override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = settle(Motion.STIFFNESS_STATE)

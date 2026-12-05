@@ -65,7 +65,6 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 
-/** Plan a meal for [date]: pick the meal, then tap a recipe or write a note. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddMealSheet(
@@ -86,7 +85,7 @@ fun AddMealSheet(
         scope.hideThen(sheetState) { onAdd(type, recipe, planTitle, planNote) }
     }
     val locale = currentLocale()
-    // The date stands under the title, so a day of next week is never mistaken for this one's.
+    // The title names only the weekday, so the date tells this week's day from next week's.
     val day =
         remember(date, locale) { date.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "MMMMd"), locale)) }
     AromaBottomSheet(
@@ -103,7 +102,7 @@ fun AddMealSheet(
             onSelect = { noteMode = it == 1 },
             modifier = Modifier.padding(top = Space.s16),
         )
-        // The sheet grows or shrinks with the form instead of jumping to its new height.
+        // SizeTransform animates the sheet's height instead of jumping.
         AnimatedContent(
             targetState = noteMode,
             transitionSpec = {
@@ -166,7 +165,6 @@ private fun RecipePicker(search: PlanSearchState, onSearch: (String) -> Unit, on
             }
 
             else -> {
-                // Rows on the page margin and 12 dp apart, as recipe rows stand everywhere.
                 LazyColumn(
                     contentPadding = PaddingValues(start = PageMargin, end = PageMargin, top = Space.s16, bottom = Space.s16),
                     verticalArrangement = Arrangement.spacedBy(Space.s12),
@@ -187,10 +185,9 @@ private fun RecipePicker(search: PlanSearchState, onSearch: (String) -> Unit, on
 /** The search results scroll within this height, so the sheet stops growing. */
 private val ResultsMaxHeight = 460.dp
 
-/** How long the line of a result's name is in the outline. */
+/** Skeleton width of a result's name. */
 private val ResultWidth = 160.dp
 
-/** Rows shaped like the results, while the first ones load. */
 @Composable
 private fun ResultsPlaceholder() {
     Column(
@@ -207,7 +204,7 @@ private fun ResultsPlaceholder() {
     }
 }
 
-/** A meal without a recipe: a title and an optional note, planned with the one button at the bottom. */
+/** A meal without a recipe; the note is optional. */
 @Composable
 private fun NoteForm(
     title: String,

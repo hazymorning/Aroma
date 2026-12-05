@@ -95,7 +95,7 @@ import app.aroma.ui.theme.layeredShadow
 import java.util.Locale
 import kotlin.math.abs
 
-/** Open items grouped by aisle, in the list's order of the aisles; items in no aisle come last. */
+/** One aisle's open items; a null [aisle] holds the items without one. */
 data class ShoppingSection(val aisle: Aisle?, val items: List<ShoppingItem>)
 
 data class ShoppingGroups(val sections: List<ShoppingSection>, val checked: List<ShoppingItem>)
@@ -105,13 +105,10 @@ fun ShoppingList.grouped(): ShoppingGroups {
     return ShoppingGroups(aisles(items.filterNot { it.checked }), checked)
 }
 
-/**
- * The aisles as shopping goes through them: what there was to buy as it began ([session]) stays in
- * its place, ticked off or not, and what was added since joins it.
- */
+/** Keeps the [session] items even once checked, plus open items added since. */
 fun ShoppingList.shoppingAisles(session: Set<String>): List<ShoppingSection> = aisles(items.filter { it.id in session || !it.checked })
 
-/** [shown] by aisle, in the list's order of the aisles, each by its place; what has no aisle comes last. */
+/** Groups [shown] in the list's aisle order, with items in no aisle last. */
 private fun ShoppingList.aisles(shown: List<ShoppingItem>): List<ShoppingSection> {
     val order = aisles.withIndex().associate { (index, aisle) -> aisle.id to index }
     return shown
@@ -124,18 +121,16 @@ private fun ShoppingList.aisles(shown: List<ShoppingItem>): List<ShoppingSection
         )
 }
 
-// Instrument Sans's own strikeout stroke, in ems: its top sits 0.3 above the baseline and it is 0.04 thick.
+// Instrument Sans's strikeout metrics in ems: top 0.3 above the baseline, 0.04 thick.
 private const val STRIKE_CENTER = 0.28f
 private const val STRIKE_THICKNESS = 0.04f
 
-/** Where an item's text starts in its box: after the tick and 12 dp. Separators start there too. */
+/** Where the text starts, and the separators with it. */
 private val TextEdge: Dp = BoxPadding + CheckSize + Space.s12
 
 /**
- * The open items, a box per aisle under the aisle's name, then what is done, folded under "Done (n)"
- * until it is opened. A list without items says so in one line, with the way to fill it. Held a
- * moment, an open item lifts out of its box and moves within its aisle with the finger ([reorder]);
- * let go where it was, it opens to be edited ([onEdit]). [onDrop] follows every letting go.
+ * Holding an open item drags it within its aisle through [reorder]; let go unmoved, it opens [onEdit].
+ * [onDrop] runs after every release.
  */
 internal fun LazyListScope.shoppingSections(
     groups: ShoppingGroups,
@@ -188,24 +183,14 @@ internal fun LazyListScope.shoppingSections(
     }
 }
 
-/** The key of an item's row: a row keyed by where it stands leaves its group as it is ticked off or back. */
+/** Includes the checked state, so a toggled row fades between groups instead of sliding. */
 internal fun rowKey(item: ShoppingItem): String = (if (item.checked) "done-" else "open-") + item.id
 
-/**
- * The page's paper under a row that stands open on it, an aisle's name or the head of what is done,
- * across the whole width, so that as it glides over a row that leaves, it covers that row as the
- * rows of a box do, and the box closes up from below.
- */
+/** Opaque full-width background, so heads cover the rows that animate out beneath them. */
 @Composable
 private fun Modifier.paperGround(): Modifier = fillMaxWidth().background(AromaTheme.colors.background)
 
-/**
- * The rows of one box, a separator between each two, inset to their text. A row keyed by where it
- * stands leaves its group and fades in at the new one when it is ticked off or back, rather than
- * sliding across the list over the rows between. A row lifted by a finger leaves its place in the
- * box empty and floats over the others with the soft shadow of what floats, its corners rounding
- * as it rises; the separators beside the empty place give way.
- */
+/** A lifted row floats with a shadow and rounding corners, and the separators beside its gap hide. */
 private fun LazyListScope.itemRows(
     items: List<ShoppingItem>,
     state: ShoppingUiState,
@@ -239,7 +224,7 @@ private fun LazyListScope.itemRows(
                 SwipeToRemove(onRemove = { actions.onDelete(item) }) {
                     ItemRow(
                         item = item,
-                        // Lifted, it rises a step lighter than the box it leaves, in the light and in the dark.
+                        // Lifted rows turn a step lighter than the box, in both themes.
                         ground = lerp(AromaTheme.colors.surface, AromaTheme.colors.surfaceInBox, lift),
                         checked = state.isChecked(item),
                         onToggle = { actions.onToggle(item) },
@@ -254,7 +239,7 @@ private fun LazyListScope.itemRows(
     }
 }
 
-/** For TalkBack, moving an item up or down its aisle by one place, as dragging it would. */
+/** Accessibility actions that move an item one place within its aisle, as a drag would. */
 @Composable
 private fun rememberMoves(items: List<ShoppingItem>, index: Int, onReorder: (List<String>) -> Unit): List<CustomAccessibilityAction> {
     val up = stringResource(R.string.shopping_move_up)
@@ -268,14 +253,9 @@ private fun rememberMoves(items: List<ShoppingItem>, index: Int, onReorder: (Lis
     }
 }
 
-/** [this] with the element at [from] taken out and put in at [to]. */
 internal fun <T> List<T>.moved(from: Int, to: Int): List<T> = toMutableList().apply { add(to, removeAt(from)) }
 
-/**
- * Held a moment, the row lifts and follows the finger, as [reorder] moves it; let go where it was,
- * it is edited instead ([onEdit]). [onDrop] follows every letting go. Without [reorder], holding
- * the row only edits it.
- */
+/** Long press drags through [reorder]; let go within touch slop, it calls [onEdit] instead. */
 @Composable
 private fun Modifier.holdToMove(key: Any, reorder: ListReorder?, onEdit: () -> Unit, onDrop: () -> Unit): Modifier {
     val haptics = LocalHapticFeedback.current
@@ -309,10 +289,7 @@ private fun Modifier.holdToMove(key: Any, reorder: ListReorder?, onEdit: () -> U
     }
 }
 
-/**
- * "Done (3)": what is in the basket, folded away until a tap opens it; the way to clear it stands
- * at its end, fading in as it opens. The count rolls as items go in and out of the basket.
- */
+/** "Done (3)" toggles the checked items; the clear action shows only while they are open. */
 @Composable
 private fun DoneHead(
     count: Int,
@@ -361,12 +338,7 @@ private fun DoneHead(
 
 private const val HALF_TURN = 180f
 
-/**
- * One item: the tick, then the amount in sage and the item in body text, and the recipes it is for
- * under it. Ticking draws the tick, fades the line to tertiary ink and strikes it through; the row
- * leaves for "Done" a moment later. Held, it moves or is edited, as [modifier] has it; a swipe removes it.
- * TalkBack offers the same as actions: editing, the [moves] up and down its aisle, and removing.
- */
+/** [modifier] carries the hold gesture; TalkBack gets edit, [moves] and delete as custom actions. */
 @Composable
 private fun ItemRow(
     item: ShoppingItem,
@@ -394,9 +366,9 @@ private fun ItemRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                // Opaque, so the swipe's field only shows where the row has moved away.
+                // Opaque, so the swipe background shows only where the row has moved away.
                 .background(ground)
-                // The hold comes after the tap in the chain, so it sees the finger first: a hold that is let go is no tap.
+                // The hold modifier comes later, so it sees the pointer first and a released hold is no tap.
                 .clickable(role = Role.Checkbox) {
                     haptics.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
                     onToggle()
@@ -427,10 +399,9 @@ private fun ItemRow(
     }
 }
 
-/** A row's least height: as tall as a target. */
 private val RowMin = 56.dp
 
-/** Text with a strikethrough drawn from the start of its first line, [progress] of the way to the end of its last. */
+/** Draws its own strikethrough across all lines up to [progress], so the strike can animate. */
 @Composable
 internal fun StruckText(text: AnnotatedString, style: TextStyle, color: Color, progress: () -> Float) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -475,7 +446,7 @@ internal fun itemLine(item: ShoppingItem, locale: Locale): IngredientLine =
         IngredientFormatter.freeText(item.note, if (item.quantity > 1) item.quantity else 0.0, 1.0, locale)
     }
 
-/** "300 ml milk": the amount in sage with tabular figures, then the item. */
+/** "300 ml milk", the amount in [amountColor] with tabular figures. */
 internal fun itemText(line: IngredientLine, amountColor: Color): AnnotatedString =
     buildAnnotatedString {
         if (line.hasMeasure) {

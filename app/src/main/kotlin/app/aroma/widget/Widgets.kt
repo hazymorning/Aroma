@@ -22,16 +22,13 @@ import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Keeps the widgets current. They draw what the phone keeps; this draws them again for as long as the
- * app runs: both kinds when the app's look changes, the shopping widgets after a change to a list, and
- * the Today widgets after one to the plan, by the app or a widget. All of it on a best effort: what
- * fails waits for the next change and never reaches the app.
+ * Redraws the widgets on look, list and plan changes while the app runs.
+ * Best effort: a failed update waits for the next change and never reaches the app.
  */
 internal object Widgets {
-    /** Changes that come in a burst, like items checked one after another, draw the widgets once. */
+    /** Debounce, so a burst of changes such as several checks in a row redraws once. */
     private val SETTLE = 1.seconds
 
-    /** Draws every widget of both kinds again. */
     suspend fun updateAll(context: Context) {
         TodayWidget().updateAll(context)
         ShoppingWidget().updateAll(context)
@@ -59,9 +56,8 @@ internal object Widgets {
     private fun Flow<*>.settled(): Flow<*> = debounce(SETTLE)
 
     /**
-     * From Android 15 on, the launcher's picker shows the widgets as the app draws them: in its
-     * language and look. They are drawn again when either changes or the app is updated, as often
-     * as the system allows.
+     * Publishes picker previews in the app's language and look (Android 15+). The system rate-limits this,
+     * so it reruns only once version, look or language differ from the last success.
      */
     private suspend fun publishPreviews(context: Context, look: WidgetLook) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return

@@ -46,18 +46,15 @@ import kotlin.time.Duration.Companion.seconds
 
 internal val Context.appContainer: AppContainer get() = (applicationContext as AromaApplication).container
 
-/**
- * What a widget first shows: its first state past [loading], read before the first frame so that
- * frame is complete. A first fetch that takes longer than [FIRST_FRAME] shows [loading] meanwhile.
- */
+/** Waits up to [FIRST_FRAME] for real content so the first frame is complete, else returns [loading]. */
 internal suspend fun <T> Flow<T>.firstShown(loading: T): T =
     withContext(Dispatchers.IO) { withTimeoutOrNull(FIRST_FRAME) { first { it != loading } } ?: loading }
 
 private val FIRST_FRAME = 3.seconds
 
 /**
- * A widget's paper, or [color] in its place, with the system's corners, and the view Android opens
- * the app from. From Android 12 the corners also clip what it holds, such as a photo filling it.
+ * The widget background with the system's corners, also the view app launches animate from.
+ * From Android 12 the corners clip the content too.
  */
 @Composable
 internal fun WidgetSurface(
@@ -75,7 +72,6 @@ private fun paper(color: ColorProvider): GlanceModifier =
         GlanceModifier.background(ImageProvider(R.drawable.widget_paper), colorFilter = ColorFilter.tint(color))
     }
 
-/** One of the app's line glyphs in [color]. */
 @Composable
 internal fun Glyph(
     @DrawableRes icon: Int,
@@ -85,19 +81,19 @@ internal fun Glyph(
     Image(ImageProvider(icon), contentDescription = null, colorFilter = ColorFilter.tint(color), modifier = GlanceModifier.size(size))
 }
 
-/** A recipe photo, cropped to fill; its corners follow [modifier] from Android 12 on, which can clip them. */
+/** Corners set through [modifier] only clip from Android 12 on. */
 @Composable
 internal fun Photo(bitmap: Bitmap, modifier: GlanceModifier = GlanceModifier) {
     Image(ImageProvider(bitmap), contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
 }
 
-/** A soft fill with the app's card corners, which works before Android 12 too. */
+/** Rounded fill from a tinted drawable, as cornerRadius needs Android 12. */
 internal fun GlanceModifier.fill(
     color: ColorProvider,
     @DrawableRes shape: Int = R.drawable.widget_card,
 ): GlanceModifier = background(ImageProvider(shape), colorFilter = ColorFilter.tint(color))
 
-/** The one filled button a widget shows at most: a compact sage pill, as the app's main action. */
+/** A compact pill in a full-size target; a widget shows at most one. */
 @Composable
 internal fun FilledButton(text: String, onClick: Action) {
     Box(GlanceModifier.height(TargetSize).clickable(onClick), contentAlignment = Alignment.Center) {
@@ -110,10 +106,6 @@ internal fun FilledButton(text: String, onClick: Action) {
     }
 }
 
-/**
- * A widget's title over its list, which opens the app there, with a quiet [subtitle] such as how
- * many items are left, and at its end the round [action] the widget offers, if any.
- */
 @Composable
 internal fun WidgetHeader(
     title: String,
@@ -134,10 +126,9 @@ internal fun WidgetHeader(
     }
 }
 
-/** The space above a header that stands over a list; with the header's 48 dp, as tall as one of the app's rows. */
+/** With the header's 48 dp, matches the app's 56 dp rows. */
 internal val HeaderTop = 8.dp
 
-/** The round "+" in the corner of the shopping widget, the widget's main action. */
 @Composable
 internal fun AddButton(description: String, onClick: Action) {
     Box(
@@ -153,7 +144,6 @@ internal fun AddButton(description: String, onClick: Action) {
     }
 }
 
-/** The app's shopping check: a fine ring, or a sage disc with its stroke. */
 @Composable
 internal fun Check(checked: Boolean) {
     if (checked) {
@@ -166,11 +156,8 @@ internal fun Check(checked: Boolean) {
 }
 
 /**
- * What a widget says in place of its content, as the app's message states do: that nothing is there
- * yet, such as a list or a meal planned. The whole widget takes
- * the tap for [onClick], which a [button] offers where there is room for one. One cell shows the
- * glyph only, a low widget a single line, a larger one the glyph, the title and the button, and a
- * tall one the [body] as well.
+ * Empty state; the whole widget runs [onClick], which [button] only labels where it fits.
+ * Content grows with size, from the glyph alone up to title, button and [body].
  */
 @Composable
 internal fun WidgetMessage(
@@ -216,7 +203,6 @@ internal fun WidgetMessage(
     }
 }
 
-/** A glyph and a line of text, for a message where there is room for no more. */
 @Composable
 internal fun MessageLine(
     @DrawableRes icon: Int,
@@ -230,7 +216,6 @@ internal fun MessageLine(
     }
 }
 
-/** The outline of content still on its way, drawn as the app's placeholder lines. */
 @Composable
 internal fun LoadingOutline() {
     Column(GlanceModifier.fillMaxSize().padding(WidgetPadding), verticalAlignment = Alignment.CenterVertically) {
@@ -241,11 +226,11 @@ internal fun LoadingOutline() {
 }
 
 /**
- * Where the widgets change their layout, set by what fits rather than by cells, which launchers size
- * differently: a cell is about 73 dp wide, and about 118 dp high in portrait but half that in landscape.
+ * Layout breakpoints set by what fits rather than by cell count, since launchers size cells differently.
+ * A cell is about 73 dp wide and 118 dp high in portrait, half that height in landscape.
  */
 internal object WidgetSizes {
-    /** The least a widget can be: one cell in landscape. */
+    /** One cell in landscape, the smallest a widget gets. */
     val Smallest = 40.dp
 
     /** Narrower is a single cell, with room for a glyph and a number only. */
@@ -254,26 +239,25 @@ internal object WidgetSizes {
     /** From here a photo fits beside a list. */
     val Wide = 240.dp
 
-    /** Lower is a row in landscape, with room for a line or two of words only. */
+    /** Lower is a landscape row, with room for one or two lines of text. */
     val Low = 100.dp
 
-    /** From here a header fits over a week of meals: three rows in portrait. */
+    /** Three portrait rows: room for a header over a week of meals. */
     val Tall = 300.dp
 }
 
 private val GlyphSize = 24.dp
 
-/** The height of the app's compact buttons and chips. */
+/** Matches the app's compact buttons and chips. */
 private val CompactHeight = 36.dp
 
-/** The height of the app's placeholder lines. */
+/** Matches the app's placeholder lines. */
 private val OutlineLine = 12.dp
 
-/** From this height a message has room for its glyph, a title of two lines and its button. */
+/** Fits the glyph, a two-line title and the button. */
 private val MessageHeight = 170.dp
 
-/** From this height a message has room for its body as well. */
 private val MessageWithBodyHeight = 240.dp
 
-/** The padding after a round button at a widget's edge, so its circle, not its target, ends on the edge. */
+/** Aligns the button's circle, not its touch target, with the content edge. */
 private val ActionEdge: Dp = WidgetPadding - (TargetSize - CompactHeight) / 2

@@ -33,32 +33,29 @@ import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.LocalDate
 
-/** How long a checked row stays in place before it moves into or out of the basket. */
+/** Delay before a check is saved, so the row shows its check before it moves. */
 private const val SETTLE_MILLIS = 450L
 
-/** The days ahead whose planned recipes fill an empty list. */
+/** How far ahead "add from plan" looks. */
 private const val PLAN_DAYS = 7L
 
 sealed interface ShoppingEvent {
-    /** An item left its list; [ShoppingViewModel.undoRemove] puts it back. */
+    /** An item was deleted; undo with [ShoppingViewModel.undoRemove]. */
     data class Deleted(val removed: RemovedItems) : ShoppingEvent
 
-    /** What was ticked off left its list; [ShoppingViewModel.undoRemove] puts it back. */
+    /** Checked items were cleared; undo with [ShoppingViewModel.undoRemove]. */
     data class Cleared(val removed: RemovedItems) : ShoppingEvent
 
-    /** The items [ids] were all ticked off, or all put back where [checked] is false; [ShoppingViewModel.undoChecks] turns them back. */
+    /** [ids] were all checked, or unchecked if [checked] is false; undo with [ShoppingViewModel.undoChecks]. */
     data class CheckedAll(val listId: String, val ids: List<String>, val checked: Boolean) : ShoppingEvent
 
-    /** The ingredients of [count] planned recipes went onto list [listName]. */
+    /** [count] planned recipes' ingredients went onto [listName]. */
     data class AddedFromPlan(val count: Int, val listName: String) : ShoppingEvent
 
     data class Failed(val error: AromaError) : ShoppingEvent
 }
 
-/**
- * The shopping lists and the one shown: the one asked for, or else the one used last, or the first.
- * Every change shows at once; a tick shows first and moves its row a moment later.
- */
+/** Shows the requested list, else the last used, else the first. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ShoppingViewModel(
     private val shopping: ShoppingRepository,
@@ -66,7 +63,7 @@ class ShoppingViewModel(
     private val mealPlans: MealPlanRepository? = null,
     private val recipes: RecipeRepository? = null,
     private val clock: Clock = Clock.systemDefaultZone(),
-    /** The list to show from the start, as shopping mode shows the list it was opened for. */
+    /** Lets shopping mode show the list it was opened for. */
     initialList: String? = null,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(ShoppingUiState())
@@ -75,10 +72,10 @@ class ShoppingViewModel(
     private val outbox = Channel<ShoppingEvent>(Channel.BUFFERED)
     val events: Flow<ShoppingEvent> = outbox.receiveAsFlow()
 
-    /** The list asked for here, which takes the place of the one the settings remember. */
+    /** Overrides the last list remembered in settings. */
     private val chosen = MutableStateFlow(initialList)
 
-    /** Checks that are shown but not yet kept, by item id. */
+    /** Pending saves of checks already shown, by item id. */
     private val settling = mutableMapOf<String, Job>()
 
     init {
@@ -102,7 +99,7 @@ class ShoppingViewModel(
 
     fun onNewItemChange(text: String) = mutableState.update { it.copy(newItem = text) }
 
-    /** Adds what was typed; a list pasted line by line becomes an item per line. */
+    /** Pasted multi-line text becomes one item per line. */
     fun addItem() {
         val lines =
             state.value.newItem
@@ -116,8 +113,8 @@ class ShoppingViewModel(
     }
 
     /**
-     * Shows the new check at once but changes the list [SETTLE_MILLIS] later, so the row stays in
-     * place until its check is drawn and only then moves. A second tap in the meantime takes it back.
+     * Shows the check at once but saves it [SETTLE_MILLIS] later, so the row moves only after its check is drawn.
+     * A second tap in the meantime cancels it.
      */
     fun toggle(item: ShoppingItem) {
         val waiting = settling.remove(item.id)
@@ -139,7 +136,7 @@ class ShoppingViewModel(
             }
     }
 
-    /** The checks [list] does not show yet. A check the list already shows, because the change came first, is not kept again. */
+    /** Checks [list] does not show yet; those it already shows have their pending save cancelled. */
     private fun settle(list: ShoppingList): Map<String, Boolean> {
         val checked = list.items.associate { it.id to it.checked }
         val (arrived, pending) =
@@ -156,10 +153,9 @@ class ShoppingViewModel(
             shopping.delete(item.listId, item.id)?.let { removed -> outbox.send(ShoppingEvent.Deleted(removed)) }
         }
 
-    /** Puts back what a deletion or a clearing took. */
     fun undoRemove(removed: RemovedItems) = edit { shopping.restore(removed) }
 
-    /** Takes what is ticked off the list, so it can be put back. */
+    /** Removes checked items, undoable through [ShoppingEvent.Cleared]. */
     fun clearChecked() {
         val listId = state.value.list?.id ?: return
         settleNow()
@@ -169,16 +165,16 @@ class ShoppingViewModel(
         }
     }
 
-    /** Ticks off everything still open, as after a delivery or a shop done without the phone. */
+    /** For a delivery, or a shop done without the phone. */
     fun checkAll() = checkEvery(checked = true)
 
-    /** Puts everything ticked off back on the list, for a list bought again and again. */
+    /** For a list bought again and again. */
     fun putAllBack() = checkEvery(checked = false)
 
     private fun checkEvery(checked: Boolean) {
         val shown = state.value
         val list = shown.list ?: return
-        // As the rows show them: a row ticked a moment ago counts as ticked.
+        // As shown, so a row checked a moment ago counts as checked.
         val ids = list.items.filter { shown.isChecked(it) != checked }.map { it.id }
         settleNow()
         if (ids.isEmpty()) return
@@ -190,7 +186,7 @@ class ShoppingViewModel(
 
     fun undoChecks(event: ShoppingEvent.CheckedAll) = edit { shopping.setChecked(event.listId, event.ids, !event.checked) }
 
-    /** Checks that are still on their way are kept at once, so what follows starts from them. */
+    /** Saves pending checks now, so the following change starts from them. */
     private fun settleNow() {
         val waiting = state.value.settlingChecks
         if (waiting.isEmpty()) return
@@ -206,13 +202,13 @@ class ShoppingViewModel(
         }
     }
 
-    /** The open items of one aisle, [orderedIds], in the order they were dragged into. */
+    /** [orderedIds] are one aisle's open items in their new order. */
     fun reorder(orderedIds: List<String>) {
         val listId = state.value.list?.id ?: return
         edit { shopping.reorder(listId, orderedIds) }
     }
 
-    /** The list's aisles in the order of the shop, [aisleIds]. */
+    /** [aisleIds] in store order. */
     fun orderAisles(aisleIds: List<String>) {
         val listId = state.value.list?.id ?: return
         edit { shopping.orderAisles(listId, aisleIds) }
@@ -224,10 +220,10 @@ class ShoppingViewModel(
 
     fun deleteAisle(aisle: Aisle) = edit { shopping.deleteAisle(aisle.id) }
 
-    /** New [text] for [item], where it changed, and the aisle it belongs in, [aisle], or none. */
+    /** [text] is null when unchanged; a null [aisle] means none. */
     fun editItem(item: ShoppingItem, text: String?, aisle: Aisle?) = edit { shopping.editItem(item.listId, item.id, text, aisle) }
 
-    /** Puts the ingredients of every recipe planned for the coming week on the list shown. */
+    /** Adds the ingredients of every recipe planned in the next [PLAN_DAYS] days. */
     fun addFromPlan() {
         val plans = mealPlans ?: return
         val recipes = recipes ?: return

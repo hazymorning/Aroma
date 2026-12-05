@@ -23,10 +23,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 /**
- * A change of the app's look, light to dark or the wallpaper's colours, dissolves instead of
- * switching in one frame: a picture of the window as it was lies over the app in its new colours
- * and fades away in the time of a change of state. Where the phone cannot take the picture, the
- * look switches at once, as before.
+ * Cross-fades a theme change by laying a screenshot of the old look over the app and fading it out.
+ * Without a screenshot the look switches at once.
  */
 @Stable
 internal class LookFade {
@@ -34,7 +32,7 @@ internal class LookFade {
     private val shown = Animatable(0f)
     private var origin = Offset.Zero
 
-    /** Takes the picture of [window] as it shows now, in the old look, and lays it over the app; false where it cannot. */
+    /** Lays a screenshot of [window] over the app; false if none could be taken. */
     suspend fun cover(window: Window): Boolean {
         val bitmap = window.picture() ?: return false
         shown.snapTo(1f)
@@ -42,13 +40,13 @@ internal class LookFade {
         return true
     }
 
-    /** Lets the picture fade away over the app, which shows its new look by now. */
+    /** Call once the new look is in place. */
     suspend fun dissolve() {
         shown.animateTo(0f, Motion.state())
         picture = null
     }
 
-    /** Draws the picture over what [this] holds while it fades. */
+    /** Offset by the position in the window, since the screenshot covers the whole window. */
     fun Modifier.overlay(): Modifier =
         onPlaced { origin = it.positionInWindow() }
             .drawWithContent {
@@ -59,7 +57,7 @@ internal class LookFade {
             }
 }
 
-/** The window's pixels as they show now, or null where the phone cannot copy them in time. */
+/** Null if PixelCopy fails or misses [PICTURE_TIMEOUT]. */
 private suspend fun Window.picture(): Bitmap? {
     val view = decorView
     if (view.width <= 0 || view.height <= 0) return null
@@ -74,12 +72,12 @@ private suspend fun Window.picture(): Bitmap? {
                     Handler(Looper.getMainLooper()),
                 )
             } catch (_: IllegalArgumentException) {
-                // A window without a surface to copy from.
+                // Thrown for a window without a surface.
                 copied.resume(null)
             }
         }
     }
 }
 
-/** How long the picture may take; a frame or two is usual. */
+/** In ms; a copy usually takes a frame or two. */
 private const val PICTURE_TIMEOUT = 200L

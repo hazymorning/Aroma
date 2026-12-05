@@ -65,7 +65,6 @@ import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import kotlin.time.Duration.Companion.seconds
 
-/** What the shopping widget shows. */
 internal sealed interface ShoppingState {
     data object Loading : ShoppingState
 
@@ -74,10 +73,10 @@ internal sealed interface ShoppingState {
     data class Ready(val list: ShoppingList) : ShoppingState
 }
 
-/** The list chosen in a widget's settings; without one, the widget shows the list open in the app. */
+/** Unset means the widget follows the list open in the app. */
 internal val ChosenList = stringPreferencesKey("list")
 
-/** The shopping widget: a list's items by aisle, checked off where they are. */
+/** A list's open items by aisle, checked off in place. */
 class ShoppingWidget : GlanceAppWidget(errorUiLayout = R.layout.widget_error) {
     override val sizeMode = SizeMode.Responsive(ShoppingLayout.sizes)
     override val previewSizeMode = SizeMode.Responsive(ShoppingLayout.sizes)
@@ -91,7 +90,7 @@ class ShoppingWidget : GlanceAppWidget(errorUiLayout = R.layout.widget_error) {
             val look by container.widgetLooks.collectAsState(firstLook)
             val chosenNow = currentState(ChosenList)
             val state by remember(chosenNow) { shoppingStates(container, chosenNow) }.collectAsState(firstState)
-            // Items checked a moment ago stay where they were, struck through, until the checking stops.
+            // Checked items keep their place, struck through, until checking pauses for LINGER.
             var lingering by remember { mutableStateOf(emptySet<String>()) }
             LaunchedEffect(lingering) {
                 if (lingering.isEmpty()) return@LaunchedEffect
@@ -104,7 +103,7 @@ class ShoppingWidget : GlanceAppWidget(errorUiLayout = R.layout.widget_error) {
                     lingering = lingering,
                     onToggle = { item ->
                         lingering = if (item.checked) lingering - item.id else lingering + item.id
-                        // In the app's scope: the change is saved even if this widget stops drawing.
+                        // App scope, so the change is saved even if the widget's session ends.
                         container.scope.launch { attempt { container.shopping.toggle(item.listId, item.id) } }
                     },
                 )
@@ -130,14 +129,13 @@ class ShoppingWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = ShoppingWidget()
 }
 
-/** Moves the lists the shopping widgets were set to show to the ids [moved] gives them, as the lists 1.1 showed became the phone's own. */
+/** Points each widget's chosen list at its new id after 1.1's Mealie lists were brought over. */
 internal suspend fun moveChosenLists(context: Context, moved: Map<String, String>) {
     for (id in GlanceAppWidgetManager(context).getGlanceIds(ShoppingWidget::class.java)) {
         updateAppWidgetState(context, id) { state -> state[ChosenList]?.let(moved::get)?.let { state[ChosenList] = it } }
     }
 }
 
-/** The widget's state as the lists, the one it shows and that list change. */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun shoppingStates(container: AppContainer, chosen: String?): Flow<ShoppingState> =
     combine(container.shopping.lists(), container.settings.settings.map { it.lastShoppingList }) { lists, openInApp ->
@@ -183,7 +181,6 @@ internal fun ShoppingContent(state: ShoppingState, lingering: Set<String>, onTog
     }
 }
 
-/** One cell: how many items are left, or a check once there are none. */
 @Composable
 private fun Count(list: ShoppingList, openList: Action) {
     val context = LocalContext.current
@@ -205,7 +202,6 @@ private fun Count(list: ShoppingList, openList: Action) {
     }
 }
 
-/** The items to check off under a header; with [aisles], under the names of their aisles too. */
 @Composable
 private fun Items(
     list: ShoppingList,
@@ -244,7 +240,6 @@ private fun Items(
     }
 }
 
-/** The list's name and how many items are left, which open the list in the app, and "+", which opens it ready to add to. */
 @Composable
 private fun Header(list: ShoppingList, openList: Action, addToList: Action, modifier: GlanceModifier = GlanceModifier) {
     val context = LocalContext.current
@@ -258,7 +253,6 @@ private fun Header(list: ShoppingList, openList: Action, addToList: Action, modi
     )
 }
 
-/** An aisle's name in sage, as the app names a group of rows. */
 @Composable
 private fun AisleName(aisle: Aisle?) {
     Text(
@@ -269,7 +263,7 @@ private fun AisleName(aisle: Aisle?) {
     )
 }
 
-/** An item and its check; the whole row takes the tap. A checked item is struck through while it lingers. */
+/** Checked items only show while they linger, struck through. */
 @Composable
 private fun ItemRow(item: ShoppingItem, onToggle: (ShoppingItem) -> Unit) {
     val context = LocalContext.current
@@ -298,8 +292,8 @@ private fun ItemRow(item: ShoppingItem, onToggle: (ShoppingItem) -> Unit) {
     }
 }
 
-/** How long checked items stay in place after the last check, so a slip can be undone where it happened. */
+/** Time after the last check before checked items leave, so a slip can be undone in place. */
 private val LINGER = 3.seconds
 
-/** How far a row's press reaches past the edge its check and words stand on. */
+/** Lets a row's press highlight reach past the edge of its check and words. */
 private val ROW_INSET = 4.dp

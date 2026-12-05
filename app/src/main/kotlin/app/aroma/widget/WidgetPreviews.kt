@@ -12,7 +12,7 @@ import app.aroma.core.model.ShoppingList
 import java.time.LocalDate
 import java.time.LocalTime
 
-/** A sample day for the launcher's picker, in the app's language: lunch is over, dinner is next. */
+/** Picker sample in the app's language, timed after lunch so dinner leads. */
 internal fun previewToday(context: Context): TodayState {
     val today = LocalDate.now()
 
@@ -39,7 +39,7 @@ internal fun previewToday(context: Context): TodayState {
     return TodayState.Ready(todayPlan(entries, today.atTime(PREVIEW_TIME)), hero = null, thumbnails = emptyMap())
 }
 
-/** A sample list for the launcher's picker, in the app's language, in three aisles. */
+/** Picker sample in the app's language. */
 internal fun previewShoppingList(context: Context): ShoppingList {
     val produce = Aisle("produce", context.getString(R.string.widget_preview_produce))
     val dairy = Aisle("dairy", context.getString(R.string.widget_preview_dairy))

@@ -17,13 +17,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 
-/** One layer of a shadow: how far it falls, how soft it is and how dark, in the theme's shadow colour. */
+/** One layer of a stacked shadow, in the theme's shadow colour. */
 @Immutable
 data class ShadowLayer(val offsetY: Dp, val blur: Dp, val opacity: Float)
 
 /**
- * The shadows of what floats over the page, and nothing else casts one: soft, in several layers,
- * tinted warm. In the dark they are twice as dense, and the bars stand out by their lighter paper.
+ * Layered warm shadows, cast only by surfaces that float over the page.
+ * Dark mode doubles their opacity; bars there also stand out by a lighter fill.
  */
 @Immutable
 class AromaShadows(dark: Boolean) {
@@ -31,20 +31,19 @@ class AromaShadows(dark: Boolean) {
 
     private fun layers(vararg layers: ShadowLayer) = layers.map { it.copy(opacity = it.opacity * density) }
 
-    /** The navigation bar and the action bars: the shadow rises softly onto the page above them. */
+    /** Navigation and action bars; casts upward onto the page. */
     val bottomBar = layers(ShadowLayer((-1).dp, 3.dp, 0.05f), ShadowLayer((-6).dp, 16.dp, 0.06f), ShadowLayer((-16).dp, 40.dp, 0.06f))
 
-    /** The collapsed head, once content has scrolled beneath it. */
+    /** The collapsed header, once content scrolls beneath it. */
     val topBar = layers(ShadowLayer(1.dp, 3.dp, 0.04f), ShadowLayer(6.dp, 16.dp, 0.05f))
 
-    /** Sheets. */
     val sheet = layers(ShadowLayer((-2).dp, 8.dp, 0.06f), ShadowLayer((-12).dp, 40.dp, 0.10f))
 
     /** Menus and the snackbar. */
     val menu = layers(ShadowLayer(2.dp, 6.dp, 0.06f), ShadowLayer(12.dp, 32.dp, 0.10f))
 }
 
-/** Draws [layers] under what follows, in the theme's shadow colour; [alpha] fades the whole shadow, for one that comes and goes. */
+/** Draws [layers] in the theme's shadow colour; [alpha] fades the whole stack. */
 @Composable
 @ReadOnlyComposable
 fun Modifier.layeredShadow(layers: List<ShadowLayer>, shape: Shape = RectangleShape, alpha: Float = 1f): Modifier {
@@ -58,10 +57,7 @@ fun Modifier.layeredShadow(layers: List<ShadowLayer>, shape: Shape = RectangleSh
     }
 }
 
-/**
- * [layeredShadow] for a shadow that fades as it comes and goes: [alpha] is read while drawing, so
- * the fade costs no composition.
- */
+/** Reads [alpha] while drawing, so an animated fade costs no recomposition. */
 @Composable
 @ReadOnlyComposable
 fun Modifier.layeredShadow(layers: List<ShadowLayer>, shape: Shape = RectangleShape, alpha: () -> Float): Modifier {
@@ -77,9 +73,8 @@ fun Modifier.layeredShadow(layers: List<ShadowLayer>, shape: Shape = RectangleSh
 }
 
 /**
- * [layeredShadow] for what is drawn further down than it is laid out, as a sheet is: the shadow stands
- * [top] pixels lower and fades with [alpha]. Both are read while drawing, so the shadow moves and
- * fades with every frame without composing anew or blurring its shape again.
+ * For content drawn [top] px below its layout position, like a sheet. Both lambdas are read while drawing
+ * and the blurred painters are cached, so each frame neither recomposes nor re-blurs.
  */
 @Composable
 fun Modifier.layeredShadow(layers: List<ShadowLayer>, shape: Shape, top: () -> Float, alpha: () -> Float): Modifier {

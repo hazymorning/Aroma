@@ -50,17 +50,17 @@ import app.aroma.ui.theme.Space
 import kotlinx.coroutines.launch
 
 /**
- * Chooses the list a shopping widget shows: when it is reconfigured from the launcher, and when it
- * is added before Android 12, which always asks. Without a choice it shows the list open in the app.
+ * Picks a shopping widget's list on reconfigure, and on add before Android 12, which always asks.
+ * Without a choice the widget follows the list open in the app.
  */
 class ShoppingWidgetConfigActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         val result = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
-        // Leaving without a choice keeps the widget as it was; before Android 12 it is then not added.
+        // Backing out keeps the widget unchanged; before Android 12 it also cancels adding it.
         setResult(RESULT_CANCELED, result)
-        // Any app can start this screen; it only ever sets up one of Aroma's own shopping widgets.
+        // Any app can start this activity, so only ids of Aroma's own shopping widgets are accepted.
         val provider = AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)?.provider
         if (provider != ComponentName(this, ShoppingWidgetReceiver::class.java)) {
             finish()
@@ -68,7 +68,7 @@ class ShoppingWidgetConfigActivity : AppCompatActivity() {
         }
         val glanceId = GlanceAppWidgetManager(this).getGlanceIdBy(widgetId)
         val container = appContainer
-        // The widget's choice is read first, so the screen opens with it already checked.
+        // Read before composing, so the screen opens with the current choice checked.
         lifecycleScope.launch {
             val chosen = getAppWidgetState(this@ShoppingWidgetConfigActivity, PreferencesGlanceStateDefinition, glanceId)[ChosenList]
             setContent {
@@ -98,7 +98,6 @@ class ShoppingWidgetConfigActivity : AppCompatActivity() {
     }
 }
 
-/** The list open in the app first, as it is the default, then every list, on one card. */
 @Composable
 private fun ListChoice(
     lists: List<ShoppingListInfo>,
@@ -138,7 +137,6 @@ private fun ListChoice(
     }
 }
 
-/** One choice on the card: its name, a quiet line about it, and the sage check once it is the widget's. */
 @Composable
 private fun Choice(name: String, hint: String?, selected: Boolean, onClick: () -> Unit) {
     Row(

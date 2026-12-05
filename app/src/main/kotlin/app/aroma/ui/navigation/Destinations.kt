@@ -176,7 +176,7 @@ fun HomeDestination(nav: NavController, snackbar: SnackbarHostState, planFocus: 
     RecipeMenu(menu, nav, snackbar)
 }
 
-/** The recipe tab: the library with its cookbooks; [focusSearch] asks once for the search field. */
+/** [focusSearch] is a one-shot request to focus the search field. */
 @Composable
 fun RecipesDestination(nav: NavController, snackbar: SnackbarHostState, focusSearch: Boolean, onFocusSearchConsume: () -> Unit) {
     val menu = remember { RecipeMenuState() }
@@ -209,10 +209,7 @@ fun RecipesDestination(nav: NavController, snackbar: SnackbarHostState, focusSea
     if (newCookbook) CookbookEditor(null, nav, snackbar, onClose = { newCookbook = false })
 }
 
-/**
- * The sheet that makes a cookbook, or changes [cookbook] and offers to delete it; once it is deleted,
- * the page of it is left.
- */
+/** Creates a cookbook, or edits [cookbook]; deleting it also leaves its page. */
 @Composable
 private fun CookbookEditor(cookbook: Cookbook?, nav: NavController, snackbar: SnackbarHostState, onClose: () -> Unit) {
     val vm = aromaViewModel(key = "cookbookEditor") { CookbookEditorViewModel(cookbooks, organizers) }
@@ -264,7 +261,7 @@ fun CollectionDestination(route: CollectionRoute, nav: NavController, snackbar: 
         }
     val state by vm.state.collectAsStateWithLifecycle()
     val menu = remember { RecipeMenuState() }
-    // A cookbook shows as it is now, also once it is changed here.
+    // Observed, so edits made here show at once.
     val editor = aromaViewModel(key = "cookbookEditor") { CookbookEditorViewModel(cookbooks, organizers) }
     val cookbook by remember(route.id) {
         if (route.kind == CollectionKind.Cookbook) editor.cookbook(route.id) else flowOf(null)
@@ -288,7 +285,6 @@ fun CollectionDestination(route: CollectionRoute, nav: NavController, snackbar: 
     if (editing && book != null) CookbookEditor(book, nav, snackbar, onClose = { editing = false })
 }
 
-/** What can I cook: the recipes that go with what is at hand, each opening its page. */
 @Composable
 fun PantryDestination(nav: NavController, snackbar: SnackbarHostState) {
     val vm = aromaViewModel { PantryViewModel(pantry, organizers, settings, it) }
@@ -321,11 +317,11 @@ fun PantryDestination(nav: NavController, snackbar: SnackbarHostState) {
     RecipeMenu(menu, nav, snackbar)
 }
 
-/** A long press on a recipe card: its actions, and the sheets to plan it or put it on a list. */
+/** Long-press menu of a recipe card, with its plan and shopping sheets. */
 @Composable
 fun RecipeMenu(menu: RecipeMenuState, nav: NavController, snackbar: SnackbarHostState) {
     val target = menu.recipe ?: return
-    // One view model shows whichever recipe was pressed last, rather than one staying behind for every recipe pressed.
+    // One shared view model, retargeted per recipe, instead of one kept per recipe pressed.
     val vm =
         aromaViewModel(key = "menu") {
             RecipeViewModel(target.id, recipes, organizers, cookbooks, shopping, mealPlans, settings, reworks, aiSettings, it)
@@ -341,7 +337,7 @@ fun RecipeMenu(menu: RecipeMenuState, nav: NavController, snackbar: SnackbarHost
     RecipeFeedback(
         vm,
         snackbar,
-        // Planned from the sheet that goes on to offer the ingredients, the sheet says so itself.
+        // A sheet that goes on to offer ingredients confirms the plan itself, so no snackbar.
         onPlan = { day ->
             val offering = menu.planning
             if (offering) {
@@ -397,7 +393,7 @@ fun RecipeMenu(menu: RecipeMenuState, nav: NavController, snackbar: SnackbarHost
         }
 
         RecipeMenuSheet.Shop -> {
-            // Offered for a recipe just planned elsewhere, the one shown before may still be there for a moment.
+            // The view model may still hold the previous recipe for a moment.
             val recipe = state.recipe?.takeIf { it.id == target.id }
             if (recipe != null) {
                 AddToListSheet(
@@ -432,11 +428,7 @@ fun RecipeMenu(menu: RecipeMenuState, nav: NavController, snackbar: SnackbarHost
     }
 }
 
-/**
- * Says what became of an action on a recipe; [onDelete] leaves the recipe once it is gone. A plan
- * [onPlan] takes in, as a sheet that goes on to offer the ingredients says it, has no snackbar;
- * [onFail] hears of any action that failed.
- */
+/** Snackbars and haptics for recipe events; [onPlan] returns true when a sheet confirms the plan itself. */
 @Composable
 private fun RecipeFeedback(
     vm: RecipeViewModel,
@@ -508,13 +500,13 @@ fun RecipeDestination(id: String, nav: NavController, snackbar: SnackbarHostStat
     val page by vm.state.collectAsStateWithLifecycle()
     val rework by vm.rework.collectAsStateWithLifecycle()
     val state = page.copy(rework = rework)
-    // How the rework ended shows once, in a snackbar, and the rework is done with.
+    // Shows the outcome once, then clears the rework.
     LaunchedEffect(rework?.outcome) { rework?.outcome?.let(vm::onReworkShown) }
     val lists by vm.shoppingLists.collectAsStateWithLifecycle()
     val preferredList by vm.preferredListId.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var sheet by rememberSaveable { mutableStateOf<RecipeMenuSheet?>(null) }
-    // Planned from the sheet, the day it is planned for while the sheet offers the ingredients; planning while on its way.
+    // The day the sheet offers ingredients for, and whether that plan is still being saved.
     var planned by rememberSaveable { mutableStateOf<Long?>(null) }
     var planning by remember { mutableStateOf(false) }
     val atHand by vm.atHand.collectAsStateWithLifecycle()
@@ -634,9 +626,9 @@ fun CookDestination(id: String, scale: Double, nav: NavController) {
     val keepScreenOn by vm.keepScreenOn.collectAsStateWithLifecycle()
     val context = LocalContext.current
     KeepScreenOn(keepScreenOn)
-    // A timer that runs out rings in a notification.
+    // Timers ring through a notification.
     val askForNotifications = rememberNotificationPermissionRequest()
-    // Back from the settings that allow exact alarms, the timers running meanwhile ring on time too.
+    // On return from the exact-alarm settings, running timers are rescheduled as exact.
     LifecycleResumeEffect(vm) {
         vm.useExactAlarms()
         onPauseOrDispose { }
@@ -671,13 +663,13 @@ fun CookDestination(id: String, scale: Double, nav: NavController) {
 fun MealPlanDestination(nav: NavController, snackbar: SnackbarHostState, focus: PlanFocus) {
     val vm = aromaViewModel { MealPlanViewModel(mealPlans, recipes, shopping, settings) }
     val state by vm.state.collectAsStateWithLifecycle()
-    // A day asked for from elsewhere: its week first, then the day in view.
+    // Loads the focused day's week first; the screen then scrolls to the day.
     val focusDay = focus.day
     LaunchedEffect(focusDay) { focusDay?.let(vm::showWeekOf) }
     val search by vm.search.collectAsStateWithLifecycle()
     val resources = LocalResources.current
     var addFor by rememberSaveable { mutableStateOf<Long?>(null) }
-    // A dish planned here goes on to offer its ingredients, in the sheet a long press on a recipe has.
+    // Reuses the recipe long-press menu to offer a planned dish's ingredients.
     val menu = remember { RecipeMenuState() }
     LaunchedEffect(vm) {
         vm.events.collect { event ->
@@ -745,7 +737,7 @@ fun MealPlanDestination(nav: NavController, snackbar: SnackbarHostState, focus: 
     RecipeMenu(menu, nav, snackbar)
 }
 
-/** The shopping tab; [request] asks once for a widget's list, and with its "+" for the field that adds to it. */
+/** [request] is a one-shot from a widget: select its list, and with "+" focus the add field. */
 @Composable
 fun ShoppingDestination(nav: NavController, request: LaunchRequest.Shopping?, onRequestConsume: () -> Unit) {
     val vm = aromaViewModel { ShoppingViewModel(shopping, settings, mealPlans, recipes) }
@@ -753,7 +745,7 @@ fun ShoppingDestination(nav: NavController, request: LaunchRequest.Shopping?, on
     val resources = LocalResources.current
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
-    // Kept here, not saved: rotation, a restored process or coming back to the tab never asks again.
+    // Not saved, so rotation, process restore or returning to the tab never refocuses.
     var focusAdd by remember { mutableStateOf(false) }
     val consumeRequest by rememberUpdatedState(onRequestConsume)
     LaunchedEffect(request) {
@@ -825,7 +817,7 @@ fun ShoppingDestination(nav: NavController, request: LaunchRequest.Shopping?, on
                 onPutAllBack = vm::putAllBack,
                 onClearChecked = vm::clearChecked,
                 onShare = { share(context, it) },
-                // A second tap while shopping mode opens does not open it twice.
+                // launchSingleTop stops a double tap from opening it twice.
                 onShop = { state.list?.id?.let { nav.navigate(ShoppingModeRoute(it)) { launchSingleTop = true } } },
                 onSelectList = vm::select,
                 onCreateList = { vm.createList(it) },
@@ -838,7 +830,6 @@ fun ShoppingDestination(nav: NavController, request: LaunchRequest.Shopping?, on
     )
 }
 
-/** Shopping mode for list [listId], over everything else, until it is closed. */
 @Composable
 fun ShoppingModeDestination(listId: String, nav: NavController) {
     val vm = aromaViewModel { ShoppingViewModel(shopping, settings, initialList = listId) }
@@ -853,7 +844,7 @@ fun ShoppingModeDestination(listId: String, nav: NavController) {
     ShoppingModeScreen(state = state, onToggle = vm::toggle, onClose = { nav.popBackStack() }, snackbar = snackbar)
 }
 
-/** The add screen; [shared] is a recipe's text or photos another app shared, taken once, as [onSharedConsume] tells. */
+/** [shared] is taken once; [onSharedConsume] clears it. */
 @Composable
 fun AddRecipeDestination(
     route: AddRecipeRoute,
@@ -875,7 +866,7 @@ fun AddRecipeDestination(
                 shared?.photos.orEmpty(),
             )
         }
-    // The screen that was made with the share took it; another one must not take it again.
+    // Only the view model created with the share takes it.
     val sharedConsume by rememberUpdatedState(onSharedConsume)
     LaunchedEffect(vm) { if (shared != null) sharedConsume() }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -883,7 +874,7 @@ fun AddRecipeDestination(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     WatchClipboard(vm::onClipboardChange)
-    // Back from what another app shared returns to that app, which Aroma opened over; the arrow stays in Aroma.
+    // System back after a share returns to the sharing app; the toolbar arrow stays in Aroma.
     val activity = LocalActivity.current
     val fromShare = rememberSaveable { route.sharedUrl != null || shared != null }
     BackHandler(enabled = fromShare && activity?.isTaskRoot == false) { activity?.finish() }
@@ -895,7 +886,7 @@ fun AddRecipeDestination(
         if (outcome != null) vm.onOutcomeShown()
         if (outcome is ImportOutcome.Added) nav.navigate(RecipeRoute(outcome.recipeId)) { popUpTo<AddRecipeRoute> { inclusive = true } }
     }
-    // An import may outlast the screen; a notification then says how it ended. The screen asks once.
+    // Imports can outlive the screen and report by notification; asks for permission once.
     val askForNotifications = rememberNotificationPermissionRequest()
     var askedForNotifications by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state.isImporting) {
@@ -938,7 +929,7 @@ fun EditorDestination(id: String, nav: NavController) {
         }
     LaunchedEffect(vm) {
         vm.saved.collect {
-            // Made from the add screen, the recipe's page is not underneath yet.
+            // A recipe created from the add screen has no page underneath yet.
             val cameFromRecipe = nav.previousBackStackEntry?.destination?.hasRoute(RecipeRoute::class) == true
             nav.popBackStack()
             if (!cameFromRecipe) nav.navigate(RecipeRoute(id))
@@ -992,7 +983,6 @@ fun SettingsDestination(nav: NavController) {
     )
 }
 
-/** The categories and tags, to name, rename and remove. */
 @Composable
 fun OrganizersDestination(nav: NavController, snackbar: SnackbarHostState) {
     val vm = aromaViewModel { OrganizersViewModel(organizers) }
@@ -1013,7 +1003,6 @@ fun OrganizersDestination(nav: NavController, snackbar: SnackbarHostState) {
     )
 }
 
-/** The AI Aroma reads with: the service, its key and the model. */
 @Composable
 fun AiSettingsDestination(nav: NavController) {
     val vm = aromaViewModel { AiSettingsViewModel(aiSettings, ai, serverImports) }
@@ -1035,7 +1024,7 @@ fun AiSettingsDestination(nav: NavController) {
     )
 }
 
-/** The connection to the user's Mealie, and how keeping in step with it goes. */
+/** Mealie connection and sync settings. */
 @Composable
 fun MealieDestination(nav: NavController) {
     val vm = aromaViewModel { MealieViewModel(sync, serverImports) }
@@ -1061,7 +1050,7 @@ fun MealieDestination(nav: NavController) {
     )
 }
 
-/** Backups by hand and by themselves, and restoring one; files and the folder are picked through Android's pickers. */
+/** Manual and automatic backups and restore, through the system file pickers. */
 @Composable
 fun BackupDestination(nav: NavController, snackbar: SnackbarHostState) {
     val vm = aromaViewModel { BackupViewModel(backups, autoBackups, documents, settings) }
@@ -1087,7 +1076,7 @@ fun BackupDestination(nav: NavController, snackbar: SnackbarHostState) {
             BackupActions(
                 onBack = { nav.popBackStack() },
                 onExport = { save.launch(backupName(LocalDate.now())) },
-                // Some file managers name a ZIP by another type, or by none.
+                // Some file managers report a ZIP under another MIME type, or none.
                 onPickBackup = { open.launch(arrayOf(BACKUP_TYPE, "application/x-zip-compressed", "application/octet-stream")) },
                 onRestore = vm::restore,
                 onDismissPreview = vm::dismissPreview,
@@ -1102,17 +1091,11 @@ fun LicensesDestination(nav: NavController) {
     LicensesScreen(onBack = { nav.popBackStack() })
 }
 
-/**
- * Whether to ask for the permission to post notifications, which Android 13 brought. The version
- * check stays in sight here, so lint knows the permission's name exists where it is asked for.
- */
+/** The SDK check stays inline so lint sees POST_NOTIFICATIONS is only asked for on Android 13+. */
 private fun needsNotificationPermission(context: Context): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !context.checkNotificationPermission()
 
-/**
- * Shows [message] with an undo, which runs [undo] once tapped. Launched, so the events go on being
- * collected and the next message never waits behind this one.
- */
+/** Launched, so event collection goes on and later messages never wait behind this one. */
 private fun CoroutineScope.showUndo(
     snackbar: SnackbarHostState,
     resources: Resources,
@@ -1139,10 +1122,7 @@ private fun CoroutineScope.showUndo(
     }
 }
 
-/**
- * Asks for leave to post notifications where Android wants it asked and it is not given yet; the
- * request it returns says whether it asked. Whatever the answer, the work goes on.
- */
+/** The returned request says whether it asked; callers go on whatever the answer. */
 @Composable
 private fun rememberNotificationPermissionRequest(): () -> Boolean {
     val context = LocalContext.current
