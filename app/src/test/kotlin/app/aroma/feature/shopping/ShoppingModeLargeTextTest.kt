@@ -20,13 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import java.util.concurrent.TimeUnit
 
-/**
- * The shopping list at 200 % font size on a 360 dp phone. The list's menu is too narrow there for some
- * of its rows, which end in "…"; the menu narrows to the shortened rows and has to come to rest
- * there, rather than widen for the whole words again, and narrow, frame after frame. Shopping mode,
- * its own page, has to come to rest too, with its large rows. It shows only with real fonts, which
- * the tests draw with (robolectric.properties).
- */
+/** At 200 % font on 360 dp, the list menu and shopping mode settle instead of oscillating; needs NATIVE graphics. */
 @RunWith(RobolectricTestRunner::class)
 class ShoppingModeLargeTextTest {
     @get:Rule
@@ -34,7 +28,7 @@ class ShoppingModeLargeTextTest {
 
     private lateinit var idling: IdlingPolicy
 
-    /** A page that never comes to rest fails within seconds, not after the minute Compose waits. */
+    /** Fails a never-idle page within seconds instead of after Compose's one-minute timeout. */
     @Before
     fun waitSeconds() {
         idling = IdlingPolicies.getMasterIdlingPolicy()
@@ -69,7 +63,7 @@ class ShoppingModeLargeTextTest {
             }
         }
         compose.onNodeWithContentDescription(more).performClick()
-        // Each lookup waits for the page to rest first. The row is shortened, so it is found by the words it keeps.
+        // Lookups wait for idle first; the row is ellipsized, so match a substring.
         compose.onNodeWithWords(choice, substring = true).performClick()
         compose.waitForIdle()
         assertTrue(checkedAll)

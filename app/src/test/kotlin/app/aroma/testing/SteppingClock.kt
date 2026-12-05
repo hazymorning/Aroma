@@ -6,13 +6,10 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicLong
 
-/** Monday, 23 November 2026, at half past six in the evening: when the tests take place. */
+/** The tests' fixed "now". */
 val MONDAY_EVENING: LocalDateTime = LocalDateTime.of(2026, 11, 23, 18, 30)
 
-/**
- * A clock that stands at [start] and moves on a second at each reading, so what a test makes one
- * after another is apart in time, as when a person makes it.
- */
+/** Advances a second per reading so consecutive edits get distinct timestamps. */
 class SteppingClock(
     start: Instant = MONDAY_EVENING.atZone(ZoneId.systemDefault()).toInstant(),
     private val zone: ZoneId = ZoneId.systemDefault(),

@@ -3,7 +3,7 @@ package app.aroma.feature.editor
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** The add screen's one field, read as a link, the text of a recipe, or both. */
+/** Parsing the add screen's single field as a link, recipe text or both. */
 class ImportInputTest {
     @Test
     fun `a link alone is the link`() {

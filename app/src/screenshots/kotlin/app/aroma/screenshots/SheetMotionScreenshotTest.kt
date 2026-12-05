@@ -24,10 +24,7 @@ import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/**
- * A sheet as it closes, frame by frame, over the recipes: the dimming and the sheet's shadow go with
- * the sheet, and the page is clear once it has gone, long before the sheet's window closes.
- */
+/** Frames of a closing sheet: scrim and shadow leave with it, clearing the page before the window closes. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp-xxhdpi")
 class SheetMotionScreenshotTest(private val look: Look) : ScreenshotTest() {
@@ -66,7 +63,7 @@ class SheetMotionScreenshotTest(private val look: Look) : ScreenshotTest() {
         composeRule.waitForIdle()
         captureScreenRoboImage("build/outputs/roborazzi/sheet_closing_0_$look.png")
         composeRule.mainClock.autoAdvance = false
-        // Sharing lets the sheet slide away first, as every action on it does.
+        // Like every sheet action, Share slides the sheet away first.
         composeRule.onNodeWithWords(if (look.locale == "de") "Teilen" else "Share").performClick()
         var shown = 0L
         FRAMES.forEach { at ->
@@ -77,7 +74,7 @@ class SheetMotionScreenshotTest(private val look: Look) : ScreenshotTest() {
     }
 
     private companion object {
-        /** When each frame is taken, in milliseconds after the tap. */
+        /** Frame times in ms after the tap. */
         val FRAMES = listOf(64L, 128L, 192L, 256L, 320L, 400L, 520L)
 
         @JvmStatic

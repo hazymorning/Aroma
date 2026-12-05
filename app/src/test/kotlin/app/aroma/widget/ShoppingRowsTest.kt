@@ -23,7 +23,7 @@ class ShoppingRowsTest {
     private fun list(vararg items: ShoppingItem) =
         ShoppingList("list", "Weekly shop", items.toList(), aisles = listOf(produce, dairy, bakery, household))
 
-    /** The rows as the widget reads, aisles marked with "#". */
+    /** Row names in order, aisles prefixed with "#". */
     private fun List<ShoppingRow>.names() =
         joinToString(" ") { row ->
             when (row) {

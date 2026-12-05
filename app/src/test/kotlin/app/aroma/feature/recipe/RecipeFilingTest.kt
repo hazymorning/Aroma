@@ -18,7 +18,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Filing a recipe under categories and tags from its page, and into cookbooks and out of them. */
+/** Filing a recipe under categories, tags and cookbooks from its page. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = TestApp::class)
 class RecipeFilingTest {
@@ -75,7 +75,7 @@ class RecipeFilingTest {
         val id = runBlocking { screen.container.cookbooks.create("Wintersuppen", "Für kalte Tage", FilingChoice()) }
         val page = open(soup.id)
         val books = screen.collect(page.cookbooks)
-        // Once the tags are known, the cookbook knows the one that takes the recipe in.
+        // The cookbook's filing change is known only once the tags have loaded.
         screen.until { books.lastOrNull()?.singleOrNull()?.change != null }
 
         page.toggleCookbook(books.last()!!.single())

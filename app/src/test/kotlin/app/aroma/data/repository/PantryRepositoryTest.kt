@@ -11,7 +11,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** What the pantry reads of the recipes, to find the ones that go with what is at hand. */
+/** Recipe data the pantry reads to match recipes to what is at hand. */
 @RunWith(RobolectricTestRunner::class)
 class PantryRepositoryTest {
     private val data = LocalData()

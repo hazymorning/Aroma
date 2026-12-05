@@ -8,7 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.util.Locale
 
-/** A recipe's time as it is written, in text, reads the same on its page, in the quick filter and in the editor. */
+/** Free-text recipe times read consistently across the recipe page, quick filter and editor. */
 class RecipeTimesTest {
     @Test
     fun `a time reads the same on the recipe's page, in the quick filter and in the editor`() {
@@ -23,7 +23,7 @@ class RecipeTimesTest {
             )
         times.forEach { (text, onThePage) ->
             assertEquals(text, onThePage, TimeText.read(text))
-            // A span takes as long as its end, also in the quick filter and in the editor's one figure.
+            // A range counts as its upper bound, also in the quick filter and the editor's single figure.
             val minutes = onThePage.upTo ?: onThePage.minutes
             assertEquals(text, minutes, summary(text).readyMinutes())
             assertEquals(

@@ -91,7 +91,6 @@ class EditorViewModelTest {
         return editor
     }
 
-    /** A photo as a camera takes one, small. */
     private fun jpeg(): ByteArray {
         val out = ByteArrayOutputStream()
         Bitmap.createBitmap(PHOTO_WIDTH, PHOTO_HEIGHT, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, QUALITY, out)

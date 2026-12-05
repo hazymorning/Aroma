@@ -40,7 +40,7 @@ class PictographsTest {
                 "Tomaten-Gnocchi 🍅 in nur 15 Minuten" to "Tomaten-Gnocchi in nur 15 Minuten",
                 "Tomaten-Gnocchi 🍅!" to "Tomaten-Gnocchi!",
                 "Gnocchi (🌱 vegan)" to "Gnocchi (vegan)",
-                // Without a space beside it, an emoji leaves none, as in scripts written without spaces.
+                // An emoji without adjacent spaces leaves none, for scripts written without spaces.
                 "美味しい🍜ラーメン" to "美味しいラーメン",
                 "Zutaten 👇:\n✨✨✨\n🌾 500 g Mehl 🌾\r\n🧈 300 g Butter" to "Zutaten:\n\n500 g Mehl\r\n300 g Butter",
             ),
@@ -60,7 +60,7 @@ class PictographsTest {
                 "Борщ со сметаной",
                 "حمص بالطحينة",
                 "麻婆豆腐",
-                // Devanagari joins letters with the zero width joiner too.
+                // Devanagari also uses the zero width joiner, so it must survive.
                 "क्‍ष",
                 "500 g  Mehl,\n\tgesiebt ",
             ).map { it to it },

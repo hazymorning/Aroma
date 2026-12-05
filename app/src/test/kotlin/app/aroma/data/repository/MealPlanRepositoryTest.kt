@@ -12,7 +12,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.time.LocalDate
 
-/** The plan on the phone: meals by day and time of day, moved, taken off and put back. */
+/** Local meal plan: meals by day and meal type, moved, removed and restored. */
 @RunWith(RobolectricTestRunner::class)
 class MealPlanRepositoryTest {
     private val data = LocalData()

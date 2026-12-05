@@ -25,7 +25,7 @@ import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.encoding.Base64
 
-/** Claude, through Anthropic's SDK, as Aroma asks it and reads its streamed answers. */
+/** Requests to Claude via Anthropic's SDK and parsing of its streamed answers. */
 class AnthropicAiTest {
     private val requests = CopyOnWriteArrayList<RecordedRequest>()
     private val answers = ArrayDeque<MockResponse>()
@@ -48,7 +48,7 @@ class AnthropicAiTest {
     private fun reason(block: suspend () -> Unit): Reason =
         (assertThrows(AromaError::class.java) { runBlocking { block() } } as AromaError.AiFailed).reason
 
-    /** Claude's answer as the API streams it: [text] in two pieces, and why it stopped. */
+    /** A streamed answer with [text] split into two deltas and the [stop] reason. */
     private fun streamed(text: String, stop: String = "end_turn"): MockResponse {
         val half = text.length / 2
 

@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** How a recipe is filed into a cookbook and out of it, and which cookbooks the user sets up. */
+/** Filing recipes into and out of cookbooks, and which cookbooks the user sets up. */
 class CookbookRuleTest {
     private val soups = Organizer("c-soup", "Suppen")
     private val baking = Organizer("c-bake", "Backen")

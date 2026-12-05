@@ -16,7 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** The shopping lists on the phone: what is added, ticked off, ordered and filed into aisles. */
+/** Local shopping lists: adding, checking off, ordering and filing items into aisles. */
 @RunWith(RobolectricTestRunner::class)
 class ShoppingRepositoryTest {
     private val data = LocalData()
@@ -27,7 +27,7 @@ class ShoppingRepositoryTest {
 
     private suspend fun list(id: String): ShoppingList = checkNotNull(shopping.list(id).first())
 
-    /** A list with [items] in that order, the [checked] ones in the basket. */
+    /** Creates a list of [items] in order, with [checked] ones checked off. */
     private suspend fun listWith(vararg items: String, checked: Set<String> = emptySet()): String {
         val id = shopping.createList("Wocheneinkauf")
         items.forEach { shopping.add(id, it) }

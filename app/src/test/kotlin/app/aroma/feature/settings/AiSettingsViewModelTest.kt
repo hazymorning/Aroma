@@ -28,7 +28,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The AI's settings: a service, its address, the key and the model, each kept as it is chosen, and the test of them all. */
+/** AI settings: service, address, key and model, each saved on change, and the connection test. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = TestApp::class)
 class AiSettingsViewModelTest {
@@ -38,7 +38,7 @@ class AiSettingsViewModelTest {
     private val screen = CoroutineScope(Dispatchers.Main)
     private val opened = mutableListOf<AiSettingsViewModel>()
 
-    /** A service of the user's own on this machine, which answers with the models it offers. */
+    /** The model list a local self-hosted service answers with. */
     @Volatile
     private var models: MockResponse = json("""{"data":[{"id":"llama3.2:latest"},{"id":"mistral-small"}]}""")
     private val server: MockWebServer = testServer { models }
@@ -58,7 +58,7 @@ class AiSettingsViewModelTest {
 
     private val AiSettingsViewModel.shown get() = state.value
 
-    /** By its address: the test's app reaches no name, as a phone without a connection. */
+    /** By IP, since TestApp resolves no host names. */
     private val ownAddress get() = "http://127.0.0.1:${server.port}/v1"
 
     @Test

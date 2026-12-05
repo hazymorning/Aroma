@@ -19,7 +19,7 @@ class ShoppingScreenTest {
     @get:Rule
     val screen = ScreenTest()
 
-    /** The list [id] as it is kept on the phone. */
+    /** The stored items of list [id]. */
     private fun kept(id: String): List<ShoppingItem> = screen.now(screen.container.shopping.list(id))?.items.orEmpty()
 
     @Test
@@ -155,7 +155,7 @@ class ShoppingScreenTest {
     private fun List<ShoppingItem>.named(note: String) = single { it.note == note }
 
     private companion object {
-        /** How long a ticked row stays in place before it moves, and its change is kept. */
+        /** Matches the delay before a checked row moves and its change is saved. */
         const val SETTLE_MILLIS = 450L
     }
 }

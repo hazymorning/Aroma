@@ -30,10 +30,7 @@ import app.aroma.core.model.Step
 import app.aroma.feature.mealplan.MealPlanDay
 import java.time.LocalDate
 
-/**
- * A soft gradient in place of a recipe's photo, the same for the same [seed], so the images stay
- * alike from run to run and free of third-party content.
- */
+/** A gradient stand-in for a recipe photo, deterministic per [seed] and free of third-party content. */
 fun photo(seed: String, size: Int = 400, config: Bitmap.Config = Bitmap.Config.ARGB_8888): Bitmap {
     val palettes =
         listOf(
@@ -66,7 +63,7 @@ private fun parsed(
 
 private fun text(note: String, section: String? = null) = Ingredient("", section, note = note)
 
-/** A recipe's ingredients, each with an id of its own as Aroma gives them; one a step links to keeps the id it is linked by. */
+/** Gives each ingredient an id, keeping the ids that steps link to. */
 private fun lines(vararg ingredients: Ingredient) =
     ingredients.mapIndexed { index, line -> line.copy(id = line.id.ifEmpty { "line$index" }) }
 
@@ -81,7 +78,7 @@ private fun summary(
     photo: Photo? = Photo(id),
 ) = RecipeSummary(id, name, photo = photo, totalTime = time, servings = 4.0, rating = rating, categories = categories)
 
-/** The rule of a cookbook made in Aroma: the recipes in any of [categories] and with any of [tags], of those given. */
+/** An Aroma cookbook rule matching any of [categories] and any of [tags]. */
 private fun filedUnder(categories: List<Organizer> = emptyList(), tags: List<Organizer> = emptyList()) =
     FilingChoice(categories.map { it.id }, tags.map { it.id }).rule()
 
@@ -104,7 +101,6 @@ class SampleData(private val german: Boolean) {
             summary("pizza", t("Pizza mit Hähnchen und roten Zwiebeln", "Chicken pizza with red onion"), minutes(45), 4.0),
         )
 
-    /** The household's categories: two meals and two kinds of dish. */
     val categories =
         listOf(
             organizer(t("Frühstück", "Breakfast")),
@@ -115,7 +111,7 @@ class SampleData(private val german: Boolean) {
 
     val tags = listOf(organizer(t("Vegetarisch", "Vegetarian")), organizer(t("Scharf", "Spicy")))
 
-    /** Two cookbooks made in Aroma, by a tag and by a category, and one made in Mealie by a rule only Mealie reads. */
+    /** Aroma cookbooks by tag and by category, and a Mealie one whose rule only Mealie reads. */
     val cookbooks =
         listOf(
             Cookbook(
@@ -227,7 +223,7 @@ class SampleData(private val german: Boolean) {
 
     private fun linked(ingredient: Ingredient, id: String) = ingredient.copy(id = id)
 
-    /** A soup whose steps use two, nine, none and two of its ingredients, linked as Mealie links them. */
+    /** Steps using two, nine, none and two ingredients, linked as Mealie links them. */
     val curry =
         Recipe(
             id = "curry",
@@ -311,7 +307,6 @@ class SampleData(private val german: Boolean) {
             MealPlanEntry("7", today.plusDays(5), MealType.Lunch, "", "", recipes[3]),
         )
 
-    /** The week from [today] on, as the plan shows it. */
     val week = weekFrom(today, mealPlan)
 
     private val produce = Aisle("produce", t("Obst und Gemüse", "Fruit and vegetables"))
@@ -335,7 +330,7 @@ class SampleData(private val german: Boolean) {
         recipeNames = listOfNotNull(recipe),
     )
 
-    /** The week's shopping in the aisles a new list starts with, in their order; two things are in the basket, two in no aisle. */
+    /** The week's shopping in the default aisles; two items checked, two without an aisle. */
     val shoppingList =
         ShoppingList(
             id = "list",
@@ -367,10 +362,10 @@ class SampleData(private val german: Boolean) {
                 ),
         )
 
-    /** Photos of a recipe to import, by the names of their files: a page of a cookbook and a handwritten card. */
+    /** File names of photos to import: a cookbook page and a handwritten card. */
     val importPhotos = listOf("cookbook-page.jpg", "handwritten.jpg")
 
-    /** A recipe's page and a post with one, to import, and the post's caption. */
+    /** Links to import, a recipe page and a social post, with the post's caption. */
     val importLink = t("https://www.chefkoch.de/rezepte/lauchpuffer", "https://www.bbcgoodfood.com/recipes/leek-fritters")
     val importPost = "https://www.instagram.com/p/AromaTest01/"
     val importCaption =
@@ -380,13 +375,9 @@ class SampleData(private val german: Boolean) {
         )
 }
 
-/**
- * German edge cases: long hyphenated titles and the shortest one, times as recipes write them, a
- * recipe with nothing but a name and one with 30 ingredients in four groups, a week under way and
- * one across the turn of the month, and forty things to buy.
- */
+/** German edge cases: extreme titles, times, recipes, weeks and lists. */
 object Extremes {
-    /** Compound titles that have to break well, and the shortest one. */
+    /** Compound titles that must hyphenate well, plus the shortest one. */
     private val titles =
         listOf(
             "Zitronen-Baiser-Plätzchen vom Blech",
@@ -398,12 +389,12 @@ object Extremes {
             "Ei",
         )
 
-    /** Times as recipes write them, an ISO duration, free text or none, kept as Aroma keeps them: in minutes where it reads them so. */
+    /** ISO, free-text and missing times, stored as Aroma does, in minutes where parsable. */
     private val times = listOf("PT1H20M", "10–15 Minuten", "45 min", "ca. 2 Std.", null, "45 min", null).map(::recipeTime)
 
     private val kinds = listOf("Backen", "Abendessen", "Abendessen", "Mittagessen", "Dessert", "Backen", "Frühstück")
 
-    /** A card for each title, with its time, or its kind where it has none. */
+    /** One card per title, showing its time, or its kind when it has none. */
     val recipes =
         titles.mapIndexed { index, title ->
             val photo = if (title == "Ei") null else Photo("k$index")
@@ -416,7 +407,7 @@ object Extremes {
     private val milliliter = unit("Milliliter", "ml", fraction = false)
     private val pinch = unit("Prise", "Prise", fraction = false)
 
-    /** A recipe with all there is: photo, rating, source, headnote, times, 30 ingredients in four groups, steps, notes and tools. */
+    /** A recipe with every field filled, including 30 ingredients in four groups. */
     val full =
         Recipe(
             id = "k0",
@@ -495,7 +486,7 @@ object Extremes {
             notes = listOf(RecipeNote("Tipp", "Der Baiser wird besonders fest, wenn das Eiweiß einen Tag alt ist.")),
         )
 
-    /** A recipe that is nothing but its name: no photo, no times, no headnote, no rating. */
+    /** A recipe with nothing but its name. */
     val bare =
         Recipe(
             id = "k6",
@@ -504,7 +495,7 @@ object Extremes {
             steps = listOf(step("e1", "Das Ei in kochendes Wasser legen und 7 Minuten garen.")),
         )
 
-    /** The longest title, with "1 Blech" as its yield and its times as free text. */
+    /** The longest title, with yield "1 Blech" and free-text times. */
     val longTitle =
         full.copy(
             id = "k1",
@@ -521,11 +512,11 @@ object Extremes {
             totalTime = null,
         )
 
-    /** Today is Tuesday, 24 November 2026. */
+    /** A Tuesday. */
     val today: LocalDate = LocalDate.of(2026, 11, 24)
     val monday: LocalDate = LocalDate.of(2026, 11, 23)
 
-    /** The Monday of the week across the turn of the month, 30 November to 6 December. */
+    /** Starts the week that crosses into December. */
     val nextMonday: LocalDate = LocalDate.of(2026, 11, 30)
 
     private fun entry(
@@ -538,7 +529,7 @@ object Extremes {
         from: LocalDate = monday,
     ) = MealPlanEntry(id.toString(), from.plusDays(day), type, title, note, recipe?.let { recipes[it] })
 
-    /** Monday past with two meals, today with a long title and a short one, two empty days, a full Saturday. */
+    /** Two meals on Monday, a long and a short title today, two empty days and a full Saturday. */
     val entries =
         listOf(
             entry(1, 0, MealType.Lunch, null, title = "Reste vom Sonntag", note = "Was der Kühlschrank hergibt"),
@@ -555,7 +546,7 @@ object Extremes {
 
     val emptyWeek: List<MealPlanDay> = weekFrom(monday, emptyList())
 
-    /** Two meals in the week from 30 November to 6 December. */
+    /** Two meals in the week that crosses into December. */
     val turnOfMonth: List<MealPlanDay> =
         weekFrom(
             nextMonday,
@@ -611,7 +602,7 @@ object Extremes {
             "Kerzen" to null,
         )
 
-    /** Forty things to buy in four aisles and some in none, three of them ticked off. */
+    /** Forty items across four aisles and none, three of them checked. */
     val longList =
         ShoppingList(
             id = "list",

@@ -29,7 +29,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import kotlin.math.roundToInt
 
-/** How a screenshot is taken: in which language and theme, at which font size, on a phone how wide. */
+/** Screenshot variant: locale, theme, font scale and window width in dp. */
 data class Look(
     val locale: String,
     val dark: Boolean,
@@ -44,16 +44,13 @@ data class Look(
     override fun toString() = suffix
 
     companion object {
-        /** A typical phone's window, in dp. */
+        /** A typical phone window, in dp. */
         const val PHONE_WIDTH = 411
         const val PHONE_HEIGHT = 891
     }
 }
 
-/**
- * Base for the screenshots of screens. Recipe photos are drawn as soft gradients ([photo]), from
- * the phone's photo store and from files alike, so the images stay alike from run to run.
- */
+/** Base for screen screenshots; stored recipe photos render as seeded gradients ([photo]) so runs match. */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 abstract class ScreenshotTest {
     @get:Rule
@@ -81,7 +78,7 @@ abstract class ScreenshotTest {
         )
     }
 
-    /** Renders [content] in [look]'s theme as build/outputs/roborazzi/[name].png, after [interact] had its way with it. */
+    /** Renders [content] in [look]'s theme to build/outputs/roborazzi/[name].png after [interact]. */
     protected fun snapshot(name: String, look: Look, interact: () -> Unit = {}, content: @Composable () -> Unit) {
         composeRule.setContent {
             AromaTheme(darkTheme = look.dark) { Surface(color = MaterialTheme.colorScheme.background) { content() } }
@@ -93,10 +90,7 @@ abstract class ScreenshotTest {
         assertTapsAreNamed(name)
     }
 
-    /**
-     * Everything that takes a tap says what it is, in its own words or in a description for TalkBack:
-     * a button without either is read out as an unnamed button.
-     */
+    /** Every clickable node needs text or a content description, or TalkBack reads "unnamed button". */
     private fun assertTapsAreNamed(name: String) {
         val unnamed =
             composeRule
@@ -104,7 +98,7 @@ abstract class ScreenshotTest {
                 .fetchSemanticsNodes(atLeastOneRootRequired = false)
                 .filter { node ->
                     val config = node.config
-                    // A link inside a text is read with the text it is part of.
+                    // TalkBack reads a link within its surrounding text.
                     if (config.any { (key, _) -> key.name == "LinkTestMarker" }) return@filter false
                     val words = config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString("") { it.text }
                     val description = config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().joinToString("")

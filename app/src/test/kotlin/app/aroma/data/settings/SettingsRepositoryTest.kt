@@ -38,7 +38,7 @@ class SettingsRepositoryTest {
 
     @Test
     fun `a section added since someone chose what Home shows shows for them too`() {
-        // As Aroma 1.0 kept the choice: the sections shown.
+        // Aroma 1.0 stored the shown sections.
         runBlocking { store.edit { it[stringSetPreferencesKey("home_sections")] = setOf("Today", "Week", "Ideas") } }
         assertEquals(setOf(Today, Week, Pantry, Ideas), now().homeSections)
 

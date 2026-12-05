@@ -21,7 +21,7 @@ import org.robolectric.Shadows.shadowOf
 import java.io.File
 import java.util.UUID
 
-/** How an import tells that it ended: on its screen when that is open, otherwise in a notification. */
+/** Import results show on their screen when open, otherwise in a notification. */
 @RunWith(RobolectricTestRunner::class)
 class RecipeImportsTest {
     private val context = ApplicationProvider.getApplicationContext<Application>()
@@ -44,7 +44,7 @@ class RecipeImportsTest {
         runBlocking {
             val id = UUID.randomUUID()
 
-            // Without an AI to read photos, the import fails at once, which is all this test needs.
+            // With no AI to read photos the import fails at once, which suffices here.
             imports.run(id, PHOTOS, System.currentTimeMillis())
 
             assertTrue(imports.job(id).value?.outcome is ImportOutcome.Failed)

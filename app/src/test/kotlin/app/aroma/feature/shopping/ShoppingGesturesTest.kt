@@ -30,7 +30,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import java.util.Locale
 
-/** What a finger and TalkBack do with the rows of the list: hold, drag, edit and move them. */
+/** Touch and TalkBack gestures on list rows: hold, drag, edit and move. */
 @RunWith(RobolectricTestRunner::class)
 class ShoppingGesturesTest {
     @get:Rule

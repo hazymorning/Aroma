@@ -27,22 +27,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 
-/**
- * A Mealie in memory, as the sync meets it. It answers in the JSON the real Mealie 2.0 or the newest
- * one wrote, as [version] says, recorded in test/resources/mealie, and keeps what it is sent as Mealie
- * keeps it, with what each version does its own way:
- *
- * - a recipe's name is one recipe's only: a new one of a taken name gets " (1)", a rename to one is refused;
- * - Mealie 2.0 keeps a recipe's slug when a patch renames it, and cannot change that recipe after;
- * - a unit or food must be one Mealie has, by its id, and a line's reference a random UUID;
- * - a recipe's photo is sent by its slug; only the newest Mealie takes a photo away;
- * - Mealie 2.0 keeps when a recipe was last made in the recipe, the newest one apart from it;
- * - a shopping item may bring its own id, and joins an open item of the same words;
- * - a listing writes a time otherwise than a recipe does;
- * - only the newest Mealie tells each step of an import, and has an AI to import with.
- *
- * A test can hold requests to a path, fail them, lose their answers, or have the server stop answering.
- */
+/** In-memory Mealie answering with JSON recorded from the real [version], quirks included. */
 class FakeMealie(val version: Version = Version.Latest) : Closeable {
     enum class Version(val folder: String) { V2("v2"), Latest("latest") }
 
@@ -53,16 +38,15 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
     private val quiet = CountDownLatch(1)
     private val recorded = Recorded(version.folder)
 
-    /** What Aroma sent, in order. */
     val requests: List<Request> get() = log
 
-    /** Requests the fake could not make sense of; a test that leaves any fails, as the fake would only have guessed. */
+    /** Requests the fake doesn't model; tests fail on any rather than rely on a guess. */
     val problems = CopyOnWriteArrayList<String>()
 
-    /** Takes every request and answers none, as a server the phone's network no longer reaches. */
+    /** Accepts requests but never answers, like an unreachable server. */
     @Volatile var silent = false
 
-    /** Drops every connection at once, as a server that is down. */
+    /** Drops every connection at once, like a server that is down. */
     @Volatile var refusing = false
 
     private val user: JsonObject = recorded.load("user")
@@ -75,7 +59,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     private val recipes = mutableListOf<JsonObject>()
 
-    /** A recipe Mealie 2.0 renamed by a patch: its slug in the database, which no longer fits its name. */
+    /** Recipe id to the stale slug Mealie 2.0 keeps after a patch renames the recipe. */
     private val keptSlugs = mutableMapOf<String, String>()
     private val images = mutableMapOf<String, ByteArray>()
     private val ratings = mutableMapOf<String, Pair<Double?, Boolean>>()
@@ -89,10 +73,9 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
     private val pages = mutableMapOf<String, Made>()
     private val lostAnswers = mutableSetOf<String>()
 
-    /** What Mealie's AI makes of what it is sent, where the group has one; null where it finds no recipe. */
+    /** The group's AI, if any; it returns null when it finds no recipe. */
     @Volatile var ai: ((AiInput) -> Made?)? = null
 
-    /** Whether the group's AI reads photos too. */
     @Volatile var aiReadsPhotos = true
 
     init {
@@ -102,13 +85,12 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     val url: String = server.url("/").toString().trimEnd('/')
 
-    /** The password the fake takes. */
     val password = PASSWORD
 
-    /** A recipe Mealie makes as it imports one: its name, and [fields] as Mealie keeps them. */
+    /** An imported recipe, with [fields] under Mealie's JSON names. */
     class Made(val name: String, vararg val fields: Pair<String, Any?>)
 
-    /** What Mealie's AI was sent: the words, the link, the language to translate into, and how many photos. */
+    /** What an AI import sent to Mealie. */
     data class AiInput(
         val content: String?,
         val url: String?,
@@ -121,7 +103,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
         val items = mutableListOf<JsonObject>()
     }
 
-    /** One request as Aroma sent it; [token] is the one it was signed with. */
+    /** A recorded request; [token] is its bearer token. */
     class Request(
         val method: String,
         val url: HttpUrl,
@@ -135,9 +117,9 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     fun requests(method: String, path: String): List<Request> = log.filter { it.method == method && it.path == path }
 
-    // What tests set up and look at, as one does in Mealie's own pages.
+    // Test setup and inspection, as done in Mealie's web UI.
 
-    /** Makes a recipe as Mealie's editor does, with [fields] as Mealie keeps them; its id. */
+    /** Creates a recipe as Mealie's editor does and returns its id. */
     fun addRecipe(name: String, vararg fields: Pair<String, Any?>, id: String = UUID.randomUUID().toString()): String =
         synchronized(this) {
             val made = newRecipe(name).with("id" to id)
@@ -146,7 +128,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
             made.string("id")
         }
 
-    /** Changes the recipe [id] as Mealie's editor does, which marks it changed. */
+    /** Edits like Mealie's editor, which bumps the update time. */
     fun change(id: String, vararg fields: Pair<String, Any?>) = synchronized(this) { save(recipeById(id)!!.with(*fields)) }
 
     fun recipe(id: String): JsonObject? = synchronized(this) { recipeById(id)?.let(::recipeJson) }
@@ -165,7 +147,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     fun ratingOf(id: String): Pair<Double?, Boolean>? = synchronized(this) { ratings[id] }
 
-    /** Notes the recipe [id] made at [timestamp], as Mealie's "I made this" does. */
+    /** Adds a timeline event like Mealie's "I made this"; returns its id. */
     fun made(id: String, timestamp: String): String =
         synchronized(this) {
             val event = newEvent(id, "Someone made this", "comment", timestamp)
@@ -213,7 +195,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     val planned: List<JsonObject> get() = synchronized(this) { plan.toList() }
 
-    /** A shopping list holding [notes], each an item of its own; its id. */
+    /** Creates a list with one item per note; returns its id. */
     fun addList(name: String, vararg notes: String): String =
         addList(
             name,
@@ -224,7 +206,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
             },
         )
 
-    /** A shopping list [id] holding [items], each by its id and words, filed under the label of [labelOf] its id. */
+    /** Creates list [id] of (item id, note) [items]; [labelOf] maps item ids to label ids. */
     fun addList(name: String, id: String, items: List<Pair<String, String>>, labelOf: Map<String, String> = emptyMap()): String =
         synchronized(this) {
             val list = newList(name, id)
@@ -238,7 +220,6 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     val listNames: List<String> get() = synchronized(this) { lists.map { it.json.string("name") } }
 
-    /** Gives the item of [note] the words [to], as one does in Mealie's list. */
     fun changeItem(listId: String, note: String, to: String) =
         synchronized(this) {
             val list = lists.first { it.id == listId }
@@ -253,10 +234,10 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
             list.items[index] = list.items[index].with("checked" to true, "updatedAt" to tick())
         }
 
-    /** What Mealie's importer finds at [url]: the recipe [made]. A link it was not told of holds no recipe. */
+    /** Mealie's importer finds [made] at [url]; unknown links hold no recipe. */
     fun page(url: String, made: Made) = synchronized(this) { pages[url] = made }
 
-    /** Requests to [path] are done, but their answers never reach the phone, as when the connection drops while Mealie works. */
+    /** Requests to [path] take effect but their answers are dropped, as when the connection fails mid-request. */
     fun loseAnswers(path: String) = synchronized(this) { lostAnswers += path }
 
     /** Requests to [path] wait for [Hold.release]; with [method], only those. */
@@ -265,7 +246,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
     /** Requests to [path] get Mealie's error [code]. */
     fun fail(path: String, code: Int) = synchronized(this) { failures[path] = code }
 
-    /** Requests to [path] are answered again. */
+    /** Undoes [fail] for [path]. */
     fun recover(path: String) = synchronized(this) { failures.remove(path) }
 
     /** Answers requests to its path once released. */
@@ -273,7 +254,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
         private val gate = CountDownLatch(1)
         private val arrived = AtomicInteger()
 
-        /** How many requests came to it so far. */
+        /** Requests that arrived so far, including released ones. */
         val waiting: Int get() = arrived.get()
 
         internal fun matches(request: Request) = request.path == path && method(request.method)
@@ -315,10 +296,9 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
         }
     }
 
-    /** Mealie's answer to [call]. */
     private fun answer(call: Request, request: RecordedRequest): MockResponse {
         val method = call.method
-        // Only Mealie's API answers; any other address is no Mealie.
+        // Paths outside the API answer like a server that is not Mealie.
         if (!call.path.startsWith("/api/")) return notFound()
         val path = call.path.removePrefix("/api/")
         val parts = path.split('/')
@@ -374,7 +354,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
                 importPage(call.json(), stream = false)
             }
 
-            // Mealie 2.0 has neither the steps of an import nor an AI to import with.
+            // Mealie 2.0 has no streamed imports and no AI import.
             method == "POST" && path.startsWith("recipes/create/") && version == Version.V2 -> {
                 json(obj("detail" to "Not Found"), NOT_FOUND)
             }
@@ -564,13 +544,12 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
         return created(recorded.load("api-token").with("name" to body.stringOrNull("name"), "id" to id, "token" to token))
     }
 
-    /** Sets Mealie's clock: what changes from now on changes after [at]. */
+    /** Sets Mealie's clock; later changes get timestamps after [at]. */
     fun timeIs(at: Instant) = synchronized(this) { clock = at }
 
-    /** Signs a test's phone in with a token Mealie knows, as one made in Mealie's settings. */
+    /** A valid token, as if created in Mealie's settings. */
     fun token(): String = synchronized(this) { "user-token-${++serial}".also { tokens += it } }
 
-    /** Revokes every token, as when the user is removed or signs out everywhere. */
     fun revokeAll() = synchronized(this) { tokens.clear() }
 
     // Recipes.
@@ -598,12 +577,12 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     private fun recipeById(id: String) = recipes.firstOrNull { it.string("id") == id }
 
-    /** The recipe [key] names: its id, or the slug Mealie keeps it under; Mealie 2.0 finds one renamed by a patch only by its old slug. */
+    /** Finds by id or stored slug; Mealie 2.0 finds a patch-renamed recipe only by its old slug. */
     private fun recipeBy(key: String): JsonObject? = recipes.firstOrNull { it.string("id") == key || slugKept(it) == key }
 
     private fun slugKept(recipe: JsonObject): String = keptSlugs[recipe.string("id")] ?: recipe.string("slug")
 
-    /** The recipe as Mealie answers with it: its photo's key, and in Mealie 2.0 when it was last made. */
+    /** Stored recipes already hold the image key and, in Mealie 2.0, lastMade. */
     private fun recipeJson(recipe: JsonObject): JsonObject = recipe
 
     private fun patchRecipe(key: String, body: JsonObject): JsonObject {
@@ -617,7 +596,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
             if (taken(slug, recipe)) throw Refusal(BAD_REQUEST, alreadyExists())
             changed = changed.with("slug" to slugOf(name))
             when {
-                // Mealie 2.0 keeps the slug a patch does not name, and its recipe cannot be found by its new name.
+                // Mealie 2.0 keeps the old slug unless the patch names one, so the new name doesn't find the recipe.
                 version == Version.V2 && "slug" !in body -> keptSlugs[recipe.string("id")] = slugKept(recipe)
 
                 else -> keptSlugs.remove(recipe.string("id"))
@@ -637,7 +616,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
         return save(steps(changed))
     }
 
-    /** Mealie 2.0 cannot change a recipe a patch renamed: it looks for it under the slug of its name, which it does not keep. */
+    /** Mealie 2.0 can't update a patch-renamed recipe, as it looks it up by a slug it never stored. */
     private fun stuck(recipe: JsonObject) {
         if (recipe.string("id") in keptSlugs) throw Refusal(SERVER_ERROR, unknownError("NoResultFound"))
     }
@@ -645,7 +624,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
     private fun taken(slug: String, recipe: JsonObject) =
         recipes.any { it !== recipe && (slugKept(it) == slug || slugOf(it.string("name")) == slug) }
 
-    /** A unit or food must be Mealie's own, by its id, and a line's reference a random UUID. */
+    /** Units and foods need a Mealie id, and line references must be random (v4) UUIDs. */
     private fun checkLines(body: JsonObject) {
         for (line in body["recipeIngredient"].objects()) {
             for (field in listOf("unit", "food")) {
@@ -661,7 +640,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
         }
     }
 
-    /** Mealie gives every step a new id as it keeps it, and keeps of it only what its version knows. */
+    /** Gives each step a new id and drops fields this version doesn't know, as Mealie does. */
     private fun steps(recipe: JsonObject): JsonObject {
         val template =
             recorded
@@ -720,7 +699,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
         return json(page(summaries, pageNumber, perPage))
     }
 
-    /** A recipe as Mealie lists it: without its ingredients and steps, its time written with "+00:00". */
+    /** A recipe as Mealie lists it, without ingredients and steps and with a "+00:00" timestamp. */
     private fun summary(recipe: JsonObject): JsonObject {
         val template =
             recorded
@@ -733,7 +712,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
     }
 
     private fun uploadImage(slug: String, request: RecordedRequest): MockResponse {
-        // A photo goes by the recipe's slug; Mealie finds none by its id.
+        // Mealie looks photos up by slug only, not by id.
         val recipe =
             recipes.firstOrNull { slugKept(it) == slug }
                 ?: return if (version == Version.V2) notFound() else json(unknownError("NoResultFound"), SERVER_ERROR)
@@ -741,10 +720,8 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
         return json(JsonObject(mapOf("image" to JsonPrimitive(putImage(recipe, image)))))
     }
 
-    /** The part [name] of a multipart request, as its bytes. */
     private fun part(request: RecordedRequest, name: String): ByteArray? = parts(request, name).firstOrNull()
 
-    /** The parts [name] of a multipart request, as their bytes, in order. */
     private fun parts(request: RecordedRequest, name: String): List<ByteArray> {
         val boundary = request.headers["Content-Type"]?.substringAfter("boundary=", "")?.takeIf { it.isNotEmpty() } ?: return emptyList()
         val body = request.body?.toByteArray() ?: return emptyList()
@@ -757,7 +734,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
             val chunk = body.copyOfRange(start + marker.size, next)
             val split = indexOf(chunk, "\r\n\r\n".toByteArray(), 0)
             if (split >= 0 && String(chunk, 0, split).contains("name=\"$name\"")) {
-                // The part ends with the line break before the next boundary.
+                // Drop the line break that precedes the next boundary.
                 found += chunk.copyOfRange(split + SEPARATOR, chunk.size - LINE_BREAK)
             }
             start = next
@@ -800,7 +777,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
         val id = recipe.string("id")
         val before = ratings[id]
         ratings[id] = (body.doubleOrNull("rating") ?: before?.first) to (body.booleanOrNull("isFavorite") ?: before?.second ?: false)
-        // The newest Mealie counts a rating as a change of the recipe.
+        // The latest Mealie treats a rating as a recipe update.
         if (version == Version.Latest) save(recipe)
         return json(JsonNull)
     }
@@ -810,7 +787,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     // Imports.
 
-    /** The group, with an AI set up where a test gives Mealie one; Mealie 2.0 has no AI to tell of. */
+    /** Reports AI as enabled when a test sets [ai]; Mealie 2.0's group has no AI settings. */
     private fun group(): JsonObject {
         val group = recorded.load("group")
         val settings = group["aiProviderSettings"] as? JsonObject ?: return group
@@ -818,7 +795,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
         return group.with("aiProviderSettings" to settings.with("aiEnabled" to on, "imageProviderEnabled" to (on && aiReadsPhotos)))
     }
 
-    /** Mealie's importer reads the page a test told of, and keeps its recipe, with the link it came from. */
+    /** Imports a page registered with [page], keeping its URL as the source. */
     private fun importPage(body: JsonObject, stream: Boolean): MockResponse {
         val url = body.string("url")
         val made = pages[url] ?: return importRefused("BAD_RECIPE_DATA", stream)
@@ -830,7 +807,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
         }
     }
 
-    /** Mealie's AI reads what it is sent, as the test has it, and Mealie keeps its recipe, with the first photo as the recipe's. */
+    /** Imports via the test's [ai]; the first photo becomes the recipe's. */
     private fun importWithAi(request: RecordedRequest, stream: Boolean): MockResponse {
         val reads = ai ?: return importRefused("AI services are not enabled", stream)
         val photos = parts(request, "images")
@@ -848,10 +825,10 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
         }
     }
 
-    /** Keeps the recipe an import [made], from [source] where it came from a link. */
+    /** Saves an imported recipe; [source] is its link, if any. */
     private fun make(made: Made, source: String?): JsonObject = save(steps(createRecipe(made.name).with(*made.fields, "orgURL" to source)))
 
-    /** Mealie found no recipe: an error event, or a refusal where it answers once it is done. */
+    /** No recipe found: an error event when streaming, else a 400. */
     private fun importRefused(message: String, stream: Boolean): MockResponse =
         if (stream) {
             events("error" to obj("message" to message))
@@ -859,7 +836,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
             json(obj("detail" to obj("message" to message, "error" to true, "exception" to null)), BAD_REQUEST)
         }
 
-    /** A stream of server-sent events, each its name and its data. */
+    /** Server-sent events from (name, data) pairs. */
     private fun events(vararg events: Pair<String, JsonObject>): MockResponse =
         MockResponse
             .Builder()
@@ -937,7 +914,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     private fun newOrganizer(kind: String, name: String, id: String = UUID.randomUUID().toString()): JsonObject {
         val known = organizers.getValue(kind)
-        // Mealie gives each slug to one organizer; the newest says so with 409, Mealie 2.0 with 400.
+        // Slugs are unique per organizer kind; the latest Mealie answers 409, Mealie 2.0 400.
         if (known.any { it.string("slug") == slugOf(name) }) {
             throw Refusal(if (version == Version.V2) BAD_REQUEST else CONFLICT, unknownError("IntegrityError"))
         }
@@ -975,12 +952,12 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
         }
     }
 
-    // Labels, which are the aisles.
+    // Labels, which Aroma uses as aisles.
 
     private fun newLabel(name: String, id: String = UUID.randomUUID().toString()): JsonObject {
         val label = recorded.load("label").with("id" to id, "name" to name)
         labels += label
-        // A new label goes at the end of every list's order.
+        // Mealie appends a new label to every list's label order.
         lists.forEach { list ->
             list.json = list.json.with("labelSettings" to JsonArray(settingsOf(list) + setting(list, label, settingsOf(list).size)))
         }
@@ -1041,7 +1018,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
         return book
     }
 
-    /** Mealie's reading of a cookbook's filter: its parts, each an attribute, an operator and the values. */
+    /** Parses a cookbook filter into parts of attribute, operator and values, as Mealie does. */
     private fun queryFilter(filter: String): JsonObject {
         val parts =
             filter.split(" AND ").filter { it.isNotBlank() }.mapIndexed { index, part ->
@@ -1060,7 +1037,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
         return JsonObject(mapOf("parts" to JsonArray(parts)))
     }
 
-    /** Whether [recipe] is in a cookbook of [filter]. */
+    /** Whether [recipe] matches the cookbook [filter]. */
     private fun held(filter: String, recipe: JsonObject): Boolean =
         queryFilter(filter).getValue("parts").jsonArray.all { element ->
             val part = element.jsonObject
@@ -1185,7 +1162,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
             )
     }
 
-    /** An item made, or joined with an open one of the same words, as Mealie does; under the id it brings, where it brings one. */
+    /** Merges into the sent id's item or an open item of the same note, as Mealie does; else creates one. */
     private fun saveItem(body: JsonObject): JsonObject {
         val list = listById(body.string("shoppingListId")) ?: throw Refusal(NOT_FOUND, recorded.load("not-found"))
         val id = body.stringOrNull("id")
@@ -1283,7 +1260,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     private fun Request.json(): JsonObject = Json.parseToJsonElement(body).jsonObject
 
-    /** A request Mealie refuses, with its answer. */
+    /** Aborts handling with an error [code] and [body]. */
     private class Refusal(val code: Int, val body: JsonElement) : RuntimeException()
 
     companion object {
@@ -1305,7 +1282,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
         private const val SEPARATOR = 4
         private const val LINE_BREAK = 2
 
-        /** The slug Mealie makes of a name, as its slugify does. */
+        /** Mirrors Mealie's slugify. */
         fun slugOf(name: String): String =
             Normalizer
                 .normalize(name.lowercase(Locale.ROOT).replace("ß", "ss"), Normalizer.Form.NFKD)
@@ -1317,7 +1294,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
     }
 }
 
-/** The answers the real Mealie of one version gave, recorded in test/resources/mealie/[folder]. */
+/** Responses recorded from a real Mealie in test/resources/mealie/[folder]. */
 private class Recorded(private val folder: String) {
     private val cache = mutableMapOf<String, JsonObject>()
 
@@ -1338,7 +1315,7 @@ private fun obj(vararg fields: Pair<String, Any?>): JsonObject = JsonObject(fiel
 
 private val JsonObject.id: String get() = string("id")
 
-/** What of a cookbook a change may name. */
+/** Cookbook fields an update may change. */
 private val CookbookFields = setOf("name", "description", "position", "queryFilterString", "public")
 
 private fun toJson(value: Any?): JsonElement =

@@ -50,14 +50,10 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.reflect.KClass
 
 /**
- * The app as it runs, on the phone's own data: the real [AppContainer] of [TestApp], with its
- * repositories and database, and view models made as the screens make them. The main thread, where
- * view models work, runs only when the test lets it, with [until] or [advanceBy], in virtual time;
- * the database works on threads of its own, as on a phone. A test fails on any exception a coroutine
- * leaves uncaught.
+ * View models on the real [AppContainer] of [TestApp]; the paused main looper runs only in [until] and [advanceBy].
+ * Fails the test on any uncaught coroutine exception.
  */
 class ScreenTest : TestRule {
-    /** Now, for the screens that ask: [MONDAY_EVENING]. */
     val clock: Clock = Clock.fixed(MONDAY_EVENING.atZone(ZoneId.systemDefault()).toInstant(), ZoneId.systemDefault())
 
     val app: TestApp get() = ApplicationProvider.getApplicationContext()
@@ -85,17 +81,13 @@ class ScreenTest : TestRule {
                     container.scope.cancel()
                 }
                 failures += UncaughtExceptions.caught.map { AssertionError("A coroutine left this uncaught", it) }
-                // Closed last: work just called off may still be on its way out of the database.
+                // Close last: cancelled work may still be finishing database calls.
                 app.database.close()
                 MultipleFailureException.assertEmpty(failures)
             }
         }
 
-    /**
-     * Keeps a recipe called [name] on the phone, as the editor keeps one: filed under [categories] and
-     * [tags], made by name where there are none of them yet, with [ingredients] and [steps] as written.
-     * Times read as the editor reads them. Returns the recipe as it is kept.
-     */
+    /** Saves a recipe as the editor does, creating missing [categories] and [tags]; returns it as stored. */
     fun addRecipe(
         name: String,
         totalTime: String? = null,
@@ -131,11 +123,11 @@ class ScreenTest : TestRule {
             checkNotNull(container.recipes.get(id))
         }
 
-    /** Plans [recipe] for [date] as [type]; the entry's id. */
+    /** Returns the new entry's id. */
     fun plan(date: LocalDate, recipe: Recipe, type: MealType = MealType.Dinner): String =
         runBlocking { container.mealPlans.add(date, type, recipe.id) }
 
-    /** A shopping list called [name] holding [items], each a line of its own, those in [checked] in the basket; its id. */
+    /** Creates a list of [items], checking those in [checked]; returns its id. */
     fun addList(name: String, vararg items: String, checked: Set<String> = emptySet()): String =
         runBlocking {
             val shopping = container.shopping
@@ -164,36 +156,31 @@ class ScreenTest : TestRule {
 
     fun shopping() = open { ShoppingViewModel(shopping, settings, mealPlans, recipes, clock) }
 
-    /** A view model as its screen makes it; cleared when the test ends, as when its screen goes. */
+    /** Registers the model in a store that clears it when the test ends, like a closed screen. */
     private fun <VM : ViewModel> open(create: AppContainer.() -> VM): VM {
         val model = container.create()
         val factory =
             object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST") // The one model this factory makes, handed over as the provider asks.
+                @Suppress("UNCHECKED_CAST") // The factory only ever makes this model.
                 override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras): T = model as T
             }
         ViewModelProvider.create(viewModels, factory)["screen-${++opened}", ViewModel::class]
         return model
     }
 
-    /** Keeps [flow] collected, as a screen showing it does. */
+    /** Keeps [flow] collected, as a visible screen would. */
     private fun listen(flow: Flow<*>) {
         listening.launch { flow.collect {} }
     }
 
-    /** What [flow] sends from now on, as a screen that starts listening now sees it. */
+    /** Records what [flow] emits from now on. */
     fun <T> collect(flow: Flow<T>): List<T> {
         val seen = CopyOnWriteArrayList<T>()
         listening.launch { flow.collect { seen += it } }
         return seen
     }
 
-    /**
-     * Lets the main thread run what is due, again each time the database hands it something, until
-     * [done]. Only work on other threads takes real time. Delays on the main thread wait for
-     * [advanceBy], or, with [clockRunning], pass as the wait goes on, for what waits out a delay, such
-     * as a card that goes a moment after it was rated.
-     */
+    /** Runs due main-thread work until [done]; main-thread delays pass only with [advanceBy] or [clockRunning]. */
     fun until(clockRunning: Boolean = false, done: () -> Boolean) {
         val deadline = System.nanoTime() + TIMEOUT_MILLIS * NANOS_PER_MILLI
         while (true) {
@@ -201,21 +188,20 @@ class ScreenTest : TestRule {
             if (done()) return
             val left = (deadline - System.nanoTime()) / NANOS_PER_MILLI
             if (left <= 0) throw AssertionError("Gave up after $TIMEOUT_MILLIS ms")
-            // Wakes as soon as another thread hands the main thread work; what does not is looked at again a moment later.
+            // Returns early when another thread posts to the main looper.
             looper.poll(minOf(left, POLL_MILLIS))
         }
     }
 
-    /** [until] the screen's [state] is as [done] wants it; returns it. */
     fun <T> awaitState(state: StateFlow<T>, done: (T) -> Boolean): T {
         until { done(state.value) }
         return state.value
     }
 
-    /** What [flow] holds now, as a screen opened now would find it. */
+    /** The first value of [flow], as a screen opened now sees it. */
     fun <T> now(flow: Flow<T>): T = runBlocking { withTimeout(TIMEOUT_MILLIS) { flow.first() } }
 
-    /** Lets [millis] pass on the main thread's clock, running what falls due. */
+    /** Advances the main looper's clock, running due work. */
     fun advanceBy(millis: Long) = looper.idleFor(Duration.ofMillis(millis))
 
     private companion object {

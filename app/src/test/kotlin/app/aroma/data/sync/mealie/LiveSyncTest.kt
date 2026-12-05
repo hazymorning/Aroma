@@ -28,7 +28,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 import java.time.Clock
 
-/** The sync against a real Mealie: what one phone makes, changes and removes reaches Mealie and another phone, and the other way. */
+/** Live sync: creations, changes and removals travel between a phone, Mealie and a second phone. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LiveSyncTest {
@@ -56,7 +56,7 @@ class LiveSyncTest {
             phones += it
         }
 
-    /** Removes the recipe of Mealie's [mealieId] when the test is done. */
+    /** Deletes [mealieId] from Mealie after the test. */
     private fun removeRecipe(mealieId: String) {
         made += { api -> api.deleteRecipe(mealieId) }
     }
@@ -201,7 +201,7 @@ class LiveSyncTest {
         assertEquals(listOf("Vom Handy"), merged.notes.map { it.text })
         assertEquals(listOf("Vom Handy"), runBlocking { phone.api.recipeJson(mealieId) }["notes"].objects().map { it.text("text") })
 
-        // Both change the steps otherwise: the phone's, newer, stays, and Mealie's is kept beside it.
+        // Conflicting step edits: the phone's newer ones win, and Mealie's are kept alongside.
         runBlocking {
             val steps = """[{"title": "", "text": "Linsen in Brühe kochen.", "ingredientReferences": []}]"""
             phone.api.patchRecipe(mealieId, JsonObject(mapOf("recipeInstructions" to MealieJson.parseToJsonElement(steps))))

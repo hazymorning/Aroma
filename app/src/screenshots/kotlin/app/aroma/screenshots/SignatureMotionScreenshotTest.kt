@@ -19,7 +19,7 @@ import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** The signature at the end of the settings as it is drawn, frame by frame, from the bowl's rim to the name. */
+/** Frames of the settings signature drawing itself, from the bowl's rim to the name. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp-xxhdpi")
 class SignatureMotionScreenshotTest(private val look: Look) : ScreenshotTest() {
@@ -47,7 +47,7 @@ class SignatureMotionScreenshotTest(private val look: Look) : ScreenshotTest() {
     }
 
     private companion object {
-        /** When each frame is taken, in milliseconds after the signature came into view. */
+        /** Frame times in ms after the signature comes into view. */
         val FRAMES = listOf(200L, 500L, 800L, 1100L, 1400L, 1700L, 2000L, 2800L)
 
         @JvmStatic

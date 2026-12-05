@@ -22,7 +22,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.util.UUID
 
-/** The AI goes over a recipe that is there: its content changes in one go, all that is the recipe's own stays, and it can be put back. */
+/** AI rework of an existing recipe: content changes at once, own data stays, and it can be undone. */
 @RunWith(RobolectricTestRunner::class)
 class RecipeReworkerTest {
     private val data = LocalData()
@@ -53,7 +53,7 @@ class RecipeReworkerTest {
             data.recipes.get(id)!!
         }
 
-    /** The AI's version of the soup: parsed, in two steps, each with the ingredients it uses. */
+    /** The AI's soup: parsed ingredients and two steps linked to the ingredients they use. */
     private fun reworked(name: String = "Kartoffelsuppe"): Recipe {
         val potatoes = Ingredient("p", quantity = 1000.0, food = IngredientFood("Kartoffeln"))
         val onion = Ingredient("o", quantity = 1.0, food = IngredientFood("Zwiebel"))

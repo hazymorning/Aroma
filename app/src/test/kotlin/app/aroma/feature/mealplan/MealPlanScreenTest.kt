@@ -61,7 +61,7 @@ class MealPlanScreenTest {
         runBlocking { screen.container.settings.setOfferShopping(false) }
         plan.add(THURSDAY, MealType.Dinner, dish, "", "")
         screen.until { planned().size == 2 }
-        // Long enough for an offer to have come, had there been one.
+        // Long enough for an offer to arrive, if there were one.
         screen.advanceBy(OFFER_WAIT_MILLIS)
 
         assertEquals(emptyList<MealPlanEvent>(), messages)

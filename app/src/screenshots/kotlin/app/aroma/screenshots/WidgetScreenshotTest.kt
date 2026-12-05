@@ -39,10 +39,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
 import kotlin.math.roundToInt
 
-/**
- * The widgets as a launcher draws them, through RemoteViews, at sizes phones give them in portrait
- * and landscape: each laid out for the declared size the launcher picks, then stretched to its own.
- */
+/** Widgets through RemoteViews at phone sizes, laid out at the launcher's picked size, then stretched. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WidgetScreenshotTest(private val look: Look) {
@@ -77,7 +74,7 @@ class WidgetScreenshotTest(private val look: Look) {
             )
         TODAY_SIZES.forEach { (name, size) -> today(name, size) { TodayContent(ready) } }
 
-        // Without a photo; and on a bright one, a white plate on a pale table, where the scrim does the most.
+        // No photo, and the brightest photo, where the scrim matters most.
         val noPhoto = ready.copy(hero = null)
         val bright = ready.copy(hero = brightPhoto(HERO))
         today("tile_no_photo", TILE) { TodayContent(noPhoto) }
@@ -87,13 +84,13 @@ class WidgetScreenshotTest(private val look: Look) {
         today("banner_landscape_bright", cells(2, 1, landscape = true)) { TodayContent(bright) }
         today("cover_bright", COVER) { TodayContent(bright) }
 
-        // After dinner the widget looks at tomorrow, which starts with a long name.
+        // After dinner the widget shows tomorrow, whose first entry has a long name.
         val tomorrow = ready.copy(plan = todayPlan(entries, sample.today.atTime(21, 30)), hero = widgetPhoto("pancakes", HERO))
         today("tomorrow", WIDE) { TodayContent(tomorrow) }
         today("banner_tomorrow", BANNER) { TodayContent(tomorrow) }
         today("cover_tomorrow", COVER) { TodayContent(tomorrow) }
 
-        // A note in place of a recipe has no photo.
+        // A note entry has no photo.
         val note = ready.copy(plan = todayPlan(entries, sample.today.plusDays(3).atTime(18, 0)), hero = null)
         today("tile_note", TILE) { TodayContent(note) }
         today("cover_note", COVER) { TodayContent(note) }
@@ -131,10 +128,7 @@ class WidgetScreenshotTest(private val look: Look) {
     private fun shopping(name: String, size: DpSize, content: @Composable () -> Unit) =
         capture("shopping_$name", size, ShoppingLayout.sizes, content)
 
-    /**
-     * Renders [content] on a plain wallpaper, with room around it to show the widget's corners, as a
-     * launcher shows a widget of [size] that declares [sizes].
-     */
+    /** Renders [content] as a launcher shows a [size] widget declaring [sizes], with a margin to show its corners. */
     @OptIn(ExperimentalGlanceRemoteViewsApi::class)
     private fun capture(name: String, size: DpSize, sizes: Set<DpSize>, content: @Composable () -> Unit) {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
@@ -146,7 +140,7 @@ class WidgetScreenshotTest(private val look: Look) {
             }
         val density = activity.resources.displayMetrics.density
         val margin = (MARGIN.value * density).roundToInt()
-        // Collections show only inside a widget host, as on a home screen.
+        // Collection views render only inside an AppWidgetHostView.
         val host = AppWidgetHostView(activity)
         host.addView(views.apply(activity, host))
         val wallpaper = FrameLayout(activity).apply { setBackgroundColor(if (look.dark) DARK_WALLPAPER else LIGHT_WALLPAPER) }
@@ -157,10 +151,10 @@ class WidgetScreenshotTest(private val look: Look) {
         wallpaper.captureRoboImage("build/outputs/roborazzi/widget_${name}_$look.png")
     }
 
-    /** A recipe's photo as the widgets load it, with fewer colours. */
+    /** A recipe photo in RGB_565, as the widgets load it. */
     private fun widgetPhoto(seed: String, size: Int) = photo(seed, size, Bitmap.Config.RGB_565)
 
-    /** A white plate on a pale table, the brightest a recipe photo gets. */
+    /** The brightest plausible recipe photo: a white plate on a pale table. */
     private fun brightPhoto(size: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
         val canvas = Canvas(bitmap)
@@ -192,7 +186,7 @@ class WidgetScreenshotTest(private val look: Look) {
         private val COVER = cells(2, 2)
         private val WIDE = cells(4, 2)
 
-        /** Every number of cells with a layout of its own, in portrait and landscape, and the cells of a roomier grid. */
+        /** One size per distinct layout in portrait and landscape, plus a roomier grid's cells. */
         private val TODAY_SIZES =
             listOf(
                 "tile" to TILE,

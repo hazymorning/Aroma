@@ -97,7 +97,7 @@ class StepIngredientsTest {
 
         fun step(text: String, vararg uses: String) = Step(id = text, text = text, ingredientIds = uses.toList())
 
-        /** A soup whose four steps use two, four, none and one of its six ingredients, each linked to the steps that use it. */
+        /** Six ingredients linked to four steps that use two, four, none and one of them. */
         val soup =
             Recipe(
                 id = "soup",

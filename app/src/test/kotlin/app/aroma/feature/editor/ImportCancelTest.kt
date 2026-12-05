@@ -28,7 +28,7 @@ import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.util.UUID
 
-/** An import the user stops ends at once, as if it had never started, and the imports queued behind it go on. */
+/** A cancelled import ends at once without a trace, and queued imports continue. */
 @RunWith(RobolectricTestRunner::class)
 class ImportCancelTest {
     @get:Rule
@@ -37,7 +37,7 @@ class ImportCancelTest {
     private val context = ApplicationProvider.getApplicationContext<Application>()
     private val data = LocalData()
 
-    /** The AI answers only once a test lets it, and is told when it has been asked. */
+    /** Completes when the AI is asked; the AI then waits until cancelled. */
     private val asked = CompletableDeferred<Unit>()
     private val ai =
         FakeAi {

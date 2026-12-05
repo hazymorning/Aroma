@@ -113,7 +113,7 @@ class UpdatesTest {
             assertArrayEquals(apkBytes, apk.readBytes())
             assertEquals(found, updates.state.value)
 
-            // Tapped again after the installer was cancelled, the download is not repeated.
+            // Installing again after a cancelled installer reuses the download.
             val downloads = server.requestCount
             updates.install(found)
             assertTrue(withTimeout(10_000) { updates.messages.first() } is UpdateMessage.Install)
@@ -164,7 +164,7 @@ class UpdatesTest {
             on.checkAtStart { true }
             val found = withTimeout(10_000) { on.messages.first() }
             assertTrue(found is UpdateMessage.Found)
-            // Once the work begun at start is done, the one turned off has asked GitHub too, or never will.
+            // Join the start-up work so a request by the disabled instance would have arrived by now.
             val started = scope.coroutineContext.job.children
             started.forEach { it.join() }
             assertEquals(1, releaseRequests.get())
@@ -176,7 +176,7 @@ class UpdatesTest {
         assertTrue(isNewer("0.10.0", "0.9.9"))
         assertTrue(isNewer("1.0", "0.99.1"))
         assertTrue(isNewer("0.3.1", "0.3"))
-        // The same or an older release is current.
+        // Equal or older versions are not newer.
         assertFalse(isNewer("0.3.0", "0.3.0"))
         assertFalse(isNewer("0.3", "0.3.0"))
         assertFalse(isNewer("0.3.0", "0.3"))

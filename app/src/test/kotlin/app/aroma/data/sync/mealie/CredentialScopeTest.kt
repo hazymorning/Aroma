@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CredentialScopeTest {
-    /** The server as the app holds it: stored without a trailing slash, as [ServerAddress.display] writes it. */
+    /** Stored without a trailing slash, as [ServerAddress.display] writes it. */
     private val server = MealieConnection.baseUrl("https://mealie.example.com")
 
     @Test

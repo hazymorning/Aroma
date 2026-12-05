@@ -28,7 +28,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 
-/** Backing up by hand into a file, and restoring one after a look at it, as the backup's page does it. */
+/** Manual backup to a file and restore after preview, as on the backup page. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = TestApp::class)
 class BackupViewModelTest {
@@ -47,7 +47,7 @@ class BackupViewModelTest {
         screen.cancel()
     }
 
-    /** Files the user picks, as files of the test by the last part of their address; [full], a disk that takes only a little. */
+    /** Picked documents map to test files by the URI's last segment; [full] caps writes at [ROOM] bytes. */
     private inner class Files : Documents {
         var full = false
 
@@ -143,7 +143,7 @@ class BackupViewModelTest {
     }
 
     private companion object {
-        /** As much as the full disk takes: less than any backup. */
+        /** Capacity of the full disk, smaller than any backup. */
         const val ROOM = 100
     }
 }

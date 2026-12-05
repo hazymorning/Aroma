@@ -53,7 +53,7 @@ class EditableRowsTest {
         remove.performClick()
         compose.mainClock.advanceTimeByFrame()
 
-        // The first step still fades where it stood; a tap on its button there does nothing more.
+        // Step 1 is still fading out in place; a second tap on its button must be ignored.
         compose.onRoot().performTouchInput { click(place) }
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()

@@ -33,7 +33,7 @@ class TimeTextTest {
             assertEquals(text, time, ReadTime(timer.seconds / 60, timer.upperSeconds?.div(60)))
             assertEquals(text, text, text.substring(timer.start, timer.end))
         }
-        // Mealie may keep a time as a bare number of minutes; in a step, a number alone is no timer.
+        // Mealie may store a time as bare minutes, but in a step a bare number is no timer.
         assertEquals(ReadTime(30), TimeText.read("30"))
         assertTrue(DurationDetector.detect("30").isEmpty())
     }

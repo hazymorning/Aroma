@@ -21,14 +21,14 @@ class QuantitiesTest {
             1.0 / 3 to "⅓",
             5.0 / 3 to "1 ⅔",
             0.125 to "⅛",
-            // Close to a whole number is that number.
+            // Values near a whole number round to it.
             2.99 to "3",
             3.01 to "3",
-            // Large amounts are rounded instead of showing odd fractions.
+            // Large amounts round instead of showing odd fractions.
             400.0 / 3 to "133",
             12.5 to "12 ½",
             12.8 to "13",
-            // A remainder no common fraction fits stays a decimal, and a pinch scaled down is still there.
+            // Remainders without a common fraction stay decimal, and tiny amounts never round to zero.
             1.45 to "1,45",
             0.02 to "0,02",
         ).forEach { (value, shown) -> assertEquals("$value", shown, plain(value)) }

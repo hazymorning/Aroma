@@ -13,7 +13,7 @@ class StepAmountsTest {
     private fun parsed(quantity: Double, food: String, plural: String? = null, unit: IngredientUnit? = null) =
         Ingredient(id = food, quantity = quantity, unit = unit, food = IngredientFood(food, plural))
 
-    /** The [steps] with the amounts of [ingredients] written in. */
+    /** [steps] with the amounts of [ingredients] inserted. */
     private fun written(
         ingredients: List<Ingredient>,
         steps: List<String>,
@@ -26,7 +26,7 @@ class StepAmountsTest {
             .of(ingredients, steps, uses, scale, locale, system)
             .mapIndexed { index, amounts -> write(steps[index], amounts) }
 
-    /** [text] with [amounts] written in, as plain text. */
+    /** [text] with [amounts] inserted, as plain text. */
     private fun write(text: String, amounts: List<StepAmount>): String =
         buildString {
             var position = 0
@@ -71,7 +71,7 @@ class StepAmountsTest {
 
     @Test
     fun `after an adjective the amount follows the noun in brackets`() {
-        // A German adjective after an article would keep an ending that no longer fits: not "50 g gehackten Walnüsse".
+        // The declined adjective would no longer fit after an amount: not "50 g gehackten Walnüsse".
         assertEquals(
             listOf("Die gehackten Walnüsse (50 g) unterheben.", "In das kalte Wasser (150 ml) bröckeln."),
             german(
@@ -85,7 +85,7 @@ class StepAmountsTest {
             listOf("In einer Schüssel den weißen Käse (250 g) mit den Kräutern mischen."),
             german(listOf("250 g weicher weißer Käse"), "In einer Schüssel den weißen Käse mit den Kräutern mischen."),
         )
-        // A share before the article still keeps the amount out.
+        // A partitive before the article also keeps the amount out.
         val half = "Die Hälfte der gehackten Walnüsse unterheben."
         assertEquals(listOf(half), german(listOf("50 g Walnüsse, gehackt"), half))
     }
@@ -162,7 +162,7 @@ class StepAmountsTest {
             listOf("2 Zwiebeln fein würfeln. Knoblauch hacken. Zwiebeln glasig dünsten."),
             german(listOf("2 Zwiebeln"), "Zwiebeln fein würfeln. Knoblauch hacken. Zwiebeln glasig dünsten."),
         )
-        // What the first step made of it may come up later.
+        // A later step may name what the first step made of it.
         assertEquals(
             listOf("250 g Paneer in Würfel schneiden.", "Paneerwürfel in der Sauce erwärmen."),
             german(listOf("250 g Paneer"), "Paneer in Würfel schneiden.", "Paneerwürfel in der Sauce erwärmen."),
@@ -178,9 +178,9 @@ class StepAmountsTest {
     fun `a count names its own noun in the same number, or follows another in brackets`() {
         val eggs = listOf(parsed(2.0, "Ei", "Eier"))
         assertEquals(listOf("4 Eier verquirlen."), written(eggs, listOf("Eier verquirlen."), scale = 2.0))
-        // Halved, the list reads "1 Ei", which "Eier" does not fit.
+        // Halved, the list says "1 Ei", which doesn't fit the plural "Eier".
         assertEquals(listOf("Eier verquirlen."), written(eggs, listOf("Eier verquirlen."), scale = 0.5))
-        // Where the step names the food more broadly than the count, the list's own words say what is counted.
+        // When the step names the food more broadly, the list's wording says what is counted.
         assertEquals(listOf("Knoblauch (2 Knoblauchzehen) hacken."), german(listOf("2 Knoblauchzehen"), "Knoblauch hacken."))
     }
 
@@ -201,12 +201,12 @@ class StepAmountsTest {
                 "Knoblauch und Ingwer fein hacken. Knoblauch und Ingwer dazugeben.",
             ),
         )
-        // A word that names both of two choices is followed by both, each scaled.
+        // A word matching both alternatives gets both amounts, each scaled.
         assertEquals(
             listOf("Tomaten (4 Tomaten oder 200 g passierte Tomaten) dazugeben."),
             written(listOf(text("2 Tomaten oder 100 g passierte Tomaten")), listOf("Tomaten dazugeben."), scale = 2.0),
         )
-        // A food without an amount of its own takes none: the 3 EL may be ghee or oil.
+        // An alternative without its own amount gets none: the 3 EL may be ghee or oil.
         assertEquals(listOf("Öl erhitzen."), german(listOf("3 EL Ghee oder Öl"), "Öl erhitzen."))
     }
 
@@ -223,7 +223,7 @@ class StepAmountsTest {
         val lines = listOf("60 g Honig", "25 g Honig", "200 g Joghurt")
         val steps = listOf("Hähnchen mit Honig marinieren.", "Joghurt und Honig verrühren.")
         assertEquals(listOf(steps[0], "200 g Joghurt und Honig verrühren."), german(lines, *steps.toTypedArray()))
-        // Mealie's links tell which honey goes where.
+        // Mealie's step links decide which honey amount goes where.
         assertEquals(
             listOf("Hähnchen mit 60 g Honig marinieren.", "200 g Joghurt und 25 g Honig verrühren."),
             written(lines.map(::text), steps, uses = listOf(listOf(0), listOf(1, 2))),

@@ -19,7 +19,7 @@ import java.io.DataOutputStream
 import java.util.zip.CRC32
 import java.util.zip.Deflater
 
-/** The photos the phone keeps: of any camera, and nothing that only claims to be a picture of more pixels than any camera takes. */
+/** Stores photos from any camera but rejects files claiming more pixels than any camera takes. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PhotoStoreTest {
@@ -53,7 +53,7 @@ class PhotoStoreTest {
         return out.toByteArray()
     }
 
-    /** The start of a PNG of [width] by [height] pixels: what it says of itself, and a first row of its pixels. */
+    /** A truncated PNG: a header claiming [width] × [height] and one row of pixels. */
     private fun png(width: Int, height: Int): ByteArray {
         val out = ByteArrayOutputStream()
         val data = DataOutputStream(out)

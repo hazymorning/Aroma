@@ -42,10 +42,7 @@ import java.net.InetAddress
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 
-/**
- * Imports on the phone, with and without AI: what each source is read by, what the AI is asked and
- * given, and that a failed import says why and leaves nothing behind.
- */
+/** Local imports, with and without AI; failed imports explain why and leave nothing behind. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RecipeImporterTest {
@@ -55,7 +52,7 @@ class RecipeImporterTest {
     private val data = LocalData()
     private val requests = CopyOnWriteArrayList<RecordedRequest>()
 
-    /** The post's caption; without one, its page sends visitors to sign in. */
+    /** Null makes the post's page redirect to sign-in. */
     @Volatile
     private var caption: String? = CAPTION
 
@@ -72,7 +69,7 @@ class RecipeImporterTest {
     private val article get() = "http://www.example.com:${server.port}/article"
 
     private fun importer(ai: FakeAi? = null, atServer: ServerImports = NoServer, aiAtServer: Boolean = false): RecipeImporter {
-        // Every host is the test server, so the post and the pages keep their real addresses.
+        // Resolve every host to the test server so the post and pages keep their real URLs.
         val client = OkHttpClient.Builder().dns(Dns { InetAddress.getAllByName(server.hostName).toList() }).build()
         return data.importer(client, ai, atServer, aiAtServer)
     }
@@ -363,7 +360,7 @@ class RecipeImporterTest {
             assertEquals(listOf("Alles verrühren."), recipe.steps.map { it.text })
         }
 
-    /** A recipe as the AI reads one, called [name]. */
+    /** A minimal recipe as the AI would return it. */
     private fun read(name: String): Recipe =
         Recipe(
             id = "",
@@ -410,14 +407,14 @@ class RecipeImporterTest {
             .body("<html><body>$body</body></html>")
             .build()
 
-    /** The post's embed as Instagram serves it to Aroma: the caption and the photo in the page. */
+    /** The post's embed page as Instagram serves it to Aroma, with caption and photo. */
     private fun embedPage(caption: String) =
         """<img class="EmbeddedMediaImage" alt="" src="http://www.instagram.com:${server.port}/photo.jpg">""" +
             """<div class="Caption"><a class="CaptionUsername" href="/kochmitmir/">kochmitmir</a><br /><br />""" +
             caption.replace("&", "&amp;").replace("<", "&lt;").replace("\n", "<br />") +
             """<div class="CaptionComments"><a href="#">View all comments</a></div></div>"""
 
-    /** The post's page as Instagram shows it: the caption in the link preview, framed by the platform. */
+    /** The post's page, with the caption only in the link preview's og:title. */
     private fun postPage(caption: String) =
         """<meta property="og:title" content="Koch mit mir on Instagram: &quot;${caption.replace("\n", "&#10;")}&quot;">""" +
             """<meta property="og:image" content="http://www.instagram.com:${server.port}/photo.jpg">"""
@@ -428,7 +425,7 @@ class RecipeImporterTest {
         return out.toByteArray()
     }
 
-    /** A photo for an import, as the import screen prepares one. */
+    /** A JPEG file, as the import screen prepares one. */
     private fun photo(): File = folder.newFile().apply { writeBytes(jpeg()) }
 
     private companion object {

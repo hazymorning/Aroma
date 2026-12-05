@@ -24,7 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.time.LocalDate
 
-/** What each state of the widgets shows and where a tap on it leads. */
+/** What each widget state shows and where a tap leads. */
 @RunWith(RobolectricTestRunner::class)
 class WidgetContentTest {
     private val context: Context = ApplicationProvider.getApplicationContext()

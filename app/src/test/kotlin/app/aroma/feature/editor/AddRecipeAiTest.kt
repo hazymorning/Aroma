@@ -27,7 +27,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The add screen with an AI set up: what it offers, and the question before anything first goes to the AI's server. */
+/** The add screen with AI set up: what it offers, and the consent prompt before the first upload to the AI. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = TestApp::class)
 class AddRecipeAiTest {
@@ -37,7 +37,7 @@ class AddRecipeAiTest {
     private val screen = CoroutineScope(Dispatchers.Main)
     private val opened = mutableListOf<AddRecipeViewModel>()
 
-    /** The AI, on this machine; it answers nothing of use, which these tests do not need. */
+    /** A local AI that always fails; these tests never need an answer. */
     private val server = testServer { MockResponse.Builder().code(SERVER_ERROR).build() }
     private val setup get() = AiSetup(AiProvider.OpenAiCompatible, "http://127.0.0.1:${server.port}/v1", "llama3.2")
 

@@ -25,7 +25,6 @@ class RecipesScreenTest {
 
     @Test
     fun `quick recipes show at once, each recipe once`() {
-        // Every fifth is quick.
         val quick = (0 until RECIPES).filter { it % 5 == 0 }
         repeat(RECIPES) { number -> screen.addRecipe("Rezept $number", totalTime = if (number in quick) "20 min" else "1 h") }
         val library = screen.recipes()
@@ -53,7 +52,7 @@ class RecipesScreenTest {
         library.assertFinds("Kuchen")
     }
 
-    /** Searches for [query] and waits for [names] to be found, in that order. */
+    /** Searches for [query] and asserts [names] are found in that order. */
     private fun RecipesViewModel.assertFinds(query: String, vararg names: String) {
         onQueryChange(query)
         screen.advanceBy(SETTLE_MILLIS)
@@ -131,7 +130,7 @@ class RecipesScreenTest {
         assertEquals(listOf("Apfelkuchen", "Linsensuppe"), reset.recipes.map { it.name })
     }
 
-    /** A recipe twice in the grid is the same key twice, which ends the app. */
+    /** Duplicate ids would be duplicate lazy grid keys, which crash the app. */
     private fun assertEachOnce(state: RecipesUiState) {
         val ids = state.recipes.map { it.id }
         assertEquals(ids.distinct(), ids)
@@ -142,7 +141,7 @@ class RecipesScreenTest {
     private companion object {
         const val RECIPES = 230
 
-        /** Longer than the search waits for typing to settle. */
+        /** Longer than the search debounce. */
         const val SETTLE_MILLIS = 300L
     }
 }

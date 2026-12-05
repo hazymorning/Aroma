@@ -46,7 +46,7 @@ class CookScreenTest {
         val card = home.state.value.toRate
         assertEquals(5, card?.stars)
 
-        // The card stays a moment, long enough to see the stars fill, then goes.
+        // The card lingers until the stars visibly fill, so let the clock run.
         screen.until(clockRunning = true) { home.state.value.toRate == null }
         assertEquals(5.0, ratingOf(soup.id))
     }

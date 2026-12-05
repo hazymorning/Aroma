@@ -14,13 +14,9 @@ import kotlinx.coroutines.flow.flowOf
 import okhttp3.OkHttpClient
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** The browser a test's requests name themselves after. */
+/** User agent of the test importers' requests. */
 internal const val TEST_BROWSER = "Test browser"
 
-/**
- * The importer of [this] data: it reaches the web through [client], reads with [ai] where a test gives
- * one, and at [server], with its AI where [aiAtServer] says so.
- */
 internal fun LocalData.importer(
     client: OkHttpClient = OkHttpClient(),
     ai: RecipeAi? = null,
@@ -39,7 +35,6 @@ internal fun LocalData.importer(
         untitled = { "Rezept" },
     )
 
-/** No server to keep in step with: it reads nothing. */
 internal object NoServer : ServerImports {
     override val reading: Flow<ServerReading> = flowOf(ServerReading())
 
@@ -53,10 +48,7 @@ internal object NoServer : ServerImports {
     override suspend fun ai(): RecipeAi? = null
 }
 
-/**
- * A server that reads as [reads] says and keeps what it reads among [data]'s recipes, as [makes] it of
- * what it is asked; what it was asked, in order.
- */
+/** Imports the recipe [makes] into [data] and records each source in [asked]. */
 internal class RecordingServer(
     private val data: LocalData,
     private val reads: ServerReading = ServerReading("https://mealie.test", links = true, ai = true, aiPhotos = true),

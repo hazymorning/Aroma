@@ -30,7 +30,6 @@ class PantryTest {
 
     private fun recipe(name: String, vararg lines: String) = PantryRecipe(summary(name), lines.flatMap { Pantry.needs(text(it)) })
 
-    /** Whether having [pick] covers the one food [line] asks for. */
     private fun covers(pick: String, line: String): Boolean = covers(pick, text(line))
 
     private fun covers(pick: String, ingredient: Ingredient): Boolean =
@@ -259,7 +258,7 @@ class PantryTest {
         assertFalse(Pantry.atHand(text("200 g Feta"), emptyList(), staples))
         assertTrue(Pantry.atHand(text("200 g Feta"), listOf("Feta"), staples))
         assertTrue(Pantry.atHand(parsed(2.0, "Zucchini"), listOf("Zucchini"), staples))
-        // Each food of the line has to be there, and a heading names none to have.
+        // A line needs all its foods at hand, and a heading is never at hand.
         assertFalse(Pantry.atHand(text("Feta und Oliven"), listOf("Feta"), staples))
         assertFalse(Pantry.atHand(text("Für die Soße:"), emptyList(), staples))
         assertFalse(Pantry.atHand(text("4 Eier"), emptyList(), staples))

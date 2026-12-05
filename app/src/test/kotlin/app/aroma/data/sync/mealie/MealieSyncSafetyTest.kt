@@ -34,11 +34,7 @@ import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.time.LocalDate
 
-/**
- * What the sync keeps safe where a run is cut short, both sides change the same thing, or the phone
- * connects anew: nothing is lost, nothing is made twice, and a run that finds nothing new writes
- * nothing, against a Mealie in memory that answers as Mealie 2.0 or the newest one.
- */
+/** Interrupted runs, conflicts and reconnects lose and duplicate nothing, and idle runs write nothing. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MealieSyncSafetyTest(private val version: FakeMealie.Version) {

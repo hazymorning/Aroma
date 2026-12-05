@@ -6,9 +6,8 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
 /**
- * Hears every exception a coroutine leaves uncaught, in a view model, the app's scope or anywhere
- * else: on a phone, Android ends the app for it. Kotlin hands it to every handler named in
- * META-INF/services, as this one is; [ScreenTest] fails the test on any.
+ * Collects uncaught coroutine exceptions, which would crash the app on a phone.
+ * Registered in META-INF/services; [ScreenTest] fails the test on any.
  */
 class UncaughtExceptions :
     AbstractCoroutineContextElement(CoroutineExceptionHandler),

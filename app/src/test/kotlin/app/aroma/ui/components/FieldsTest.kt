@@ -17,11 +17,7 @@ import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 
-/**
- * A field of one line at the reader's size of text: as tall as a button where its line fits, and its
- * button's circle as far from the field's end as from its top and foot at any size. It shows only
- * with real fonts, which the tests draw with (robolectric.properties).
- */
+/** One-line field geometry at every font scale; needs the real fonts of NATIVE graphics mode. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 class FieldsTest(private val fontScale: Float) {
     @get:Rule

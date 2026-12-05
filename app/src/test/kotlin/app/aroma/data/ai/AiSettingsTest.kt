@@ -23,7 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
 
-/** The AI as the user sets it up, and its key: kept encrypted, for one server only. */
+/** AI setup and its key, stored encrypted and bound to one server. */
 @RunWith(RobolectricTestRunner::class)
 class AiSettingsTest {
     @get:Rule
@@ -39,7 +39,7 @@ class AiSettingsTest {
     @After
     fun tearDown() = scope.cancel()
 
-    /** A cipher a test can tell from no cipher: it turns the bytes around. */
+    /** Reverses bytes so tests can tell encrypted from plain data. */
     private object Reversed : SecretCipher {
         override fun encrypt(plain: ByteArray) = plain.reversedArray()
 

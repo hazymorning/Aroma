@@ -34,7 +34,7 @@ class RecipeScreenTest {
         assertNull(unrated.recipe?.rating)
         assertNull(kept(soup.id)?.rating)
 
-        // The offer to put the stars back reaches a page that starts listening only now.
+        // The undo offer still reaches a page that starts listening only now.
         val messages = screen.collect(page.events)
         screen.until { messages.isNotEmpty() }
         assertEquals(listOf(RecipeEvent.Unrated(4)), messages)
@@ -96,7 +96,7 @@ class RecipeScreenTest {
         screen.awaitState(page.state) { it.confirmed == QuickAction.Plan }
         val messages = screen.collect(page.events)
         screen.until { messages.isNotEmpty() }
-        // The check on the button goes after a moment; nothing more is said.
+        // The button's check mark clears after a moment, with no further message.
         screen.advanceBy(CONFIRM_MILLIS)
         screen.awaitState(page.state) { it.confirmed == null }
 
@@ -110,7 +110,7 @@ class RecipeScreenTest {
         val frittata = screen.addRecipe("Frittata", ingredients = listOf("Salz und Pfeffer", "200 g Feta", "2 EL Olivenöl", "1 Zucchini"))
         runBlocking { screen.container.settings.setPantry(listOf("Zucchini"), LocalDate.now()) }
         val page = screen.recipe(frittata.id)
-        // Worked out while a sheet shows it, as for anyone who listens.
+        // Computed only while collected, as when a sheet shows it.
         val seen = screen.collect(page.atHand)
         screen.until { seen.lastOrNull() != null }
 

@@ -41,11 +41,7 @@ import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 import java.time.Instant
 
-/**
- * The sync with Mealie, against a Mealie in memory that answers as Mealie 2.0 or the newest one: the
- * first connection to a Mealie with data of its own, changes on both sides and conflicts, removals, a
- * Mealie out of reach, a run stopped in the middle, and what each version does its own way.
- */
+/** Sync with Mealie 2.0 and latest: first connect, conflicts, removals, outages and interrupted runs. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MealieSyncTest(private val version: FakeMealie.Version) {
@@ -193,7 +189,7 @@ class MealieSyncTest(private val version: FakeMealie.Version) {
         )
         assertEquals(listOf("Vom Handy"), mealie.recipe(mealieId)!!["notes"].objects().map { it.text("text") })
 
-        // Both change the steps otherwise, and Mealie last: Mealie's stays, and the phone's is kept beside it.
+        // Conflicting step edits, Mealie's newer: Mealie's win, and the phone's are kept alongside.
         runBlocking {
             phone.data.recipes.update(
                 phone.data.recipes
@@ -236,7 +232,7 @@ class MealieSyncTest(private val version: FakeMealie.Version) {
         phone.run(full = true)
         assertEquals(listOf("Brot"), phone.names())
 
-        // Removed on the phone: so in Mealie; but one changed in Mealie since comes back to the phone.
+        // Phone deletions reach Mealie, but a recipe changed in Mealie since comes back.
         val local =
             runBlocking {
                 phone.data.recipes
@@ -298,7 +294,7 @@ class MealieSyncTest(private val version: FakeMealie.Version) {
             run.cancelAndJoin()
         }
         held.release()
-        // The recipe Mealie was making when the run stopped may have been made all the same.
+        // Let Mealie finish the recipe it was creating when the run stopped.
         Thread.sleep(SETTLE_MILLIS)
 
         assertEquals(MealieSync.Outcome.Done, phone.run())
@@ -403,7 +399,7 @@ class MealieSyncTest(private val version: FakeMealie.Version) {
         }
         phone.run(full = false)
         assertEquals("obsttorte", mealie.recipe(mealieId)!!.text("slug"))
-        // Still changeable after: Mealie 2.0 found its slug again.
+        // Still editable afterwards, since Mealie 2.0 finds its slug again.
         runBlocking {
             phone.data.recipes.update(
                 phone.data.recipes
@@ -453,7 +449,7 @@ class MealieSyncTest(private val version: FakeMealie.Version) {
             }
 
         runBlocking {
-            // The same thing twice: Mealie joins them into one.
+            // Mealie merges duplicate items into one.
             phone.data.shopping.add(list, "Butter")
             phone.data.shopping.add(list, "Butter")
             val milk =

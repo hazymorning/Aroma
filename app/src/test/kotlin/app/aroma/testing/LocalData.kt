@@ -17,15 +17,10 @@ import java.io.File
 import java.time.Clock
 import java.util.UUID
 
-/**
- * The phone's data as the app keeps it, on a database in memory and photos in a folder of their own,
- * for tests of the data alone. A new list starts with [AISLES], as the app's first list starts with
- * the aisles of its language. Two phones of one test share a [clock], so what each makes keeps its
- * order in time.
- */
+/** App data on an in-memory database; phones in one test share a [clock] so their edits stay ordered. */
 class LocalData(
     val clock: Clock = SteppingClock(),
-    /** Where photos the phone has not loaded come from, as a server it syncs with. */
+    /** Source of photos not downloaded yet, like a synced server. */
     remote: () -> RemotePhotos? = { null },
 ) : Closeable {
     private val context = ApplicationProvider.getApplicationContext<Context>()

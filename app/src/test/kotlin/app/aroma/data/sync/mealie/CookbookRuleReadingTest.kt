@@ -6,9 +6,9 @@ import app.aroma.core.model.OrganizerKind
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** How a cookbook's rule in Mealie becomes the rule of the cookbook on the phone. */
+/** Translating Mealie cookbook filters into local cookbook rules. */
 class CookbookRuleReadingTest {
-    /** The phone's categories and tags, by Mealie's id, slug and name of each. */
+    /** Local categories and tags, looked up by Mealie id, slug or name. */
     private val phone =
         RuleOrganizers { kind, key, value ->
             val known =

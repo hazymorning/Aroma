@@ -38,12 +38,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.time.Clock
 import java.util.UUID
 
-/**
- * What Mealie reads for the phone, against a Mealie in memory that answers as Mealie 2.0 or the newest
- * one: links the phone finds no recipe in, and words and recipes read with Mealie's AI. Each recipe
- * Mealie makes is one recipe on both sides, whether its answer comes, is lost, or the import is stopped
- * or run again after Android ended the app; and a draft of Mealie's AI goes again.
- */
+/** Imports through Mealie; each yields exactly one recipe, even if answers are lost or the app is killed. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MealieImportsTest(private val version: FakeMealie.Version) {
@@ -54,10 +49,10 @@ class MealieImportsTest(private val version: FakeMealie.Version) {
     private val mealie = FakeMealie(version)
     private lateinit var phone: SyncPhone
 
-    /** A link the phone cannot open, as a page that shows the phone nothing but Mealie reads. */
+    /** Unreachable from the phone, like a page that shows the phone nothing but Mealie can read. */
     private val link = "http://127.0.0.1:1/linsensuppe"
 
-    /** Mealie's path that makes a recipe of a link: the one telling each step, where Mealie has one. */
+    /** The URL import path, streamed where the version supports it. */
     private val importPath get() = if (version == FakeMealie.Version.V2) "/api/recipes/create/url" else "/api/recipes/create/url/stream"
 
     @Before
@@ -105,7 +100,6 @@ class MealieImportsTest(private val version: FakeMealie.Version) {
                 .recipeLink(id)
         }
 
-    /** Waits until [done], as for what the phone does in the background. */
     private fun until(done: () -> Boolean) {
         val deadline = System.currentTimeMillis() + WAIT_MILLIS
         while (!done()) {
@@ -196,7 +190,7 @@ class MealieImportsTest(private val version: FakeMealie.Version) {
     @Test
     fun `run again after Android ended the app, an import takes what Mealie made, without asking again`() {
         val id = UUID.randomUUID().toString()
-        // The first run asked, and Android ended the app before Mealie answered.
+        // Simulate a first run killed by Android before Mealie answered.
         runBlocking {
             phone.data.database.mealie().upsertClaim(
                 MealieClaim(

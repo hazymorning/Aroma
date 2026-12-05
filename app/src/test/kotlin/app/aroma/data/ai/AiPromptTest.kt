@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Locale
 
-/** What an AI is told: in the language the app speaks, with what the request holds and nothing it does not. */
+/** AI prompts: in the app's language, with exactly what the request holds. */
 class AiPromptTest {
     @Test
     fun `German is told in German, any other language in English`() {

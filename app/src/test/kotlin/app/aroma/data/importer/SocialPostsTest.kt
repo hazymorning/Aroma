@@ -24,7 +24,7 @@ class SocialPostsTest {
     private val server = MockWebServer()
     private lateinit var posts: SocialPosts
 
-    /** What the platform answers, by path; anything else is not found. */
+    /** Responses by path; other paths get 404. */
     private val pages = ConcurrentHashMap<String, MockResponse>()
     private val requests = CopyOnWriteArrayList<RecordedRequest>()
 
@@ -36,7 +36,7 @@ class SocialPostsTest {
                     pages[request.url.encodedPath.also { requests += request }] ?: MockResponse.Builder().code(404).build()
             }
         server.start()
-        // Every host is the test server, so the post keeps its real address.
+        // Resolve every host to the test server so the post keeps its real URL.
         val client = OkHttpClient.Builder().dns(Dns { InetAddress.getAllByName(server.hostName).toList() }).build()
         posts = SocialPosts(client, appAgent = "Aroma/0.4.1 (Android 16)") { "Test browser (Küche)" }
     }
@@ -117,7 +117,7 @@ class SocialPostsTest {
 
     private fun link(path: String) = "http://www.instagram.com:${server.port}$path"
 
-    /** An embed page as Instagram serves it to a client that is not a browser. */
+    /** Embed page markup as Instagram serves it to non-browser clients. */
     private fun embed(caption: String) =
         """<img class="EmbeddedMediaImage" alt="" src="https://cdn.example/g.jpg?a=1&amp;b=2">""" +
             """<div class="Caption"><a class="CaptionUsername" href="/kochmitmir/">kochmitmir</a><br /><br />$caption""" +

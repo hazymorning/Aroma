@@ -40,7 +40,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-/** Backing up by itself: into the folder chosen, the last five kept, nothing from a phone without data, and a failure noted. */
+/** Automatic backups: chosen folder, last five kept, none without data, failures reported. */
 @RunWith(RobolectricTestRunner::class)
 class AutoBackupsTest {
     @get:Rule
@@ -52,7 +52,7 @@ class AutoBackupsTest {
     private val dataStore by lazy { PreferenceDataStoreFactory.create(scope = scope) { File(temp.root, "settings.preferences_pb") } }
     private val folder by lazy { DirectoryFolder(temp.newFolder("backups")) }
 
-    /** The time the backups are made, a minute later each. */
+    /** Each clock reading returns this and advances it a minute. */
     private var now = Instant.parse("2026-12-05T03:00:00Z")
     private val clock =
         object : Clock() {
@@ -81,10 +81,7 @@ class AutoBackupsTest {
         scope.cancel()
     }
 
-    /**
-     * A folder of the user's on the disk of the test. [failure], where set, is what writing into it
-     * throws, as the storage behind it does; [stuck] files cannot be removed.
-     */
+    /** A backup folder on disk; writes throw [failure] if set, and [stuck] files can't be deleted. */
     private class DirectoryFolder(val directory: File) : BackupFolder {
         var failure: Exception? = null
         var stuck = false

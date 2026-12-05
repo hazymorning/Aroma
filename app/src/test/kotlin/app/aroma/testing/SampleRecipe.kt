@@ -5,7 +5,7 @@ import app.aroma.core.model.Organizer
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.Step
 
-/** A recipe of four servings with only what a test gives it; its id is its name's, lower case, with "id-" before it. */
+/** A four-serving recipe with only the given fields. */
 fun sampleRecipe(
     name: String = "Gnocchi",
     id: String = "id-${name.lowercase()}",

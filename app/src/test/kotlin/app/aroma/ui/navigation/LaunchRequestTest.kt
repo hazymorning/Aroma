@@ -77,7 +77,7 @@ class LaunchRequestTest {
         assertNull(LaunchRequest.from(intent))
     }
 
-    /** What the shortcuts, the widgets and the import notifications open comes back in the app as the request it was made from. */
+    /** Intents from shortcuts, widgets and import notifications round-trip to their [LaunchRequest]. */
     @Test
     fun everyIntentAromaMakesOpensWhatItWasMadeFor() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -92,7 +92,7 @@ class LaunchRequestTest {
                 )
         made.forEach { (request, intent) ->
             assertEquals(request, LaunchRequest.from(intent))
-            // Glance gives each intent of a widget an address of its own.
+            // Glance sets a unique data URI on each widget intent.
             assertEquals(request, LaunchRequest.from(Intent(intent).setData(Uri.parse("glance-action:ACTIVITY?appWidgetId=1&viewId=2"))))
         }
     }

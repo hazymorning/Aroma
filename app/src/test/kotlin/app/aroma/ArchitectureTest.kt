@@ -4,10 +4,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/**
- * How the app's parts may lean on each other, read from the code. The phone's data is the app's own:
- * Mealie is one place to sync it with, so nothing but the sync knows Mealie's types.
- */
+/** Package dependency rules; only the sync knows Mealie's types, as Mealie is just one sync target. */
 class ArchitectureTest {
     private val root = File("src/main/kotlin/app/aroma")
 

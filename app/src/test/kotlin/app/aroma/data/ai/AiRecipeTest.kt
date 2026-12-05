@@ -21,7 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Locale
 
-/** The AI's answer is not trusted: only what is within reason becomes the recipe. */
+/** AI answers are untrusted; only plausible values make it into the recipe. */
 class AiRecipeTest {
     private fun answer(
         name: String = "Linsensuppe",

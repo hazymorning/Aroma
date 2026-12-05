@@ -12,7 +12,7 @@ class HomeGreetingTest {
     private val plain = listOf("Guten Abend", "Bereit zum Kochen?")
     private val asking = listOf("Was gibt’s heute Abend?", "Was kochen wir heute?")
 
-    /** Days that pick, of the four greetings, the third: the first question. */
+    /** Epoch day 2 picks the third of four greetings, the first question. */
     private val questionDay = LocalDate.ofEpochDay(2)
     private val plainDay = LocalDate.ofEpochDay(1)
 

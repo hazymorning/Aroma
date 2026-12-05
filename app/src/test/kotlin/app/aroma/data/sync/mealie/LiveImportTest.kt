@@ -21,7 +21,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.time.Clock
 import java.util.UUID
 
-/** What a real Mealie reads for the phone: what it says it can, and a link neither it nor the phone can open. */
+/** Imports through a real Mealie: its reported capabilities and a link neither side can open. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LiveImportTest {

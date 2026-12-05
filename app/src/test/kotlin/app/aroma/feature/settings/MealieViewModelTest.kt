@@ -20,7 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Connecting Aroma with Mealie from its page: the address, the sign-in, and leaving again. */
+/** Connecting to Mealie from its settings page: address, sign-in and disconnect. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = TestApp::class)
 class MealieViewModelTest {

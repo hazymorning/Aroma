@@ -108,7 +108,7 @@ class SocialCaptionTest {
         )
         assertEquals(listOf("Serve with crusty bread."), recipe.notes)
         assertEquals("", recipe.description)
-        // Without headers, bullets drawn as emoji still make the list.
+        // Without headers, emoji bullets still mark the ingredient list.
         val pesto = SocialCaption.parse("Schnelles Pesto 🌿\n▪️ 1 Bund Basilikum\n✔️ 100 ml Olivenöl 🌰\n1️⃣ Alles fein mixen ✅.")
         assertEquals(listOf("1 Bund Basilikum", "100 ml Olivenöl"), pesto.ingredients)
         assertEquals(listOf("Alles fein mixen."), pesto.steps)

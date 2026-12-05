@@ -19,29 +19,25 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * The real Mealie server the live tests run against, set by MEALIE_TEST_URL, MEALIE_TEST_USER and
- * MEALIE_TEST_PASSWORD; without them those tests are skipped:
+ * Live tests use the Mealie set by MEALIE_TEST_URL, MEALIE_TEST_USER and MEALIE_TEST_PASSWORD, and skip without it.
+ * They remove the uniquely named data they create, so a server in use is fine.
  *
  *     MEALIE_TEST_URL=http://localhost:9000 MEALIE_TEST_USER=... MEALIE_TEST_PASSWORD=... \
  *         ./gradlew :app:testDebugUnitTest --tests 'app.aroma.data.sync.mealie.Live*'
- *
- * The tests make their own data under names of their own, and remove it again, so a server in use is fine.
  */
 object LiveMealie {
     val url: String? = System.getenv("MEALIE_TEST_URL")?.takeIf { it.isNotBlank() }
     val user: String get() = System.getenv("MEALIE_TEST_USER").orEmpty()
     val password: String get() = System.getenv("MEALIE_TEST_PASSWORD").orEmpty()
 
-    /** The server as a user types it, without the scheme Aroma finds itself. */
+    /** The address without scheme, as a user types it; Aroma detects the scheme. */
     val host: String get() = url.orEmpty().removePrefix("http://").removePrefix("https://")
 
-    /** Skips the test where no server is set. */
     fun assumeConfigured() = assumeTrue("MEALIE_TEST_URL is not set", url != null)
 
-    /** A name no other test run uses, so what a run makes is told apart. */
+    /** Suffixes [name] so each run's data can be told apart. */
     fun unique(name: String) = "$name ${UUID.randomUUID().toString().take(SUFFIX)}"
 
-    /** A small photo as a camera's JPEG. */
     fun jpeg(color: Int): ByteArray {
         val out = ByteArrayOutputStream()
         Bitmap
@@ -57,7 +53,6 @@ object LiveMealie {
     private const val QUALITY = 90
 }
 
-/** The words a test's sync writes. */
 object TestWords : SyncWords {
     override fun duration(seconds: Int): String = "${seconds / SECONDS_PER_MINUTE} min"
 
@@ -69,9 +64,8 @@ object TestWords : SyncWords {
 }
 
 /**
- * A phone of a sync test: its own data, its own settings, signed in to a Mealie, and the sync and the
- * imports as the app runs them, the imports waiting for Mealie a short while only. [clock] is the
- * phone's; against a real server, the real one, so the two agree on what is newer.
+ * A phone with its own data, settings, sync and imports, which wait for Mealie only briefly.
+ * Against a real server [clock] must be the real one, so both agree on what is newer.
  */
 class SyncPhone(
     name: String,

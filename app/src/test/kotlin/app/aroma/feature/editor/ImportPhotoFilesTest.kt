@@ -26,7 +26,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.util.concurrent.Executor
 
-/** An import keeps its photos where nothing removes them while it runs, and removes them when it ends. */
+/** Imports keep their photos safe from cleanup while running, and delete them when done. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ImportPhotoFilesTest {
@@ -40,7 +40,7 @@ class ImportPhotoFilesTest {
 
     @Before
     fun setUp() {
-        // The test runs each import itself: work queued for one waits here and never starts.
+        // Tests run imports directly; queued work goes to a no-op executor and never starts.
         val held = Executor { }
         WorkManagerTestInitHelper.initializeTestWorkManager(
             context,
@@ -76,7 +76,7 @@ class ImportPhotoFilesTest {
             }
             assertTrue("the screen keeps its own for another try", prepared.all { it.exists() })
 
-            // Without an AI to read photos, the import fails at once, which is all this test needs.
+            // With no AI to read photos the import fails at once, which suffices here.
             imports.run(id, ImportRequest("", photos = kept), System.currentTimeMillis())
 
             assertTrue(imports.job(id).value?.outcome is ImportOutcome.Failed)

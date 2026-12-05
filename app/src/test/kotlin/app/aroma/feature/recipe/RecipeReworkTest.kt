@@ -20,14 +20,14 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** A recipe reworked by the AI from its page, in the background, told on the page, and put back on request. */
+/** AI rework from the recipe page: runs in the background, reports on the page and can be undone. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = TestApp::class)
 class RecipeReworkTest {
     @get:Rule
     val app = ScreenTest()
 
-    /** The AI on this machine, answering as OpenAI's chat completions do, with the soup reworked. */
+    /** A local OpenAI-compatible AI that answers with the reworked soup. */
     private val server = testServer { json(COMPLETION) }
 
     @Before

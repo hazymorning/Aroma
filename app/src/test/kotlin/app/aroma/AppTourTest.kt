@@ -26,7 +26,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.LocalDate
 
-/** The whole app as someone goes through it once: every tab, a recipe and cooking it, the settings, signing out. */
+/** End-to-end tour: every tab, a recipe and cooking it, the settings, deleting all data. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = TestApp::class)
 class AppTourTest {
@@ -53,7 +53,7 @@ class AppTourTest {
 
         ActivityScenario.launch(MainActivity::class.java).use {
             tap("Recipes")
-            // The cookbooks lead the library while nothing narrows it.
+            // Cookbooks head the library while no filter is set.
             shows(reads("Suppen"))
             tap(hasContentDescription("Filter"))
             tap("Quick")
@@ -75,7 +75,6 @@ class AppTourTest {
             tap(hasContentDescription("Settings"))
             tap("Delete all data")
             tap(reads("Delete") and hasAnyAncestor(isDialog()))
-            // Home again, with nothing on the phone, inviting the first recipe.
             shows(reads("Add your first recipe: from a link, a text you have, or by hand."))
         }
     }
@@ -85,7 +84,7 @@ class AppTourTest {
     private fun tap(matcher: SemanticsMatcher) {
         shows(matcher)
         val node = compose.onAllNodes(matcher).onFirst()
-        // A node below the fold is brought into view first; one outside any scrolling page is in view already.
+        // performScrollTo fails outside a scrollable container, where the node is already in view.
         runCatching { node.performScrollTo() }
         node.performClick()
     }
@@ -95,7 +94,7 @@ class AppTourTest {
             compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
         }
 
-    /** Text as people read it, without the invisible marks that guide line breaks. */
+    /** Matches text as read, ignoring the invisible line-break marks. */
     private fun reads(text: String) =
         SemanticsMatcher("reads '$text'") { node ->
             val shown = node.config.getOrNull(SemanticsProperties.Text).orEmpty()

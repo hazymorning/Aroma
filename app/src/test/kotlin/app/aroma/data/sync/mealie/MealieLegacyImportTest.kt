@@ -37,10 +37,7 @@ import java.io.File
 import java.time.LocalDate
 import java.util.UUID
 
-/**
- * The update from Aroma 1.1, whose database only kept copies of Mealie's answers: the database
- * becomes the current one, and what 1.1 kept becomes the phone's own data, linked to Mealie.
- */
+/** Upgrade from Aroma 1.1's cache of Mealie answers to local data linked to Mealie. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = TestApp::class)
 class MealieLegacyImportTest {
@@ -89,7 +86,7 @@ class MealieLegacyImportTest {
             val result = checkNotNull(legacy().run())
             val recipes = RecipeRepository(database, clock)
 
-            // The recipe 1.1 had whole comes whole, with the user's rating, saving and last cooking.
+            // A fully cached recipe arrives whole, with rating, favorite and last cooked date.
             val soupId =
                 database
                     .mealie()
@@ -112,7 +109,7 @@ class MealieLegacyImportTest {
                     .complete,
             )
 
-            // One 1.1 only listed comes as listed, until a sync brings it whole.
+            // A recipe 1.1 only listed stays a summary until a sync fetches it.
             val cake =
                 recipes
                     .read(
@@ -127,7 +124,7 @@ class MealieLegacyImportTest {
                     .complete,
             )
 
-            // The cookbook keeps its rule, on the phone's categories.
+            // The cookbook keeps its rule, now on local categories.
             val book = CookbookRepository(database, recipes, clock).cookbooks().first().single()
             val soups =
                 OrganizerRepository(database, clock)
@@ -139,7 +136,7 @@ class MealieLegacyImportTest {
             val rule = CookbookRule.Filed(listOf(FilingCondition(OrganizerKind.Category, FilingCondition.Match.AnyOf, listOf(soups.id))))
             assertEquals(rule, book.rule)
 
-            // The plan, the lists with their aisles and items, where things were filed, and what was still to send.
+            // Plan, lists with aisles and items, filings and pending changes all carry over.
             val planned = MealPlanRepository(database, recipes, clock).read(MONDAY, 7)
             assertEquals(listOf(Triple(MONDAY, MealType.Dinner, soupId)), planned.map { Triple(it.date, it.type, it.recipe?.id) })
             val shopping = ShoppingRepository(database, { "Einkaufsliste" }, { emptyList() }, clock)
@@ -152,7 +149,7 @@ class MealieLegacyImportTest {
             assertEquals(list.aisles.single { it.name == "Obst & Gemüse" }.id, database.shopping().rememberedAisle("äpfel"))
             assertEquals(listOf("check"), database.mealie().queued().map { it.kind })
 
-            // The copies are gone; the import is done for good.
+            // The legacy tables are dropped, so the import never runs again.
             assertTrue(tables().none { it.startsWith("legacy_") })
             assertNull(legacy().run())
         }
@@ -161,7 +158,7 @@ class MealieLegacyImportTest {
     fun `after the update the phone is still connected, sends what waited, and the first sync makes nothing twice`() =
         runBlocking {
             FakeMealie().use { mealie ->
-                // Mealie as 1.1 knew it.
+                // Mealie's state as 1.1 cached it.
                 val soups = mealie.addOrganizer("categories", "Suppen", id = "c-soup")
                 mealie.addOrganizer("tags", "Schnell", id = "t-quick")
                 mealie.addRecipe(
@@ -187,7 +184,7 @@ class MealieLegacyImportTest {
                     mapOf("i-milk" to "lb-dairy", "i-apples" to "lb-produce"),
                 )
                 val dataStore = PreferenceDataStoreFactory.create { File(context.filesDir, "settings-${UUID.randomUUID()}.preferences_pb") }
-                // The session 1.1 kept, which 1.2 takes up as it is.
+                // 1.2 reuses the session 1.1 stored.
                 val store = SessionStore(dataStore, PlainCipher)
                 store.save(
                     Session(
@@ -237,7 +234,7 @@ class MealieLegacyImportTest {
             }
         }
 
-    /** What Aroma 1.1 kept: two recipes, one whole and one listed, a cookbook, a plan, a list and a change still to send. */
+    /** Aroma 1.1's cache: a full and a listed recipe, a cookbook, a plan, a list and a pending change. */
     private fun fill(db: SQLiteDatabase) {
         fun cache(key: String, json: String) {
             db.execSQL("INSERT INTO cache (`key`, json, cachedAt) VALUES (?, ?, 0)", arrayOf<Any>(key, json))
@@ -286,7 +283,7 @@ class MealieLegacyImportTest {
     private companion object {
         val MONDAY: LocalDate = LocalDate.of(2026, 11, 23)
 
-        /** Aroma 1.1's tables, as its schema made them. */
+        /** Aroma 1.1's schema. */
         val Version1 =
             listOf(
                 "CREATE TABLE `recipe_summary` (`id` TEXT NOT NULL, `slug` TEXT NOT NULL, `name` TEXT NOT NULL, " +

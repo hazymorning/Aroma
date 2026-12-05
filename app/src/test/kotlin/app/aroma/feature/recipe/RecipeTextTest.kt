@@ -20,11 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.util.Locale
 
-/**
- * A recipe shared as text reads the same in any app, and shared back to Aroma it is the recipe again:
- * its name, what it makes and how long it takes, its ingredients under the titles of their sections,
- * with fractions and spans as written, its steps and their titles, its notes and its source.
- */
+/** Recipes shared as text read well in any app and round-trip back into Aroma intact. */
 @RunWith(RobolectricTestRunner::class)
 class RecipeTextTest {
     private fun resources(locale: Locale): Resources {
@@ -98,7 +94,7 @@ class RecipeTextTest {
             sourceUrl = "https://example.com/onion-tart",
         )
 
-    /** Each ingredient as a list shows it: its section, then amount, unit and food, the note after a comma. */
+    /** Ingredients as comparable lines, with "# " section headings and notes after a comma. */
     private fun lines(recipe: Recipe, locale: Locale): List<String> =
         recipe.ingredients.flatMap { ingredient ->
             val line = IngredientFormatter.format(ingredient, 1.0, locale)

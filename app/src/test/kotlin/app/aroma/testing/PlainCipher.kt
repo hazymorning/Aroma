@@ -2,7 +2,7 @@ package app.aroma.testing
 
 import app.aroma.data.secret.SecretCipher
 
-/** Stands in for the Keystore, which a test does not have: what it keeps stays as it is. */
+/** Replaces the Keystore, which tests lack, with no encryption. */
 object PlainCipher : SecretCipher {
     override fun encrypt(plain: ByteArray) = plain
 

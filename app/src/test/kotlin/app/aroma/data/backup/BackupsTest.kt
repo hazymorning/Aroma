@@ -77,7 +77,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-/** A backup holds all the phone's data in an open format, and brings it back as it was, in place of what there is or along with it. */
+/** Backups hold all data in an open format and restore it exactly, replacing or merging. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BackupsTest {
@@ -96,7 +96,7 @@ class BackupsTest {
         scope.cancel()
     }
 
-    /** A store of settings that can be made to take no more, as on a full disk. */
+    /** A settings store whose writes can fail, as on a full disk. */
     private class Breakable(private val store: DataStore<Preferences>) : DataStore<Preferences> {
         @Volatile var full = false
 
@@ -108,7 +108,7 @@ class BackupsTest {
         }
     }
 
-    /** A phone of the test: its data, its settings and its AI, and its backups, which hold no more than [limits]. */
+    /** A simulated phone with its data, settings, AI and backups capped by [limits]. */
     private inner class Phone(name: String, limits: BackupLimits = BackupLimits()) : Closeable {
         val data = LocalData(clock)
         val store = Breakable(PreferenceDataStoreFactory.create(scope = scope) { File(folder.root, "$name.preferences_pb") })
@@ -126,7 +126,7 @@ class BackupsTest {
 
         fun restore(backup: ByteArray, mode: RestoreMode) = runBlocking { backups.restore({ ByteArrayInputStream(backup) }, mode) }
 
-        /** Every table of the content, the photo a recipe shows only told by whether it shows one. */
+        /** All content tables, with each recipe photo reduced to whether it exists. */
         fun tables(): List<Any> =
             runBlocking {
                 val dao = data.database.backup()
@@ -160,7 +160,7 @@ class BackupsTest {
         return out.toByteArray()
     }
 
-    /** A phone with all there is to keep: recipes of every part, cookbooks of every rule, a plan, a list, settings and an AI with its key. */
+    /** Fills in every kind of data a backup holds, down to the AI key; returns the soup's id. */
     private fun Phone.fill(): String =
         runBlocking {
             val photo = data.photos.save(jpeg())
@@ -520,7 +520,7 @@ class BackupsTest {
                     .read(RecipeQuery())
                     .first { it.name == "Brot" }
                     .id
-            // The other phone changes the soup, then this one rates it and changes the bread.
+            // Both phones diverge: the other renames the soup, then this one rates it and renames the bread.
             other.data.recipes.update(
                 other.data.recipes
                     .get(soupId)!!
@@ -729,7 +729,7 @@ class BackupsTest {
     private fun failure(phone: Phone, backup: ByteArray, mode: RestoreMode = RestoreMode.Merge): AromaError.BackupUnreadable.Reason =
         assertThrows(AromaError.BackupUnreadable::class.java) { phone.restore(backup, mode) }.reason
 
-    /** The files of [backup] by their names, in their order. */
+    /** Zip entries of [backup] by name, in archive order. */
     private fun entries(backup: ByteArray): Map<String, ByteArray> {
         val entries = linkedMapOf<String, ByteArray>()
         ZipInputStream(ByteArrayInputStream(backup)).use { zip ->

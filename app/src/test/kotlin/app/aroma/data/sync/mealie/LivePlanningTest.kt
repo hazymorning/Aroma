@@ -44,7 +44,7 @@ import java.io.File
 import java.time.Clock
 import java.time.LocalDate
 
-/** The sync against a real Mealie, for what is planned: shopping lists with their aisles, the meal plan and cookbooks; and a backup Mealie reads. */
+/** Live sync of shopping lists with aisles, the meal plan and cookbooks, plus a backup Mealie can read. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LivePlanningTest {
@@ -117,7 +117,7 @@ class LivePlanningTest {
         val milkOnMealie = items.single { it.text("note") == "Milch" }
         assertEquals(aisleName, (milkOnMealie["label"] as JsonObject).text("name"))
 
-        // Ticked off and added in Mealie: the phone takes both.
+        // Checked off and added in Mealie: the phone gets both.
         runBlocking {
             val eggs = items.single { it.text("note") == "2 Eier" }
             phone.api.updateShoppingItem(eggs.text("id")!!, JsonObject(eggs + ("checked" to JsonPrimitive(true))))
@@ -140,7 +140,7 @@ class LivePlanningTest {
         assertEquals(setOf("Milch", "2 Eier", "Brot"), onPhone.mapTo(mutableSetOf()) { it.note })
         assertTrue(onPhone.single { it.note == "2 Eier" }.checked)
 
-        // Removed and renamed on the phone: so in Mealie.
+        // Removed and renamed on the phone: Mealie follows.
         runBlocking {
             phone.data.shopping.delete(listId, onPhone.single { it.note == "Milch" }.id)
             phone.data.shopping.renameList(listId, "$name!")
@@ -220,7 +220,7 @@ class LivePlanningTest {
         val held = runBlocking { phone.api.recipes(1, PAGE, cookbook = book.text("id")) }.items.map { it.id }
         assertEquals(listOf(mealieRecipe), held)
 
-        // Made in Mealie: a cookbook of a tag, and a meal of the recipe.
+        // Created in Mealie: a tag cookbook and a meal of the recipe.
         val tag = runBlocking { phone.api.createOrganizer("tags", CreateOrganizerDto(tagName)) }
         runBlocking {
             val filter = """tags.id IN ["${tag.text("id")}"]"""

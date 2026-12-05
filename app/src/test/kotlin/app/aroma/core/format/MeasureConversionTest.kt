@@ -22,7 +22,7 @@ class MeasureConversionTest {
 
     private fun assertKeeps(system: MeasureSystem, lines: List<String>) = assertConverts(system, lines.map { it to it })
 
-    /** A unit as Mealie 3.13 and newer sends it, with its standard; without one it is an older server's. */
+    /** Mealie 3.13+ sends a unit's standard; a null [standard] mimics an older server. */
     private fun unit(name: String, quantity: Double? = null, standard: String? = null) =
         IngredientUnit(name, null, "", null, useAbbreviation = false, useFraction = true, quantity, standard)
 
@@ -41,19 +41,19 @@ class MeasureConversionTest {
         assertConverts(
             MeasureSystem.Metric,
             listOf(
-                // Single grams below 10, then steps of 5, 10, 25 and 50.
+                // Whole grams below 10, then steps of 5, 10, 25 and 50.
                 "1/4 oz active dry yeast" to "7 g active dry yeast",
                 "2 oz pancetta" to "55 g pancetta",
                 "1 lb ground beef" to "450 g ground beef",
                 "1 1/2 lbs potatoes" to "675 g potatoes",
                 "2 1/2 lb flour" to "1.15 kg flour",
-                // Cups of a food whose weight is known are weighed, liquids poured.
+                // Cups become grams for foods of known weight, volumes for liquids.
                 "1 cup flour" to "120 g flour",
                 "1 c. sugar" to "200 g sugar",
                 "1 Tasse Mehl" to "120 g Mehl",
                 "1 stick butter" to "115 g butter",
                 "6 cups water" to "1.45 l water",
-                // Brands of kosher salt differ twofold, whole walnuts by a quarter.
+                // Stay volumes: kosher salt brands differ twofold in weight, whole walnuts by a quarter.
                 "1 cup kosher salt" to "240 ml kosher salt",
                 "1 cup walnuts" to "240 ml walnuts",
                 // A German Pfund is 500 g.
@@ -76,7 +76,7 @@ class MeasureConversionTest {
                 "250 ml Milch" to "1 cup Milch",
                 "400 ml Kokosmilch" to "1 ⅔ cups Kokosmilch",
                 "1 l Milch" to "1 qt Milch",
-                // No cup or spoon measures this within 5 %; the jug's fluid ounces do.
+                // No cup or spoon fits within 5 %, so this falls back to fluid ounces.
                 "150 ml Milch" to "5 fl oz Milch",
                 "1 Pfund Kartoffeln" to "17 ½ oz Kartoffeln",
             ),
@@ -87,7 +87,7 @@ class MeasureConversionTest {
         assertKeeps(MeasureSystem.Metric, listOf("2 tbsp butter", "3 eggs", "1 stick cinnamon", "250 g flour"))
         assertKeeps(MeasureSystem.US, listOf("20 g Butter", "2 EL Olivenöl", "1 Prise Salz", "2 cups flour", "Salz und Pfeffer"))
         assertKeeps(MeasureSystem.AsWritten, listOf("1 cup flour", "250 g Mehl"))
-        // Converting only the first amount would show the second twice, or half of it.
+        // Converting only the first of two amounts would duplicate or garble the second.
         assertKeeps(MeasureSystem.Metric, listOf("1 cup (240 ml) milk", "1 lb 4 oz flour", "1 cup plus 2 tablespoons flour"))
         assertKeeps(MeasureSystem.US, listOf("250 g (2 cups) flour"))
     }
@@ -114,7 +114,7 @@ class MeasureConversionTest {
         assertEquals("120 g flour", parsed(1.0, cup, food("flour"), MeasureSystem.Metric))
         assertEquals("1 cup flour", parsed(1.0, cup, food("flour"), MeasureSystem.AsWritten))
         assertEquals("6 ½ fl oz Sahne", parsed(1.0, unit("Becher", 200.0, "milliliter"), food("Sahne"), MeasureSystem.US))
-        // Kitchens of both systems measure with the same spoons.
+        // Both systems use the same spoons, so spoon measures stay as written.
         assertEquals("2 tablespoon olive oil", parsed(2.0, unit("tablespoon", 0.5, "fluid_ounce"), food("olive oil"), MeasureSystem.Metric))
         assertEquals("115 g butter", parsed(1.0, unit("stick"), food("butter"), MeasureSystem.Metric))
         assertEquals("1 Esslöffel Öl", parsed(1.0, unit("Esslöffel"), food("Öl"), MeasureSystem.US))

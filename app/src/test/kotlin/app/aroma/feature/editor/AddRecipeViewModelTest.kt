@@ -34,12 +34,12 @@ class AddRecipeViewModelTest {
     private val screen = CoroutineScope(Dispatchers.Main)
     private val opened = mutableListOf<AddRecipeViewModel>()
 
-    /** The time the test's clock shows, in milliseconds. */
+    /** Epoch millis of the test clock. */
     private val now = 1_800_000_000_000L
 
     @After
     fun tearDown() {
-        // What the screens started would otherwise go on in the next test.
+        // Otherwise work the screens started leaks into the next test.
         opened.forEach { it.viewModelScope.cancel() }
         screen.cancel()
     }
@@ -55,7 +55,7 @@ class AddRecipeViewModelTest {
                     .build()
             }
         try {
-            // By its address: the test's phone finds no name on the internet.
+            // Use the IP, since TestApp resolves no host names.
             val link = "http://127.0.0.1:${page.port}/lauchpuffer"
             val saved = SavedStateHandle()
             val shared = open(saved, sharedUrl = link)
@@ -140,7 +140,7 @@ class AddRecipeViewModelTest {
         return vm.also(opened::add)
     }
 
-    /** The view model's state as the screen shows it, once its work on the main thread is done. */
+    /** State after idling the main looper, as the screen would show it. */
     private val AddRecipeViewModel.shown: AddRecipeUiState
         get() {
             shadowOf(Looper.getMainLooper()).idle()
@@ -151,7 +151,7 @@ class AddRecipeViewModelTest {
         const val LINK = "https://example.com/lauchpuffer"
         const val CAPTION = "Lauchpuffer\n\nZutaten:\n2 Stangen Lauch\n2 Eier"
 
-        /** A recipe's page as recipe sites describe it for search engines. */
+        /** A recipe page with schema.org JSON-LD. */
         val PAGE =
             """
             <html><head><script type="application/ld+json">

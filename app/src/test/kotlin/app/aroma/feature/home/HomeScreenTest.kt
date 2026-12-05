@@ -41,11 +41,11 @@ class HomeScreenTest {
         screen.addRecipe("Pfannkuchen")
         screen.plan(WEDNESDAY, soup)
         screen.addList("Wocheneinkauf", "Milch", "Eier", "Mehl", checked = setOf("Mehl"))
-        // Home counts what is left to buy where it shows the list, without the shopping tab ever opened.
+        // Home counts open items itself, without the shopping tab ever opening.
         runBlocking { screen.container.settings.setHomeSection(HomeSection.Shopping, shown = true) }
 
         val home = screen.home()
-        // Each part of Home follows its data, so it shows as soon as that is read.
+        // Each section loads independently, so wait until all have data.
         val state =
             screen.awaitState(home.state) {
                 !it.isLoading && it.openItems > 0 && it.suggestions.size == 6 && it.quick.size == 6 && it.recent.isNotEmpty()
@@ -89,12 +89,12 @@ class HomeScreenTest {
 
         val soup = shown.suggestions.single()
         home.planToday(soup)
-        // Home shows the plan anew only once it has said so.
+        // The event is sent before the plan shows, so the collector below subscribes late.
         screen.awaitState(home.state) { it.todays.isNotEmpty() }
         val messages = screen.collect(home.events)
         screen.until { messages.isNotEmpty() }
 
-        // As the settings have it unless the user turns it off, the soup's ingredients are offered next.
+        // By default, planning offers to add the soup's ingredients to the list.
         assertEquals(listOf(HomeEvent.Planned(MONDAY, soup, offerShopping = true)), messages)
     }
 

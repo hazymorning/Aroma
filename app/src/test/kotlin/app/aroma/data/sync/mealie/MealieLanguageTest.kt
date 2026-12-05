@@ -12,7 +12,7 @@ class MealieLanguageTest {
         assertEquals("de-DE", language("de"))
         assertEquals("de-DE", language("de-DE"))
         assertEquals("de-DE", language("de-AT"))
-        // Monday first and degrees Celsius, as Android 14 adds them to the language.
+        // Android 14 appends regional preferences such as first weekday and temperature unit.
         assertEquals("de-DE", language("de-DE-u-fw-mon-mu-celsius"))
     }
 

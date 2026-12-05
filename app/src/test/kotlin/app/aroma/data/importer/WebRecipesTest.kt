@@ -11,13 +11,9 @@ import org.junit.Test
 import kotlin.text.Charsets.ISO_8859_1
 import kotlin.text.Charsets.UTF_8
 
-/**
- * Recipes as popular German and English recipe sites describe them for search engines, from pages cut
- * down to their recipe data. Lecker, EatSmarter, Essen & Trinken, Kitchen Stories and BBC Good Food
- * are their own pages; Chefkoch, Springlane, Allrecipes and Serious Eats keep out machines like the
- * one these were gathered on, so their pages are built after the way each of them writes its data.
- */
+/** Recipes read from the structured data of popular German and English recipe sites. */
 class WebRecipesTest {
+    /** Trimmed real pages; Chefkoch, Springlane, Allrecipes and Serious Eats block bots, so theirs are rebuilt. */
     private fun page(name: String, address: String = "https://www.example.com/$name"): WebPage =
         WebPage(checkNotNull(javaClass.getResource("/pages/$name.html")).readBytes(), UTF_8, address)
 

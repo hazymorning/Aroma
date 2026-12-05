@@ -4,7 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The version a server reports decides whether Aroma signs in and which imports it offers. */
+/** The reported server version gates sign-in and the offered imports. */
 class MealieVersionTest {
     @Test
     fun `imports from texts and photos are offered from Mealie 3_23 on, and by development builds`() {

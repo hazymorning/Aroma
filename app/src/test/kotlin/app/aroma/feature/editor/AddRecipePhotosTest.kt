@@ -24,10 +24,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
-/**
- * Photos on the add screen: enough to import on their own, sent with the import, kept through the
- * end of the app; shared from another app, copied in for a look, where the server reads photos.
- */
+/** Add-screen photos: imported alone or with text, kept across process death, accepted when shared. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = TestApp::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -43,7 +40,7 @@ class AddRecipePhotosTest {
 
     @After
     fun tearDown() {
-        // What the screens started would otherwise go on in the next test.
+        // Otherwise work the screens started leaks into the next test.
         opened.forEach { it.viewModelScope.cancel() }
         screen.cancel()
     }

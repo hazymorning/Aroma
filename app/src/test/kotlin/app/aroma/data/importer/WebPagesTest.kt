@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
-/** What an import loads from the web, as the phone's browser asks for it, and only what is no larger than a page or a photo. */
+/** Web fetches for imports: sent as the phone's browser and capped at page or photo size. */
 class WebPagesTest {
     private val answers = ConcurrentHashMap<String, MockResponse>()
     private val requests = CopyOnWriteArrayList<RecordedRequest>()

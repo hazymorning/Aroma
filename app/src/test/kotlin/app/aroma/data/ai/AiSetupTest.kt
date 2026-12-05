@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Where a key goes: to one server only, and never across the internet without encryption unnoticed. */
+/** A key is bound to one server and flagged when it would cross the internet unencrypted. */
 class AiSetupTest {
     private fun compatible(address: String) = AiSetup(AiProvider.OpenAiCompatible, address, "model")
 

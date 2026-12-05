@@ -29,7 +29,6 @@ class ImportStreamTest {
 
     private fun failure(stream: String): AromaError.ImportFailed = failed(stream) as AromaError.ImportFailed
 
-    /** What went wrong in [stream], as Aroma tells it. */
     private fun failed(stream: String): AromaError =
         try {
             read(stream)
@@ -100,7 +99,7 @@ class ImportStreamTest {
                             val event = Buffer().writeUtf8("event: progress\ndata: {\"message\":\"Webseite wird abgerufen...\"}\n\n")
                             return event.size.also { sink.write(event, it) }
                         }
-                        // As a socket would, the read waits until the call is cancelled.
+                        // Block like a socket read until the call is cancelled.
                         cancelled.await(10, TimeUnit.SECONDS)
                         throw IOException("Canceled")
                     }

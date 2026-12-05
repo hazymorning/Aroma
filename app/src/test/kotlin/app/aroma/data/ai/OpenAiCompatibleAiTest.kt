@@ -30,7 +30,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.io.encoding.Base64
 
-/** The AIs that answer as OpenAI's chat completions do, as Aroma asks them and reads their answers. */
+/** Requests to OpenAI-compatible chat completion APIs and parsing of their answers. */
 class OpenAiCompatibleAiTest {
     private val requests = CopyOnWriteArrayList<RecordedRequest>()
     private val answers = ArrayDeque<MockResponse>()
@@ -40,7 +40,7 @@ class OpenAiCompatibleAiTest {
             synchronized(answers) { answers.removeFirstOrNull() } ?: MockResponse.Builder().code(NOT_FOUND).build()
         }
 
-    /** Where a redirect would send the key; nothing may ever arrive here. */
+    /** A redirect target; nothing may ever reach it, or the key would leak. */
     private val elsewhere = testServer { MockResponse.Builder().code(OK).build() }
 
     @After

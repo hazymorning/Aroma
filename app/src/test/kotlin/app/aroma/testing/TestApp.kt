@@ -8,12 +8,7 @@ import okhttp3.Dns
 import okhttp3.OkHttpClient
 import java.net.UnknownHostException
 
-/**
- * The app as it starts on a phone, with stand-ins only for what a test cannot have: the Keystore,
- * a database file, kept in memory instead, and the internet, which no name leads to, as on a phone
- * without a connection; a test server on this machine answers by its address. Its data is kept by a
- * [SteppingClock]. Tests name it in `@Config(application = TestApp::class)`.
- */
+/** The app with an in-memory database, no Keystore, and failing DNS so only IP-addressed test servers answer. */
 class TestApp : AromaApplication() {
     lateinit var database: AromaDatabase
         private set

@@ -6,13 +6,10 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 
-/**
- * Text as it reads: without the zero-width spaces and word joiners Aroma's text adds for the line
- * breaker (see `breakable`), which show nothing and which TalkBack does not read.
- */
+/** Strips the zero-width spaces and word joiners that `breakable` adds for line breaking. */
 fun String.asRead(): String = filterNot { it == '​' || it == '⁠' }
 
-/** Like `hasText`, for text as it reads. */
+/** Like `hasText`, but compares [asRead] text. */
 fun hasWords(text: String, substring: Boolean = false): SemanticsMatcher =
     SemanticsMatcher("has words '$text'") { node ->
         val shown =
@@ -21,7 +18,7 @@ fun hasWords(text: String, substring: Boolean = false): SemanticsMatcher =
         shown.any { if (substring) it.text.asRead().contains(text) else it.text.asRead() == text }
     }
 
-/** Like `onNodeWithText`, for text as it reads. */
+/** Like `onNodeWithText`, but compares [asRead] text. */
 fun SemanticsNodeInteractionsProvider.onNodeWithWords(
     text: String,
     substring: Boolean = false,
