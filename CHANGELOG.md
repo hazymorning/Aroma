@@ -22,7 +22,7 @@ Aroma now keeps your recipes on your phone and works without Mealie. If you use 
 - Recipes from food blogs keep their ingredient groups, such as "For the dough".
 - The buttons at the top of every page stand without circles, so the pages look calmer.
 - The settings start with your name and show how your backups and Mealie stand; the source code has a row of its own.
-- The logo at the end of the settings draws itself.
+- The settings end with Aroma's mark at the heart of a slowly turning mandala, above a name that writes itself; a tap opens Aroma on GitHub.
 
 ## 1.1.0 – 2026-11-29
 

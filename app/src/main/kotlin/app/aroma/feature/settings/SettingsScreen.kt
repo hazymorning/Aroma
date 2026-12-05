@@ -28,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -38,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.core.format.MeasureSystem
@@ -238,9 +241,13 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
                 )
             }
             AromaSignature(
-                Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .padding(top = SignatureGap, bottom = SignatureEnd),
+                emblemSize = emblemSize(),
+                onClick = { actions.onOpenUrl(AROMA_REPOSITORY) },
+                onClickLabel = stringResource(R.string.settings_source),
+                modifier =
+                    Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(top = SignatureGap, bottom = SignatureEnd),
             )
         }
     }
@@ -572,9 +579,20 @@ private val StatusRowHeight = 72.dp
 private val StatusGap = Space.s16
 private val StatusTextEdge = BoxPadding + IconCircle + StatusGap
 
-/**
- * Sets the signature apart from the last box, with more room below to end the page.
- * The signature's own headroom for its rising steam adds to the visible gap above.
- */
-private val SignatureGap = Space.s40
+/** Sets the signature apart from the last box, with room below to end the page. */
+private val SignatureGap = Space.s48
 private val SignatureEnd = Space.s64
+
+/** The emblem takes this share of the screen's width, up to the size it was drawn at. */
+@Composable
+private fun emblemSize(): Dp {
+    val window =
+        with(LocalDensity.current) {
+            LocalWindowInfo.current.containerSize.width
+                .toDp()
+        }
+    return (window * EMBLEM_SHARE).coerceAtMost(EmblemMax)
+}
+
+private const val EMBLEM_SHARE = 0.4f
+private val EmblemMax = 300.dp

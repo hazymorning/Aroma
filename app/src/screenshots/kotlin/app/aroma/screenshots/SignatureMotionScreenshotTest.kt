@@ -19,7 +19,7 @@ import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** Frames of the settings signature drawing itself, from the bowl's rim to the name. */
+/** The settings signature at the size the emblem was drawn at, frame by frame as its name is written. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp-xxhdpi")
 class SignatureMotionScreenshotTest(private val look: Look) : ScreenshotTest() {
@@ -29,12 +29,14 @@ class SignatureMotionScreenshotTest(private val look: Look) : ScreenshotTest() {
     }
 
     @Test
-    fun signatureDrawn() {
+    fun signatureWritten() {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             AromaTheme(darkTheme = look.dark) {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) { AromaSignature() }
+                    Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+                        AromaSignature(emblemSize = 300.dp, onClick = {}, onClickLabel = "GitHub")
+                    }
                 }
             }
         }
@@ -47,8 +49,8 @@ class SignatureMotionScreenshotTest(private val look: Look) : ScreenshotTest() {
     }
 
     private companion object {
-        /** Frame times in ms after the signature comes into view. */
-        val FRAMES = listOf(200L, 500L, 800L, 1100L, 1400L, 1700L, 2000L, 2800L)
+        /** Milliseconds after the signature came into view. */
+        val FRAMES = listOf(100L, 300L, 500L, 700L, 1200L)
 
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")

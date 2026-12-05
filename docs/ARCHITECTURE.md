@@ -96,4 +96,4 @@ Unit and Robolectric tests cover the model, the database and its migration, impo
 backups and view models. `FakeMealie` replays recorded answers of Mealie 2.0 and the latest Mealie
 (`test/resources/mealie`); live tests run the same sync against real Mealie servers in the Mealie
 workflow. The Screenshots workflow renders every screen, sheet and widget for design review, and
-`SignatureMotionScreenshotTest` captures the settings signature frame by frame.
+`SignatureMotionScreenshotTest` captures the settings emblem and its name frame by frame.
