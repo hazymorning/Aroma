@@ -236,6 +236,7 @@ class BackupsTest {
             val aisle = data.shopping.createAisle("Bäckerei")
             data.shopping.editItem(list, items.first().id, null, aisle)
             data.shopping.setChecked(list, listOf(items.last().id), checked = true)
+            settings.setName("Mara")
             settings.setThemeMode(ThemeMode.Dark)
             settings.setMeasureSystem(MeasureSystem.Metric)
             settings.setHomeSection(HomeSection.Shopping, shown = true)
@@ -268,6 +269,7 @@ class BackupsTest {
         assertTrue(other.data.photos.has(photo, PhotoSize.Small))
         runBlocking {
             val settings = other.settings.settings.first()
+            assertEquals("Mara", settings.name)
             assertEquals(ThemeMode.Dark, settings.themeMode)
             assertEquals(MeasureSystem.Metric, settings.measureSystem)
             assertTrue(HomeSection.Shopping in settings.homeSections)

@@ -384,8 +384,8 @@ private fun RecipeHead(
             navigation = { BackButton(actions.onBack) },
         ) {
             if (recipe != null) {
-                SaveButton(saved, actions.onToggleFavorite, IconButtonPlace.Content)
-                MoreMenu(actions, menu, IconButtonPlace.Content)
+                SaveButton(saved, actions.onToggleFavorite, IconButtonPlace.Header)
+                MoreMenu(actions, menu, IconButtonPlace.Header)
             }
         }
     }
@@ -424,8 +424,8 @@ private fun PageButtons(saved: Boolean, actions: RecipeActions, menu: PageMenu) 
     ) {
         BackButton(actions.onBack)
         Spacer(Modifier.weight(1f))
-        SaveButton(saved, actions.onToggleFavorite, IconButtonPlace.Content)
-        MoreMenu(actions, menu, IconButtonPlace.Content)
+        SaveButton(saved, actions.onToggleFavorite, IconButtonPlace.Header)
+        MoreMenu(actions, menu, IconButtonPlace.Header)
     }
 }
 

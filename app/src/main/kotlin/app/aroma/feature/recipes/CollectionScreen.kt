@@ -98,7 +98,7 @@ fun CollectionScreen(
             navigation = { BackButton(actions.onBack) },
             actions = {
                 actions.onEdit?.let { edit ->
-                    IconButton(R.drawable.ic_edit, stringResource(R.string.cookbook_edit), edit, place = IconButtonPlace.Bar)
+                    IconButton(R.drawable.ic_edit, stringResource(R.string.cookbook_edit), edit, place = IconButtonPlace.Header)
                 }
             },
         )
@@ -129,7 +129,16 @@ private fun Header(
             title = name,
             state = header,
             navigation = { BackButton(onBack) },
-            actions = { onEdit?.let { IconButton(R.drawable.ic_edit, stringResource(R.string.cookbook_edit), it) } },
+            actions = {
+                onEdit?.let {
+                    IconButton(
+                        R.drawable.ic_edit,
+                        stringResource(R.string.cookbook_edit),
+                        it,
+                        place = IconButtonPlace.Header,
+                    )
+                }
+            },
             subtitle =
                 listOfNotNull(kindName, count).takeIf { it.isNotEmpty() }?.let { parts ->
                     { Subtitle(parts.joinToString(SEPARATOR)) }

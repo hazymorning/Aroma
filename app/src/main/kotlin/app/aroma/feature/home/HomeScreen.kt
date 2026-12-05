@@ -68,12 +68,14 @@ import app.aroma.ui.components.BoxHeader
 import app.aroma.ui.components.CarouselCardWidth
 import app.aroma.ui.components.EmptyState
 import app.aroma.ui.components.IconButton
+import app.aroma.ui.components.IconButtonPlace
 import app.aroma.ui.components.IconButtonReach
 import app.aroma.ui.components.IconCircleMark
 import app.aroma.ui.components.LargeHeader
 import app.aroma.ui.components.LocalBottomBarInset
 import app.aroma.ui.components.MetaLine
 import app.aroma.ui.components.PrimaryButton
+import app.aroma.ui.components.ProfileButton
 import app.aroma.ui.components.RatingStars
 import app.aroma.ui.components.RecipeCard
 import app.aroma.ui.components.RecipeImage
@@ -149,6 +151,8 @@ data class RateReminder(
  */
 data class HomeUiState(
     val greeting: Greeting = Greeting.Afternoon,
+    /** Who the greeting is for, and whose initial leads to the settings. */
+    val name: String? = null,
     val date: LocalDate = LocalDate.now(),
     val week: List<MealPlanEntry> = emptyList(),
     val meal: Meal = Meal.Dinner,
@@ -197,6 +201,16 @@ internal fun greetingOf(plain: List<String>, asking: List<String>, date: LocalDa
         else -> plain[Math.floorMod(day, plain.size.toLong()).toInt()]
     }
 }
+
+/** [greeting] said to [name], the name on a line of its own: "Guten Abend," over "Lena", "Was gibt's heute Abend," over "Lena?". */
+internal fun addressed(greeting: String, name: String?): String {
+    val who = name?.trim()?.takeIf { it.isNotEmpty() } ?: return greeting
+    val end = greeting.takeLastWhile { it in CLOSING }
+    return greeting.dropLast(end.length) + ",\n" + who + end
+}
+
+/** What closes a greeting, and stays at its end after the name. */
+private const val CLOSING = "?!.…"
 
 data class HomeActions(
     val onSearch: () -> Unit = {},
@@ -430,9 +444,10 @@ private const val QUICK_ROWS = 3
 private const val SECTION_LEAST = 3
 
 /**
- * A greeting for the time of day, such as "Was gibt's heute Abend?", and today's date, with the
- * search and the profile as icon buttons. Each time of day has a few greetings, and some ask about
- * a meal, which they do only while today's plan has none (see [greetingOf]).
+ * A greeting for the time of day, such as "Was gibt's heute Abend?", to the user by name where they
+ * gave one, and today's date, with the search and the user's initial, the way to the settings, on
+ * the right. Each time of day has a few greetings, and some ask about a meal, which they do only
+ * while today's plan has none (see [greetingOf]).
  */
 @Composable
 private fun HomeHeader(state: HomeUiState, actions: HomeActions, modifier: Modifier = Modifier) {
@@ -445,17 +460,20 @@ private fun HomeHeader(state: HomeUiState, actions: HomeActions, modifier: Modif
             Greeting.Night -> R.array.greeting_night to null
         }
     val greeting =
-        greetingOf(
-            plain = stringArrayResource(plain).toList(),
-            asking = asking?.let { stringArrayResource(it).toList() }.orEmpty(),
-            date = state.date,
-            mayAsk = state.mayAsk,
+        addressed(
+            greetingOf(
+                plain = stringArrayResource(plain).toList(),
+                asking = asking?.let { stringArrayResource(it).toList() }.orEmpty(),
+                date = state.date,
+                mayAsk = state.mayAsk,
+            ),
+            state.name,
         )
     val locale = currentLocale()
     val date = remember(state.date, locale) { longDate(state.date, locale) }
     val buttons: @Composable () -> Unit = {
-        IconButton(R.drawable.ic_search, stringResource(R.string.search_recipes_hint), actions.onSearch)
-        IconButton(R.drawable.ic_settings, stringResource(R.string.settings_title), actions.onOpenSettings)
+        IconButton(R.drawable.ic_search, stringResource(R.string.search_recipes_hint), actions.onSearch, place = IconButtonPlace.Header)
+        ProfileButton(state.name, stringResource(R.string.settings_title), actions.onOpenSettings)
     }
     Column(modifier.padding(bottom = HeaderGap)) {
         // Beside the buttons the greeting may take two lines. Where it would take three, as a long

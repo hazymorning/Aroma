@@ -7,6 +7,7 @@ import app.aroma.BuildConfig
 import app.aroma.core.format.MeasureSystem
 import app.aroma.data.ai.AiSettings
 import app.aroma.data.backup.AutoBackups
+import app.aroma.data.repository.RecipeRepository
 import app.aroma.data.settings.AppLanguage
 import app.aroma.data.settings.HomeSection
 import app.aroma.data.settings.IngredientsInSteps
@@ -29,19 +30,22 @@ class SettingsViewModel(
     ai: AiSettings,
     backups: AutoBackups,
     sync: ServerSync,
+    recipes: RecipeRepository,
     private val deleteAllData: () -> Unit,
 ) : ViewModel() {
     private val language = MutableStateFlow(settings.language)
 
     val state: StateFlow<SettingsUiState> =
-        combine(settings.settings, language, updates.state, ai.state, combine(backups.state, sync.status, ::Pair)) {
+        combine(settings.settings, language, updates.state, ai.state, combine(backups.state, sync.status, recipes.count(), ::Triple)) {
             app,
             lang,
             update,
             aiState,
-            (backup, status),
+            (backup, status, count),
             ->
             SettingsUiState(
+                name = app.name,
+                recipeCount = count,
                 themeMode = app.themeMode,
                 dynamicColor = app.dynamicColor,
                 dynamicColorAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
@@ -58,9 +62,11 @@ class SettingsViewModel(
                 checkUpdatesAtStart = app.checkUpdatesAtStart,
                 ai = aiState,
                 backup = backup,
-                mealieConnected = status.account != null,
+                sync = status,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
+
+    fun setName(name: String) = viewModelScope.launch { settings.setName(name) }
 
     fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { settings.setThemeMode(mode) }
 

@@ -549,20 +549,24 @@
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>
-    <string name="settings_appearance">Appearance</string>
+    <string name="settings_name_add">Add your name</string>
+    <string name="settings_name_title">Your name</string>
+    <string name="settings_name_placeholder">First name</string>
+    <string name="settings_name_hint">Home greets you by it. It stays on this phone.</string>
+    <string name="settings_no_recipes">No recipes yet</string>
+    <string name="settings_look">Look and language</string>
     <string name="settings_theme">Theme</string>
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_dynamic_color">Colors from your wallpaper</string>
     <string name="settings_home">Home</string>
-    <string name="settings_home_shown">%1$d of %2$d</string>
     <string name="settings_language">Language</string>
     <string name="settings_language_system">System</string>
     <string name="settings_language_german">Deutsch</string>
     <string name="settings_language_english">English</string>
     <string name="settings_recipes">Recipes</string>
-    <string name="settings_cooking">Cooking</string>
+    <string name="settings_cooking">Cook mode and amounts</string>
     <string name="settings_keep_screen_on">Keep the screen on</string>
     <string name="settings_next_step">Show the next step</string>
     <string name="settings_ingredients_in_steps">Ingredients with the steps</string>
@@ -577,8 +581,11 @@
     <string name="settings_organizers">Categories and tags</string>
     <string name="settings_ai">AI</string>
     <string name="settings_ai_off">Off</string>
-    <string name="settings_data">Data</string>
+    <string name="settings_your_data">Your data</string>
     <string name="settings_backup">Backup</string>
+    <string name="settings_backup_last">Last made %s</string>
+    <string name="settings_backup_none">None made yet</string>
+    <string name="settings_backup_failed">The last one failed</string>
     <string name="backup_title">Backup</string>
     <string name="backup_manual">By hand</string>
     <string name="backup_export">Back up now</string>
@@ -674,7 +681,7 @@
     <string name="ai_disclose_continue">Continue</string>
     <string name="settings_delete_all">Delete all data</string>
     <string name="settings_delete_all_title">Delete all data?</string>
-    <string name="settings_delete_all_message">All recipes, photos, plans and shopping lists are removed from this phone, along with the AI and its key. A connected Mealie is disconnected first and keeps its data. Your settings for appearance and cooking stay.</string>
+    <string name="settings_delete_all_message">All recipes, photos, plans and shopping lists are removed from this phone, along with your name, the AI and its key. A connected Mealie is disconnected first and keeps its data. Your settings for appearance and cooking stay.</string>
     <string name="settings_version">Version</string>
     <string name="settings_updates_checking">Looking for updates…</string>
     <string name="settings_updates_current">This is the newest version.</string>
@@ -684,7 +691,8 @@
     <string name="settings_updates_install">Install</string>
     <string name="settings_updates_at_start">Look for updates at start</string>
     <string name="settings_licenses">Open source licenses</string>
-    <string name="settings_repository">Aroma on GitHub</string>
+    <string name="settings_source">Source code</string>
+    <string name="settings_source_place" translatable="false">GitHub</string>
 
     <!-- Updates -->
     <string name="update_found">Aroma %1$s is out</string>
@@ -766,13 +774,24 @@
         <item quantity="one">%1$d\u00A0dish</item>
         <item quantity="other">%1$d\u00A0dishes</item>
     </plurals>
+    <plurals name="settings_home_sections">
+        <item quantity="one">%d section</item>
+        <item quantity="other">%d sections</item>
+    </plurals>
+    <plurals name="settings_recipes_here">
+        <item quantity="one">%d recipe on this phone</item>
+        <item quantity="other">%d recipes on this phone</item>
+    </plurals>
     <!-- The sync with Mealie: the timeline's line for a recipe cooked on the phone, and a version of a recipe kept beside it where both sides changed it, with the day. -->
     <string name="sync_made_this">%1$s made this</string>
     <string name="sync_other_version">%1$s (other version, %2$s)</string>
     <!-- Mealie: connecting Aroma with the user's own Mealie server, and how keeping in step goes. -->
     <string name="settings_mealie">Mealie</string>
     <string name="settings_mealie_connected">Connected</string>
-    <string name="settings_mealie_off">Off</string>
+    <string name="settings_mealie_off">Not connected</string>
+    <string name="settings_mealie_syncing">Syncing…</string>
+    <string name="settings_mealie_failed">The last sync failed</string>
+    <string name="settings_mealie_synced">Synced %s</string>
     <string name="mealie_title">Mealie</string>
     <string name="mealie_intro">Keep recipes, the plan and shopping lists in step with your own Mealie, version 2.0 or newer.</string>
     <string name="mealie_address">Address of your Mealie</string>

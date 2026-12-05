@@ -26,12 +26,19 @@ enum class ThemeMode { System, Light, Dark }
 /** What parts the foods kept as at hand; no food's name holds a line break. */
 private const val PANTRY_SEPARATOR = "\n"
 
+/** As long as a name for a greeting gets; a longer one is a mistake, not a name. */
+private const val MAX_NAME_LENGTH = 40
+
+private val Spaces = Regex("""\s+""")
+
 enum class AppLanguage(val tag: String?) { System(null), German("de"), English("en") }
 
 /** Which ingredients a step shows in cook mode and on the recipe page: none, those it uses, or all to tick off. */
 enum class IngredientsInSteps { None, Used, All }
 
 data class AppSettings(
+    /** The name Home greets the user by; it stays on the phone and in its backups. */
+    val name: String? = null,
     val themeMode: ThemeMode = ThemeMode.System,
     val dynamicColor: Boolean = false,
     val keepScreenOn: Boolean = true,
@@ -82,6 +89,7 @@ enum class HomeSection {
 
 class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     private object Keys {
+        val name = stringPreferencesKey("name")
         val theme = stringPreferencesKey("theme")
         val dynamicColor = booleanPreferencesKey("dynamic_color")
         val keepScreenOn = booleanPreferencesKey("keep_screen_on")
@@ -112,6 +120,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     val settings: Flow<AppSettings> =
         dataStore.data.map { prefs ->
             AppSettings(
+                name = prefs[Keys.name],
                 themeMode = prefs[Keys.theme]?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } } ?: ThemeMode.System,
                 dynamicColor = prefs[Keys.dynamicColor] ?: false,
                 keepScreenOn = prefs[Keys.keepScreenOn] ?: true,
@@ -133,6 +142,13 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
                 pantry = prefs[Keys.pantry]?.split(PANTRY_SEPARATOR)?.filter { it.isNotBlank() }.orEmpty(),
                 pantryDay = prefs[Keys.pantryDay]?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
             )
+        }
+
+    /** Keeps [name] on one line; a blank one forgets it. */
+    suspend fun setName(name: String) =
+        dataStore.edit { prefs ->
+            val kept = name.replace(Spaces, " ").trim().take(MAX_NAME_LENGTH)
+            if (kept.isEmpty()) prefs.remove(Keys.name) else prefs[Keys.name] = kept
         }
 
     suspend fun setThemeMode(mode: ThemeMode) = dataStore.edit { it[Keys.theme] = mode.name }
@@ -188,9 +204,10 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             }
         }
 
-    /** Forgets what belonged to the data that was deleted; look and feel, and the way of cooking, stay as they are. */
+    /** Forgets what belonged to the data that was deleted, the name too; look and feel, and the way of cooking, stay as they are. */
     suspend fun forgetData() =
         dataStore.edit {
+            it.remove(Keys.name)
             it.remove(Keys.lastShoppingList)
             it.remove(Keys.pantry)
             it.remove(Keys.pantryDay)

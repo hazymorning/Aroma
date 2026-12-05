@@ -83,6 +83,7 @@ class HomeViewModel(
                 (lists.firstOrNull { it.id == preferred } ?: lists.firstOrNull())?.id
             }.distinctUntilChanged().flatMapLatest { id -> id?.let(shopping::openCount) ?: flowOf(0) }
         collect(openItems) { copy(openItems = it) }
+        collect(settings.settings.map { it.name }.distinctUntilChanged()) { copy(name = it) }
         collect(settings.settings.map { it.homeSections }.distinctUntilChanged()) { copy(sections = it) }
         collect(settings.settings.map { it.pantryOn(LocalDate.now(clock)) }.distinctUntilChanged()) { copy(pantry = it) }
         watchReminder()

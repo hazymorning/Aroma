@@ -68,7 +68,10 @@ class DesignRulesTest {
     fun noneOfThePiecesTheDesignDoesWithout() {
         val found =
             Bans.mapNotNull { ban ->
-                violations(ban.pattern, *ban.dirs).takeIf { it.isNotEmpty() }?.joinToString("\n", "${ban.rule}\n")
+                violations(ban.pattern, *ban.dirs)
+                    .filterNot { found -> ban.exempt.any { found.startsWith("$it:") } }
+                    .takeIf { it.isNotEmpty() }
+                    ?.joinToString("\n", "${ban.rule}\n")
             }
         assertTrue(found.joinToString("\n\n"), found.isEmpty())
     }
@@ -140,8 +143,16 @@ class DesignRulesTest {
         return (lighter + 0.05f) / (darker + 0.05f)
     }
 
-    /** A piece the design does without, as a line of code shows it, with what to use instead, and where the rule holds. */
-    private class Ban(val rule: String, val pattern: Regex, vararg val dirs: String)
+    /**
+     * A piece the design does without, as a line of code shows it, with what to use instead, where the
+     * rule holds, and the files it does not hold for, each for a reason of its own.
+     */
+    private class Ban(
+        val rule: String,
+        val pattern: Regex,
+        vararg val dirs: String,
+        val exempt: Set<String> = emptySet(),
+    )
 
     private companion object {
         /** WCAG's least contrast for text of a normal size. */
@@ -173,6 +184,8 @@ class DesignRulesTest {
                     "feature",
                     "ui/components",
                     "ui/navigation",
+                    // The user's monogram is their mark, not a control: its fine ring sets it apart from the buttons beside it.
+                    exempt = setOf("ui/components/Monogram.kt"),
                 ),
                 // An initial is a name's own capital, and an intent's action is no text; screens set none in capitals.
                 Ban("Set text in sentence case:", Regex("""\.uppercase\(|\.toUpperCase\("""), "feature"),

@@ -64,6 +64,21 @@ class SettingsRepositoryTest {
     }
 
     @Test
+    fun `a name is kept on one line, an empty one is forgotten, and deleting all data forgets it`() {
+        runBlocking { settings.setName("  Mara\n Berger ") }
+        assertEquals("Mara Berger", now().name)
+
+        runBlocking { settings.setName("   ") }
+        assertEquals(null, now().name)
+
+        runBlocking {
+            settings.setName("Mara")
+            settings.forgetData()
+        }
+        assertEquals(null, now().name)
+    }
+
+    @Test
     fun `the staples start as salt, pepper, oil, water and spices, and deleting all data keeps a change`() {
         assertEquals(setOf(Staple.Salt, Staple.Pepper, Staple.Oil, Staple.Water, Staple.Spices), now().staples)
         val today = LocalDate.of(2026, 11, 23)

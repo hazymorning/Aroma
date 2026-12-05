@@ -442,6 +442,7 @@ class Backups(
         val app = settings.settings.first()
         val ai = ai.state.first()
         return BackupSettings(
+            name = app.name,
             theme = app.themeMode.name,
             dynamicColor = app.dynamicColor,
             language = settings.language.name,
@@ -462,6 +463,7 @@ class Backups(
 
     /** Takes over the backup's settings, each it names; the language it was in, for the caller to set. */
     private suspend fun restoreSettings(backup: BackupSettings): AppLanguage? {
+        backup.name?.let { settings.setName(it) }
         backup.theme?.let { named(it, ThemeMode.entries) }?.let { settings.setThemeMode(it) }
         backup.dynamicColor?.let { settings.setDynamicColor(it) }
         backup.hiddenHomeSections?.let { hidden ->

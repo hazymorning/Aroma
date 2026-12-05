@@ -171,6 +171,7 @@ internal data class BackupFood(val name: String, val pluralName: String? = null,
  */
 @Serializable
 internal data class BackupSettings(
+    val name: String? = null,
     val theme: String? = null,
     val dynamicColor: Boolean? = null,
     val language: String? = null,

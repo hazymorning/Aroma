@@ -50,6 +50,7 @@ import app.aroma.ui.components.EmptyState
 import app.aroma.ui.components.GroupHead
 import app.aroma.ui.components.HeaderState
 import app.aroma.ui.components.IconButton
+import app.aroma.ui.components.IconButtonPlace
 import app.aroma.ui.components.LargeHeader
 import app.aroma.ui.components.LocalBottomBarInset
 import app.aroma.ui.components.PillField
@@ -203,9 +204,10 @@ fun RecipesScreen(
             R.drawable.ic_sliders,
             stringResource(R.string.recipes_filter),
             { filtering = true },
+            place = IconButtonPlace.Header,
             dot = state.filter.hasFiltersOrSort,
         )
-        IconButton(R.drawable.ic_add, stringResource(R.string.recipes_add), actions.onAddRecipe)
+        IconButton(R.drawable.ic_add, stringResource(R.string.recipes_add), actions.onAddRecipe, place = IconButtonPlace.Header)
     }
     Box(modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize()) {

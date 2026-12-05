@@ -153,7 +153,13 @@ internal object WebRecipes {
 
     private fun ingredientGroup(group: Element): IngredientGroup =
         IngredientGroup(
-            title = group.selectFirst(".wprm-recipe-group-name")?.text()?.let(::clean)?.trimEnd(':', ' ')?.ifEmpty { null },
+            title =
+                group
+                    .selectFirst(".wprm-recipe-group-name")
+                    ?.text()
+                    ?.let(::clean)
+                    ?.trimEnd(':', ' ')
+                    ?.ifEmpty { null },
             items = group.select(".wprm-recipe-ingredient").map { it.text() },
         )
 

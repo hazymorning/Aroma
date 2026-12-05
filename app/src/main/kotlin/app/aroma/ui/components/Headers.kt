@@ -117,7 +117,7 @@ fun Modifier.collapsesInto(state: HeaderState): Modifier =
  * one, and up to two icon buttons on the right, centred on the title's first line. It stands 16 dp
  * below the status bar on the page's own paper; [navigation], a back button, stands above it on a
  * pushed page, in the row the collapsed head will have, 16 dp above the title. The content starts
- * 24 dp below it.
+ * 24 dp below it. Its buttons stand bare, see [IconButtonPlace.Header].
  */
 @Composable
 fun LargeHeader(
@@ -363,10 +363,10 @@ fun DetailPage(
     }
 }
 
-/** The back button of a pushed page. */
+/** The back button of a pushed page, in its head. */
 @Composable
 fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
-    IconButton(R.drawable.ic_arrow_back, stringResource(R.string.action_back), onBack, modifier)
+    IconButton(R.drawable.ic_arrow_back, stringResource(R.string.action_back), onBack, modifier, place = IconButtonPlace.Header)
 }
 
 /**

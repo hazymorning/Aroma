@@ -960,13 +960,14 @@ fun EditorDestination(id: String, nav: NavController) {
 @Composable
 fun SettingsDestination(nav: NavController) {
     val context = LocalContext.current
-    val vm = aromaViewModel { SettingsViewModel(settings, updates, aiSettings, autoBackups, sync, ::deleteAllData) }
+    val vm = aromaViewModel { SettingsViewModel(settings, updates, aiSettings, autoBackups, sync, recipes, ::deleteAllData) }
     val state by vm.state.collectAsStateWithLifecycle()
     SettingsScreen(
         state = state,
         actions =
             SettingsActions(
                 onBack = { nav.popBackStack() },
+                onNameChange = { vm.setName(it) },
                 onThemeModeChange = { vm.setThemeMode(it) },
                 onDynamicColorChange = { vm.setDynamicColor(it) },
                 onHomeSectionChange = { section, shown -> vm.setHomeSection(section, shown) },

@@ -75,6 +75,7 @@ import app.aroma.feature.recipe.PlanSheet
 import app.aroma.ui.components.AromaAlertDialog
 import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.IconButton
+import app.aroma.ui.components.IconButtonPlace
 import app.aroma.ui.components.IconButtonReach
 import app.aroma.ui.components.LargeHeader
 import app.aroma.ui.components.LocalBottomBarInset
@@ -464,46 +465,14 @@ private fun Header(state: MealPlanUiState, actions: MealPlanActions, modifier: M
     }
 }
 
-/** ‹ and › on one 40 dp pill of the page's tonal fill, each with a 48 dp target. */
+/** ‹ and ›, which turn the week. */
 @Composable
 private fun WeekSwitcher(onPrevious: () -> Unit, onNext: () -> Unit) {
-    Box(contentAlignment = Alignment.Center) {
-        Box(
-            Modifier
-                .padding(horizontal = SwitcherInset)
-                .size(SwitcherWidth, SwitcherHeight)
-                .background(AromaTheme.tonalFill, CircleShape),
-        )
-        Row {
-            SwitcherTarget(R.drawable.ic_chevron_left, stringResource(R.string.plan_previous_week), onPrevious)
-            SwitcherTarget(R.drawable.ic_chevron_right, stringResource(R.string.plan_next_week), onNext)
-        }
+    Row {
+        IconButton(R.drawable.ic_chevron_left, stringResource(R.string.plan_previous_week), onPrevious, place = IconButtonPlace.Header)
+        IconButton(R.drawable.ic_chevron_right, stringResource(R.string.plan_next_week), onNext, place = IconButtonPlace.Header)
     }
 }
-
-@Composable
-private fun SwitcherTarget(
-    @DrawableRes icon: Int,
-    label: String,
-    onClick: () -> Unit,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        Modifier
-            .size(TouchTarget)
-            .clip(CircleShape)
-            .clickable(interactionSource = interaction, indication = PressTint, role = Role.Button, onClick = onClick)
-            .semantics { this.contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(painterResource(icon), contentDescription = null, tint = AromaTheme.colors.ink, modifier = Modifier.size(Glyph.control))
-    }
-}
-
-/** The pill behind the two targets: as tall as a stepper, reaching 4 dp past each glyph's target on the inner side only. */
-private val SwitcherHeight = 40.dp
-private val SwitcherWidth = 88.dp
-private val SwitcherInset = 4.dp
 
 /**
  * The calendar weeks the shown days fall into, "KW 48" or "KW 48–49". ISO weeks, as German

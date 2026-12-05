@@ -306,12 +306,16 @@ enum class IconButtonPlace {
 
     /** In cook mode's bar: a 56 dp circle beside the tall button, hit from across the counter. */
     TallBar,
+
+    /** In a page's head: a bare 24 dp glyph, so the head stays quiet; its circle shows only while pressed. */
+    Header,
 }
 
 /**
- * An icon that stands alone and takes a tap: always on a circle, a 20 dp glyph in ink, a 48 dp
- * target. [dot] marks it, as a filter in use. [confirmed] turns the glyph into a check for a moment.
- * The glyph dims and brightens as the button becomes usable or not, and the dot fades in and out.
+ * An icon that stands alone and takes a tap: a 20 dp glyph in ink on a circle, or bare in a page's
+ * head, in a 48 dp target. [dot] marks it, as a filter in use. [confirmed] turns the glyph into a
+ * check for a moment. The glyph dims and brightens as the button becomes usable or not, and the dot
+ * fades in and out.
  */
 @Composable
 fun IconButton(
@@ -328,6 +332,7 @@ fun IconButton(
     val fill =
         when (place) {
             IconButtonPlace.Content -> AromaTheme.tonalFill
+            IconButtonPlace.Header -> Color.Transparent
             IconButtonPlace.Bar, IconButtonPlace.TallBar -> colors.surfaceOnBar
             IconButtonPlace.Photo -> colors.background.copy(alpha = ON_PHOTO)
         }
@@ -362,7 +367,7 @@ fun IconButton(
                     tint = if (confirmed) colors.accent else colors.ink,
                     modifier =
                         Modifier
-                            .size(Glyph.control)
+                            .size(if (place == IconButtonPlace.Header) Glyph.nav else Glyph.control)
                             .graphicsLayer { alpha = shown },
                 )
             }

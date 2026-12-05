@@ -196,6 +196,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
         get() =
             HomeUiState(
                 greeting = Greeting.Evening,
+                name = "Mara",
                 date = sample.today,
                 week = sample.mealPlan,
                 recent = sample.recipes.reversed(),
@@ -970,19 +971,26 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                 lastBackup = at(sample.today, 3, 12),
             )
 
-    /** The settings with the AI on, Mealie connected and a backup every week. */
+    /** The settings of a household with a name given, the AI on, Mealie connected and a backup every week. */
     private val settingsState
         get() =
             SettingsUiState(
+                name = "Mara",
+                recipeCount = 128,
                 dynamicColorAvailable = true,
                 version = "1.2.0",
                 ai = ownAi,
                 backup = autoBackup,
-                mealieConnected = true,
+                sync = connectedMealie.status,
             )
 
     @Test
     fun settings() = shoot("settings") { SettingsScreen(settingsState, SettingsActions()) }
+
+    /** The top of the page before a name is given, Mealie not connected and no backup made. */
+    @Test
+    fun settingsFirst() =
+        shoot("settings_first") { SettingsScreen(SettingsUiState(dynamicColorAvailable = true, version = "1.2.0"), SettingsActions()) }
 
     /** The end of the page: the signature, with room below it. */
     @Test
@@ -991,7 +999,10 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     /** The settings for cooking on a sheet of their own, opened from the page. */
     @Test
     fun settingsCooking() =
-        shoot("settings_cooking", interact = { composeRule.onNodeWithWords(t("Kochen", "Cooking")).performScrollTo().performClick() }) {
+        shoot(
+            "settings_cooking",
+            interact = { composeRule.onNodeWithWords(t("Kochmodus und Mengen", "Cook mode and amounts")).performScrollTo().performClick() },
+        ) {
             SettingsScreen(settingsState, SettingsActions())
         }
 

@@ -29,6 +29,15 @@ class HomeGreetingTest {
     }
 
     @Test
+    fun `a greeting is said to the user by name, on a line of its own, before what closes it`() {
+        assertEquals("Guten Abend,\nMara", addressed("Guten Abend", "Mara"))
+        assertEquals("Was gibt’s heute Abend,\nMara?", addressed("Was gibt’s heute Abend?", " Mara "))
+        assertEquals("Mahlzeit,\nMara!", addressed("Mahlzeit!", "Mara"))
+        assertEquals("Guten Abend", addressed("Guten Abend", null))
+        assertEquals("Guten Abend", addressed("Guten Abend", " "))
+    }
+
+    @Test
     fun `the evening asks about dinner only while none is planned for today, and not before the plan is known`() {
         val today = LocalDate.of(2026, 11, 29)
 

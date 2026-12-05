@@ -60,6 +60,7 @@ import app.aroma.ui.components.ChoiceSheet
 import app.aroma.ui.components.EmptyState
 import app.aroma.ui.components.HeaderState
 import app.aroma.ui.components.IconButton
+import app.aroma.ui.components.IconButtonPlace
 import app.aroma.ui.components.LabeledTextField
 import app.aroma.ui.components.LargeHeader
 import app.aroma.ui.components.ListReorder
@@ -213,8 +214,18 @@ fun ShoppingScreen(
     val headActions: @Composable () -> Unit = {
         val list = state.list
         if (list != null) {
-            IconButton(R.drawable.ic_cart, stringResource(R.string.shopping_mode_on), onClick = actions.onShop)
-            IconButton(R.drawable.ic_add, stringResource(R.string.shopping_add_hint), onClick = { adding = !adding })
+            IconButton(
+                R.drawable.ic_cart,
+                stringResource(R.string.shopping_mode_on),
+                onClick = actions.onShop,
+                place = IconButtonPlace.Header,
+            )
+            IconButton(
+                R.drawable.ic_add,
+                stringResource(R.string.shopping_add_hint),
+                onClick = { adding = !adding },
+                place = IconButtonPlace.Header,
+            )
             ListMenu(
                 choices =
                     MenuChoices(
@@ -498,7 +509,12 @@ private fun ListMenu(
         action()
     }
     Box {
-        IconButton(R.drawable.ic_more_horiz, stringResource(R.string.action_more), onClick = { open = true })
+        IconButton(
+            R.drawable.ic_more_horiz,
+            stringResource(R.string.action_more),
+            onClick = { open = true },
+            place = IconButtonPlace.Header,
+        )
         AromaDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (choices.canCheckAll) {
                 AromaMenuItem(stringResource(R.string.shopping_check_all), R.drawable.ic_done_all, onClick = {

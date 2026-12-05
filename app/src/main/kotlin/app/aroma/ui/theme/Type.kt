@@ -117,6 +117,12 @@ class AromaTypography(colors: AromaColors, private val locale: LocaleList) {
     /** The title of the collapsed head. */
     val barTitle = title(SerifSubhead, 20, 24)
 
+    /** The user's initial on Home's way to the settings. */
+    val monogram = title(SerifSubhead, 20, 24)
+
+    /** The user's initial at the top of the settings. */
+    val monogramLarge = title(SerifDisplay, 28, 32)
+
     /** The line under a page's or a recipe's title. */
     val subtitle = text(15, 20, colors.inkSecondary)
 
