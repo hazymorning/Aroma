@@ -56,14 +56,14 @@ class AddRecipeAiTest {
         server.close()
     }
 
-    private fun open(): AddRecipeViewModel {
+    private fun open(sharedUrl: String? = null): AddRecipeViewModel {
         val container = app.container
         return AddRecipeViewModel(
             container.recipes,
             container.imports,
             container.settings,
             container.aiSettings,
-            null,
+            sharedUrl,
             null,
             SavedStateHandle(),
         ).also {
@@ -71,6 +71,18 @@ class AddRecipeAiTest {
             it.state.launchIn(screen)
             app.until { it.state.value.aiAvailable }
         }
+    }
+
+    @Test
+    fun `a link another app shares waits for a tap before anything goes to the AI`() {
+        val link = "https://example.com/lauchpuffer"
+        val vm = open(sharedUrl = link)
+        app.until { !vm.state.value.isImporting }
+
+        assertEquals(link, vm.state.value.input)
+        assertTrue(vm.state.value.canImport)
+        assertNull(vm.state.value.import)
+        assertEquals(0, server.requestCount)
     }
 
     @Test

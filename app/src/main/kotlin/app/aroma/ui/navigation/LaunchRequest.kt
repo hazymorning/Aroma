@@ -94,7 +94,7 @@ sealed interface LaunchRequest {
         private const val ADD = "add"
 
         /**
-         * A lone link is imported at once, as sharing it says what to do; text and photos are reviewed first.
+         * A lone link is imported at once, on the phone; text and photos are reviewed first.
          * Only content URIs are taken, since a file URI could expose Aroma's own files.
          */
         private fun shared(intent: Intent, streams: List<Uri>): LaunchRequest? {

@@ -49,7 +49,7 @@ class AddRecipeViewModel(
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     /**
-     * Any app can share to Aroma, so only a web link imports without a tap.
+     * Any app can share to Aroma, so only a web link imports without a tap, and only while it stays on the phone.
      * Only once, since Android restores the screen with the same link after process death.
      */
     private val importsSharedLink = sharedUrl?.toHttpUrlOrNull() != null && saved.get<Boolean>(SHARED_LINK_IMPORTED) != true
@@ -96,13 +96,23 @@ class AddRecipeViewModel(
             val preferences = settings.settings.first()
             onAi(ai.state.first())
             form.update { it.copy(useAi = preferences.importWithAi, translate = preferences.translateImports) }
-            // After the preferences load, queue a shared link at once so leaving the screen loses nothing.
-            if (importsSharedLink) begin()
+            // After the preferences load, queue a shared link at once so leaving the screen loses nothing; where the AI or
+            // Mealie would read it, a tap first, as an app sharing to Aroma could otherwise spend the user's AI and fill their Mealie.
+            if (importsSharedLink) {
+                if (goesOut()) {
+                    form.update { it.copy(starting = false) }
+                } else {
+                    begin()
+                }
+            }
             // No AI can read shared photos, so drop them and tell the user why.
             if (!form.value.photosAvailable && sharedPhotos.isNotEmpty()) setPhotosAside()
             ai.state.collect(::onAi)
         }
     }
+
+    /** Whether an import may leave the phone: read by the AI, or by Mealie where the phone finds no recipe. */
+    private fun goesOut(): Boolean = form.value.usesAi || aiNow?.server?.links == true
 
     /** Photos need an AI that reads images; links and text only need a ready AI. */
     private fun onAi(state: AiSettingsState) {
