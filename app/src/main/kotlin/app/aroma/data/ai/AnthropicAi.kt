@@ -6,6 +6,7 @@ import app.aroma.data.AromaError.AiFailed.Reason
 import com.anthropic.client.AnthropicClient
 import com.anthropic.client.okhttp.AnthropicOkHttpClient
 import com.anthropic.core.JsonValue
+import com.anthropic.core.RequestOptions
 import com.anthropic.errors.AnthropicException
 import com.anthropic.errors.AnthropicIoException
 import com.anthropic.errors.AnthropicServiceException
@@ -58,6 +59,9 @@ internal class AnthropicAi(
             .build()
     }
 
+    /** No redirects: the key goes only to the address it was entered for, as [AiService] promises. */
+    private val noRedirects = RequestOptions.builder().followRedirects(false).build()
+
     override suspend fun read(request: AiRequest): Recipe? {
         val photos =
             request.photos.map { photo ->
@@ -96,7 +100,7 @@ internal class AnthropicAi(
         call {
             client
                 .models()
-                .list()
+                .list(noRedirects)
                 .data()
                 .map { it.id() }
         }
@@ -107,7 +111,7 @@ internal class AnthropicAi(
      */
     private suspend fun create(params: MessageCreateParams): Message =
         coroutineScope {
-            val stream = call { client.messages().createStreaming(params) }
+            val stream = call { client.messages().createStreaming(params, noRedirects) }
             val watch = launch { awaitCancellation() }
             watch.invokeOnCompletion { stream.close() }
             try {

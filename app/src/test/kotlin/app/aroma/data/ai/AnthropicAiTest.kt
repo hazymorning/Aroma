@@ -35,8 +35,14 @@ class AnthropicAiTest {
             synchronized(answers) { answers.removeFirstOrNull() } ?: MockResponse.Builder().code(NOT_FOUND).build()
         }
 
+    /** A redirect target; nothing may ever reach it, or the key would leak. */
+    private val elsewhere = testServer { MockResponse.Builder().code(NOT_FOUND).build() }
+
     @After
-    fun tearDown() = server.close()
+    fun tearDown() {
+        server.close()
+        elsewhere.close()
+    }
 
     private fun answer(vararg responses: MockResponse) = synchronized(answers) { answers.addAll(responses) }
 
@@ -146,6 +152,20 @@ class AnthropicAiTest {
     }
 
     @Test
+    fun `a redirect is not followed, so the key and the request go nowhere else`() {
+        val away =
+            MockResponse
+                .Builder()
+                .code(TEMPORARY_REDIRECT)
+                .addHeader("Location", elsewhere.url("/v1/messages"))
+                .build()
+        answer(away, away)
+
+        assertThrows(AromaError::class.java) { runBlocking { ai().read(AiRequest(text = "Pancakes")) } }
+        assertEquals(0, elsewhere.requestCount)
+    }
+
+    @Test
     fun `an error in the middle of the stream is the service's trouble`() {
         answer(
             eventStream(
@@ -177,6 +197,7 @@ class AnthropicAiTest {
     private companion object {
         const val KEY = "sk-ant-test"
         const val MODEL = "claude-test"
+        const val TEMPORARY_REDIRECT = 307
         const val BAD_REQUEST = 400
         const val UNAUTHORIZED = 401
         const val FORBIDDEN = 403
