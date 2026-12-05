@@ -139,57 +139,27 @@ internal fun AromaColors.toMaterial(): ColorScheme {
     )
 }
 
-/**
- * The settings emblem's own tones, which it keeps whatever the accent: strongest in the middle and
- * fading towards the page. Its mark takes the accent.
- */
+/** The settings emblem's own soft tones, kept whatever the accent; its mark takes the accent. */
 @Immutable
 data class EmblemColors(
-    val engrave: Color,
-    val sageLine: Color,
-    val sageCentre: Color,
-    val sageRim: Color,
-    val sageFoot: Color,
-    val sageTip: Color,
-    val goldLine: Color,
-    val goldFaint: Color,
-    val goldFoot: Color,
-    val goldTip: Color,
-    val frameFill: Color,
-    val frameLine: Color,
-    val framePearl: Color,
+    val petal: Color,
+    val bud: Color,
+    val line: Color,
+    val medallion: Color,
 )
 
 val LightEmblem =
     EmblemColors(
-        engrave = Color(0xFFDEE7DF),
-        sageLine = Color(0xFF5F7265),
-        sageCentre = Color(0xFFE4ECE5),
-        sageRim = Color(0xFFD9E3DA),
-        sageFoot = Color(0xFFCBD9CD),
-        sageTip = Color(0xFFDEE8DF),
-        goldLine = Color(0xFFB0935A),
-        goldFaint = Color(0xFFCDBE9E),
-        goldFoot = Color(0xFFEADDC2),
-        goldTip = Color(0xFFF8F3EA),
-        frameFill = Color(0xFFF4F0EA),
-        frameLine = Color(0xFFDAD1C1),
-        framePearl = Color(0xFFD2C7B3),
+        petal = Color(0xFFD3DFD1),
+        bud = Color(0xFFF3D8CA),
+        line = Color(0xFFCDAE96),
+        medallion = Color(0xFFF3EFE6),
     )
 
 val DarkEmblem =
     EmblemColors(
-        engrave = Color(0xFF2A352E),
-        sageLine = Color(0xFF8EA293),
-        sageCentre = Color(0xFF2D3A32),
-        sageRim = Color(0xFF27312B),
-        sageFoot = Color(0xFF2E3B33),
-        sageTip = Color(0xFF222B26),
-        goldLine = Color(0xFFA38A55),
-        goldFaint = Color(0xFF5C5038),
-        goldFoot = Color(0xFF3A311F),
-        goldTip = Color(0xFF1F1B15),
-        frameFill = Color(0xFF1D1A16),
-        frameLine = Color(0xFF35302A),
-        framePearl = Color(0xFF3D372E),
+        petal = Color(0xFF2B3A2F),
+        bud = Color(0xFF3B2B25),
+        line = Color(0xFF75604E),
+        medallion = Color(0xFF201D19),
     )
