@@ -1017,11 +1017,15 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     /** What leaves the phone with AI and Mealie on, what never happens, and how the rest is kept. */
     @Test
-    fun privacy() = shootWhole("privacy") { PrivacyScreen(settingsState.copy(checkUpdatesAtStart = true), PrivacyActions()) }
+    fun privacy() =
+        shootWhole("privacy") { PrivacyScreen(settingsState.copy(checkUpdatesAtStart = true), mealieReadsLinks = true, PrivacyActions()) }
 
     /** Nothing set up yet: only imports leave the phone. */
     @Test
-    fun privacyFirst() = shoot("privacy_first") { PrivacyScreen(SettingsUiState(version = "1.2.0"), PrivacyActions()) }
+    fun privacyFirst() =
+        shoot("privacy_first") {
+            PrivacyScreen(SettingsUiState(version = "1.2.0"), mealieReadsLinks = false, PrivacyActions())
+        }
 
     /** Categories and tags with recipe counts, and rows to add new ones. */
     @Test

@@ -34,10 +34,10 @@ data class PrivacyActions(
 
 /**
  * What leaves the phone, as it is set up now, each with the way to change it; what never happens; and
- * how Aroma keeps what stays.
+ * how Aroma keeps what stays. [mealieReadsLinks] tells whether links Aroma can't read go to Mealie.
  */
 @Composable
-fun PrivacyScreen(state: SettingsUiState, actions: PrivacyActions, modifier: Modifier = Modifier) {
+fun PrivacyScreen(state: SettingsUiState, mealieReadsLinks: Boolean, actions: PrivacyActions, modifier: Modifier = Modifier) {
     val mealie =
         state.sync.account
             ?.address
@@ -70,7 +70,11 @@ fun PrivacyScreen(state: SettingsUiState, actions: PrivacyActions, modifier: Mod
                 Fact(
                     R.drawable.ic_sync,
                     R.string.settings_mealie,
-                    if (mealie != null) stringResource(R.string.privacy_mealie_on, mealie) else stringResource(R.string.privacy_mealie_off),
+                    when {
+                        mealie == null -> stringResource(R.string.privacy_mealie_off)
+                        mealieReadsLinks -> stringResource(R.string.privacy_mealie_links, mealie)
+                        else -> stringResource(R.string.privacy_mealie_on, mealie)
+                    },
                     actions.onOpenMealie,
                 )
                 Separator(start = SettingsTextEdge)

@@ -43,6 +43,7 @@ import app.aroma.core.model.FilingChoice
 import app.aroma.core.model.Meal
 import app.aroma.data.backup.BACKUP_TYPE
 import app.aroma.data.backup.backupName
+import app.aroma.data.sync.ServerReading
 import app.aroma.feature.cook.CookActions
 import app.aroma.feature.cook.CookScreen
 import app.aroma.feature.cook.CookViewModel
@@ -117,6 +118,7 @@ import app.aroma.feature.shopping.ShoppingEvent
 import app.aroma.feature.shopping.ShoppingModeScreen
 import app.aroma.feature.shopping.ShoppingScreen
 import app.aroma.feature.shopping.ShoppingViewModel
+import app.aroma.ui.appContainer
 import app.aroma.ui.aromaViewModel
 import app.aroma.ui.components.KeepScreenOn
 import app.aroma.ui.components.currentLocale
@@ -1094,8 +1096,11 @@ fun BackupDestination(nav: NavController, snackbar: SnackbarHostState) {
 fun PrivacyDestination(nav: NavController) {
     val vm = aromaViewModel { SettingsViewModel(settings, updates, aiSettings, autoBackups, sync, recipes, ::deleteAllData) }
     val state by vm.state.collectAsStateWithLifecycle()
+    val imports = appContainer().serverImports
+    val reading by remember(imports) { imports.reading }.collectAsStateWithLifecycle(ServerReading())
     PrivacyScreen(
         state = state,
+        mealieReadsLinks = reading.links,
         actions =
             PrivacyActions(
                 onBack = { nav.popBackStack() },
