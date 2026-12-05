@@ -279,7 +279,7 @@ class BackupsTest {
         val soupId = other.fill()
         val mealie = other.data.database.mealie()
         runBlocking {
-            mealie.upsertRecipeLinks(listOf(MealieRecipeLink(soupId, "m1", "kartoffelsuppe", "1", 0, 0, "{}", true, null)))
+            mealie.upsertRecipeLinks(listOf(MealieRecipeLink(soupId, "m1", "kartoffelsuppe", "1", 0, "{}", true, null, null, null, false)))
             mealie.queue(listOf(MealieQueuedChange(listId = "l1", itemId = "i1", kind = "create", payload = "{}", createdAt = 0)))
         }
 

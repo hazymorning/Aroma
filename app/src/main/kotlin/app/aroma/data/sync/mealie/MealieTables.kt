@@ -18,14 +18,15 @@ import androidx.room.Upsert
 
 /**
  * A recipe of the phone's and the one of Mealie's it is: Mealie's [mealieId] and [slug], Mealie's
- * [serverVersion] of it and the phone's [localVersion] and [userVersion] when the two last agreed, and
- * Mealie's JSON of it then, [base], which tells what each side changed since. [complete] is false while
- * [base] holds only what Mealie lists of a recipe, without its ingredients and steps. [photoVersion] is
- * Mealie's version of the photo the phone's photo is a copy of.
+ * [serverVersion] of it and the phone's [localVersion] when the two last agreed, and Mealie's JSON of
+ * it then, [base], which tells what each side changed since. [complete] is false while [base] holds
+ * only what Mealie lists of a recipe, without its ingredients and steps. [photoVersion] is Mealie's
+ * version of the photo the phone's photo [photoId] is a copy of; [rating] and [favorite], the user's
+ * own, as the two last agreed.
  */
 @Entity(
     tableName = "mealie_recipe",
-    indices = [Index(value = ["mealieId"], unique = true)],
+    indices = [Index(value = ["mealieId"], unique = true), Index("photoId")],
 )
 data class MealieRecipeLink(
     @PrimaryKey val localId: String,
@@ -33,10 +34,12 @@ data class MealieRecipeLink(
     val slug: String,
     val serverVersion: String?,
     val localVersion: Long,
-    val userVersion: Long,
     val base: String,
     val complete: Boolean,
     val photoVersion: String?,
+    val photoId: String?,
+    val rating: Double?,
+    val favorite: Boolean,
 )
 
 /** What a [MealieLink] links. */

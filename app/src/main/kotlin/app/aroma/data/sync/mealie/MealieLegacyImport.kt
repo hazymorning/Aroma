@@ -218,8 +218,9 @@ class MealieLegacyImport(
                 val id = UUID.randomUUID().toString()
                 recipeIds[mealieId] = id
                 val photoVersion = imageKey(dto.image)
+                val photo = photoVersion?.let { Photo(UUID.randomUUID().toString()) }
                 val created = instantOf(dto.createdAt ?: dto.dateAdded ?: listed?.createdAt ?: listed?.dateAdded) ?: now
-                val content = dto.toFiledRecipe(id, photoVersion?.let { Photo(UUID.randomUUID().toString()) }, created)
+                val content = dto.toFiledRecipe(id, photo, created)
                 val rating = ratings[mealieId]
                 val recipe =
                     content.copy(
@@ -236,10 +237,12 @@ class MealieLegacyImport(
                             slug = dto.slug,
                             serverVersion = dto.updatedAt ?: listed?.updatedAt,
                             localVersion = millis,
-                            userVersion = millis,
                             base = detail?.second ?: summary?.second.orEmpty(),
                             complete = detail != null,
                             photoVersion = photoVersion,
+                            photoId = photo?.id,
+                            rating = recipe.rating,
+                            favorite = recipe.isFavorite,
                         ),
                     ),
                 )

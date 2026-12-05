@@ -106,9 +106,11 @@ object Migrations {
                 "`recipeVersion` INTEGER NOT NULL, `needs` TEXT NOT NULL, PRIMARY KEY(`recipeId`), " +
                 "FOREIGN KEY(`recipeId`) REFERENCES `recipe`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
             "CREATE TABLE IF NOT EXISTS `mealie_recipe` (`localId` TEXT NOT NULL, `mealieId` TEXT NOT NULL, " +
-                "`slug` TEXT NOT NULL, `serverVersion` TEXT, `localVersion` INTEGER NOT NULL, `userVersion` INTEGER NOT NULL, " +
-                "`base` TEXT NOT NULL, `complete` INTEGER NOT NULL, `photoVersion` TEXT, PRIMARY KEY(`localId`))",
+                "`slug` TEXT NOT NULL, `serverVersion` TEXT, `localVersion` INTEGER NOT NULL, `base` TEXT NOT NULL, " +
+                "`complete` INTEGER NOT NULL, `photoVersion` TEXT, `photoId` TEXT, `rating` REAL, `favorite` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`localId`))",
             "CREATE UNIQUE INDEX IF NOT EXISTS `index_mealie_recipe_mealieId` ON `mealie_recipe` (`mealieId`)",
+            "CREATE INDEX IF NOT EXISTS `index_mealie_recipe_photoId` ON `mealie_recipe` (`photoId`)",
             "CREATE TABLE IF NOT EXISTS `mealie_link` (`kind` TEXT NOT NULL, `localId` TEXT NOT NULL, `mealieId` TEXT NOT NULL, " +
                 "`localVersion` INTEGER NOT NULL, `base` TEXT, PRIMARY KEY(`kind`, `localId`))",
             "CREATE UNIQUE INDEX IF NOT EXISTS `index_mealie_link_kind_mealieId` ON `mealie_link` (`kind`, `mealieId`)",
