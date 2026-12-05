@@ -39,10 +39,7 @@ import java.io.InterruptedIOException
 import java.time.Duration
 import kotlin.io.encoding.Base64
 
-/**
- * Claude, through Anthropic's own SDK, with the user's [key], at [setup]'s address alone. The answer
- * comes as JSON in [AiRecipe.Schema], which the API holds Claude to.
- */
+/** Claude at [setup]'s address only; structured output holds it to [AiRecipe.Schema]. */
 internal class AnthropicAi(
     private val setup: AiSetup,
     private val key: String,
@@ -56,7 +53,7 @@ internal class AnthropicAi(
             .baseUrl(setup.address)
             .timeout(Duration.ofSeconds(timeoutSeconds))
             .maxRetries(RETRIES)
-            // No traces of the requests, also where another library set up a tracer.
+            // No request tracing, even if another library installed a tracer.
             .openTelemetry(false)
             .build()
     }
@@ -83,7 +80,7 @@ internal class AnthropicAi(
                 .outputConfig(
                     OutputConfig
                         .builder()
-                        // Reading a recipe asks for care rather than long thought.
+                        // Extraction needs accuracy, not deep reasoning.
                         .effort(OutputConfig.Effort.LOW)
                         .format(JsonOutputFormat.builder().schema(schema()).build())
                         .build(),
@@ -105,9 +102,8 @@ internal class AnthropicAi(
         }
 
     /**
-     * The message Claude writes for [params], streamed, as a long answer is best received: a connection
-     * that stays quiet for minutes is one a mobile network may drop. Closing the stream ends the
-     * request at once when the coroutine is cancelled.
+     * Streams, since mobile networks may drop a connection that is idle for minutes. Cancelling the
+     * coroutine closes the stream to abort the request.
      */
     private suspend fun create(params: MessageCreateParams): Message =
         coroutineScope {
@@ -125,12 +121,12 @@ internal class AnthropicAi(
             }
         }
 
-    /** [block] on a thread that may wait, its failure in Aroma's terms; a cancelled one is only that. */
+    /** Runs [block] on IO, mapping SDK errors to [AromaError] but letting cancellation through. */
     private suspend fun <T> call(block: () -> T): T =
         try {
             runInterruptible(Dispatchers.IO, block)
         } catch (error: SseException) {
-            // An error in the middle of the answer is the service's trouble, as when it is overloaded.
+            // Errors mid-stream come from the service, e.g. when it is overloaded.
             throw AromaError.AiFailed(Reason.Busy, error)
         } catch (error: AnthropicServiceException) {
             throw AromaError.AiFailed(AiService.failure(error.statusCode()), error)
@@ -141,7 +137,7 @@ internal class AnthropicAi(
             currentCoroutineContext().ensureActive()
             throw AromaError.AiFailed(Reason.Unreadable, error)
         } catch (error: IllegalStateException) {
-            // The stream ended before the message did.
+            // Thrown when the stream ends before the message is complete.
             currentCoroutineContext().ensureActive()
             throw AromaError.AiFailed(Reason.Unreadable, error)
         }
@@ -153,13 +149,13 @@ internal class AnthropicAi(
     }
 
     private companion object {
-        /** Room for the longest recipe, with what thinking it takes. */
+        /** Fits the longest recipe plus any thinking. */
         const val MAX_TOKENS = 16_000L
         const val RETRIES = 1
     }
 }
 
-/** [this] as plain values, maps, lists and primitives, as the SDK takes JSON it does not know. */
+/** Plain maps, lists and primitives, the form the SDK accepts for arbitrary JSON. */
 private fun JsonElement.toPlain(): Any? =
     when (this) {
         is JsonObject -> mapValues { it.value.toPlain() }

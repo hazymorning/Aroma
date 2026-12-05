@@ -7,21 +7,20 @@ import java.io.FileNotFoundException
 import java.io.InputStream
 import java.io.OutputStream
 
-/** The files the user picks through Android's file pickers, to read a backup from or write one to. */
+/** Files picked through Android's file pickers, for manual backups and restores. */
 interface Documents {
     fun read(uri: Uri): InputStream
 
     fun write(uri: Uri): OutputStream
 
-    /** Removes the file [uri], as one written only in part. */
+    /** Used to remove a partially written backup. */
     fun delete(uri: Uri)
 }
 
-/** [Documents] as Android's [resolver] opens them. */
 class ContentDocuments(private val resolver: ContentResolver) : Documents {
     override fun read(uri: Uri): InputStream = resolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
 
-    // "wt" empties a file picked to be overwritten, which "w" leaves longer than what is written.
+    // "wt" truncates; "w" can leave old bytes after the end of the new content.
     override fun write(uri: Uri): OutputStream = resolver.openOutputStream(uri, "wt") ?: throw FileNotFoundException(uri.toString())
 
     override fun delete(uri: Uri) {

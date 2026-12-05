@@ -31,7 +31,7 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
 
-/** Items taken off a list, as they were, for putting them back. */
+/** Snapshot of removed items, for undo. */
 class RemovedItems internal constructor(
     internal val listId: String,
     internal val items: List<ShoppingItemEntity>,
@@ -41,10 +41,8 @@ class RemovedItems internal constructor(
 }
 
 /**
- * The shopping lists. Every change shows at once. The aisles are the parts of a shop the lists are
- * sorted by: every list has all of them, in an order of its own, and the first list made starts them
- * from [defaultAisles], in the app's language. What was filed under an aisle once goes there again.
- * [defaultListName] names the list made where something is to go on one and there is none.
+ * Every list has every aisle in its own order; the first list seeds them from [defaultAisles]. The aisle
+ * chosen for an item is remembered by [aisleKey]; [defaultListName] names a list created on demand.
  */
 class ShoppingRepository(
     private val database: AromaDatabase,
@@ -54,25 +52,21 @@ class ShoppingRepository(
 ) {
     private val dao = database.shopping()
 
-    /** Each change to the lists, their items or aisles from now on. */
+    /** Emits on each later change to lists, items or aisles, not on collection. */
     fun changes(): Flow<Unit> = database.invalidationTracker.createFlow(*LIST, emitInitialState = false).map { }
 
-    /** The lists, the oldest first, again whenever they change. */
+    /** Oldest first. */
     fun lists(): Flow<List<ShoppingListInfo>> = database.observe("shopping_list") { dao.lists().map { ShoppingListInfo(it.id, it.name) } }
 
-    /** The list [listId] with its items and aisles, again whenever it changes; null where there is none. */
     fun list(listId: String): Flow<ShoppingList?> = database.observe(*LIST) { dao.rows(listId)?.toList() }
 
-    /** How many items of the list [listId] are still to buy. */
+    /** Number of unchecked items. */
     fun openCount(listId: String): Flow<Int> = database.observe("shopping_item") { dao.openCount(listId) }
 
-    /** The aisles in the order new lists start from. */
+    /** In the order new lists start from. */
     fun aisles(): Flow<List<Aisle>> = database.observe("aisle") { dao.aisles().map { Aisle(it.id, it.name) } }
 
-    /**
-     * The list things are to go on: [preferred], where it is there, or else the first list, or else
-     * a new one, which is made now.
-     */
+    /** [preferred] if it exists, else the first list, else a newly created list. */
     suspend fun listToFill(preferred: String?): ShoppingListInfo =
         database.withTransaction {
             val lists = dao.lists()
@@ -80,7 +74,7 @@ class ShoppingRepository(
             list?.let { ShoppingListInfo(it.id, it.name) } ?: ShoppingListInfo(createListNow(defaultListName()), defaultListName())
         }
 
-    /** Makes a list called [name]; its id. The first list ever made brings the aisles along. */
+    /** Returns the new list's id; the first list also creates the default aisles. */
     suspend fun createList(name: String): String = database.withTransaction { createListNow(name.trim()) }
 
     private suspend fun createListNow(name: String): String {
@@ -107,10 +101,7 @@ class ShoppingRepository(
 
     suspend fun deleteList(listId: String) = dao.deleteList(listId)
 
-    /**
-     * Adds [text] as an item at the end of the open ones. Where the same thing was filed under an
-     * aisle before, it goes into that aisle again.
-     */
+    /** Appends [text] after the open items, in the aisle remembered for it. */
     suspend fun add(listId: String, text: String) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
@@ -129,7 +120,7 @@ class ShoppingRepository(
         }
     }
 
-    /** Ticks the items [itemIds] off, or puts them back where [checked] is false; the ids of those that changed. */
+    /** Returns the ids of the items whose state changed. */
     suspend fun setChecked(listId: String, itemIds: Collection<String>, checked: Boolean): List<String> =
         database.withTransaction {
             val ids = itemIds.toSet()
@@ -145,9 +136,8 @@ class ShoppingRepository(
         }
 
     /**
-     * Puts [orderedIds], the open items of one aisle, in that order, in the places they held among
-     * themselves, so every other item keeps its own. Where two of them shared a place, they take
-     * places one after another from the first of them.
+     * Reorders one aisle's open items by reassigning the positions they already hold, so other items keep theirs.
+     * Duplicate positions become a run starting at the lowest.
      */
     suspend fun reorder(listId: String, orderedIds: List<String>) {
         database.withTransaction {
@@ -166,10 +156,7 @@ class ShoppingRepository(
         }
     }
 
-    /**
-     * Orders the list's aisles as [aisleIds] are, as the shelves of a shop follow each other; aisles it
-     * leaves out follow in the order they had. Lists made later start in this order too.
-     */
+    /** Aisles missing from [aisleIds] follow in their old order; new lists also start in this order. */
     suspend fun orderAisles(listId: String, aisleIds: List<String>) {
         database.withTransaction {
             val rank = aisleIds.withIndex().associate { (index, id) -> id to index }
@@ -186,11 +173,7 @@ class ShoppingRepository(
         }
     }
 
-    /**
-     * Gives an item [text] where that is new, and files it under [aisle], or under no aisle. New text
-     * says it all, so the amount and the food give way to it, as in [rename]. A new aisle is
-     * remembered, so the same thing added again goes into it.
-     */
+    /** Non-null [text] replaces the whole item as in [rename]; a changed [aisle] is remembered. */
     suspend fun editItem(listId: String, itemId: String, text: String?, aisle: Aisle?) {
         database.withTransaction {
             val item = dao.item(itemId)?.takeIf { it.listId == listId } ?: throw AromaError.NotFound()
@@ -207,7 +190,7 @@ class ShoppingRepository(
         }
     }
 
-    /** Replaces the item's text; its amount and food give way, as the text now says it all. */
+    /** Also clears amount and food, since the typed text is now the whole item. */
     suspend fun rename(listId: String, itemId: String, text: String) {
         database.withTransaction {
             val item = dao.item(itemId)?.takeIf { it.listId == listId } ?: throw AromaError.NotFound()
@@ -215,7 +198,7 @@ class ShoppingRepository(
         }
     }
 
-    /** Takes the item [itemId] off the list; what it took, for [restore], or null where it was gone already. */
+    /** Returns what was removed, for [restore]; null if the item was already gone. */
     suspend fun delete(listId: String, itemId: String): RemovedItems? =
         database.withTransaction {
             val item = dao.item(itemId)?.takeIf { it.listId == listId } ?: return@withTransaction null
@@ -224,7 +207,7 @@ class ShoppingRepository(
             RemovedItems(listId, listOf(item), recipes)
         }
 
-    /** Takes what is ticked off the list; what it took, so [restore] can put it back. */
+    /** Removes checked items and returns them for [restore]. */
     suspend fun clearChecked(listId: String): RemovedItems =
         database.withTransaction {
             val checked = dao.items(listId).filter { it.checked }
@@ -233,7 +216,7 @@ class ShoppingRepository(
             RemovedItems(listId, checked, recipes)
         }
 
-    /** Puts what [removed] took off its list back on it, as it was, as long as the list is there. */
+    /** Does nothing if the list is gone; aisles deleted meanwhile are dropped from the items. */
     suspend fun restore(removed: RemovedItems) {
         database.withTransaction {
             if (dao.list(removed.listId) == null) return@withTransaction
@@ -245,10 +228,8 @@ class ShoppingRepository(
     }
 
     /**
-     * Puts [recipe]'s ingredients on the list [listId], [scale] times what it gives: those at the
-     * places [chosen], or all of them. An ingredient the list has open already, the same food in the
-     * same unit or the same words with an amount, joins that item, amounts added up; the others go at
-     * the end, each into the aisle its food is found in or it was filed under before.
+     * Adds the ingredients at the [chosen] indexes (all if null), scaled by [scale]. Matching open items absorb
+     * them with amounts summed; new items go into the food's aisle or the remembered aisle.
      */
     suspend fun addRecipe(listId: String, recipe: Recipe, scale: Double, chosen: Set<Int>? = null) {
         database.withTransaction {
@@ -294,7 +275,7 @@ class ShoppingRepository(
         }
     }
 
-    /** Makes an aisle called [name] at the end of every list, or finds the one of that name. */
+    /** Appends the aisle to every list, or returns the existing aisle of that name. */
     suspend fun createAisle(name: String): Aisle =
         database.withTransaction {
             val trimmed = name.trim()
@@ -314,7 +295,7 @@ class ShoppingRepository(
             Aisle(aisle.id, aisle.name)
         }
 
-    /** Calls the aisle [id] [name]; where another has that name already, its items move to that one, and this one goes. */
+    /** Renaming onto a taken name merges this aisle into the other. */
     suspend fun renameAisle(id: String, name: String) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
@@ -330,7 +311,7 @@ class ShoppingRepository(
         }
     }
 
-    /** Removes the aisle [id]; its items stay, under no aisle. */
+    /** Its items stay, without an aisle. */
     suspend fun deleteAisle(id: String) = dao.deleteAisle(id)
 
     private suspend fun requireList(listId: String) {
@@ -370,7 +351,6 @@ class ShoppingRepository(
     }
 }
 
-/** A new item of the list [listId] at [position], as [note] says it, or as an ingredient's parts. */
 private fun newItem(
     listId: String,
     position: Int,
@@ -379,7 +359,7 @@ private fun newItem(
     now: Long,
 ) = ShoppingItemEntity(UUID.randomUUID().toString(), listId, position, false, 0.0, null, null, note, aisleId, now, now)
 
-/** [ingredient] as an item, [scale] times what it gives; null for a line that is no ingredient, such as a heading. */
+/** Null for lines that are not ingredients, such as headings ending in ':'. */
 private fun itemOf(ingredient: Ingredient, scale: Double): ShoppingItemEntity? {
     if (ingredient.isParsed) {
         return ShoppingItemEntity(
@@ -401,7 +381,7 @@ private fun itemOf(ingredient: Ingredient, scale: Double): ShoppingItemEntity? {
     return ShoppingItemEntity("", "", 0, false, 0.0, null, null, text, null, 0, 0)
 }
 
-/** Whether [other], an item to add, is the same thing as this open item, so the two become one. */
+/** Whether [other] is the same thing, so adding it sums the amounts instead of adding a line. */
 private fun ShoppingItemEntity.mergesWith(other: ShoppingItemEntity): Boolean {
     val food = food?.name
     val otherFood = other.food?.name
@@ -419,7 +399,7 @@ private fun ShoppingItemEntity.mergesWith(other: ShoppingItemEntity): Boolean {
     }
 }
 
-/** This item with [other] joined in: the amounts added up. */
+/** Sums the amounts. */
 private fun ShoppingItemEntity.joined(other: ShoppingItemEntity, now: Long): ShoppingItemEntity {
     if (food != null) return copy(quantity = quantity + other.quantity, updatedAt = now)
     val mine = amountOf(note) ?: return copy(updatedAt = now)
@@ -430,16 +410,13 @@ private fun ShoppingItemEntity.joined(other: ShoppingItemEntity, now: Long): Sho
 
 private fun amountOf(text: String) = LeadingQuantityParser.parse(text)?.takeIf { abs(it.value) > 0 && it.rest.isNotBlank() }
 
-/** The item's text as it reads, without its amount: its food's name where it has one, else its note. */
+/** The food name if set, else the note. */
 private fun ShoppingItemEntity.itemText(): String = food?.name?.takeIf { it.isNotBlank() } ?: note
 
-/** The item with [text] in place of everything it said, as typed: its amount and food give way. */
+/** Replaces the whole item with [text], dropping amount, unit and food. */
 private fun ShoppingItemEntity.renamed(text: String) = copy(note = text.trim(), quantity = 0.0, unit = null, food = null)
 
-/**
- * What an item is, whatever amount it is written with, to remember its aisle by: "2 Avocados" and
- * "avocados" are one thing, and so are "300 ml Milch" and "Milch".
- */
+/** Amount-free key for aisle memory, so "2 Avocados" and "avocados" share an aisle. */
 internal fun aisleKey(text: String): String =
     IngredientFormatter
         .freeText(text, 0.0, 1.0, Locale.ROOT)

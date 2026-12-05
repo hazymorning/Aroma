@@ -10,18 +10,17 @@ import java.nio.charset.Charset
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-/** A web page as it was loaded: its bytes, the [charset] its server named, if any, and the [address] it ended up at. */
+/** [charset] is the server's, if any; [address] is the final URL after redirects. */
 class WebPage(val bytes: ByteArray, val charset: Charset?, val address: String)
 
 /**
- * Loads what an import reads from the web, as the phone's browser ([userAgent]) asks for it: a recipe's
- * page and photo. Only web addresses, at most so much of each and within so long: what comes from
- * the web is not trusted, and nothing of a page runs.
+ * Fetches recipe pages and photos as the browser ([userAgent]) would. Responses are untrusted, so only
+ * http(s) is fetched, with size and time limits, and no page script runs.
  */
 class WebPages(client: OkHttpClient, private val userAgent: () -> String) {
     private val http = client.newBuilder().callTimeout(READ_SECONDS, TimeUnit.SECONDS).build()
 
-    /** The page at [url]; null where it cannot be loaded, is too large, or is no page. */
+    /** Null if unreachable, too large or not HTML. */
     suspend fun page(url: String): WebPage? {
         val address = web(url) ?: return null
         return try {
@@ -38,14 +37,14 @@ class WebPages(client: OkHttpClient, private val userAgent: () -> String) {
         }
     }
 
-    /** The photo at [url]; null where it cannot be loaded, is too large, or is no picture. */
+    /** Null if unreachable, too large or not an image. */
     suspend fun photo(url: String): ByteArray? {
         val address = web(url) ?: return null
         return try {
             http.newCall(request(address)).await { response ->
                 if (!response.isSuccessful || response.body.contentType()?.type != "image") return@await null
                 val source = response.body.source()
-                // A photo larger than this is no recipe's photo, and would not fit in memory either.
+                // Anything larger is no recipe photo and risks running out of memory.
                 if (source.request(MAX_PHOTO_BYTES + 1)) return@await null
                 source.buffer.readByteArray()
             }
@@ -60,7 +59,7 @@ class WebPages(client: OkHttpClient, private val userAgent: () -> String) {
         Request
             .Builder()
             .url(address)
-            // A device name outside ASCII would make the header invalid.
+            // Non-ASCII characters, e.g. from the device name, make the header invalid.
             .header("User-Agent", userAgent().filter { it in ' '..'~' })
             .header("Accept-Language", Locale.getDefault().toLanguageTag())
             .build()

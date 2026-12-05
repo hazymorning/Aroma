@@ -25,27 +25,25 @@ import java.io.ByteArrayInputStream
 import java.util.UUID
 
 /**
- * The recipe a web page describes for search engines, as schema.org's Recipe: in JSON-LD, alone, in a
- * list or a graph of other things, or in Microdata among the page's markup. Nearly every recipe site
- * describes its recipes so, which is what reading a page without AI rests on.
+ * Extracts the schema.org Recipe from JSON-LD (alone, in a list or a @graph) or Microdata.
+ * Nearly every recipe site publishes it, which is what importing without AI relies on.
  */
 internal object WebRecipes {
     private val Lenient = Json { isLenient = true }
 
-    /** The recipe [page] describes, with its photo; null where it describes none. */
     fun find(page: WebPage): FoundRecipe? {
         val document = parse(page)
         return jsonLd(document) ?: microdata(document)
     }
 
-    /** The words of [page] a person reads, for an AI to find the recipe in. */
+    /** Visible text without navigation and scripts, as input for the AI. */
     fun text(page: WebPage): String {
         val document = parse(page)
         document.select("script, style, noscript, nav, header, footer, aside, form, svg, iframe").remove()
         return lines(document.selectFirst("article, main, [role=main]") ?: document.body())
     }
 
-    /** The words of [element] as a browser shows them, a line for each block, without empty lines. */
+    /** One line per block element, as a browser lays it out, without blank lines. */
     private fun lines(element: Element): String {
         val text = StringBuilder()
         NodeTraversor.traverse(
@@ -70,7 +68,7 @@ internal object WebRecipes {
             .joinToString("\n")
     }
 
-    /** The page as a document, in the charset its server named, or else the one it names itself. */
+    /** Uses the server's charset, else the page's own declaration. */
     private fun parse(page: WebPage): Document = Jsoup.parse(ByteArrayInputStream(page.bytes), page.charset?.name(), page.address)
 
     private fun jsonLd(document: Document): FoundRecipe? =
@@ -82,7 +80,7 @@ internal object WebRecipes {
             .mapNotNull { fromJson(it, document) }
             .firstOrNull()
 
-    /** The objects of [element] typed as a recipe: itself, those of a list, of a graph, or the page's main entity. */
+    /** Recipe objects in [element], searching arrays, @graph and main entities recursively. */
     private fun recipesIn(element: JsonElement): Sequence<JsonObject> =
         when (element) {
             is JsonArray -> {
@@ -128,9 +126,8 @@ internal object WebRecipes {
     }
 
     /**
-     * [ingredients] with the titles of their groups, such as "Für den Teig", which the data leaves out
-     * but WP Recipe Maker, the recipe card of many food blogs, shows. Only where the card's groups
-     * line up with the data, so a card of another recipe on the page never lends its titles.
+     * Adds group titles such as "Für den Teig" from a WP Recipe Maker card, which the data lacks. Only when
+     * the card's groups line up with the data, so another recipe's card never lends its titles.
      */
     private fun grouped(ingredients: List<String>, document: Document): List<String> {
         val groups =
@@ -167,7 +164,7 @@ internal object WebRecipes {
 
     private fun firstWord(text: String): String? = Word.find(text)?.value?.lowercase()
 
-    /** The keywords and cuisines, which Aroma keeps as tags, as many as are worth keeping. */
+    /** Keywords and cuisines become tags, capped at [MAX_TAGS]. */
     private fun tags(json: JsonObject): List<Organizer> =
         (strings(json["keywords"]) + strings(json["recipeCuisine"]))
             .flatMap(::listed)
@@ -175,7 +172,7 @@ internal object WebRecipes {
             .take(MAX_TAGS)
             .map(Organizer::new)
 
-    /** The steps, whether as one text, texts, HowToSteps, or HowToSections of them, a section's name the title of its first step. */
+    /** Accepts text, lists, HowToSteps and HowToSections; a section's name titles its first step. */
     private fun steps(element: JsonElement?): List<Step> {
         val steps = mutableListOf<Step>()
 
@@ -282,12 +279,12 @@ internal object WebRecipes {
         return FoundRecipe(recipe, photo ?: sharedPhoto(document))
     }
 
-    /** The itemscope [element]'s property belongs to: the nearest one around it. */
+    /** The nearest enclosing itemscope, which owns the property. */
     private fun owner(element: Element): Element? = element.parents().firstOrNull { it.hasAttr("itemscope") }
 
     private fun isRecipeType(type: String): Boolean = type.split(' ').any { typeName(it.trimEnd('/')) == RECIPE }
 
-    /** A type by its name alone, however it is written: "http://schema.org/Recipe" and "schema:Recipe" are "Recipe". */
+    /** "http://schema.org/Recipe" and "schema:Recipe" both give "Recipe". */
     private fun typeName(type: String): String = type.substringAfterLast('/').substringAfterLast(':')
 
     private fun yieldOf(element: JsonElement?): Pair<Double, String?> {
@@ -321,11 +318,11 @@ internal object WebRecipes {
                 NutritionKind.Sodium to "sodiumContent",
                 NutritionKind.Cholesterol to "cholesterolContent",
             )
-        // Some sites fill in noughts for what they do not know.
+        // Some sites write zeros for unknown values.
         return fields.mapNotNull { (kind, field) -> text(json[field])?.takeUnless(Nought::matches)?.let { NutritionValue(kind, it) } }
     }
 
-    /** The photo's address: the first of several, or of an ImageObject. */
+    /** The first image URL, also from a list or an ImageObject; http(s) only. */
     private fun image(element: JsonElement?): String? =
         when (element) {
             is JsonPrimitive -> element.contentOrNull
@@ -334,11 +331,11 @@ internal object WebRecipes {
             else -> null
         }?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
 
-    /** The photo the page shows where it is shared, for a recipe whose data names none. */
+    /** The og:image, for recipes whose data has no photo. */
     private fun sharedPhoto(document: Document): String? =
         document.selectFirst("meta[property=og:image]")?.absUrl("content")?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
 
-    /** [element]'s text, as one string: its markup and entities read, its spaces one at a time; null where it has none. */
+    /** First text value with markup and entities decoded and whitespace collapsed; null if none. */
     private fun text(element: JsonElement?): String? =
         when (element) {
             is JsonPrimitive -> element.contentOrNull?.let(::clean)
@@ -355,14 +352,14 @@ internal object WebRecipes {
             JsonNull, null -> emptyList()
         }
 
-    /** Values written as a list in one text, "Pasta, Italienisch", each on its own. */
+    /** Splits "Pasta, Italienisch" into values, dropping any too long for a tag. */
     private fun listed(text: String): List<String> = text.split(',', ';').mapNotNull(::clean).filter { it.length <= MAX_TAG_LENGTH }
 
-    /** A step's text in steps of its own: one per line, or per number where the steps are numbered. */
+    /** One step per line, leading numbers removed. */
     private fun splitSteps(text: String): List<String> =
         paragraph(text).split(Lines).map { it.replace(Numbered, "").trim() }.filter { it.isNotEmpty() }
 
-    /** [text] with its markup and entities read, on one line. */
+    /** Decodes markup and entities onto one line; null if empty. */
     private fun clean(text: String): String? =
         Jsoup
             .parse(text)
@@ -371,7 +368,7 @@ internal object WebRecipes {
             .trim()
             .takeIf { it.isNotEmpty() }
 
-    /** [text] with its markup and entities read, its paragraphs kept. */
+    /** Decodes markup and entities, keeping line breaks. */
     private fun paragraph(text: String): String {
         val read = Jsoup.parse(text.replace(Breaks, "\n")).wholeText()
         return read

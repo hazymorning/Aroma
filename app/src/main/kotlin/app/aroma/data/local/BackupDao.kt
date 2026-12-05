@@ -4,10 +4,7 @@ import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Upsert
 
-/**
- * The phone's own data whole, as a backup reads it and a restore writes it: every table of the
- * content, none of what a sync keeps for itself.
- */
+/** Bulk access to all content tables for backup and restore; sync tables are left out. */
 @Dao
 abstract class BackupDao {
     @Query("SELECT * FROM recipe ORDER BY name")
@@ -76,7 +73,7 @@ abstract class BackupDao {
     @Upsert
     abstract suspend fun upsertAisleMemory(rows: List<AisleMemoryEntity>)
 
-    /** Empties every table of the content; what hangs on a recipe, a list or an aisle goes with it. */
+    /** The clear methods rely on cascades for the child rows of recipes, lists and aisles. */
     @Query("DELETE FROM recipe")
     abstract suspend fun clearRecipes()
 
@@ -101,7 +98,7 @@ abstract class BackupDao {
     @Query("DELETE FROM aisle_memory")
     abstract suspend fun clearAisleMemory()
 
-    /** Empties the content, for a restore that replaces it; call within a transaction. */
+    /** Call within the restore's transaction. */
     open suspend fun clearContent() {
         clearMealPlan()
         clearCookbooks()

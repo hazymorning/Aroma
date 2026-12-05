@@ -36,7 +36,7 @@ abstract class CookbookDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     abstract suspend fun insertMembers(rows: List<CookbookRecipeEntity>)
 
-    /** The recipes [ids] as those the cookbook [id] holds, in place of the ones it held. */
+    /** Replaces the member list of cookbook [id]. */
     @Transaction
     open suspend fun setMembers(id: String, ids: Collection<String>) {
         clearMembers(id)

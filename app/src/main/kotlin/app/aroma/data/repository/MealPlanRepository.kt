@@ -12,7 +12,7 @@ import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID
 
-/** The meal plan: what is planned for which day and meal, a recipe or a dish of its own. */
+/** Meal plan entries per day and meal, each a recipe or a free-text dish. */
 class MealPlanRepository(
     private val database: AromaDatabase,
     private val recipes: RecipeRepository,
@@ -20,10 +20,10 @@ class MealPlanRepository(
 ) {
     private val dao = database.mealPlan()
 
-    /** Each change to the plan or the recipes on it from now on. */
+    /** Emits on each later change to the plan or its recipes, not on collection. */
     fun changes(): Flow<Unit> = database.invalidationTracker.createFlow(*TABLES, emitInitialState = false).map { }
 
-    /** The entries of [days] days from [start] on, by day and meal, again whenever they or their recipes change. */
+    /** Entries of [days] days from [start], sorted by day and meal. */
     fun range(start: LocalDate, days: Long): Flow<List<MealPlanEntry>> = database.observe(*TABLES) { read(start, days) }
 
     suspend fun read(start: LocalDate, days: Long): List<MealPlanEntry> {
@@ -42,7 +42,7 @@ class MealPlanRepository(
             }.sortedWith(compareBy({ it.date }, { it.type.ordinal }))
     }
 
-    /** Plans [recipeId], or a dish of its own by [title] and [note], for [date] and [type]; the entry's id. */
+    /** Plans [recipeId] or, if null, a dish described by [title] and [note]; returns the entry id. */
     suspend fun add(
         date: LocalDate,
         type: MealType,
@@ -56,7 +56,7 @@ class MealPlanRepository(
         return id
     }
 
-    /** Puts [entry] back as it was, after it was taken off the plan. */
+    /** Re-adds a deleted [entry] under its old id, for undo. */
     suspend fun restore(entry: MealPlanEntry) {
         val now = clock.millis()
         dao.upsert(MealPlanEntity(entry.id, entry.date.toString(), entry.type.name, entry.recipe?.id, entry.title, entry.note, now, now))
@@ -64,7 +64,6 @@ class MealPlanRepository(
 
     suspend fun delete(id: String) = dao.delete(id)
 
-    /** Moves the entry [id] to [date] and [type]. */
     suspend fun move(id: String, date: LocalDate, type: MealType) {
         if (dao.move(id, date.toString(), type.name, clock.millis()) == 0) throw AromaError.NotFound()
     }

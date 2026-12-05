@@ -34,20 +34,18 @@ import java.util.UUID
 import kotlin.random.Random
 
 /**
- * The phone's recipes. Lists come straight from the database, filtered, searched and sorted there, and
- * follow every change as it is made. Content and what the user does with a recipe, rating, saving and
- * cooking it, change apart: each has its own time, so one never passes for the other.
+ * Content and user actions (rating, favorite, cooking) have separate timestamps, [RecipeEntity.updatedAt]
+ * and [RecipeEntity.userUpdatedAt], so a change to one never passes for a change to the other.
  */
 class RecipeRepository(private val database: AromaDatabase, private val clock: Clock = Clock.systemUTC()) {
     private val dao = database.recipes()
     private val organizers = database.organizers()
     private val cookbooks = database.cookbooks()
 
-    /** The recipes [query] picks, in its order, the first [limit] where it is set; again whenever they change. */
     fun recipes(query: RecipeQuery = RecipeQuery(), limit: Int? = null): Flow<List<RecipeSummary>> =
         database.observe(*LISTED) { read(query, limit) }
 
-    /** The recipes [query] picks, as they are now; see [recipes]. */
+    /** One-shot version of [recipes]. */
     suspend fun read(query: RecipeQuery, limit: Int? = null): List<RecipeSummary> {
         val cookbook = query.cookbook?.let { id -> cookbooks.get(id) ?: return emptyList() }
         val rule = cookbook?.let { CookbookRules.read(it.rule) }
@@ -59,7 +57,7 @@ class RecipeRepository(private val database: AromaDatabase, private val clock: C
                 when (query.sort) {
                     RecipeSort.Name -> summaries.sortedWith(compareBy(Collator.getInstance()) { it.name })
 
-                    // The database's order is the same for the same recipes, so one seed shuffles them the same way.
+                    // The SQL order is deterministic, so the same seed gives the same shuffle.
                     RecipeSort.Random -> summaries.shuffled(Random(query.seed.hashCode()))
 
                     RecipeSort.Newest, RecipeSort.Rating, RecipeSort.LastMade -> summaries
@@ -68,7 +66,7 @@ class RecipeRepository(private val database: AromaDatabase, private val clock: C
         }
     }
 
-    /** The recipes [ids] that are there, as lists show them, by id. */
+    /** Summaries by id; missing ids are left out. */
     suspend fun summaries(ids: Collection<String>): Map<String, RecipeSummary> {
         if (ids.isEmpty()) return emptyMap()
         val rows = ids.distinct().chunked(MAX_IDS).flatMap { dao.recipesOf(it) }
@@ -76,48 +74,37 @@ class RecipeRepository(private val database: AromaDatabase, private val clock: C
         return withContext(Dispatchers.Default) { rows.associate { it.id to it.summaryWith(filings[it.id].orEmpty()) } }
     }
 
-    /** How many ingredient lines the recipes [ids] have together. */
     suspend fun ingredientCount(ids: Collection<String>): Int = ids.distinct().chunked(MAX_IDS).sumOf { dao.ingredientCount(it) }
 
-    /** The newest recipes. */
     fun recent(limit: Int = HOME_ROW): Flow<List<RecipeSummary>> = recipes(RecipeQuery(sort = RecipeSort.Newest), limit)
 
-    /** A choice of recipes filed under [names] as category or tag, or of all recipes without names; new each [day]. */
+    /** Random picks filed under [names], or from all recipes if empty; the order changes each [day]. */
     fun suggestions(names: List<String>, day: LocalDate, limit: Int = HOME_ROW): Flow<List<RecipeSummary>> =
         recipes(RecipeQuery(mealNames = names, sort = RecipeSort.Random, seed = day.toString()), limit)
 
-    /** A choice of recipes ready in [minutes] or less, new each [day], in an order of the day of their own. */
+    /** Random picks ready within [minutes], seeded apart from [suggestions] so the rows differ. */
     fun quick(day: LocalDate, minutes: Int = QUICK_MINUTES, limit: Int = HOME_ROW): Flow<List<RecipeSummary>> =
         recipes(RecipeQuery(readyWithin = minutes, sort = RecipeSort.Random, seed = "$day-quick"), limit)
 
-    /** How many recipes there are. */
     fun count(): Flow<Int> = database.observe("recipe") { dao.count() }
 
-    /** The recipe [id], again whenever it changes; null where there is none, or none any more. */
     fun recipe(id: String): Flow<Recipe?> = database.observe(*WHOLE) { get(id) }
 
-    /** The photos the recipes show, by id. */
     suspend fun photoIds(): Set<String> = dao.photoIds().toSet()
 
     suspend fun get(id: String): Recipe? = dao.rows(id)?.let { withContext(Dispatchers.Default) { it.toRecipe() } }
 
-    /**
-     * Keeps [recipe] as a new recipe, made now, as [id] or else with a new id of its own; its id.
-     * Categories, tags and tools just named are made.
-     */
+    /** Saves [recipe] as new under [id] and returns the id; new organizers are created. */
     suspend fun add(recipe: Recipe, id: String = UUID.randomUUID().toString()): String {
         val now = clock.instant()
         database.withTransaction { write(recipe.copy(id = id, createdAt = now, updatedAt = now), userUpdatedAt = now.toEpochMilli()) }
         return id
     }
 
-    /** A new recipe with nothing but its [name]; its id. */
+    /** Creates an empty recipe and returns its id. */
     suspend fun create(name: String): String = add(Recipe(id = "", name = name.trim()))
 
-    /**
-     * Saves [recipe]'s content as it is now, changed now. Categories, tags and tools just named are made.
-     * What the user did with it, rating, saving and cooking it, stays as it is, whatever [recipe] says.
-     */
+    /** Saves the content only; rating, favorite and cooking history stay as stored. */
     suspend fun update(recipe: Recipe) {
         database.withTransaction {
             val stored = dao.recipe(recipe.id) ?: throw AromaError.NotFound()
@@ -133,7 +120,7 @@ class RecipeRepository(private val database: AromaDatabase, private val clock: C
         }
     }
 
-    /** Files the recipe [id] under [filing]'s categories and tags, the ones just named made; the filing as it is kept. */
+    /** Creates new organizers as needed and returns the filing as stored. */
     suspend fun file(id: String, filing: Filing): Filing =
         database.withTransaction {
             val stored = dao.rows(id) ?: throw AromaError.NotFound()
@@ -148,7 +135,7 @@ class RecipeRepository(private val database: AromaDatabase, private val clock: C
             Filing(recipe.categories, recipe.tags)
         }
 
-    /** Gives the recipe [id] [photo], or none; the photo it had is left for the photo store to clear away. */
+    /** The old photo file is left for the photo store's cleanup. */
     suspend fun setPhoto(id: String, photo: Photo?) {
         if (dao.setPhoto(id, photo?.id, clock.millis()) == 0) throw AromaError.NotFound()
     }
@@ -157,12 +144,11 @@ class RecipeRepository(private val database: AromaDatabase, private val clock: C
         if (dao.setFavorite(id, favorite, clock.millis()) == 0) throw AromaError.NotFound()
     }
 
-    /** Rates the recipe [stars] out of five, or with 0 takes the rating back. */
+    /** [stars] from 1 to 5; 0 clears the rating. */
     suspend fun rate(id: String, stars: Int) {
         if (dao.setRating(id, stars.takeIf { it > 0 }?.toDouble(), clock.millis()) == 0) throw AromaError.NotFound()
     }
 
-    /** Notes that the recipe [id] was cooked [at]. */
     suspend fun cooked(id: String, at: Instant = clock.instant()) {
         if (dao.recipe(id) == null) throw AromaError.NotFound()
         dao.cook(CookedEntity(UUID.randomUUID().toString(), id, at.toEpochMilli()), clock.millis())
@@ -170,14 +156,10 @@ class RecipeRepository(private val database: AromaDatabase, private val clock: C
 
     suspend fun delete(id: String) = dao.delete(id)
 
-    /**
-     * Keeps [recipe] as a backup gives it, with its own id, times and what the user did with it, filed
-     * under the categories, tags and tools of its names; [userUpdatedAt] is when the user last touched
-     * it. Within the transaction of the restore.
-     */
+    /** Writes [recipe] as given, ids and timestamps included; call within the restore's transaction. */
     internal suspend fun restore(recipe: Recipe, userUpdatedAt: Long) = write(recipe, userUpdatedAt)
 
-    /** Writes [recipe] whole, within a transaction, filed under its organizers as they are made now. */
+    /** Call within a transaction; resolves the organizers, creating missing ones. */
     private suspend fun write(recipe: Recipe, userUpdatedAt: Long) {
         val now = clock.millis()
         val filed =
@@ -194,7 +176,7 @@ class RecipeRepository(private val database: AromaDatabase, private val clock: C
         dao.write(rowsOf(saved, filed, userUpdatedAt), searchRow(saved))
     }
 
-    /** The categories and tags of [rows], by recipe: all of them at once for a long list, as a list of ids has a limit. */
+    /** Long lists load all filings, since an id list is capped at [MAX_IDS]. */
     private suspend fun filingsOf(rows: List<RecipeEntity>): Map<String, List<FilingRow>> {
         if (rows.isEmpty()) return emptyMap()
         val filings = if (rows.size <= MAX_IDS) dao.filingsOf(rows.map { it.id }) else dao.filings()
@@ -208,16 +190,16 @@ class RecipeRepository(private val database: AromaDatabase, private val clock: C
         )
 
     companion object {
-        /** What the rows of Home show. */
+        /** Recipes per Home row. */
         const val HOME_ROW = 12
 
-        /** Fewer ids than a query takes at once. */
+        /** Stays under SQLite's limit of 999 bound parameters. */
         internal const val MAX_IDS = 900
 
-        /** The tables a list of recipes reads. */
+        /** Tables observed for recipe lists. */
         private val LISTED = arrayOf("recipe", "recipe_organizer", "organizer", "recipe_search", "cookbook", "cookbook_recipe")
 
-        /** The tables a whole recipe reads. */
+        /** Tables observed for a full recipe. */
         private val WHOLE = arrayOf("recipe", "ingredient", "step", "recipe_note", "nutrition", "recipe_organizer", "organizer")
     }
 }

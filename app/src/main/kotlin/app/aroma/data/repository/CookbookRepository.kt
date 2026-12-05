@@ -23,9 +23,8 @@ import java.time.Clock
 import java.util.UUID
 
 /**
- * The cookbooks. One the user makes gathers its recipes by their categories and tags, or by a tag of
- * its own; one made in Mealie may have a rule Aroma cannot read, and holds the recipes Mealie last
- * said it does.
+ * Cookbooks select recipes by category and tag rules. A cookbook with a Mealie rule Aroma cannot read
+ * holds the members Mealie last reported.
  */
 class CookbookRepository(
     private val database: AromaDatabase,
@@ -34,10 +33,9 @@ class CookbookRepository(
 ) {
     private val dao = database.cookbooks()
 
-    /** The cookbooks in their order, again whenever they change. */
     fun cookbooks(): Flow<List<Cookbook>> = database.observe("cookbook") { dao.all().map { it.toCookbook() } }
 
-    /** The cookbooks, each with how many recipes it holds and the photo of its newest one with a photo. */
+    /** Each cookbook with its recipe count and, as cover, the photo of its newest recipe that has one. */
     fun covers(): Flow<List<CookbookCover>> =
         database.observe(*COVERS) {
             val books = dao.all().map { it.toCookbook() }
@@ -51,16 +49,15 @@ class CookbookRepository(
             }
         }
 
-    /** The cookbooks of a rule Aroma cannot read that hold the recipe [recipeId], by id. */
+    /** Ids of member-list cookbooks (unreadable Mealie rule) that hold [recipeId]. */
     fun holding(recipeId: String): Flow<Set<String>> =
         database.observe("cookbook_recipe") { dao.members().filter { it.recipeId == recipeId }.mapTo(mutableSetOf()) { it.cookbookId } }
 
     suspend fun get(id: String): Cookbook? = dao.get(id)?.toCookbook()
 
-    /** The cookbook [id], again whenever it changes; null once there is none. */
     fun cookbook(id: String): Flow<Cookbook?> = database.observe("cookbook") { dao.get(id)?.toCookbook() }
 
-    /** Makes a cookbook called [name], at the end of the others, holding what [choice] says; its id. */
+    /** Appends a new cookbook and returns its id. */
     suspend fun create(name: String, description: String, choice: FilingChoice): String {
         val id = UUID.randomUUID().toString()
         database.withTransaction {
@@ -70,22 +67,19 @@ class CookbookRepository(
         return id
     }
 
-    /**
-     * Gives the cookbook [id] another [name] and [description], and where [choice] is given, holds what
-     * it says from now on; without it, the cookbook keeps its rule.
-     */
+    /** A null [choice] keeps the current rule. */
     suspend fun update(id: String, name: String, description: String, choice: FilingChoice?) {
         database.withTransaction {
             val stored = dao.get(id) ?: throw AromaError.NotFound()
             val rule = choice?.let { ruleOf(name, it) }
             val changed = stored.copy(name = name.trim(), description = description.trim(), updatedAt = clock.millis())
             dao.upsert(if (rule != null) changed.copy(rule = CookbookRules.write(rule)) else changed)
-            // A rule of the user's says itself which recipes the cookbook holds.
+            // A user rule defines the members, so the Mealie member list no longer applies.
             if (rule != null) dao.clearMembers(id)
         }
     }
 
-    /** The rule [choice] makes for a cookbook called [name]: without a choice, a tag of that name, made where there is none. */
+    /** An empty [choice] files the cookbook under a tag named [name], created if missing. */
     private suspend fun ruleOf(name: String, choice: FilingChoice): CookbookRule.Filed {
         if (!choice.isEmpty) return choice.rule()
         val tag = database.organizers().resolve(OrganizerType.Tag, listOf(Organizer.new(name)), clock.millis()).single()

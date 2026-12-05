@@ -11,7 +11,7 @@ import app.aroma.checkNotificationPermission
 import app.aroma.data.settings.inAppLanguage
 import app.aroma.ui.navigation.LaunchRequest
 
-/** The notification that tells of a backup into the folder that failed, which opens the backup's settings. */
+/** Notifies of failed automatic backups; tapping opens the backup settings. */
 object BackupNotifications {
     private const val CHANNEL = "backups"
     private const val FAILED = 1
@@ -47,6 +47,6 @@ object BackupNotifications {
         NotificationManagerCompat.from(context).notify(CHANNEL, FAILED, notification)
     }
 
-    /** Takes the notice of a failed backup away, once one worked again. */
+    /** Dismisses the failure notification after a successful backup. */
     fun succeeded(context: Context) = NotificationManagerCompat.from(context).cancel(CHANNEL, FAILED)
 }

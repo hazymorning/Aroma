@@ -7,7 +7,7 @@ import androidx.room.Upsert
 
 @Dao
 abstract class MealPlanDao {
-    /** The entries of the days from [from] to [to], both ISO dates, by day and in the order they were planned. */
+    /** [from] and [to] are inclusive ISO dates. */
     @Query("SELECT * FROM meal_plan WHERE day BETWEEN :from AND :to ORDER BY day, createdAt")
     abstract suspend fun range(from: String, to: String): List<MealPlanEntity>
 

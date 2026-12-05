@@ -9,13 +9,11 @@ import app.aroma.core.model.RecipeSort
 import java.time.ZoneId
 
 /**
- * The SQL that picks the recipes a [RecipeQuery] asks for, every filter a condition of its own. The
- * full-text search finds each word as the start of a word, and inside the name, so "suppe" finds
- * "Kartoffelsuppe"; every word typed must be found. Sorting by name and in a random order is left to
- * the caller, which sorts as people read and by the query's seed.
+ * Every search word must match a word prefix or a part of the name. Name and random order are left to
+ * the caller, which uses a collator and the query's seed.
  */
 internal object RecipeQueries {
-    /** [query] for the cookbook [rule] of the cookbook it names, if any; [zone] makes its days into times. */
+    /** [rule] belongs to the cookbook [query] names, if any; [zone] turns dates into times. */
     fun of(query: RecipeQuery, rule: CookbookRule?, zone: ZoneId = ZoneId.systemDefault()): SupportSQLiteQuery {
         val where = mutableListOf<String>()
         val args = mutableListOf<Any>()
@@ -79,7 +77,7 @@ internal object RecipeQueries {
         return SimpleSQLiteQuery(sql, args.toTypedArray())
     }
 
-    /** The words of a search, as the full-text index keeps them: no case, nothing but letters and digits. */
+    /** Lowercase runs of letters and digits, matching how the FTS index tokenizes. */
     fun words(search: String): List<String> =
         search
             .lowercase()

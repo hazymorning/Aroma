@@ -16,18 +16,14 @@ import kotlinx.coroutines.flow.Flow
 import java.text.Collator
 import java.time.Clock
 
-/** An organizer and how many recipes are filed under it. */
+/** An organizer with the number of recipes filed under it. */
 data class OrganizerUse(val organizer: Organizer, val recipes: Int)
 
-/**
- * The categories and tags the recipes are filed under, which the user can also make, rename and
- * remove here. A name is had once of each kind: renaming one to the name of another joins the two.
- */
+/** Categories and tags; names are unique per kind, so renaming onto a taken name merges the two. */
 class OrganizerRepository(private val database: AromaDatabase, private val clock: Clock = Clock.systemUTC()) {
     private val dao = database.organizers()
     private val recipes = database.recipes()
 
-    /** The categories and tags, each in alphabetical order, again whenever they change. */
     fun organizers(): Flow<Organizers> =
         database.observe("organizer") {
             Organizers(
@@ -36,7 +32,6 @@ class OrganizerRepository(private val database: AromaDatabase, private val clock
             )
         }
 
-    /** The categories or tags with how many recipes each is on, in alphabetical order. */
     fun uses(kind: OrganizerKind): Flow<List<OrganizerUse>> =
         database.observe("organizer", "recipe_organizer") {
             val collator = Collator.getInstance()
@@ -46,15 +41,12 @@ class OrganizerRepository(private val database: AromaDatabase, private val clock
                 .sortedWith(compareBy(collator) { it.organizer.name })
         }
 
-    /** Makes a category or tag called [name], or finds the one there is of that name. */
+    /** Returns the existing organizer of that name, if any. */
     suspend fun create(kind: OrganizerKind, name: String): Organizer =
         database.withTransaction { dao.resolve(kind.type, listOf(Organizer.new(name)), clock.millis()) }.singleOrNull()?.toOrganizer()
             ?: throw AromaError.NotFound()
 
-    /**
-     * Calls the organizer [id] [name]. Where another of its kind has that name already, the two become
-     * one: its recipes move to the other, and this one goes.
-     */
+    /** If the name is taken within the kind, merges into that organizer, moving the recipes there. */
     suspend fun rename(id: String, name: String) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
@@ -64,7 +56,7 @@ class OrganizerRepository(private val database: AromaDatabase, private val clock
             if (other != null) {
                 val filed = recipesOf(id)
                 dao.merge(from = id, into = other.id)
-                // The recipes are filed anew, which is a change of theirs a sync sends on.
+                // Re-filing changes the recipes, so bump updatedAt for the sync to send them.
                 val now = clock.millis()
                 filed.chunked(RecipeRepository.MAX_IDS).forEach { recipes.touch(it, now) }
                 reindex(filed)
@@ -75,7 +67,7 @@ class OrganizerRepository(private val database: AromaDatabase, private val clock
         }
     }
 
-    /** Removes the organizer [id]; its recipes stay, filed under it no longer. */
+    /** Unfiles its recipes; the recipes themselves stay. */
     suspend fun delete(id: String) {
         database.withTransaction {
             val filed = recipesOf(id)
@@ -86,7 +78,7 @@ class OrganizerRepository(private val database: AromaDatabase, private val clock
 
     private suspend fun recipesOf(id: String): List<String> = dao.recipesOf(id)
 
-    /** The search finds recipes by their organizers' names too, so it learns a changed name. */
+    /** The search index holds organizer names, so it is rebuilt after a rename or delete. */
     private suspend fun reindex(recipeIds: List<String>) {
         for (recipeId in recipeIds) {
             val recipe = recipes.rows(recipeId)?.toRecipe() ?: continue

@@ -59,7 +59,6 @@ abstract class AromaDatabase : RoomDatabase() {
     companion object {
         const val NAME = "aroma.db"
 
-        /** The database in its file, brought up to date from any version of Aroma before. */
         fun open(context: Context): AromaDatabase =
             Room
                 .databaseBuilder(context, AromaDatabase::class.java, NAME)

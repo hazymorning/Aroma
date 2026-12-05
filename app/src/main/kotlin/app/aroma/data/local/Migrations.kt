@@ -3,12 +3,10 @@ package app.aroma.data.local
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-/** The ways an older database becomes the current one. */
 object Migrations {
     /**
-     * From Aroma 1.1, whose database only kept copies of Mealie's answers, to the phone's own data. The
-     * copies are kept aside under new names, for [app.aroma.data.sync.mealie.MealieLegacyImport] to
-     * bring over at the next start, and the tables of the phone's data are made, empty.
+     * Version 1 (Aroma 1.1) only cached Mealie's data. Its tables get a `legacy_` prefix for
+     * [app.aroma.data.sync.mealie.MealieLegacyImport] to import at the next start.
      */
     val From1To2 =
         object : Migration(1, 2) {
@@ -22,7 +20,7 @@ object Migrations {
 
     val All = arrayOf(From1To2)
 
-    /** The tables and indexes of version 2, as Room makes them for a new database. */
+    /** Must match the schema Room generates for version 2. */
     private val Version2 =
         listOf(
             "CREATE TABLE IF NOT EXISTS `recipe` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `description` TEXT NOT NULL, " +

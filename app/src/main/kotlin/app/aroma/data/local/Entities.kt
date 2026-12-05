@@ -11,15 +11,13 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /*
- * The phone's own data, the one copy every screen and widget reads and writes. Times are milliseconds
- * since 1970, days ISO dates ("2026-11-24"), which sort as they are written. What a sync with Mealie
- * keeps for itself lives in tables of its own, apart from these.
+ * The single source of truth for screens and widgets. Times are epoch millis, days ISO dates that sort as text.
+ * Mealie sync state lives in separate tables.
  */
 
 /**
- * A recipe without its lists. [updatedAt] is when its content last changed, [userUpdatedAt] when the
- * user last rated, saved or cooked it. [readyMinutes] is how long it takes all in, worked out as it is
- * saved, so "ready in 30 minutes" is a question the database answers.
+ * [updatedAt] tracks content, [userUpdatedAt] rating, favorite and cooking. [readyMinutes] is derived
+ * on save so "ready in 30 minutes" can be queried in SQL.
  */
 @Entity(
     tableName = "recipe",
@@ -45,10 +43,10 @@ data class RecipeEntity(
     val userUpdatedAt: Long,
 )
 
-/** A time of a recipe: its minutes, or the words it is written in. */
+/** A recipe time as minutes or as written text. */
 data class TimeColumns(val minutes: Int?, val text: String?)
 
-/** A unit of measure, all of it null for a line without one. */
+/** All columns are null for a line without a unit. */
 data class UnitColumns(
     val name: String?,
     val pluralName: String?,
@@ -60,7 +58,7 @@ data class UnitColumns(
     val standardUnit: String?,
 )
 
-/** A food, null for a line without one, with the aisle it is found in, by name, where that is known. */
+/** Null for a line without a food; [aisle] is an aisle name, if known. */
 data class FoodColumns(val name: String?, val pluralName: String?, val aisle: String?)
 
 @Entity(
@@ -80,7 +78,7 @@ data class IngredientEntity(
     val linkedRecipe: String?,
 )
 
-/** A step; [ingredientIds] are the ids of the ingredients it uses, one after another, apart by a space. */
+/** [ingredientIds] is a space-separated list of ingredient ids. */
 @Entity(
     tableName = "step",
     primaryKeys = ["recipeId", "position"],
@@ -115,10 +113,9 @@ data class NoteEntity(
 )
 data class NutritionEntity(val recipeId: String, val kind: String, val value: String)
 
-/** What an organizer is. */
 enum class OrganizerType { Category, Tag, Tool }
 
-/** A category, tag or tool; [key] is its name as names are compared, one of each per [type]. */
+/** [key] is the [nameKey] of the name, unique per [type]. */
 @Entity(
     tableName = "organizer",
     indices = [Index(value = ["type", "key"], unique = true)],
@@ -142,7 +139,7 @@ data class OrganizerEntity(
 )
 data class RecipeOrganizerEntity(val recipeId: String, val organizerId: String, val position: Int)
 
-/** A cookbook; its [rule] is kept as [CookbookRules] writes it. */
+/** [rule] is JSON from [CookbookRules]. */
 @Entity(tableName = "cookbook")
 data class CookbookEntity(
     @PrimaryKey val id: String,
@@ -153,7 +150,7 @@ data class CookbookEntity(
     val updatedAt: Long,
 )
 
-/** A recipe a cookbook of a rule Aroma cannot read holds, as Mealie last said. */
+/** Membership in a cookbook whose Mealie rule Aroma cannot read, as Mealie last reported it. */
 @Entity(
     tableName = "cookbook_recipe",
     primaryKeys = ["cookbookId", "recipeId"],
@@ -165,7 +162,7 @@ data class CookbookEntity(
 )
 data class CookbookRecipeEntity(val cookbookId: String, val recipeId: String)
 
-/** A time a recipe was cooked. */
+/** One row per time a recipe was cooked. */
 @Entity(
     tableName = "cooked",
     foreignKeys = [ForeignKey(RecipeEntity::class, ["id"], ["recipeId"], onDelete = CASCADE)],
@@ -177,7 +174,7 @@ data class CookedEntity(
     val cookedAt: Long,
 )
 
-/** A meal planned for a [day], of a recipe or of its own [title] and [note]. */
+/** A planned meal: a recipe, or a free-text [title] and [note]. */
 @Entity(
     tableName = "meal_plan",
     foreignKeys = [ForeignKey(RecipeEntity::class, ["id"], ["recipeId"], onDelete = CASCADE)],
@@ -202,7 +199,7 @@ data class ShoppingListEntity(
     val updatedAt: Long,
 )
 
-/** An aisle of the shop, [position] its place in the order new lists start from; one of each [key]. */
+/** [position] is the order new lists start from; [key] is unique. */
 @Entity(
     tableName = "aisle",
     indices = [Index(value = ["key"], unique = true)],
@@ -215,7 +212,7 @@ data class AisleEntity(
     val updatedAt: Long,
 )
 
-/** The place of an aisle in a list's order: every list has every aisle, in an order of its own. */
+/** An aisle's position in one list; every list has a row for every aisle. */
 @Entity(
     tableName = "shopping_list_aisle",
     primaryKeys = ["listId", "aisleId"],
@@ -249,7 +246,7 @@ data class ShoppingItemEntity(
     val updatedAt: Long,
 )
 
-/** A recipe an item is on its list for, by name, which stays when the recipe goes. */
+/** The recipe an item was added for; no foreign key, so the name stays after the recipe is deleted. */
 @Entity(
     tableName = "shopping_item_recipe",
     primaryKeys = ["itemId", "recipeId"],
@@ -257,7 +254,7 @@ data class ShoppingItemEntity(
 )
 data class ItemRecipeEntity(val itemId: String, val recipeId: String, val name: String)
 
-/** The aisle something typed onto a list was filed under last, by what it is ([key]). */
+/** The aisle last chosen for items with this [key]. */
 @Entity(
     tableName = "aisle_memory",
     foreignKeys = [ForeignKey(AisleEntity::class, ["id"], ["aisleId"], onDelete = CASCADE)],
@@ -269,9 +266,8 @@ data class AisleMemoryEntity(
 )
 
 /**
- * A recipe's words for the full-text search: its [name], and in [body] its description, ingredients,
- * steps, notes, categories and tags. Accents and case do not count. [nameKey] is the name as
- * [nameKey] compares names, for a word found inside it, as "suppe" in "Kartoffelsuppe".
+ * Case- and accent-insensitive FTS4 row. [nameKey] is unindexed and matched with LIKE, so "suppe" finds
+ * "Kartoffelsuppe".
  */
 @Fts4(tokenizer = FtsOptions.TOKENIZER_UNICODE61, tokenizerArgs = ["remove_diacritics=1"], notIndexed = ["recipeId", "nameKey"])
 @Entity(tableName = "recipe_search")
@@ -282,7 +278,7 @@ data class RecipeSearchEntity(
     val nameKey: String,
 )
 
-/** What a recipe's lines ask for, as the pantry reads them in [format], for the recipe as it was at [recipeVersion]. */
+/** Cached pantry parse; stale when [format] or [recipeVersion] no longer match. */
 @Entity(
     tableName = "pantry_needs",
     foreignKeys = [ForeignKey(RecipeEntity::class, ["id"], ["recipeId"], onDelete = CASCADE)],

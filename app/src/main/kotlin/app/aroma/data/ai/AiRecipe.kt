@@ -23,10 +23,7 @@ import kotlinx.serialization.json.putJsonObject
 import java.util.Locale
 import java.util.UUID
 
-/**
- * A recipe as an AI answers with it, in the shape [Schema] asks for. Nothing in it is trusted: [toRecipe]
- * keeps only what is within reason, and a recipe without a name, ingredients or steps is none.
- */
+/** The AI's answer in the shape of [Schema]. Untrusted: [toRecipe] drops out-of-range values. */
 @Serializable
 internal data class AiRecipe(
     val found: Boolean = false,
@@ -43,7 +40,7 @@ internal data class AiRecipe(
     val categories: List<String> = emptyList(),
     val tags: List<String> = emptyList(),
 ) {
-    /** The recipe, as far as it is one; null where the answer holds none. */
+    /** Null unless found, named, and with ingredients or steps. */
     fun toRecipe(): Recipe? {
         val title = name.limited(MAX_NAME) ?: return null
         val lines =
@@ -102,10 +99,10 @@ internal data class AiRecipe(
                 isLenient = true
             }
 
-        /** Writes a recipe for an AI to rework: every field, as the answer has them. */
+        /** Encodes defaults so the AI sees every field of the answer. */
         val Writer = Json { encodeDefaults = true }
 
-        /** [recipe] in the shape of an answer, as an AI is given a recipe to rework; its ingredients written as [locale] reads them. */
+        /** [recipe] in the answer's shape, for a rework; ingredient lines are formatted for [locale]. */
         fun of(recipe: Recipe, locale: Locale): AiRecipe {
             val places = recipe.ingredients.withIndex().associate { (index, ingredient) -> ingredient.id to index }
             return AiRecipe(
@@ -135,10 +132,7 @@ internal data class AiRecipe(
             )
         }
 
-        /**
-         * The recipe an AI wrote as [answer]: JSON, perhaps in a fence of Markdown, as some write it
-         * despite being asked not to; null where it found none.
-         */
+        /** Tolerates a Markdown code fence, which some models add anyway; null if no recipe. */
         fun read(answer: String): Recipe? {
             val json =
                 answer
@@ -157,7 +151,7 @@ internal data class AiRecipe(
             return recipe.toRecipe()
         }
 
-        /** What the answer must look like, as JSON Schema: every field there, and nothing else. */
+        /** Every field required and no others, as strict structured outputs require. */
         val Schema: JsonObject =
             obj(
                 "found" to type("boolean"),
@@ -187,7 +181,7 @@ internal data class AiRecipe(
 
         private fun type(name: String) = buildJsonObject { put("type", name) }
 
-        /** A value of type [name] or none, in the form both Anthropic's and OpenAI's structured outputs take. */
+        /** Nullable via anyOf, a form both Anthropic's and OpenAI's structured outputs accept. */
         private fun nullable(name: String) =
             buildJsonObject {
                 putJsonArray("anyOf") {
@@ -237,10 +231,10 @@ internal data class AiIngredient(
 @Serializable
 internal data class AiStep(val title: String? = null, val text: String = "", val ingredients: List<Int> = emptyList())
 
-/** [this] on one line, without stray spaces, where it says anything and is no longer than [max]; else null. */
+/** Collapsed to one line; null if blank or longer than [max]. */
 private fun String?.limited(max: Int): String? = this?.replace(Spaces, " ")?.trim()?.takeIf { it.isNotEmpty() && it.length <= max }
 
-/** [this] with its lines, where it says anything and is no longer than [max]; else null. The importer tidies its spaces. */
+/** Keeps line breaks, as the importer tidies spaces later; null if blank or longer than [max]. */
 private fun String?.limitedText(max: Int): String? = this?.trim()?.takeIf { it.isNotEmpty() && it.length <= max }
 
 private val Spaces = Regex("""\s+""")

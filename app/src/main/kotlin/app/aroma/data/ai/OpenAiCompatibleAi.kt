@@ -27,10 +27,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.io.encoding.Base64
 
 /**
- * Any AI that answers as OpenAI's chat completions do, at [setup]'s address alone: OpenAI itself,
- * Mistral, OpenRouter, or Ollama and LM Studio on the home network, where [key] may be none. The
- * answer is asked for in [AiRecipe.Schema]; a service that cannot keep to a schema is asked for JSON
- * and told the shape in words. Redirects are not followed, so the key reaches no other address.
+ * Any OpenAI-compatible chat completions API; [key] may be null for local servers such as Ollama.
+ * Redirects are not followed, so the key never reaches another host.
  */
 internal class OpenAiCompatibleAi(
     client: OkHttpClient,
@@ -52,7 +50,7 @@ internal class OpenAiCompatibleAi(
 
     override suspend fun read(request: AiRequest): Recipe? {
         val strict = completion(request, schema = true)
-        // Asked for a schema it does not know, the service is asked for JSON instead.
+        // Treat a 400 as missing json_schema support and fall back to plain JSON.
         val reply = if (strict.code == BAD_REQUEST) completion(request, schema = false) else strict
         if (!reply.isSuccessful) throw reply.failure()
         return AiRecipe.read(reply.answer())
@@ -142,7 +140,7 @@ internal class OpenAiCompatibleAi(
         }
     }
 
-    /** The body, at most so much of it: an answer longer than any recipe is none. */
+    /** Fails beyond [MAX_ANSWER_BYTES], far more than any recipe needs. */
     private fun Response.text(): String {
         val source = body.source()
         if (source.request(MAX_ANSWER_BYTES + 1)) throw AromaError.AiFailed(Reason.Unreadable)
@@ -152,10 +150,9 @@ internal class OpenAiCompatibleAi(
     private class Reply(val code: Int, val body: String) {
         val isSuccessful: Boolean get() = code in SUCCESS
 
-        /** What a reply that is no answer means. */
         fun failure(): AromaError = AromaError.AiFailed(AiService.failure(code))
 
-        /** What the AI wrote, the first choice's message. */
+        /** The first choice's content; a content-filter stop counts as a refusal. */
         fun answer(): String =
             runCatching {
                 val choice =

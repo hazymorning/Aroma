@@ -2,17 +2,14 @@ package app.aroma.data.ai
 
 import java.util.Locale
 
-/**
- * What an AI is told, in the language the app speaks: how to read a recipe, and the user's part of a
- * request. The answer's fields keep their English names in either language, as the schema has them.
- */
+/** Localized prompts; field names stay English to match [AiRecipe.Schema]. */
 internal class AiPrompt private constructor(
-    /** The instructions every request carries, the same for every provider. */
+    /** System prompt shared by all providers. */
     val system: String,
     private val language: Locale,
     private val words: Words,
 ) {
-    /** The user's part of the request, the photos aside. */
+    /** The user message without the photos. */
     fun user(request: AiRequest): String =
         buildString {
             request.language?.let { append(words.writeIn.format(Locale.forLanguageTag(it).getDisplayLanguage(language))).append("\n\n") }
@@ -31,13 +28,12 @@ internal class AiPrompt private constructor(
             if (request.photos.isNotEmpty()) append("\n\n").append(words.inPhotos)
         }.trim()
 
-    /** The shape of the answer in words, for a service that is asked for JSON without a schema. */
+    /** Describes the schema in the prompt for services without structured output. */
     fun shape(): String = words.shape + "\n" + AiRecipe.Schema.toString()
 
-    /** The names of categories or tags there are, as many as are worth the words. */
     private fun listed(names: List<String>): String = names.take(MAX_KNOWN).joinToString(", ")
 
-    /** The words of the user's part of a request in one language. */
+    /** Localized phrases of the user message. */
     private class Words(
         val writeIn: String,
         val source: String,
@@ -51,13 +47,13 @@ internal class AiPrompt private constructor(
     )
 
     companion object {
-        /** As much of a page or a text as goes along: enough for any recipe, not enough to cost much. */
+        /** Enough for any recipe while keeping token costs bounded. */
         const val MAX_TEXT = 60_000
 
-        /** As many of the categories or tags there are as help the AI choose: a long list says little more. */
+        /** A longer list adds tokens but barely helps the AI choose. */
         private const val MAX_KNOWN = 150
 
-        /** The prompt in [language] where Aroma speaks it, in English otherwise. */
+        /** German or, for any other language, English. */
         fun of(language: Locale): AiPrompt = if (language.language == Locale.GERMAN.language) German else English
 
         val English =

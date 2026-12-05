@@ -8,7 +8,6 @@ import androidx.room.Transaction
 import androidx.room.Upsert
 import androidx.sqlite.db.SupportSQLiteQuery
 
-/** A recipe and its lists, as one read gives them. */
 data class RecipeRows(
     val recipe: RecipeEntity,
     val ingredients: List<IngredientEntity>,
@@ -18,7 +17,7 @@ data class RecipeRows(
     val organizers: List<OrganizerEntity>,
 )
 
-/** An organizer a recipe is filed under, with the recipe. */
+/** [id] is the organizer's id. */
 data class FilingRow(
     val recipeId: String,
     val id: String,
@@ -49,25 +48,24 @@ abstract class RecipeDao {
     )
     abstract suspend fun organizers(id: String): List<OrganizerEntity>
 
-    /** The recipe [id] with its lists, read at one moment; null where there is none. */
+    /** Read in one transaction for a consistent snapshot. */
     @Transaction
     open suspend fun rows(id: String): RecipeRows? {
         val recipe = recipe(id) ?: return null
         return RecipeRows(recipe, ingredients(id), steps(id), notes(id), nutrition(id), organizers(id))
     }
 
-    /** The recipes a query of [RecipeQueries] picks, in the order it asks for. */
+    /** Runs a query built by [RecipeQueries]. */
     @RawQuery
     abstract suspend fun recipes(query: SupportSQLiteQuery): List<RecipeEntity>
 
-    /** Every recipe's categories and tags, each recipe's in their order. */
+    /** Categories and tags of all recipes, in filing order. */
     @Query(
         """SELECT ro.recipeId, o.id, o.type, o.name FROM recipe_organizer ro JOIN organizer o ON o.id = ro.organizerId
         WHERE o.type != 'Tool' ORDER BY ro.recipeId, ro.position""",
     )
     abstract suspend fun filings(): List<FilingRow>
 
-    /** The categories and tags of the recipes [ids]. */
     @Query(
         """SELECT ro.recipeId, o.id, o.type, o.name FROM recipe_organizer ro JOIN organizer o ON o.id = ro.organizerId
         WHERE o.type != 'Tool' AND ro.recipeId IN (:ids) ORDER BY ro.recipeId, ro.position""",
@@ -80,7 +78,6 @@ abstract class RecipeDao {
     @Query("SELECT COUNT(*) FROM recipe")
     abstract suspend fun count(): Int
 
-    /** How many ingredient lines the recipes [ids] have together. */
     @Query("SELECT COUNT(*) FROM ingredient WHERE recipeId IN (:ids)")
     abstract suspend fun ingredientCount(ids: List<String>): Int
 
@@ -135,7 +132,7 @@ abstract class RecipeDao {
     @Insert
     abstract suspend fun insertSearch(row: RecipeSearchEntity)
 
-    /** Writes [rows] as the recipe's whole content, its lists replaced, in one transaction. */
+    /** Replaces the recipe and all its child rows atomically. */
     @Transaction
     open suspend fun write(rows: RecipeRows, search: RecipeSearchEntity) {
         val id = rows.recipe.id
@@ -166,7 +163,7 @@ abstract class RecipeDao {
     @Query("UPDATE recipe SET photoId = :photoId, updatedAt = :at WHERE id = :id")
     abstract suspend fun setPhoto(id: String, photoId: String?, at: Long): Int
 
-    /** Notes that the recipes [ids] changed [at], as when they were filed anew. */
+    /** Bumps updatedAt, e.g. after re-filing, so the sync sends the change. */
     @Query("UPDATE recipe SET updatedAt = :at WHERE id IN (:ids)")
     abstract suspend fun touch(ids: List<String>, at: Long)
 
@@ -179,7 +176,7 @@ abstract class RecipeDao {
     @Query("SELECT * FROM cooked WHERE recipeId = :id ORDER BY cookedAt DESC")
     abstract suspend fun cooked(id: String): List<CookedEntity>
 
-    /** Notes [row] as cooked and moves the recipe's last time on, unless it was cooked later already. */
+    /** Logs [row] and advances lastCooked unless a later time is already set. */
     @Transaction
     open suspend fun cook(row: CookedEntity, at: Long) {
         insertCooked(row)

@@ -7,7 +7,7 @@ import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
 
-/** An organizer and how many recipes are filed under it. */
+/** [recipes] is the number of recipes filed under the organizer. */
 data class OrganizerCount(
     val id: String,
     val type: OrganizerType,
@@ -32,7 +32,6 @@ abstract class OrganizerDao {
     @Query("SELECT * FROM organizer WHERE id = :id")
     abstract suspend fun get(id: String): OrganizerEntity?
 
-    /** The recipes filed under the organizer [id]. */
     @Query("SELECT recipeId FROM recipe_organizer WHERE organizerId = :id")
     abstract suspend fun recipesOf(id: String): List<String>
 
@@ -51,7 +50,7 @@ abstract class OrganizerDao {
     @Query("DELETE FROM organizer WHERE id = :id")
     abstract suspend fun delete(id: String)
 
-    /** Moves every recipe filed under [from] to [into], which takes [from]'s place, and removes [from]. */
+    /** Refiles [from]'s recipes under [into], skipping those already there, and deletes [from]. */
     @Transaction
     open suspend fun merge(from: String, into: String) {
         moveLinks(from, into)

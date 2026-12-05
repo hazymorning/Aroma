@@ -17,24 +17,21 @@ import kotlinx.serialization.json.Json
 import java.time.Instant
 
 /*
- * Aroma's backup: a ZIP with a folder for each recipe, its recipe.json and its photo, full.jpg, as
- * Nextcloud Cookbook keeps recipes and other apps read them, and the rest of Aroma's data in one file
- * beside them. That file's name starts with a dot, which keeps it out of the way of an app that takes
- * every other folder with a JSON file in it for a recipe, as Mealie's import of Nextcloud Cookbook does.
- * Times are ISO 8601 instants, days ISO dates.
+ * Backups use Nextcloud Cookbook's layout (a folder per recipe with recipe.json and full.jpg) so other apps can import them.
+ * The index is a dot-file so Mealie's Nextcloud import does not take it for a recipe. Times are ISO 8601.
  */
 
 internal object BackupFiles {
-    /** The file of everything but the recipes, at the top of the backup. */
+    /** All non-recipe data, at the ZIP root. */
     const val INDEX = ".aroma.json"
     const val RECIPE = "recipe.json"
     const val PHOTO = "full.jpg"
 
-    /** What a backup says it is, and the version of its format, counted up with every change a reader must know of. */
+    /** Format marker; bump [VERSION] for every change a reader must know about. */
     const val FORMAT = "aroma-backup"
     const val VERSION = 1
 
-    /** The JSON of a backup: written to be read by people too, read without fuss over what it does not know. */
+    /** Pretty-printed for people; tolerant of unknown keys and invalid values on read. */
     val Json =
         Json {
             prettyPrint = true
@@ -44,7 +41,7 @@ internal object BackupFiles {
         }
 }
 
-/** Everything but the recipes, and the folders of the recipes in their order. */
+/** Everything but the recipes; [recipes] lists the recipe folders in order. */
 @Serializable
 internal data class BackupIndex(
     val format: String,
@@ -70,7 +67,7 @@ internal data class BackupOrganizer(
     val updatedAt: String,
 )
 
-/** A cookbook. Its rule names categories and tags by their names; [recipes] are those a rule of Mealie's held, which Aroma cannot read. */
+/** [rule] refers to organizers by name; [recipes] are the members of a Mealie rule Aroma cannot read. */
 @Serializable
 internal data class BackupCookbook(
     val id: String,
@@ -91,11 +88,11 @@ internal data class BackupRule(val kind: String, val conditions: List<BackupCond
     }
 }
 
-/** [match] is "anyOf", "allOf" or "noneOf" of the categories or tags ([kind]) of these [names]. */
+/** [match] is "anyOf", "allOf" or "noneOf"; [kind] says whether [names] are categories or tags. */
 @Serializable
 internal data class BackupCondition(val kind: String, val match: String, val names: List<String>)
 
-/** A meal planned for a [day], of a recipe or of its own [title] and [note]. */
+/** A planned meal: a recipe, or a free-text [title] and [note]. */
 @Serializable
 internal data class BackupMeal(
     val id: String,
@@ -116,7 +113,7 @@ internal data class BackupAisle(
     val updatedAt: String,
 )
 
-/** A shopping list, its [aisles] by id in the list's own order. */
+/** [aisles] are aisle ids in this list's own order. */
 @Serializable
 internal data class BackupShoppingList(
     val id: String,
@@ -145,7 +142,7 @@ internal data class BackupItem(
 @Serializable
 internal data class BackupItemRecipe(val recipeId: String, val name: String)
 
-/** The aisle something typed onto a list was filed under last, by what it is. */
+/** The aisle last chosen for items with this [key]. */
 @Serializable
 internal data class BackupAisleMemory(val key: String, val aisleId: String)
 
@@ -164,11 +161,7 @@ internal data class BackupUnit(
 @Serializable
 internal data class BackupFood(val name: String, val pluralName: String? = null, val aisle: String? = null)
 
-/**
- * The settings, without anything that unlocks a service: how the app looks and speaks, what Home
- * shows, how it cooks, imports and plans, and the AI without its key. Each is left as it is on the
- * phone where the backup does not say.
- */
+/** Settings without credentials; a null field keeps the phone's value on restore. */
 @Serializable
 internal data class BackupSettings(
     val name: String? = null,
@@ -189,11 +182,11 @@ internal data class BackupSettings(
     val ai: BackupAi? = null,
 )
 
-/** The AI the user set up: its provider, address and model. The key is never part of a backup. */
+/** The AI setup without its key, which never goes into a backup. */
 @Serializable
 internal data class BackupAi(val provider: String, val address: String, val model: String)
 
-/** A recipe whole, as Aroma keeps it, in the "aroma" part of its recipe.json. */
+/** Aroma's full recipe, stored under "aroma" in recipe.json beside the schema.org fields. */
 @Serializable
 internal data class BackupRecipe(
     val id: String,
@@ -236,13 +229,13 @@ internal data class BackupIngredient(
     val unit: BackupUnit? = null,
     val food: BackupFood? = null,
     val note: String = "",
-    /** The name of the recipe the line stands for, as Mealie links one. */
+    /** Name of the Mealie-linked recipe this line stands for. */
     val linkedRecipe: String? = null,
 )
 
 private fun nutritionKind(name: String): NutritionKind? = NutritionKind.entries.firstOrNull { it.name == name }
 
-/** A step, with the ids of the [ingredients] it uses. */
+/** [ingredients] are the ids of the ingredients the step uses. */
 @Serializable
 internal data class BackupStep(
     val id: String,
@@ -259,7 +252,7 @@ internal fun Instant.iso(): String = toString()
 
 internal fun Long.iso(): String = Instant.ofEpochMilli(this).toString()
 
-/** The time [text] says, in milliseconds; null where it is no time. */
+/** Epoch millis of an ISO instant; null if [text] does not parse. */
 internal fun millisOf(text: String?): Long? = text?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
 
 internal fun RecipeTime.backup() = BackupTime(minutes, text)
@@ -282,7 +275,6 @@ internal fun IngredientFood.backup() = BackupFood(name, pluralName, aisle)
 
 internal fun BackupFood.food() = IngredientFood(name, pluralName, aisle)
 
-/** [recipe] as a backup keeps it, with the times it was [cooked] and when the user last [touched][userUpdatedAt] it. */
 internal fun backupOf(recipe: Recipe, cooked: List<BackupCooked>, userUpdatedAt: Long) =
     BackupRecipe(
         id = recipe.id,
@@ -314,10 +306,7 @@ internal fun backupOf(recipe: Recipe, cooked: List<BackupCooked>, userUpdatedAt:
         userUpdatedAt = userUpdatedAt.iso(),
     )
 
-/**
- * The recipe [backup] keeps, with [photo] where its photo could be read. Its categories, tags and
- * tools are named only; saving it files it under those of the same names.
- */
+/** Organizers come back by name only; saving the recipe resolves them to local organizers. */
 internal fun recipeOf(backup: BackupRecipe, photo: Photo?): Recipe =
     Recipe(
         id = backup.id,

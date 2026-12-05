@@ -32,9 +32,8 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
- * Writes the phone's data as a backup: a folder for each recipe, then [BackupFiles.INDEX] with the
- * rest. Photos the phone has not loaded yet are loaded where they can be, and left out where they
- * cannot; the recipe still says it has one.
+ * Fetches photos not downloaded yet. A photo that fails is left out, but the recipe still flags it
+ * so a merge keeps the local copy.
  */
 internal class BackupWriter(
     private val database: AromaDatabase,
@@ -46,10 +45,8 @@ internal class BackupWriter(
     private val dao = database.backup()
 
     /**
-     * Writes the backup to [out], telling [onProgress] how many recipes of how many are written; how
-     * many recipes it holds. All but the recipes is read at once, as it is at the start, and each recipe
-     * whole, with what the user did with it, when its turn comes. A recipe gone by then is left out, and
-     * the index, written last, names the recipes written: a backup cut short has none, and says so.
+     * Returns the number of recipes written. The index comes last and lists only the recipes written,
+     * so a truncated backup has no index and reads as damaged.
      */
     suspend fun write(out: OutputStream, now: Long, onProgress: (Int, Int) -> Unit = { _, _ -> }): Int {
         val (rows, index) = database.withTransaction { dao.recipes().map { it.id to it.name } to index(now) }
@@ -85,7 +82,7 @@ internal class BackupWriter(
         return written.size
     }
 
-    /** Everything but the recipes, as it is now; read within a transaction, so it all fits together. */
+    /** Call within a transaction so the non-recipe data is one consistent snapshot. */
     private suspend fun index(now: Long): BackupIndex {
         val organizers = dao.organizers()
         val byId = organizers.associateBy { it.id }
@@ -155,7 +152,7 @@ internal class BackupWriter(
         )
     }
 
-    /** [rule] with the categories and tags it names by their names, which mean the same on any phone. */
+    /** Refers to organizers by name, since ids differ between phones. */
     private fun ruleOf(rule: CookbookRule, organizers: Map<String, OrganizerEntity>): BackupRule =
         when (rule) {
             CookbookRule.Everything -> {
@@ -180,10 +177,7 @@ internal class BackupWriter(
             }
         }
 
-    /**
-     * [recipe] in its recipe.json: schema.org's Recipe as other apps read it, the photo beside it, and
-     * Aroma's own [backup] of it in its part of its own.
-     */
+    /** schema.org Recipe for other apps, with Aroma's full [backup] under "aroma". */
     private fun recipeJson(recipe: Recipe, backup: BackupRecipe, withPhoto: Boolean): JsonObject =
         buildJsonObject {
             put("@context", "https://schema.org")
@@ -222,7 +216,7 @@ internal class BackupWriter(
                     buildJsonArray { recipe.categories.forEach { add(JsonPrimitive(it.name)) } },
                 )
             }
-            // Keywords are one text, split at its commas: a tag's own comma would split it in two.
+            // "keywords" is one comma-separated string, so a comma inside a tag would split it.
             if (recipe.tags.isNotEmpty()) put("keywords", recipe.tags.joinToString(", ") { it.name.replace(Comma, " ").trim() })
             if (recipe.tools.isNotEmpty()) put("tool", buildJsonArray { recipe.tools.forEach { add(JsonPrimitive(it.name)) } })
             if (recipe.nutrition.isNotEmpty()) {
@@ -246,7 +240,7 @@ internal class BackupWriter(
         closeEntry()
     }
 
-    /** A photo as it is, as compressing a JPEG again gains nothing. */
+    /** Stored uncompressed: deflating a JPEG gains nothing. */
     private fun ZipOutputStream.stored(name: String, bytes: ByteArray) {
         val entry =
             ZipEntry(name).apply {
@@ -267,7 +261,7 @@ internal class BackupWriter(
         val Comma = Regex("""\s*,\s*""")
         val Marks = Regex("""\p{Mn}+""")
 
-        /** A folder for each recipe: its name as a file name takes it, and enough of its id to keep two of a name apart. */
+        /** Recipe name as an ASCII slug plus an id prefix, so same-named recipes get distinct folders. */
         fun folders(recipes: List<Pair<String, String>>): Map<String, String> {
             val taken = mutableSetOf<String>()
             return recipes.associate { (id, name) ->
@@ -288,10 +282,10 @@ internal class BackupWriter(
             }
         }
 
-        /** [value] as JSON, a whole number without its decimals. */
+        /** Writes whole numbers without a decimal point. */
         fun number(value: Double): JsonPrimitive = if (value % 1.0 == 0.0) JsonPrimitive(value.toLong()) else JsonPrimitive(value)
 
-        /** The time as an ISO 8601 duration, as schema.org writes one; null where it has no minutes. */
+        /** ISO 8601 duration as schema.org expects; null without minutes. */
         fun RecipeTime.duration(): String? =
             minutes?.takeIf { it > 0 }?.let { total ->
                 val hours = total / MINUTES_PER_HOUR
@@ -305,7 +299,7 @@ internal class BackupWriter(
 
         fun FilingCondition.Match.backupName(): String = name.replaceFirstChar { it.lowercase(Locale.ROOT) }
 
-        /** The name schema.org's NutritionInformation gives [this]. */
+        /** Property name in schema.org's NutritionInformation. */
         fun NutritionKind.schemaName(): String =
             when (this) {
                 NutritionKind.Calories -> "calories"
@@ -319,7 +313,6 @@ internal class BackupWriter(
                 NutritionKind.Cholesterol -> "cholesterolContent"
             }
 
-        /** The type of an organizer as a backup names it. */
         fun OrganizerType.backupName(): String = name.lowercase(Locale.ROOT)
     }
 }

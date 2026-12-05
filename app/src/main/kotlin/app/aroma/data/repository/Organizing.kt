@@ -7,10 +7,7 @@ import app.aroma.data.local.OrganizerType
 import app.aroma.data.local.nameKey
 import java.util.UUID
 
-/**
- * [wanted] as organizers of [type] that are there: one just named is made, unless there is one of
- * that name already, which is taken; one that is gone meanwhile is made again. Each once, in order.
- */
+/** Finds [wanted] by id, then by name, creating missing ones; deduplicated, in order. */
 internal suspend fun OrganizerDao.resolve(type: OrganizerType, wanted: List<Organizer>, now: Long): List<OrganizerEntity> {
     val resolved = mutableListOf<OrganizerEntity>()
     for (organizer in wanted) {

@@ -25,7 +25,7 @@ import java.time.Instant
 import java.util.Locale
 
 /*
- * Between the tables and the domain: what a recipe, its lists and its rules look like as rows.
+ * Mappings between table rows and domain models.
  */
 
 internal fun TimeColumns?.toTime(): RecipeTime? = this?.let { RecipeTime(it.minutes, it.text) }?.takeUnless { it.isEmpty }
@@ -66,7 +66,7 @@ internal fun IngredientFood?.toColumns(): FoodColumns? = this?.let { FoodColumns
 
 internal fun OrganizerEntity.toOrganizer() = Organizer(id, name)
 
-/** The ids of the ingredients a step uses, as [StepEntity.ingredientIds] keeps them. */
+/** Encoding of [StepEntity.ingredientIds]. */
 private fun List<String>.joined(): String = joinToString(" ")
 
 private fun String.ids(): List<String> = split(' ').filter { it.isNotEmpty() }
@@ -132,10 +132,7 @@ internal fun RecipeRows.toRecipe(): Recipe {
     )
 }
 
-/**
- * [recipe] as rows, filed under [organizers], which are made already; its times as given, and how
- * long it takes all in worked out from them. [userUpdatedAt] is kept from the row it replaces.
- */
+/** [organizers] must already exist; readyMinutes is derived from the recipe's times. */
 internal fun rowsOf(recipe: Recipe, organizers: List<OrganizerEntity>, userUpdatedAt: Long): RecipeRows {
     val id = recipe.id
     return RecipeRows(
@@ -183,7 +180,6 @@ internal fun rowsOf(recipe: Recipe, organizers: List<OrganizerEntity>, userUpdat
     )
 }
 
-/** The words of [recipe] the full-text search finds it by. */
 internal fun searchRow(recipe: Recipe): RecipeSearchEntity {
     val ingredients = recipe.ingredients.map { IngredientFormatter.format(it, 1.0, Locale.ROOT).toPlainText() }
     val body =
@@ -193,7 +189,7 @@ internal fun searchRow(recipe: Recipe): RecipeSearchEntity {
     return RecipeSearchEntity(recipe.id, recipe.name, body.filter { it.isNotBlank() }.joinToString("\n"), nameKey(recipe.name))
 }
 
-/** A name as names are compared: without case, accents or spaces around it, so "Pâtes " and "pates" are one. */
+/** Ignores case, accents and extra whitespace, so "Pâtes " and "pates" match. */
 fun nameKey(name: String): String =
     Normalizer
         .normalize(name.trim().lowercase(Locale.ROOT), Normalizer.Form.NFKD)
@@ -202,13 +198,13 @@ fun nameKey(name: String): String =
 
 private val Whitespace = Regex("""\s+""")
 
-/** How [CookbookEntity.rule] keeps a cookbook's rule. */
+/** JSON encoding of [CookbookEntity.rule]. */
 object CookbookRules {
     private val json = Json { ignoreUnknownKeys = true }
 
     fun write(rule: CookbookRule): String = json.encodeToString(RuleRecord.serializer(), RuleRecord.of(rule))
 
-    /** The rule [text] keeps; one that cannot be read any more holds what Mealie says, as no rule of Aroma's would. */
+    /** Unreadable rules fall back to [CookbookRule.Own], the Mealie member list. */
     fun read(text: String): CookbookRule =
         runCatching { json.decodeFromString(RuleRecord.serializer(), text).toRule() }.getOrDefault(CookbookRule.Own)
 

@@ -17,10 +17,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * The AI as the user set it up: who answers, at which address, with which model, whether it is in
- * use, whether a key is kept for it, and whether the user was told what goes to its server.
- * [configured] is false while the setup is the one the app comes with. [server] is what the server
- * the phone keeps in step with reads, which Mealie's AI depends on; its address is the setup's then.
+ * [disclosed] means the user saw what goes to this server; [configured] is false for the built-in default.
+ * [server] holds the sync server's capabilities, which Mealie's AI depends on.
  */
 data class AiSettingsState(
     val setup: AiSetup,
@@ -30,10 +28,7 @@ data class AiSettingsState(
     val configured: Boolean = false,
     val server: ServerReading = ServerReading(),
 ) {
-    /**
-     * Whether the AI can be asked: switched on, with a model, and with a key where its service needs
-     * one; Mealie's, where Mealie is connected and has an AI set up.
-     */
+    /** On, with a model and a key where needed; for Mealie, when the server has an AI set up. */
     val ready: Boolean
         get() =
             on &&
@@ -43,15 +38,13 @@ data class AiSettingsState(
                     AiProvider.Mealie -> server.ai
                 }
 
-    /** Whether the AI reads photos: any that can be asked, Mealie's where its admin set one up for images too. */
+    /** Mealie's AI reads photos only if its admin enabled image support. */
     val readsPhotos: Boolean get() = ready && (setup.provider != AiProvider.Mealie || server.aiPhotos)
 }
 
 /**
- * The AI the user set up, and the key that goes with it. The key is kept encrypted with a key of the
- * phone's Keystore and is never shown again; it belongs to the server it was entered for, goes there
- * only, and is dropped when the address leads to another server. Nothing of it is in a backup or export.
- * Mealie's AI is at the address of the Mealie connected, as [server] tells it.
+ * The key is encrypted with a Keystore key, never shown again and excluded from backups. It is bound to
+ * the server it was entered for and dropped when the address points elsewhere.
  */
 class AiSettings(
     private val dataStore: DataStore<Preferences>,
@@ -65,7 +58,7 @@ class AiSettings(
         val model = stringPreferencesKey("ai_model")
         val key = stringPreferencesKey("ai_key")
 
-        /** The server the user was told what goes to, before the first import with AI. */
+        /** Server whose data disclosure the user has seen. */
         val disclosed = stringPreferencesKey("ai_disclosed")
     }
 
@@ -82,10 +75,7 @@ class AiSettings(
             )
         }
 
-    /**
-     * The AI to read with and its key, where it is switched on: with a model and a key that belongs to
-     * its server, or none where it needs none; Mealie's needs neither.
-     */
+    /** Null if off or incomplete; Mealie needs neither model nor key. */
     suspend fun current(): Pair<AiSetup, String?>? {
         val prefs = dataStore.data.first()
         val setup = setupOf(prefs, server.first())
@@ -97,20 +87,17 @@ class AiSettings(
         return setup to key
     }
 
-    /** Whether the AI to read with is Mealie's, ready to be asked: it makes the recipes it reads in Mealie. */
+    /** True when Mealie's AI is ready; it creates imported recipes in Mealie itself. */
     suspend fun atServer(): Boolean = state.first().let { it.ready && it.setup.provider == AiProvider.Mealie }
 
-    /** The key kept for the server [address] leads to; null where there is none, or it belongs to another. */
+    /** Null unless the stored key was entered for the same server, so a key never goes elsewhere. */
     suspend fun keyFor(address: String): String? {
         val sealed = dataStore.data.first()[Keys.key] ?: return null
         val server = AiSetup.serverOf(address) ?: return null
         return decrypt(sealed)?.takeIf { AiSetup.serverOf(it.address) == server }?.value
     }
 
-    /**
-     * Keeps [setup], with [key] where one was entered; without one, the key there is stays as long as
-     * the address leads to the same server. A blank key takes it away.
-     */
+    /** A null [key] keeps the stored key while the server stays the same; a blank key removes it. */
     suspend fun save(setup: AiSetup, key: String? = null) {
         val sealed = key?.trim()?.takeIf { it.isNotEmpty() }?.let { encrypt(StoredKey(setup.address, it)) }
         dataStore.edit { prefs ->
@@ -127,10 +114,10 @@ class AiSettings(
 
     suspend fun setOn(on: Boolean) = dataStore.edit { it[Keys.on] = on }
 
-    /** The user was told what goes to the AI at [setup]'s server; another server asks again. */
+    /** Records the disclosure for this server only; a different server asks again. */
     suspend fun disclose(setup: AiSetup) = dataStore.edit { prefs -> setup.server?.let { prefs[Keys.disclosed] = it } }
 
-    /** Forgets the AI and its key, as when all data is deleted. */
+    /** Clears the settings and key, e.g. when all data is deleted. */
     suspend fun forget() =
         dataStore.edit { prefs ->
             listOf(Keys.on, Keys.provider, Keys.address, Keys.model, Keys.key, Keys.disclosed).forEach { prefs.remove(it) }
@@ -158,7 +145,7 @@ class AiSettings(
             }.getOrNull()
         }
 
-    /** A key with the address it was entered for. */
+    /** The address binds the key to the server it was entered for. */
     @Serializable
     private data class StoredKey(val address: String, val value: String)
 

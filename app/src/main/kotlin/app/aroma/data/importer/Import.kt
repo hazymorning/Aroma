@@ -10,11 +10,7 @@ import app.aroma.core.model.Step
 import java.io.File
 import java.util.UUID
 
-/**
- * What the user asked for on the import screen: a link, a text, photos or several of them, read with
- * the AI where [useAi] says so, and translated into [translateTo] where that is set. The [photos] are
- * JPEGs in the app's files, without what the camera wrote into them, which only an AI reads.
- */
+/** What the user submitted for import; [photos] are JPEGs in app storage, stripped of camera metadata. */
 data class ImportRequest(
     val url: String,
     val text: String = "",
@@ -23,41 +19,33 @@ data class ImportRequest(
     val photos: List<File> = emptyList(),
 )
 
-/** A step of an import, as its progress tells it. */
+/** Progress steps shown during an import. */
 enum class ImportStep {
-    /** The post is read on the phone. */
     ReadingPost,
 
-    /** The import goes to the server, which reads the recipe and keeps it. */
+    /** The server reads and stores the recipe. */
     ToServer,
 
-    /** The recipe's page is loaded. */
     LoadingPage,
 
-    /** The source is read for its recipe, on the phone or by the AI. */
+    /** Parsing the source, locally or with the AI. */
     ReadingRecipe,
 
-    /** The AI reads the photos for their recipe. */
     ReadingPhotos,
 
-    /** The AI translates the recipe. */
     Translating,
 
     Saving,
 
-    /** The recipe's photo is added. */
     AddingPhoto,
 }
 
-/** A recipe a source found, before it is saved: its content, and where its photo can be loaded from. */
+/** A parsed recipe before saving; [photoUrl] is downloaded separately. */
 data class FoundRecipe(val recipe: Recipe, val photoUrl: String? = null)
 
 /**
- * The recipe [text] holds, as Aroma reads a recipe written down: a title, how many it serves and how
- * long it takes, the ingredients and the steps under their headings and the titles of their
- * sections, notes, and the link it names as its source. Text without ingredients or steps is kept
- * whole as the description, which beats no recipe. [untitled] names a recipe that starts straight
- * with its ingredients.
+ * Parses a plain-text recipe. Text without ingredients or steps becomes the description instead of failing;
+ * [untitled] names a recipe that starts with its ingredients.
  */
 fun recipeFromText(text: String, untitled: String): Recipe {
     val parsed = SocialCaption.parse(text)
@@ -78,7 +66,7 @@ fun recipeFromText(text: String, untitled: String): Recipe {
     )
 }
 
-/** The steps [lines] hold, each with a new id; a line starting with "# " is the title of the step below it. */
+/** A "# " line titles the step after it. */
 private fun stepsOf(lines: List<String>): List<Step> {
     var title: String? = null
     return lines.mapNotNull { line ->

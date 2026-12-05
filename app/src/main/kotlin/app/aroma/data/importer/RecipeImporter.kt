@@ -17,19 +17,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
- * Imports recipes into the phone's own collection. Each source finds a recipe in what it was given;
- * then every recipe is tidied the same way, gets its photo and is saved, once, in one go.
- *
- * A web page describes its recipe for search engines, which is read as it is. A text is read as a
- * recipe written down, and a social media post shows its recipe only in its caption, which is read as
- * a text. With AI, as the request asks for it, the AI reads the text, the page or photos instead, and
- * translates in the same go; photos only an AI can read. The AI files the recipe under the categories
- * and tags of [organizers] where they fit. [untitled] names a recipe whose text starts straight with
- * its ingredients.
- *
- * The [server] the phone keeps in step with reads at the server: with its AI, where that is the AI the
- * user chose ([aiAtServer]), and links the phone finds no recipe in, where the user lets it. Its recipe
- * is the server's too, as the server made it.
+ * Reads pages from their schema.org data and texts or post captions as plain text, or any source with the AI.
+ * The sync [server] imports instead when its AI is chosen ([aiAtServer]) and may retry links that failed here.
  */
 class RecipeImporter(
     private val recipes: RecipeRepository,
@@ -42,11 +31,7 @@ class RecipeImporter(
     private val aiAtServer: suspend () -> Boolean,
     private val untitled: () -> String,
 ) {
-    /**
-     * Imports [request] as the recipe [id], told [onStep] by step, and returns it. Run again for the
-     * same [id], as after Android ended the app in the middle, it finds the recipe a run before it
-     * saved rather than saving it twice.
-     */
+    /** Idempotent per [id]: a rerun after the process was killed returns the recipe already saved. */
     suspend fun import(id: String, request: ImportRequest, onStep: (ImportStep) -> Unit): Recipe {
         recipes.get(id)?.let { return it }
         val wanted = request.useAi || request.photos.isNotEmpty() || request.translateTo != null
@@ -59,7 +44,7 @@ class RecipeImporter(
                 if (!serverReads(request, failure)) throw failure
                 return readAtServer(id, request, failure, onStep)
             }
-        // A recipe read without the AI is translated by it on its own.
+        // A recipe parsed without the AI still needs a separate translation pass.
         val recipe =
             if (reader != null && request.translateTo != null && !found.byAi) {
                 onStep(ImportStep.Translating)
@@ -70,7 +55,7 @@ class RecipeImporter(
         val photo =
             found.photoUrl?.let { url ->
                 onStep(ImportStep.AddingPhoto)
-                // The recipe is complete without its photo, should it not come.
+                // A failed photo download does not fail the import.
                 pages.photo(url)?.let { photos.save(it) }
             }
         onStep(ImportStep.Saving)
@@ -86,9 +71,9 @@ class RecipeImporter(
             val recipe = reader.read(AiRequest(text = request.text, photos = pictures, source = request.url.ifBlank { null }))
             return Found(recipe ?: throw AromaError.ImportFailed(Reason.NoRecipeInPhotos), byAi = true)
         }
-        // A link or a text is read by the AI only where the user asked for it, not just for translating.
+        // The AI reads the source only if asked; a request to translate alone does not imply it.
         val reading = reader?.takeIf { request.useAi }
-        // Text pasted with a link is the recipe; the link is only where it is from.
+        // Pasted text wins over the link, which then only serves as the source.
         if (request.text.isNotBlank()) return fromText(request.text, request.url, reading, onStep)
         if (SocialPosts.isPost(request.url)) {
             onStep(ImportStep.ReadingPost)
@@ -100,7 +85,7 @@ class RecipeImporter(
         onStep(ImportStep.ReadingRecipe)
         val described = withContext(Dispatchers.Default) { WebRecipes.find(page) }
         if (reading == null) return described?.let { Found(it.recipe, it.photoUrl) } ?: throw AromaError.ImportFailed(Reason.NoRecipe)
-        // The AI reads the page's words, along with what the page describes where it does.
+        // Give the AI the page text plus any schema.org recipe found on it.
         val text = withContext(Dispatchers.Default) { WebRecipes.text(page) }
         val read = reading.read(AiRequest(text = text, recipe = described?.recipe, source = page.address))
         return when {
@@ -110,7 +95,7 @@ class RecipeImporter(
         }
     }
 
-    /** The recipe [text] holds: read by the AI where there is one to ask, else as Aroma reads a recipe written down. */
+    /** Uses the AI when given, falling back to the plain-text parser. */
     private suspend fun fromText(text: String, source: String, reader: Reader?, onStep: (ImportStep) -> Unit): Found {
         if (reader != null) {
             onStep(ImportStep.ReadingRecipe)
@@ -120,9 +105,8 @@ class RecipeImporter(
     }
 
     /**
-     * Has the server read [request], with its AI where [withAi] says so, as the recipe [id]: a post's
-     * caption, read on the phone, as a post shows the server just its sign-in page. The recipe is kept
-     * tidy, with the post's photo where the server found none.
+     * Imports via the server. Posts are read on the phone and sent as text, since the server only gets a
+     * sign-in page; the post's photo is used if the server found none.
      */
     private suspend fun atServer(id: String, request: ImportRequest, withAi: Boolean, onStep: (ImportStep) -> Unit): Recipe {
         val link = request.url.trim().ifEmpty { null }
@@ -152,11 +136,7 @@ class RecipeImporter(
         return recipes.get(made.id) ?: throw AromaError.NotFound()
     }
 
-    /**
-     * The server's recipe of the link in [request], which the phone found no recipe at, as [failure]
-     * says. Where the server cannot say why it found none either, as when it is out of reach, what the
-     * phone found is what the user is told.
-     */
+    /** Retries at the server; errors there other than an import failure report the phone's [failure]. */
     private suspend fun readAtServer(
         id: String,
         request: ImportRequest,
@@ -169,7 +149,7 @@ class RecipeImporter(
             throw atServer as? AromaError.ImportFailed ?: failure
         }
 
-    /** Whether the server reads [request] where the phone found [failure]: a link alone, which it may read. */
+    /** Only a bare link qualifies, and only if the user lets the server read links. */
     private suspend fun serverReads(request: ImportRequest, failure: AromaError.ImportFailed): Boolean =
         failure.reason in ServerReads &&
             request.text.isBlank() &&
@@ -177,10 +157,10 @@ class RecipeImporter(
             WebLink.matches(request.url.trim()) &&
             server.reading.first().links
 
-    /** A recipe as a source gave it: where its photo is, and whether the AI read it, translated where asked. */
+    /** [byAi] means the AI already translated it where asked. */
     private data class Found(val recipe: Recipe, val photoUrl: String? = null, val byAi: Boolean = false)
 
-    /** The AI as an import asks it: in the language to translate into, filing under the categories and tags there are. */
+    /** Adds the target language and the known categories and tags to every AI request. */
     private class Reader(private val ai: RecipeAi, private val language: String?, private val known: Organizers) {
         suspend fun read(request: AiRequest): Recipe? =
             ai.read(
@@ -193,10 +173,7 @@ class RecipeImporter(
     }
 }
 
-/**
- * [recipe] as Aroma keeps every recipe that comes from elsewhere: without emoji, which hide an amount
- * from scaling, and without stray spaces, with [source] as its link where it has none of its own.
- */
+/** Strips emoji, which hide amounts from scaling, and stray whitespace; [source] fills a missing link. */
 internal fun tidy(recipe: Recipe, source: String): Recipe =
     recipe.copy(
         name = oneLine(recipe.name),
@@ -220,10 +197,10 @@ internal fun tidy(recipe: Recipe, source: String): Recipe =
         tools = recipe.tools.map { it.copy(name = oneLine(it.name)) }.filter { it.name.isNotEmpty() },
     )
 
-/** [text] on one line, without emoji, its spaces one at a time. */
+/** Single line without emoji, whitespace collapsed. */
 internal fun oneLine(text: String): String = text.withoutPictographs().replace(Spaces, " ").trim()
 
-/** [text] without emoji, each line without stray spaces, and never more than one empty line in a row. */
+/** Strips emoji, trims each line and keeps at most one blank line in a row. */
 internal fun paragraphs(text: String): String =
     text
         .withoutPictographs()
@@ -234,7 +211,7 @@ internal fun paragraphs(text: String): String =
         .replace(EmptyLines, "\n\n")
         .trim()
 
-/** What the phone finds of a link that the server may read better: no recipe, a page it could not load, or a post it could not read. */
+/** Failures the server may succeed on. */
 private val ServerReads = setOf(Reason.NoRecipe, Reason.PageUnreachable, Reason.PostUnreadable)
 
 private val WebLink = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)

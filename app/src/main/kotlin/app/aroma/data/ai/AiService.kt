@@ -2,19 +2,17 @@ package app.aroma.data.ai
 
 import app.aroma.data.AromaError.AiFailed.Reason
 
-/** One AI's service, as the settings set it up: it reads recipes, and names the models it offers. */
 internal interface AiService : RecipeAi {
-    /** The models the service offers, by the names it is asked for them with. */
+    /** Model ids as the API expects them. */
     suspend fun models(): List<String>
 
     companion object {
-        /** How long a recipe may take to read, photos and all, before the AI counts as not answering. */
+        /** Long enough to read a recipe from photos. */
         const val TIMEOUT_SECONDS = 180L
 
         /**
-         * What a service's HTTP [status] means where it is no answer. A limit is a rate limit, or credit
-         * used up, which some services answer with 402; Anthropic's "overloaded" is its 529. A redirect,
-         * which Aroma does not follow with a key, says the address is not quite the service's.
+         * Maps an error status. Some services send 402 for exhausted credit, Anthropic 529 when overloaded,
+         * and a redirect (never followed with a key) means a wrong address.
          */
         fun failure(status: Int): Reason =
             when (status) {

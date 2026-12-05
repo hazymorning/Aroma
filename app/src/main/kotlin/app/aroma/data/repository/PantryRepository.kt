@@ -19,28 +19,22 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * The recipes as the pantry reads them, [read] of [total] while the index fills. [isComplete] once every
- * recipe has been read, so that what is most used among them is known.
- */
+/** Recipes parsed so far, [read] of [total]; usage rankings are final only once [isComplete]. */
 data class PantryIndex(val recipes: List<PantryRecipe> = emptyList(), val read: Int = 0, val total: Int = 0) {
     val isComplete: Boolean get() = read >= total
 }
 
 /**
- * What every recipe asks for, to hold what the user has at hand against (see [Pantry]). Reading a
- * recipe's lines takes a moment, so what each recipe asks for is kept in the database with the version
- * of the recipe it was read from, and read anew only once the recipe changed or the way of reading
- * lines did ([FORMAT]). [fill] reads what is missing, a few recipes at a time, and [index] fills as it does.
+ * Ingredient needs per recipe for [Pantry] matching. Parsing is slow, so results are cached in the database
+ * per recipe version and [FORMAT]; [fill] parses stale recipes in chunks while [index] updates.
  */
 class PantryRepository(private val database: AromaDatabase, private val recipes: RecipeRepository) {
     private val dao = database.recipes()
     private val filling = Mutex()
 
-    /** What was read last, by recipe and version, so a recipe is decoded once while it stays the same. */
+    /** Decoded needs by recipe id and version, so unchanged rows are not decoded on every emission. */
     private val decoded = ConcurrentHashMap<String, Pair<Long, List<PantryNeed>>>()
 
-    /** The index, again whenever the recipes or what is read of them change. */
     val index: Flow<PantryIndex> = database.observe("recipe", "pantry_needs", "recipe_organizer", "organizer") { read() }
 
     private suspend fun read(): PantryIndex {
@@ -59,7 +53,7 @@ class PantryRepository(private val database: AromaDatabase, private val recipes:
         }
     }
 
-    /** Reads every recipe whose lines are not read yet, or changed since, a few at a time. */
+    /** Parses new, changed or outdated recipes in chunks so [index] shows progress. */
     suspend fun fill() =
         filling.withLock {
             val stored = dao.pantryNeeds().associateBy { it.recipeId }
@@ -85,7 +79,7 @@ class PantryRepository(private val database: AromaDatabase, private val recipes:
     }
 
     companion object {
-        /** The way lines are read: a new one reads every recipe anew. */
+        /** Bump when parsing changes to re-parse every recipe. */
         const val FORMAT = 1
 
         private const val CHUNK = 100
@@ -93,10 +87,10 @@ class PantryRepository(private val database: AromaDatabase, private val recipes:
         private val json = Json { ignoreUnknownKeys = true }
         private val Needs = ListSerializer(NeedRecord.serializer())
 
-        /** What a recipe asks for, as the database keeps it. */
+        /** JSON for [PantryNeedsEntity.needs]. */
         fun write(needs: List<PantryNeed>): String = json.encodeToString(Needs, needs.map(NeedRecord::of))
 
-        /** What [text], written by [write], says a recipe asks for; nothing where it cannot be read. */
+        /** Parses [write]'s output; empty if unreadable. */
         fun read(text: String): List<PantryNeed> =
             runCatching { json.decodeFromString(Needs, text).map { it.toNeed() } }.getOrDefault(emptyList())
     }

@@ -8,7 +8,6 @@ import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
 
-/** A shopping list with its items and aisles, as one read gives them. */
 data class ShoppingListRows(
     val list: ShoppingListEntity,
     val items: List<ShoppingItemEntity>,
@@ -36,7 +35,7 @@ abstract class ShoppingDao {
     @Query("SELECT * FROM shopping_item_recipe WHERE itemId = :itemId")
     abstract suspend fun recipesOf(itemId: String): List<ItemRecipeEntity>
 
-    /** The aisles in the order the list [listId] keeps them. */
+    /** In the list's own order. */
     @Query("SELECT a.* FROM shopping_list_aisle la JOIN aisle a ON a.id = la.aisleId WHERE la.listId = :listId ORDER BY la.position")
     abstract suspend fun listAisles(listId: String): List<AisleEntity>
 
@@ -58,7 +57,7 @@ abstract class ShoppingDao {
     @Query("DELETE FROM shopping_list WHERE id = :id")
     abstract suspend fun deleteList(id: String)
 
-    /** Says the list [id] changed as a whole, as when its aisles were put in another order. */
+    /** Bumps updatedAt for list-level changes such as aisle order. */
     @Query("UPDATE shopping_list SET updatedAt = :at WHERE id = :id")
     abstract suspend fun touchList(id: String, at: Long)
 
@@ -107,7 +106,7 @@ abstract class ShoppingDao {
     @Query("UPDATE aisle_memory SET aisleId = :into WHERE aisleId = :from")
     protected abstract suspend fun moveMemory(from: String, into: String)
 
-    /** Files everything under the aisle [from] under [into] instead: the items and what was remembered. */
+    /** Moves items and remembered aisles from [from] to [into]. */
     @Transaction
     open suspend fun moveAisle(from: String, into: String, at: Long) {
         moveItems(from, into, at)
