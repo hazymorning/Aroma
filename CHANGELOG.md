@@ -2,29 +2,22 @@
 
 ## 1.2.0 – 2026-12-05
 
-Aroma now keeps your recipes on your phone and works without Mealie. If you use Mealie, Aroma keeps both in step.
+Aroma now works on its own, and Mealie becomes optional.
 
 **New**
-- Recipes, photos, cookbooks, the meal plan and shopping lists live on your phone and work fully offline, without an account.
-- Recipes from web pages, texts and social media posts are read right on the phone.
-- AI of your choice, with your own key: Claude, OpenAI, Mistral, OpenRouter, Ollama, LM Studio or an address of your own. It reads pages, texts and photos of recipes, and reworks or translates a recipe. It stays off until you set it up.
-- Share a recipe as text that reads well anywhere. Shared back to Aroma, it becomes the recipe again.
-- Back up everything by hand or on a schedule into a folder of your choice, and restore it by merging or replacing. Mealie can import these backups too.
-- Connect your Mealie in the settings to keep recipes and photos, categories, tags and tools, ratings and favorites, what you cooked, cookbooks, the meal plan and shopping lists with their aisles in step both ways.
-- With Mealie connected, Mealie reads links Aroma can't, and its AI can be the one you use, without a key of your own.
-- Make cookbooks of your own, filled by hand or by categories and tags.
-- Home greets you by name if you give one in the settings, and your initial at the top leads there.
-- Delete all data from the settings.
-- Privacy in the settings shows what leaves your phone as you have Aroma set up, what never happens, and how keys, photos and backups are kept.
+- Everything works offline, without an account
+- Import recipes from websites, texts and social media posts
+- Optional AI with your own key, also for photos of recipes
+- Backups by hand or on a schedule
+- Two-way sync with Mealie, if you use it
+- Your own cookbooks
+- Share recipes as text
+- Privacy overview in the settings
 
 **Better**
-- Updating from 1.1 keeps everything: your recipes and lists come onto the phone, and Aroma stays connected to Mealie.
-- Moving to a new phone takes your recipes and photos along; keys and passwords stay behind.
-- Recipes from food blogs keep their ingredient groups, such as "For the dough".
-- The buttons at the top of every page stand without circles, so the pages look calmer.
-- The settings start with your name and show how your backups and Mealie stand; the source code has a row of its own.
-- A new logo: two threads of steam over a bowl of soup that together form an A. It is the app icon, also in the themed icons of Android 13 and later.
-- The settings end with the logo on a quiet rosette that slowly turns, printed with a fine grain, above a name that writes itself; a tap opens Aroma on GitHub.
+- New logo and app icon
+- Updating from 1.1 keeps all your data and your Mealie connection
+- A few design improvements, especially on Home and in the settings
 
 ## 1.1.0 – 2026-11-29
 
