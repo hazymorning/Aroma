@@ -786,7 +786,8 @@
     <string name="mealie_intro">Gleiche Rezepte, Plan und Einkaufslisten mit deinem eigenen Mealie ab, ab Version 2.0.</string>
     <string name="mealie_address">Adresse deines Mealie</string>
     <string name="mealie_address_placeholder">mealie.home oder 192.168.1.5:9000</string>
-    <string name="mealie_http_hint">Ist dein Mealie nur über einfaches http erreichbar, gib die Adresse mit http:// ein.</string>
+    <string name="mealie_in_clear_title">Nicht verschlüsselt</string>
+    <string name="mealie_in_clear">Passwort und Aromas Zugang zu Mealie gingen für jeden auf dem Weg lesbar durchs Internet.</string>
     <string name="mealie_find">Weiter</string>
     <string name="mealie_server">Mealie %1$s</string>
     <string name="mealie_change_server">Ändern</string>

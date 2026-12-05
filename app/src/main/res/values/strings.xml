@@ -796,7 +796,8 @@
     <string name="mealie_intro">Keep recipes, the plan and shopping lists in step with your own Mealie, version 2.0 or newer.</string>
     <string name="mealie_address">Address of your Mealie</string>
     <string name="mealie_address_placeholder">mealie.home or 192.168.1.5:9000</string>
-    <string name="mealie_http_hint">If your Mealie is only reachable via plain http, type the address with http://.</string>
+    <string name="mealie_in_clear_title">Not encrypted</string>
+    <string name="mealie_in_clear">Your password and Aroma’s access to Mealie would cross the internet readable to anyone along the way.</string>
     <string name="mealie_find">Continue</string>
     <string name="mealie_server">Mealie %1$s</string>
     <string name="mealie_change_server">Change</string>

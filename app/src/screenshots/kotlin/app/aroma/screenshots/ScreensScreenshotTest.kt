@@ -1057,6 +1057,19 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             MealieScreen(state, MealieActions())
         }
 
+    /** A Mealie typed with http:// on the internet: the sign-in warns that it is not encrypted. */
+    @Test
+    fun mealieSignInClear() =
+        shoot("mealie_sign_in_clear") {
+            val state =
+                MealieUiState(
+                    address = "http://mealie.example.com",
+                    server = FoundServer("http://mealie.example.com", MEALIE_VERSION, passwordSignIn = true, inTheClear = true),
+                    username = "mara@example.com",
+                )
+            MealieScreen(state, MealieActions())
+        }
+
     /** Connected: account, last sync, all photos kept on the device, and Mealie reading links. */
     private val connectedMealie
         get() =

@@ -1,6 +1,7 @@
 package app.aroma.data.sync.mealie
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,6 +18,15 @@ class ServerAddressTest {
         assertEquals(listOf("https://mealie.example.com/"), candidates("mealie.example.com"))
         assertEquals(listOf("https://203.0.113.7:9000/"), candidates("203.0.113.7:9000"))
         assertEquals(listOf("http://mealie.example.com/"), candidates("http://mealie.example.com"))
+    }
+
+    @Test
+    fun `plain http is in the clear beyond the home network only`() {
+        assertTrue(ServerAddress.inTheClear("http://mealie.example.com"))
+        assertTrue(ServerAddress.inTheClear("http://203.0.113.7:9000"))
+        assertFalse(ServerAddress.inTheClear("https://mealie.example.com"))
+        assertFalse(ServerAddress.inTheClear("http://192.168.1.5:9000"))
+        assertFalse(ServerAddress.inTheClear("http://mealie.fritz.box"))
     }
 
     @Test

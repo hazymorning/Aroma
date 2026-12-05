@@ -21,6 +21,12 @@ object ServerAddress {
         return if (isPrivate(secure.host)) listOfNotNull(secure, "http://$withoutUi/".toHttpUrlOrNull()) else listOf(secure)
     }
 
+    /** Whether [address] is plain http beyond the home network, where a password and a token can be read on the way. */
+    fun inTheClear(address: String): Boolean {
+        val url = address.toHttpUrlOrNull() ?: return false
+        return !url.isHttps && !isPrivate(url.host)
+    }
+
     /** Hosts only reachable at home or through a private tunnel, where plain http is common. */
     fun isPrivate(host: String): Boolean {
         val name = host.lowercase().removeSuffix(".")

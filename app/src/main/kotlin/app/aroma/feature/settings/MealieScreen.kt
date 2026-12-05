@@ -109,13 +109,7 @@ private fun ColumnScope.ConnectForm(state: MealieUiState, actions: MealieActions
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
             keyboardActions = KeyboardActions(onGo = { actions.onFind() }),
         )
-        state.error?.let { error ->
-            // Without a scheme, http is only tried for local addresses; a remote http server needs it typed.
-            val tryHttp =
-                (error is AromaError.Certificate || error is AromaError.Offline) &&
-                    !state.address.trim().startsWith("http", ignoreCase = true)
-            ErrorNote(error, Modifier.padding(top = Space.s16), hint = stringResource(R.string.mealie_http_hint).takeIf { tryHttp })
-        }
+        state.error?.let { ErrorNote(it, Modifier.padding(top = Space.s16)) }
         PrimaryButton(
             text = stringResource(R.string.mealie_find),
             onClick = actions.onFind,
@@ -130,6 +124,14 @@ private fun ColumnScope.ConnectForm(state: MealieUiState, actions: MealieActions
             title = server.address,
             description = stringResource(R.string.mealie_server, server.version),
             trailing = { TextAction(stringResource(R.string.mealie_change_server), actions.onChangeServer) },
+        )
+    }
+    // Typed with http:// on purpose; the password and the token would still cross the internet readable.
+    if (server.inTheClear) {
+        ErrorNote(
+            title = stringResource(R.string.mealie_in_clear_title),
+            message = stringResource(R.string.mealie_in_clear),
+            modifier = Modifier.padding(top = Space.s16),
         )
     }
     val secret = remember(state.useToken) { TextFieldState() }

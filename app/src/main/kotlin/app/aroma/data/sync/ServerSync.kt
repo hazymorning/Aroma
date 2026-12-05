@@ -3,8 +3,13 @@ package app.aroma.data.sync
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
 
-/** A server found at the typed address, before sign-in. */
-data class FoundServer(val address: String, val version: String, val passwordSignIn: Boolean)
+/** A server found at the typed address, before sign-in; [inTheClear] when it takes plain http outside the home network. */
+data class FoundServer(
+    val address: String,
+    val version: String,
+    val passwordSignIn: Boolean,
+    val inTheClear: Boolean = false,
+)
 
 data class SyncAccount(val address: String, val user: String, val version: String)
 

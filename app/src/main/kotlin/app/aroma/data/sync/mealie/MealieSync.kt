@@ -97,7 +97,9 @@ class MealieSync(
     }
 
     override suspend fun find(address: String): FoundServer =
-        connection.probe(address).let { FoundServer(it.url, it.version, it.allowPasswordLogin) }
+        connection.probe(address).let { found ->
+            FoundServer(found.url, found.version, found.allowPasswordLogin, inTheClear = ServerAddress.inTheClear(found.url))
+        }
 
     override suspend fun connect(server: FoundServer, username: String, password: String) {
         connection.signIn(ServerInfo(server.address, server.version, server.passwordSignIn), username, password)
