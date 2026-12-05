@@ -15,8 +15,8 @@ data class StyledText(val text: String, val spans: List<Span>) {
 }
 
 /**
- * The subset of Markdown people actually use in Mealie recipes: emphasis, links,
- * headings and bullet lists. Anything else is shown as written.
+ * The subset of Markdown recipes actually use, as Mealie's editor and recipe pages write it:
+ * emphasis, links, headings and bullet lists. Anything else is shown as written.
  */
 object Markdown {
     private val heading = Regex("""^\s{0,3}#{1,6}\s+""")

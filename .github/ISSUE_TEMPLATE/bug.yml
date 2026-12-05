@@ -17,5 +17,5 @@ body:
   - type: input
     attributes:
       label: Versions
-      description: Aroma, Android and Mealie
-      placeholder: Aroma 0.8.1, Android 15, Mealie 3.31
+      description: Aroma and Android, and Mealie if you connected it
+      placeholder: Aroma 1.2.0, Android 15 (Mealie 3.32)

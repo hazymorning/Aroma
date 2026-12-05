@@ -4,7 +4,8 @@ import kotlin.math.pow
 
 /**
  * Quantity found at the start of free text such as "2 1/2 EL Olivenöl", "3-4 Kartoffeln" or "2 bis 3 EL Öl".
- * Mealie keeps unparsed ingredients as plain notes; this makes them scalable anyway.
+ * An ingredient kept as a line of text, as a text, a page or Mealie may give one, still starts with its
+ * amount; this makes it scalable anyway.
  */
 data class LeadingQuantity(val value: Double, val upper: Double?, val rest: String)
 

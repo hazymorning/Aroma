@@ -58,7 +58,7 @@ internal val MealType.over: LocalTime
 
 private val DINNER_OVER: LocalTime = LocalTime.of(21, 0)
 
-/** Breakfast, lunch, the afternoon snack, then dinner with what goes with it, in Mealie's order. */
+/** Breakfast, lunch, the afternoon snack, then dinner with what goes with it, in the order of the day. */
 private val ByTimeOfDay = compareBy<MealPlanEntry>({ it.type.over }, { it.type.ordinal })
 
 /** The day the widget looks at and the six after it: a week, which the cached plan always covers. */

@@ -1,9 +1,9 @@
 package app.aroma.core.format
 
 /**
- * A recipe's yield as Mealie keeps it in its text: a count, perhaps a range, and what it counts,
- * with what stands before the count ("ca. 24 Stück", "1 Blech", "4–6 Portionen"). Where Mealie keeps
- * the count apart, the text is what it counts alone ("Stück") and [quantity] is null.
+ * A recipe's yield as its text gives it: a count, perhaps a range, and what it counts, with what
+ * stands before the count ("ca. 24 Stück", "1 Blech", "4–6 Portionen"). Where the count is kept
+ * apart, as Mealie keeps it, the text is what it counts alone ("Stück") and [quantity] is null.
  */
 data class YieldText(
     val prefix: String,

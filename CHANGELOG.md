@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.2.0 – 2026-12-05
+
+Aroma now keeps your recipes on your phone and works without Mealie. If you use Mealie, Aroma keeps both in step.
+
+**New**
+- Recipes, photos, cookbooks, the meal plan and shopping lists live on your phone and work fully offline, without an account.
+- Recipes from web pages, texts and social media posts are read right on the phone.
+- AI of your choice, with your own key: Claude, OpenAI, Mistral, OpenRouter, Ollama, LM Studio or an address of your own. It reads pages, texts and photos of recipes, and reworks or translates a recipe. It stays off until you set it up.
+- Share a recipe as text that reads well anywhere. Shared back to Aroma, it becomes the recipe again.
+- Back up everything by hand or on a schedule into a folder of your choice, and restore it by merging or replacing. Mealie can import these backups too.
+- Connect your Mealie in the settings to keep recipes and photos, categories, tags and tools, ratings and favorites, what you cooked, cookbooks, the meal plan and shopping lists with their aisles in step both ways.
+- With Mealie connected, Mealie reads links Aroma can't, and its AI can be the one you use, without a key of your own.
+- Make cookbooks of your own, filled by hand or by categories and tags.
+- Delete all data from the settings.
+
+**Better**
+- Updating from 1.1 keeps everything: your recipes and lists come onto the phone, and Aroma stays connected to Mealie.
+- Moving to a new phone takes your recipes and photos along; keys and passwords stay behind.
+
 ## 1.1.0 – 2026-11-29
 
 **New**

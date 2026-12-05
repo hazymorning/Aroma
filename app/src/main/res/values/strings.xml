@@ -687,7 +687,7 @@
     <string name="ai_disclose_continue">Continue</string>
     <string name="settings_delete_all">Delete all data</string>
     <string name="settings_delete_all_title">Delete all data?</string>
-    <string name="settings_delete_all_message">All recipes, photos, plans and shopping lists are removed from this phone, along with the AI and its key. Your settings for appearance and cooking stay.</string>
+    <string name="settings_delete_all_message">All recipes, photos, plans and shopping lists are removed from this phone, along with the AI and its key. A connected Mealie is disconnected first and keeps its data. Your settings for appearance and cooking stay.</string>
     <string name="settings_version">Version %1$s</string>
     <string name="settings_updates_check">Tap to look for updates.</string>
     <string name="settings_updates_checking">Looking for updates…</string>

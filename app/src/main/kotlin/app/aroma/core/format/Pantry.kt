@@ -14,9 +14,10 @@ import java.util.Locale
 
 /**
  * What the user has at hand, held against the recipes: which of them it goes into and what each still
- * needs. A recipe's lines are read as its list shows them, parsed by Mealie or not (see [needs]). One of
- * the user's ingredients covers a line only where the two name the same food (see [covers]): where in
- * doubt, a line counts as missing rather than as there, as "Kokosmilch" is no "Milch".
+ * needs. A recipe's lines are read as its list shows them, taken apart into amount, unit and food or
+ * not (see [needs]). One of the user's ingredients covers a line only where the two name the same food
+ * (see [covers]): where in doubt, a line counts as missing rather than as there, as "Kokosmilch" is no
+ * "Milch".
  */
 object Pantry {
     /** What [recipe] asks for, line by line in the order of its list; a line that names no food asks for nothing. */
@@ -302,7 +303,7 @@ object Pantry {
         return (if (purpose != null) named.substring(0, purpose.range.first) else named).trim()
     }
 
-    /** The unit a line starts with, as Mealie keeps "g rote Linsen" once it has taken the amount apart; null where there is none. */
+    /** The unit a line starts with, as a line keeps "g rote Linsen" once its amount was taken apart; null where there is none. */
     private fun leadingUnit(text: String): String? {
         val first = text.trim().substringBefore(' ', missingDelimiterValue = "")
         return first.trimEnd('.').lowercase(Locale.ROOT).takeIf { it in IngredientFormatter.KNOWN_UNITS }
