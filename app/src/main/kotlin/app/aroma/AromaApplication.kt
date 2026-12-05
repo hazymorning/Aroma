@@ -1,6 +1,7 @@
 package app.aroma
 
 import android.app.Application
+import app.aroma.data.backup.BackupNotifications
 import app.aroma.data.photo.PhotoFetcher
 import app.aroma.feature.editor.ImportNotifications
 import app.aroma.timer.TimerNotifications
@@ -24,6 +25,7 @@ open class AromaApplication :
         container.settings.restoreLanguage()
         TimerNotifications.createChannel(this)
         ImportNotifications.createChannel(this)
+        BackupNotifications.createChannel(this)
         Widgets.follow(this, container)
     }
 

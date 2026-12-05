@@ -41,6 +41,8 @@ import app.aroma.core.model.Cookbook
 import app.aroma.core.model.Filing
 import app.aroma.core.model.FilingChoice
 import app.aroma.core.model.Meal
+import app.aroma.data.backup.BACKUP_TYPE
+import app.aroma.data.backup.backupName
 import app.aroma.feature.cook.CookActions
 import app.aroma.feature.cook.CookScreen
 import app.aroma.feature.cook.CookViewModel
@@ -94,6 +96,10 @@ import app.aroma.feature.recipes.RecipesViewModel
 import app.aroma.feature.settings.AiSettingsActions
 import app.aroma.feature.settings.AiSettingsScreen
 import app.aroma.feature.settings.AiSettingsViewModel
+import app.aroma.feature.settings.BackupActions
+import app.aroma.feature.settings.BackupEvent
+import app.aroma.feature.settings.BackupScreen
+import app.aroma.feature.settings.BackupViewModel
 import app.aroma.feature.settings.LicensesScreen
 import app.aroma.feature.settings.OrganizersActions
 import app.aroma.feature.settings.OrganizersScreen
@@ -951,7 +957,7 @@ fun EditorDestination(id: String, nav: NavController) {
 @Composable
 fun SettingsDestination(nav: NavController) {
     val context = LocalContext.current
-    val vm = aromaViewModel { SettingsViewModel(settings, updates, aiSettings, ::deleteAllData) }
+    val vm = aromaViewModel { SettingsViewModel(settings, updates, aiSettings, autoBackups, ::deleteAllData) }
     val state by vm.state.collectAsStateWithLifecycle()
     SettingsScreen(
         state = state,
@@ -970,6 +976,7 @@ fun SettingsDestination(nav: NavController) {
                 onOfferShoppingChange = { vm.setOfferShopping(it) },
                 onOpenOrganizers = { nav.navigate(OrganizersRoute) },
                 onOpenAi = { nav.navigate(AiSettingsRoute) },
+                onOpenBackup = { nav.navigate(BackupRoute) },
                 onCheckForUpdates = vm::checkForUpdates,
                 onInstallUpdate = vm::installUpdate,
                 onCheckUpdatesAtStartChange = { vm.setCheckUpdatesAtStart(it) },
@@ -1019,6 +1026,42 @@ fun AiSettingsDestination(nav: NavController) {
                 onModelChange = { vm.setModel(it) },
                 onLoadModels = vm::loadModels,
                 onTest = vm::testConnection,
+            ),
+    )
+}
+
+/** Backups by hand and by themselves, and restoring one; files and the folder are picked through Android's pickers. */
+@Composable
+fun BackupDestination(nav: NavController, snackbar: SnackbarHostState) {
+    val vm = aromaViewModel { BackupViewModel(backups, autoBackups, documents, settings) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    val resources = LocalResources.current
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_TYPE)) { uri -> uri?.let(vm::export) }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::pick) }
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::setFolder) }
+    LaunchedEffect(vm) {
+        vm.events.collect { event ->
+            val message =
+                when (event) {
+                    is BackupEvent.Exported -> resources.getQuantityString(R.plurals.backup_exported, event.recipes, event.recipes)
+                    BackupEvent.Restored -> resources.getString(R.string.backup_restored)
+                    is BackupEvent.Failed -> resources.getString(event.error.messageRes())
+                }
+            launch { snackbar.showSnackbar(message) }
+        }
+    }
+    BackupScreen(
+        state = state,
+        actions =
+            BackupActions(
+                onBack = { nav.popBackStack() },
+                onExport = { save.launch(backupName(LocalDate.now())) },
+                // Some file managers name a ZIP by another type, or by none.
+                onPickBackup = { open.launch(arrayOf(BACKUP_TYPE, "application/x-zip-compressed", "application/octet-stream")) },
+                onRestore = vm::restore,
+                onDismissPreview = vm::dismissPreview,
+                onPickFolder = { folder.launch(null) },
+                onIntervalChange = { vm.setInterval(it) },
             ),
     )
 }

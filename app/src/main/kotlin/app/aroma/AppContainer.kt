@@ -12,6 +12,10 @@ import androidx.work.WorkManager
 import app.aroma.data.ai.Ai
 import app.aroma.data.ai.AiSettings
 import app.aroma.data.attempt
+import app.aroma.data.backup.AutoBackups
+import app.aroma.data.backup.Backups
+import app.aroma.data.backup.ContentDocuments
+import app.aroma.data.backup.Documents
 import app.aroma.data.importer.RecipeImporter
 import app.aroma.data.importer.RecipeReworker
 import app.aroma.data.importer.SocialPosts
@@ -146,6 +150,11 @@ class AppContainer(
 
     val reworks = RecipeReworks(appContext, RecipeReworker(recipes, organizers, ai::reader))
 
+    val backups =
+        Backups(database, recipes, photos, settings, aiSettings, BuildConfig.VERSION_NAME, clock, onReplaced = database.mealie()::forgetAll)
+    val autoBackups = AutoBackups(appContext, dataStore, database, backups)
+    val documents: Documents = ContentDocuments(appContext.contentResolver)
+
     private val legacy = MealieLegacyImport(database, photos, imageCache = appContext.cacheDir.resolve(LEGACY_IMAGES), clock = clock)
     private val mealieSession = SessionStore(dataStore, cipher)
 
@@ -206,8 +215,9 @@ class AppContainer(
 
     /**
      * Deletes everything Aroma keeps on the phone: recipes and their photos, cookbooks, plans and lists,
-     * what is at hand, imports and their photos, timers, the AI and its key, the rating reminder,
-     * notifications and the images in memory. How the app looks and cooks stays as it is set.
+     * what is at hand, imports and their photos, timers, the AI and its key, backing up by itself, the
+     * rating reminder, notifications and the images in memory. How the app looks and cooks stays as it
+     * is set; the backups made stay where they are.
      */
     fun deleteAllData() {
         scope.launch { deleteAll() }
@@ -226,6 +236,7 @@ class AppContainer(
             }
             settings.forgetData()
             aiSettings.forget()
+            autoBackups.forget()
             mealieSession.clear()
             ratingReminder.clear()
             SingletonImageLoader.get(appContext).memoryCache?.clear()

@@ -18,6 +18,8 @@ fun AromaError.titleRes(): Int =
         is AromaError.ImportFailed -> R.string.error_import_title
         is AromaError.PhotoUnreadable -> R.string.error_photo_title
         is AromaError.AiFailed -> R.string.error_ai_title
+        is AromaError.BackupUnreadable -> R.string.error_backup_title
+        is AromaError.FileFailed -> R.string.error_file_title
         is AromaError.Server, is AromaError.Unknown -> R.string.error_generic_title
     }
 
@@ -85,6 +87,18 @@ fun AromaError.messageRes(): Int =
 
         is AromaError.PhotoUnreadable -> {
             R.string.error_photo_message
+        }
+
+        is AromaError.FileFailed -> {
+            R.string.error_file_message
+        }
+
+        is AromaError.BackupUnreadable -> {
+            when (reason) {
+                AromaError.BackupUnreadable.Reason.NotABackup -> R.string.error_backup_not_aroma
+                AromaError.BackupUnreadable.Reason.Newer -> R.string.error_backup_newer
+                AromaError.BackupUnreadable.Reason.Damaged -> R.string.error_backup_damaged
+            }
         }
 
         is AromaError.Server, is AromaError.Unknown -> {

@@ -170,6 +170,13 @@ class RecipeRepository(private val database: AromaDatabase, private val clock: C
 
     suspend fun delete(id: String) = dao.delete(id)
 
+    /**
+     * Keeps [recipe] as a backup gives it, with its own id, times and what the user did with it, filed
+     * under the categories, tags and tools of its names; [userUpdatedAt] is when the user last touched
+     * it. Within the transaction of the restore.
+     */
+    internal suspend fun restore(recipe: Recipe, userUpdatedAt: Long) = write(recipe, userUpdatedAt)
+
     /** Writes [recipe] whole, within a transaction, filed under its organizers as they are made now. */
     private suspend fun write(recipe: Recipe, userUpdatedAt: Long) {
         val now = clock.millis()

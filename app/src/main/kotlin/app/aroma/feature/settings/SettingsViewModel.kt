@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import app.aroma.BuildConfig
 import app.aroma.core.format.MeasureSystem
 import app.aroma.data.ai.AiSettings
+import app.aroma.data.backup.AutoBackups
 import app.aroma.data.settings.AppLanguage
 import app.aroma.data.settings.HomeSection
 import app.aroma.data.settings.IngredientsInSteps
@@ -25,12 +26,13 @@ class SettingsViewModel(
     private val settings: SettingsRepository,
     private val updates: Updates,
     ai: AiSettings,
+    backups: AutoBackups,
     private val deleteAllData: () -> Unit,
 ) : ViewModel() {
     private val language = MutableStateFlow(settings.language)
 
     val state: StateFlow<SettingsUiState> =
-        combine(settings.settings, language, updates.state, ai.state) { app, lang, update, aiState ->
+        combine(settings.settings, language, updates.state, ai.state, backups.state) { app, lang, update, aiState, backup ->
             SettingsUiState(
                 themeMode = app.themeMode,
                 dynamicColor = app.dynamicColor,
@@ -47,6 +49,7 @@ class SettingsViewModel(
                 update = update,
                 checkUpdatesAtStart = app.checkUpdatesAtStart,
                 ai = aiState,
+                backup = backup,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 

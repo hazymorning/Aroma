@@ -18,11 +18,11 @@ import java.util.UUID
 /**
  * The phone's data as the app keeps it, on a database in memory and photos in a folder of their own,
  * for tests of the data alone. A new list starts with [AISLES], as the app's first list starts with
- * the aisles of its language.
+ * the aisles of its language. Two phones of one test share a [clock], so what each makes keeps its
+ * order in time.
  */
-class LocalData : Closeable {
+class LocalData(val clock: SteppingClock = SteppingClock()) : Closeable {
     private val context = ApplicationProvider.getApplicationContext<Context>()
-    val clock = SteppingClock()
 
     val database: AromaDatabase =
         Room

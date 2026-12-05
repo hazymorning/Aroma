@@ -59,6 +59,9 @@ data object LicensesRoute
 @Serializable
 data object AiSettingsRoute
 
+@Serializable
+data object BackupRoute
+
 enum class Tab(
     val route: Any,
     val label: Int,

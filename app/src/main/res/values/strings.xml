@@ -78,6 +78,12 @@
     <string name="error_ai_refused">The AI wouldn’t read this.</string>
     <string name="error_ai_request">The AI service turned the request down. Check the address and model under Settings → AI, and your credit with the provider.</string>
     <string name="error_ai_unreadable">The AI’s answer wasn’t a recipe Aroma can read. Try again, or choose another model.</string>
+    <string name="error_backup_title">Backup can’t be read</string>
+    <string name="error_backup_not_aroma">This file is no backup of Aroma’s.</string>
+    <string name="error_backup_newer">A newer Aroma made this backup. Update Aroma, then try again.</string>
+    <string name="error_backup_damaged">The backup is damaged. Nothing was changed.</string>
+    <string name="error_file_title">File not available</string>
+    <string name="error_file_message">Aroma couldn’t read or write the file. Check that there is enough room, then try again.</string>
     <string name="error_generic_title">Something went wrong</string>
     <string name="error_generic_message">That didn’t work. Please try again in a moment.</string>
 
@@ -575,6 +581,61 @@
     <string name="settings_ai">AI</string>
     <string name="settings_ai_hint">Reads recipes from pages, texts and photos, translates and reworks them.</string>
     <string name="settings_ai_off">Off</string>
+    <string name="settings_data">Data</string>
+    <string name="settings_backup">Backup</string>
+    <string name="settings_backup_hint">Save everything as a file, or bring it back.</string>
+    <string name="backup_title">Backup</string>
+    <string name="backup_manual">By hand</string>
+    <string name="backup_export">Back up now</string>
+    <string name="backup_export_hint">A ZIP file with all recipes and photos, the cookbooks, the plan, the lists and the settings.</string>
+    <string name="backup_exporting">Backing up recipe %1$d of %2$d …</string>
+    <plurals name="backup_exported">
+        <item quantity="one">Backed up %d recipe.</item>
+        <item quantity="other">Backed up %d recipes.</item>
+    </plurals>
+    <string name="backup_restore">Restore</string>
+    <string name="backup_restore_hint">From a backup of Aroma’s, with a look at it first.</string>
+    <string name="backup_restoring">Restoring …</string>
+    <string name="backup_restored">Backup restored.</string>
+    <string name="backup_auto">Automatically</string>
+    <string name="backup_folder">Folder</string>
+    <string name="backup_folder_choose">Choose</string>
+    <string name="backup_folder_chosen">Chosen</string>
+    <string name="backup_interval">How often</string>
+    <string name="backup_interval_off">Off</string>
+    <string name="backup_interval_daily">Daily</string>
+    <string name="backup_interval_weekly">Weekly</string>
+    <string name="backup_last">Last backup</string>
+    <string name="backup_last_none">None yet</string>
+    <string name="backup_last_failed">The last try failed: the folder couldn’t be reached. Choose it again.</string>
+    <string name="backup_auto_hint">Aroma keeps the last five backups in the folder, for example in one that your cloud syncs.</string>
+    <string name="backup_about">A backup is an open ZIP file: a folder for each recipe with its recipe.json and photo, as other recipe apps read them too. Keys and passwords are never in it.</string>
+    <string name="backup_preview_title">Restore this backup?</string>
+    <string name="backup_preview_made">Made on %1$s with Aroma %2$s:</string>
+    <plurals name="backup_preview_lists">
+        <item quantity="one">%d shopping list</item>
+        <item quantity="other">%d shopping lists</item>
+    </plurals>
+    <plurals name="backup_preview_meals">
+        <item quantity="one">%d meal in the plan</item>
+        <item quantity="other">%d meals in the plan</item>
+    </plurals>
+    <plurals name="backup_preview_cookbooks">
+        <item quantity="one">%d cookbook</item>
+        <item quantity="other">%d cookbooks</item>
+    </plurals>
+    <plurals name="backup_preview_recipes">
+        <item quantity="one">%d recipe</item>
+        <item quantity="other">%d recipes</item>
+    </plurals>
+    <string name="backup_merge">Merge</string>
+    <string name="backup_merge_hint">Keeps what is on the phone and adds the backup; of two versions of a thing, the newer one stays.</string>
+    <string name="backup_replace">Replace</string>
+    <string name="backup_replace_hint">Deletes what is on the phone now and takes over the backup, settings included.</string>
+    <string name="backup_channel">Backups</string>
+    <string name="backup_channel_description">When a backup into your folder failed</string>
+    <string name="backup_failed_title">Backup didn’t work</string>
+    <string name="backup_failed_message">Aroma couldn’t write into the backup folder. Tap to choose it again.</string>
     <string name="ai_title">AI</string>
     <string name="ai_use">Use AI</string>
     <string name="ai_use_hint">With your own key, at a service of your choice. Without AI, Aroma reads recipe pages and texts by itself.</string>

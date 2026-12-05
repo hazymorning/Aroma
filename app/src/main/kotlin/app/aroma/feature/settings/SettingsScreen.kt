@@ -40,6 +40,7 @@ import app.aroma.R
 import app.aroma.core.format.MeasureSystem
 import app.aroma.data.ai.AiSettingsState
 import app.aroma.data.ai.AiSetup
+import app.aroma.data.backup.AutoBackupState
 import app.aroma.data.settings.AppLanguage
 import app.aroma.data.settings.HomeSection
 import app.aroma.data.settings.IngredientsInSteps
@@ -82,6 +83,7 @@ data class SettingsUiState(
     val update: UpdateState = UpdateState.Unknown,
     val checkUpdatesAtStart: Boolean = false,
     val ai: AiSettingsState = AiSettingsState(AiSetup(), on = false, hasKey = false, disclosed = false),
+    val backup: AutoBackupState = AutoBackupState(),
 )
 
 data class SettingsActions(
@@ -98,6 +100,7 @@ data class SettingsActions(
     val onOfferShoppingChange: (Boolean) -> Unit = {},
     val onOpenOrganizers: () -> Unit = {},
     val onOpenAi: () -> Unit = {},
+    val onOpenBackup: () -> Unit = {},
     val onCheckForUpdates: () -> Unit = {},
     val onInstallUpdate: (UpdateState.Available) -> Unit = {},
     val onCheckUpdatesAtStartChange: (Boolean) -> Unit = {},
@@ -125,6 +128,15 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
                     description = stringResource(R.string.settings_ai_hint),
                     value = state.ai.summary(),
                     onClick = actions.onOpenAi,
+                )
+            }
+            Group(stringResource(R.string.settings_data)) {
+                SettingsRow(
+                    title = stringResource(R.string.settings_backup),
+                    icon = R.drawable.ic_document,
+                    description = stringResource(R.string.settings_backup_hint),
+                    value = stringResource(state.backup.interval.labelRes()),
+                    onClick = actions.onOpenBackup,
                 )
             }
             Group(stringResource(R.string.settings_appearance)) {

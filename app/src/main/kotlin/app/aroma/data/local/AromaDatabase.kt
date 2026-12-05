@@ -52,6 +52,8 @@ abstract class AromaDatabase : RoomDatabase() {
 
     abstract fun mealie(): MealieDao
 
+    abstract fun backup(): BackupDao
+
     companion object {
         const val NAME = "aroma.db"
 

@@ -7,6 +7,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
 
 /*
@@ -110,4 +111,29 @@ abstract class MealieDao {
 
     @Query("SELECT * FROM mealie_queue ORDER BY id")
     abstract suspend fun queued(): List<MealieQueuedChange>
+
+    /**
+     * Forgets which of the phone's things are which of Mealie's, and the changes still to send, as after
+     * the phone's data was replaced: nothing of the data that went counts as removed, and the next sync
+     * matches what there is anew.
+     */
+    @Transaction
+    open suspend fun forgetAll() {
+        clearRecipeLinks()
+        clearLinks()
+        clearItemLinks()
+        clearQueue()
+    }
+
+    @Query("DELETE FROM mealie_recipe")
+    protected abstract suspend fun clearRecipeLinks()
+
+    @Query("DELETE FROM mealie_link")
+    protected abstract suspend fun clearLinks()
+
+    @Query("DELETE FROM mealie_item")
+    protected abstract suspend fun clearItemLinks()
+
+    @Query("DELETE FROM mealie_queue")
+    protected abstract suspend fun clearQueue()
 }

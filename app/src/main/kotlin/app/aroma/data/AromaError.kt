@@ -83,6 +83,23 @@ sealed class AromaError(message: String? = null, cause: Throwable? = null) : Exc
         }
     }
 
+    /** A file the user picked that could not be read or written, as when the phone is full. */
+    class FileFailed(cause: Throwable? = null) : AromaError(cause = cause)
+
+    /** A file that is no backup Aroma can restore; [reason] says why. */
+    class BackupUnreadable(val reason: Reason, cause: Throwable? = null) : AromaError(reason.name, cause) {
+        enum class Reason {
+            /** The file is no backup of Aroma's at all. */
+            NotABackup,
+
+            /** A newer Aroma wrote it, in a format this one does not know yet. */
+            Newer,
+
+            /** Part of it is broken, or more than any backup holds. */
+            Damaged,
+        }
+    }
+
     class Server(val code: Int) : AromaError("HTTP $code")
 
     class Unknown(cause: Throwable? = null) : AromaError(cause = cause)

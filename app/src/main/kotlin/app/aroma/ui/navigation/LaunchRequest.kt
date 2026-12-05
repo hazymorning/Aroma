@@ -33,6 +33,11 @@ sealed interface LaunchRequest {
         fun intent(context: Context): Intent = Intent(SHOW_IMPORT, null, context, MainActivity::class.java).putExtra(EXTRA, job.toString())
     }
 
+    /** The backup's settings, from the notification of a backup that failed. */
+    data object Backup : LaunchRequest {
+        fun intent(context: Context): Intent = Intent(SHOW_BACKUP, null, context, MainActivity::class.java)
+    }
+
     data object Search : LaunchRequest
 
     data object AddRecipe : LaunchRequest
@@ -70,6 +75,10 @@ sealed interface LaunchRequest {
                     importId(intent.getStringExtra(EXTRA))?.let(::ShowImport)
                 }
 
+                SHOW_BACKUP -> {
+                    Backup
+                }
+
                 Shortcut.Shopping.action -> {
                     Shopping(intent.getStringExtra(EXTRA), intent.getBooleanExtra(ADD, false))
                 }
@@ -81,6 +90,7 @@ sealed interface LaunchRequest {
 
         private const val OPEN_RECIPE = "app.aroma.action.OPEN_RECIPE"
         private const val SHOW_IMPORT = "app.aroma.action.SHOW_IMPORT"
+        private const val SHOW_BACKUP = "app.aroma.action.SHOW_BACKUP"
         private const val EXTRA = "id"
         private const val ADD = "add"
 

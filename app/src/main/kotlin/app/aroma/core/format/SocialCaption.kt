@@ -1,13 +1,13 @@
 package app.aroma.core.format
 
 /**
- * Recipe text from social media posts. When Mealie finds no recipe data on a page, it builds the
- * recipe from the link preview, which for Instagram and similar sites is the whole caption,
- * framed by the platform: `Name on Instagram: "…"`. This recovers the caption and splits it into
- * the parts of a recipe.
+ * Recipe text as people write it down: the caption of a social media post, a recipe pasted or shared
+ * from another app, or one Aroma shared itself. A post's link preview, which for Instagram and similar
+ * sites holds the whole caption, frames it in the platform's words: `Name on Instagram: "…"`. This
+ * recovers the caption and splits any such text into the parts of a recipe.
  */
 object SocialCaption {
-    // Mealie numbers a name it already has, so a post imported twice ends in " (1)" after the quote.
+    // Mealie numbers a name it already has, so a post it imported twice ends in " (1)" after the quote.
     private val Quoted = Regex("""^[^\n]{0,200}?:\s*["“„«](.*)["”“»]\s*\.?(\s+\(\d+\))?\s*$""", RegexOption.DOT_MATCHES_ALL)
     private val SiteSuffix = Regex("""\s+[|·•–-]\s+(Instagram|TikTok|Facebook|YouTube|Pinterest|Threads)\s*$""", RegexOption.IGNORE_CASE)
 
@@ -42,8 +42,9 @@ object SocialCaption {
 
 /**
  * A recipe read out of free text, without its emoji. Ingredient lines starting with "# " are section
- * titles, as in the editor. [name] is empty when the text does not start with anything that reads as
- * a title.
+ * titles, as in the editor, and so are such steps the titles of the steps after them. [name] is empty
+ * when the text does not start with anything that reads as a title. The times are as written, the
+ * [source] is the link the text names as its origin.
  */
 data class CaptionRecipe(
     val name: String,
@@ -52,6 +53,11 @@ data class CaptionRecipe(
     val steps: List<String>,
     val notes: List<String>,
     val servings: Double?,
+    val yieldText: String? = null,
+    val prepTime: String? = null,
+    val cookTime: String? = null,
+    val totalTime: String? = null,
+    val source: String? = null,
 ) {
     /** Whether the text holds a whole recipe: ingredients and the steps to make it. */
     val isRecipe: Boolean get() = ingredients.isNotEmpty() && steps.isNotEmpty()
@@ -72,6 +78,8 @@ private class CaptionParser(caption: String) {
         var numberedSteps = false
         var continuesStep = false
         var servings: Double? = null
+        var facts: Facts? = null
+        var source: String? = null
         for (line in lines) {
             // Numbers, bullets and tips are read from the line as written, as some bullets are emoji ("▪️").
             // Everything else leaves the emoji out, and a line of only emoji ends a step as an empty one does.
@@ -79,6 +87,16 @@ private class CaptionParser(caption: String) {
             if (text.isEmpty()) {
                 continuesStep = false
                 continue
+            }
+            val link = SourceLine.matchEntire(text)?.groupValues?.get(1)
+            if (link != null && source == null) {
+                source = link
+                continue
+            }
+            // What the recipe makes and how long it takes, on the line under its name, as Aroma shares it.
+            if (part == Part.Intro && intro.size == 1 && facts == null && ingredients.isEmpty()) {
+                facts = factsOf(text)
+                if (facts != null) continue
             }
             val header = headerOf(text)
             if (header != null) {
@@ -101,6 +119,11 @@ private class CaptionParser(caption: String) {
                     numberedSteps = true
                     steps += withoutLeadingSymbols(numbered)
                     addsToStep = true
+                }
+
+                // A title over the steps that follow, set apart from the step before it.
+                part == Part.Steps && !continuesStep && isSubHeader(text, bullet) -> {
+                    steps += "# " + plain(text)
                 }
 
                 part == Part.Steps && numberedSteps && continuesStep -> {
@@ -145,11 +168,54 @@ private class CaptionParser(caption: String) {
             name = name,
             description = description.joinToString("\n").trim(),
             ingredients = ingredients.filter { it.isNotBlank() }.dropLastWhile { it.startsWith("# ") },
-            steps = steps.filter { it.isNotBlank() },
+            steps = steps.filter { it.isNotBlank() }.dropLastWhile { it.startsWith("# ") },
             notes = notes.filter { it.isNotBlank() },
-            servings = servings ?: lines.firstNotNullOfOrNull(::servingsIn),
+            servings = facts?.servings ?: servings ?: lines.firstNotNullOfOrNull(::servingsIn),
+            yieldText = facts?.yieldText,
+            prepTime = facts?.prepTime,
+            cookTime = facts?.cookTime,
+            totalTime = facts?.totalTime,
+            source = source,
         )
     }
+
+    /** What a recipe makes and how long it takes, as a line of facts tells it. */
+    private class Facts(
+        val servings: Double?,
+        val yieldText: String?,
+        val prepTime: String?,
+        val cookTime: String?,
+        val totalTime: String?,
+    )
+
+    /**
+     * [line] as a line of facts, "4 Portionen · Vorbereitung 10 Min. · Gesamt 30 Min.": parts set apart
+     * by a middle dot, each a yield or a time by its name, at least one of them a time or servings;
+     * null for any other line.
+     */
+    private fun factsOf(line: String): Facts? {
+        val parts = line.split(FactSeparator).map { it.trim() }.filter { it.isNotEmpty() }
+        var servings: Double? = null
+        var yieldText: String? = null
+        val times = mutableMapOf<TimeKind, String>()
+        for (part in parts) {
+            val time =
+                TimeLabels.firstNotNullOfOrNull { (kind, label) ->
+                    label.matchEntire(part)?.let { kind to it.groupValues[1].trim() }
+                }
+            when {
+                time != null -> times[time.first] = time.second
+                servings == null && ServingsOnly.matches(part) -> servings = servingsIn(part)
+                yieldText == null -> yieldText = part
+                else -> return null
+            }
+        }
+        // A line that only looks like one, "Total lecker · schnell", names no servings and no time to read.
+        if (servings == null && times.values.none { TimeText.read(it) != null }) return null
+        return Facts(servings, yieldText, times[TimeKind.Prep], times[TimeKind.Cook], times[TimeKind.Total])
+    }
+
+    private enum class TimeKind { Prep, Cook, Total }
 
     /** First line of the intro, cut after its first sentence when it runs long. */
     private fun title(): Pair<String, String?> {
@@ -179,8 +245,9 @@ private class CaptionParser(caption: String) {
         }
     }
 
+    /** A title over the lines that follow: short, ending in a colon, and not an amount, as "2 EL Öl:" is. */
     private fun isSubHeader(line: String, bullet: String?): Boolean =
-        bullet == null && line.endsWith(":") && line.length <= MAX_HEADER && line.none { it.isDigit() }
+        bullet == null && line.endsWith(":") && line.length <= MAX_HEADER && !line.first().isDigit()
 
     private fun servingsIn(line: String): Double? =
         Servings
@@ -201,6 +268,19 @@ private class CaptionParser(caption: String) {
         private const val MAX_HEADER = 48
 
         private val Numbered = Regex("""^(?:(?:schritt|step)\s*)?\d{1,2}\s*[.):]\s+(.+)$""", RegexOption.IGNORE_CASE)
+        private val SourceLine =
+            Regex("""^(?:quelle|source|original|rezept von|recipe from)\s*:\s*(https?://\S+)$""", RegexOption.IGNORE_CASE)
+        private val FactSeparator = Regex("""\s+·\s+""")
+        private val ServingsOnly =
+            Regex("""^\d+(?:[.,]\d+)?\s*(?:portionen|portion|personen|person|servings|serving|people|persons)$""", RegexOption.IGNORE_CASE)
+
+        /** The names of the times a line of facts gives, in German and English, each before the time it names. */
+        private val TimeLabels =
+            listOf(
+                TimeKind.Prep to "vorbereitung|vorbereitungszeit|arbeitszeit|prep|prep time|preparation",
+                TimeKind.Cook to "kochzeit|koch-/backzeit|backzeit|garzeit|cooking|cook time|baking|bake time",
+                TimeKind.Total to "gesamt|gesamtzeit|total|total time|ready in",
+            ).map { (kind, names) -> kind to Regex("""^(?:$names)\s*:?\s+(.+)$""", RegexOption.IGNORE_CASE) }
         private val Bullet = Regex("""^[-–—•·*▪▫◦●○✓✔➤►▶→]\s*(.+)$""")
         private val InlineNote = Regex("""^\W*(?:tipp|tip|hinweis|note)\s*:\s*(.+)$""", RegexOption.IGNORE_CASE)
         private val SentenceEnd = Regex("""[.!?]\s|\s[–—-]\s|\s\|\s""")
@@ -241,7 +321,7 @@ private class CaptionParser(caption: String) {
                 "how to make",
                 "preparation",
             )
-        private val NoteHeaders = listOf("tipp", "tipps", "tip", "tips", "hinweis", "hinweise", "notes", "note")
+        private val NoteHeaders = listOf("tipp", "tipps", "tip", "tips", "hinweis", "hinweise", "notiz", "notizen", "notes", "note")
         private val CallsToAction =
             listOf(
                 "speicher",

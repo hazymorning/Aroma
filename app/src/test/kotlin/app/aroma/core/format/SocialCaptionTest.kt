@@ -198,4 +198,48 @@ class SocialCaptionTest {
         assertEquals(listOf("2 Eier", "1 Prise Salz"), recipe.ingredients)
         assertEquals(listOf("Verquirlen."), recipe.steps)
     }
+
+    @Test
+    fun `a line of facts under the name tells servings, yield and times, and stays out of the description`() {
+        val recipe =
+            SocialCaption.parse(
+                "Brot\n2 Portionen · 1 Laib · Vorbereitung 20 Min. · Backzeit 50 Min. · Gesamt über Nacht\n\nKnusprig.\n\n" +
+                    "Zutaten\n- 500 g Mehl\n\nZubereitung\n1. Backen.",
+            )
+
+        assertEquals("Brot", recipe.name)
+        assertEquals("Knusprig.", recipe.description)
+        assertEquals(2.0, recipe.servings)
+        assertEquals("1 Laib", recipe.yieldText)
+        assertEquals("20 Min.", recipe.prepTime)
+        assertEquals("50 Min.", recipe.cookTime)
+        assertEquals("über Nacht", recipe.totalTime)
+    }
+
+    @Test
+    fun `a line that only looks like facts, without servings or a time, is part of the description`() {
+        val recipe = SocialCaption.parse("Salat\nTotal lecker · schnell gemacht\n\nZutaten\n- 1 Gurke")
+
+        assertEquals("Total lecker · schnell gemacht", recipe.description)
+        assertNull(recipe.totalTime)
+    }
+
+    @Test
+    fun `titles over steps, a notes heading in German and the source are read as such`() {
+        val recipe =
+            SocialCaption.parse(
+                "Kuchen\n\nZutaten\n\nFür 2 Bleche:\n- 1 kg Mehl\n\nZubereitung\nTeig:\n1. Kneten.\n2. Ruhen lassen.\n\n" +
+                    "Backen:\n3. Backen.\n\nNotizen\nHält sich gut.\n\nQuelle: https://example.com/kuchen",
+            )
+
+        assertEquals(listOf("# Für 2 Bleche", "1 kg Mehl"), recipe.ingredients)
+        assertEquals(listOf("# Teig", "Kneten.", "Ruhen lassen.", "# Backen", "Backen."), recipe.steps)
+        assertEquals(listOf("Hält sich gut."), recipe.notes)
+        assertEquals("https://example.com/kuchen", recipe.source)
+    }
+
+    @Test
+    fun `an amount ending in a colon is no title`() {
+        assertEquals(listOf("2 EL Öl:", "Salz"), SocialCaption.parse("Zutaten:\n2 EL Öl:\nSalz").ingredients.map { it.removePrefix("- ") })
+    }
 }

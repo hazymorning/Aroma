@@ -104,6 +104,10 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
                 nav.navigate(RecipeRoute(launch.id)) { popUpTo<AddRecipeRoute> { inclusive = true } }
             }
 
+            LaunchRequest.Backup -> {
+                nav.navigate(BackupRoute) { launchSingleTop = true }
+            }
+
             LaunchRequest.Search -> {
                 focusSearch.value = true
                 nav.navigateToTab(Tab.Recipes)
@@ -199,6 +203,7 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
             composable<OrganizersRoute> { entry -> pushed(entry) { OrganizersDestination(nav, snackbar) } }
             composable<LicensesRoute> { entry -> pushed(entry) { LicensesDestination(nav) } }
             composable<AiSettingsRoute> { entry -> pushed(entry) { AiSettingsDestination(nav) } }
+            composable<BackupRoute> { entry -> pushed(entry) { BackupDestination(nav, snackbar) } }
         }
         // The bar is there while a tab page is, and shows as much as that page does: it leaves with
         // its page and comes back with it, also while the back gesture brings the page back.
