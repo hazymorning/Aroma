@@ -6,7 +6,7 @@
 <br>
 <br>
 
-Aroma is a free and open-source Android app for Mealie, designed to feel like a cookbook. It's available in English and German.
+Aroma is a free and open-source Android app for your recipes, designed to feel like a cookbook. It works on its own and keeps in step with Mealie if you like. It's available in English and German.
 
 <a href="https://github.com/hazymorning/Aroma/releases/latest/download/aroma.apk"><img src="docs/assets/download.png" width="260" alt="Download for Android"></a>
 
