@@ -20,11 +20,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 
 /**
- * A short line whose figures roll as they change, "5 von 7 geplant" to "6 von 7 geplant": what
- * stays stands still, and what changed drifts a little up as it counts up, or down as it counts
- * down, while the old figure fades and the new one comes in; what follows glides to its new place.
- * Words that change otherwise cross-fade where they changed. It keeps to one line, shortened with
- * "…" where it has to be, and reads out as the one line it is.
+ * Single-line text that animates only what changed: numbers roll up or down, other words cross-fade.
+ * TalkBack reads the whole line as one text.
  */
 @Composable
 fun RollingText(text: String, modifier: Modifier = Modifier, style: TextStyle = LocalTextStyle.current, color: Color = Color.Unspecified) {
@@ -38,7 +35,7 @@ fun RollingText(text: String, modifier: Modifier = Modifier, style: TextStyle = 
             ),
         modifier = modifier.clearAndSetSemantics { this.text = AnnotatedString(text) },
     ) { (before, middle, after), constraints ->
-        // One after the other on one line: each part has the room the ones before it leave.
+        // Parts share one line; each gets the width the previous ones leave.
         val bounded = constraints.hasBoundedWidth
 
         fun room(taken: Int) = if (bounded) Constraints(maxWidth = (constraints.maxWidth - taken).coerceAtLeast(0)) else Constraints()
@@ -56,11 +53,7 @@ fun RollingText(text: String, modifier: Modifier = Modifier, style: TextStyle = 
     }
 }
 
-/**
- * The part that changed: the old one drifts away and fades within an edge's time, as the room it
- * stands in narrows or widens, and the new one comes in from the other side within a change of
- * state's. All of it moves in layout and drawing, so a roll composes nothing anew.
- */
+/** Animates the changed part in layout and draw only, so a roll causes no recomposition. */
 @Composable
 private fun Rolling(roll: Roll, style: TextStyle, color: Color) {
     val progress = remember(roll) { Animatable(if (roll.settled) 1f else 0f) }
@@ -72,7 +65,7 @@ private fun Rolling(roll: Roll, style: TextStyle, color: Color) {
         val new = now.firstOrNull()?.measure(constraints)
         val way = roll.direction
         val gone = progress.value
-        // The room changes as quickly as the old part fades, so the new one never crowds what follows.
+        // Width changes as fast as the old part fades, so the new part never overlaps what follows.
         val width = lerp(old?.width ?: 0, new?.width ?: 0, (gone / OLD_FADES).coerceAtMost(1f))
         layout(width, maxOf(old?.height ?: 0, new?.height ?: 0)) {
             if (gone < 1f) {
@@ -91,19 +84,17 @@ private fun Rolling(roll: Roll, style: TextStyle, color: Color) {
     }
 }
 
-/** The old part is gone by the time an edge's fade would end: this share of the roll. */
+/** Fraction of the roll after which the old part is gone, matching an edge fade. */
 private val OLD_FADES = Motion.EDGE.toFloat() / Motion.STATE
 
-/** A part of the line; one with nothing in it is left out rather than set as an empty text. */
 @Composable
 private fun Part(text: String, style: TextStyle, color: Color) {
     if (text.isNotEmpty()) Text(text, style = style, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
 }
 
 /**
- * The last change of a [RollingText]: of [text], [before] and [after] stayed as they were, and
- * [now] took the place of [was]; [direction] is 1 where a figure counted up, -1 where it counted
- * down, and 0 for anything else. A [settled] one is the text as it first showed, with nothing to roll.
+ * Last change of a [RollingText]: [now] replaced [was] between [before] and [after].
+ * [direction] is 1 or -1 for a number counting up or down, else 0; [settled] marks the initial text.
  */
 private class Roll(
     val text: String,
@@ -115,7 +106,7 @@ private class Roll(
     val settled: Boolean = false,
 )
 
-/** Remembers the text a [RollingText] showed last, to tell what changed. */
+/** Holds the last shown text to diff against. */
 private class Rolls(initial: String) {
     private var last = Roll(initial, before = "", was = "", now = initial, after = "", direction = 0, settled = true)
 
@@ -125,10 +116,7 @@ private class Rolls(initial: String) {
     }
 }
 
-/**
- * What changed from [from] to [to], in whole words and whole figures, so "Portion" never splits
- * from "Portionen" and "9" turns into "10" as one figure.
- */
+/** Diffs by whole words and numbers, so "9" to "10" rolls as one number. */
 private fun change(from: String, to: String): Roll {
     val old = Words.findAll(from).map { it.value }.toList()
     val new = Words.findAll(to).map { it.value }.toList()
@@ -150,7 +138,7 @@ private fun change(from: String, to: String): Roll {
     )
 }
 
-/** A figure, with its decimals or thousands; a word; or any one other character. */
+/** A number with decimal or thousands separators, a word, or any single other character. */
 private val Words = Regex("""\d+(?:[.,]\d+)*|\p{L}+|.""", RegexOption.DOT_MATCHES_ALL)
 
 private fun String.asFigure(): Double? = if (Figure.matches(this)) replace(',', '.').toDoubleOrNull() else null

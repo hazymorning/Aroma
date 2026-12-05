@@ -9,10 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 
-/**
- * A [TextFieldState] that mirrors a value owned by a ViewModel: typing reports changes
- * through [onValueChange], and outside changes (such as clearing) are written back.
- */
+/** Keeps a [TextFieldState] and a ViewModel-owned [value] in sync in both directions. */
 @Composable
 fun rememberSyncedTextFieldState(value: String, onValueChange: (String) -> Unit): TextFieldState {
     val state = rememberTextFieldState(value)

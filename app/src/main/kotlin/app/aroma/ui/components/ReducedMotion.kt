@@ -5,14 +5,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 
-/** Whether the system asks for no motion: its animations turned off, as "Remove animations" does. */
+/** True when system animations are off, e.g. by "Remove animations". */
 @Composable
 fun reducedMotion(): Boolean = systemAnimationScale() == 0f
 
-/**
- * How fast the system runs animations, 0 with them turned off. Compose's own animations follow it by
- * themselves; Coil times its crossfade on its own clock, so the photo is told.
- */
+/** System animator duration scale; Compose applies it itself, but Coil's crossfade needs it passed. */
 @Composable
 internal fun systemAnimationScale(): Float {
     val resolver = LocalContext.current.contentResolver

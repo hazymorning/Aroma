@@ -25,11 +25,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
- * Rows of a lazy list that a finger takes hold of and moves to another place. The row held follows
- * the finger, the rows it passes glide aside as it goes, and let go, it settles into its new place.
- * [onMove] moves the row keyed `from` to where the row keyed `to` stands, and [canMove] keeps a row
- * among those it may go between, such as the items of one aisle. Held near the top or the foot of
- * the list, past [startEdge] or [endEdge] of the view, the list scrolls on by itself.
+ * Drag-to-reorder for lazy list rows. [canMove] limits where a row may go, e.g. within one aisle.
+ * Holding a row past [startEdge] or [endEdge] auto-scrolls the list.
  */
 @Stable
 class ListReorder internal constructor(
@@ -38,21 +35,21 @@ class ListReorder internal constructor(
     private val onMove: (from: Any, to: Any) -> Unit,
     private val canMove: (from: Any, to: Any) -> Boolean,
 ) {
-    /** The key of the row a finger holds, while one does. */
+    /** Key of the dragged row, or null. */
     var held: Any? by mutableStateOf(null)
         private set
 
-    /** The row settling into its place after it was let go, while it does. */
+    /** Key of the row animating into place after a drop. */
     private var settling: Any? by mutableStateOf(null)
 
-    /** Where the held row's top stands in the list's view, as the finger has moved it. */
+    /** Dragged row's top in viewport coordinates. */
     private var top by mutableFloatStateOf(0f)
     private val settle = Animatable(0f)
 
     internal var startEdge = 0f
     internal var endEdge = 0f
 
-    /** Takes hold of row [key]; false where it is not in view. */
+    /** Starts dragging row [key]; false if it is not visible. */
     fun lift(key: Any): Boolean {
         val row = row(key) ?: return false
         settling = null
@@ -61,17 +58,14 @@ class ListReorder internal constructor(
         return true
     }
 
-    /** Moves the held row [by] so far along the list, past the rows it may go between. */
+    /** Moves the dragged row [by] pixels. */
     fun drag(by: Float) {
         val key = held ?: return
         top += by
         moveIfPassed(key)
     }
 
-    /**
-     * Moves the held row past the rows whose middle it has passed: as its middle passes theirs, so
-     * it never swaps back and forth over a taller row.
-     */
+    /** Swaps when the middles cross, so the row never flips back and forth over a taller one. */
     private fun moveIfPassed(key: Any) {
         val row = row(key) ?: return
         val laid = row.offset + row.size / 2f
@@ -87,7 +81,7 @@ class ListReorder internal constructor(
         onMove(key, target.key)
     }
 
-    /** Lets the held row go: it settles into the place it was moved to. */
+    /** Releases the dragged row and animates it into its new place. */
     fun drop() {
         val key = held ?: return
         val from = shiftOf(key)
@@ -100,7 +94,7 @@ class ListReorder internal constructor(
         }
     }
 
-    /** How far row [key] is drawn from where the list lays it out; read while drawing. */
+    /** Draw offset of row [key] from its laid-out position; read it in the draw phase. */
     fun shift(key: Any): Float =
         when (key) {
             held -> shiftOf(key)
@@ -108,14 +102,14 @@ class ListReorder internal constructor(
             else -> 0f
         }
 
-    /** Whether row [key] floats over the others: held, or settling into its place. */
+    /** True while row [key] is dragged or settling, so it draws above the others. */
     fun isLifted(key: Any): Boolean = key == held || key == settling
 
     private fun shiftOf(key: Any): Float = row(key)?.let { top - it.offset } ?: 0f
 
     private fun row(key: Any): LazyListItemInfo? = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
 
-    /** How fast the list scrolls on by itself while the held row is near an end of the view, in px a frame. */
+    /** Auto-scroll speed in px per frame while the dragged row is past an edge. */
     internal fun edgeSpeed(): Float {
         val key = held ?: return 0f
         val row = row(key) ?: return 0f
@@ -134,16 +128,13 @@ class ListReorder internal constructor(
     internal fun afterScroll() = held?.let(::moveIfPassed)
 
     private companion object {
-        /** A share of how far past the edge the row is, each frame. */
+        /** Fraction of the overshoot past the edge scrolled per frame. */
         const val EDGE_PACE = 0.2f
         const val MAX_SPEED = 40f
     }
 }
 
-/**
- * A [ListReorder] for [list]; [startEdge] and [endEdge] are what covers the list at its top and its
- * foot, such as a bar, where a held row makes the list scroll on.
- */
+/** [startEdge] and [endEdge]: list areas covered by bars, where a dragged row auto-scrolls. */
 @Composable
 fun rememberListReorder(
     list: LazyListState,
@@ -160,7 +151,7 @@ fun rememberListReorder(
         reorder.startEdge = startEdge.toPx()
         reorder.endEdge = endEdge.toPx()
     }
-    // Frame by frame only while a row is held at an edge; otherwise nothing waits on the next frame.
+    // Loops per frame only while a row is held at an edge, so an idle list requests no frames.
     LaunchedEffect(reorder) {
         snapshotFlow { reorder.edgeSpeed() != 0f }.collectLatest { atEdge ->
             while (atEdge) {

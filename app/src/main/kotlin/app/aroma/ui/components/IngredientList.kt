@@ -37,17 +37,10 @@ import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.tabular
 
-/** An ingredient as shown in a list, optionally starting a new group. */
+/** An ingredient line; a non-blank [section] starts a new group above it. */
 data class IngredientRow(val section: String?, val line: IngredientLine)
 
-/**
- * Ingredients as a cookbook sets them: open on the page, no lines and no boxes. The amounts stand
- * in a column of their own, right-aligned in sage with tabular figures, as wide as the widest amount
- * and at least 56 dp; the names follow 16 dp after it. An ingredient without an amount stands in the
- * names' column. A group's name, in sage italics, stands 24 dp above its first line and 8 dp above
- * it. A tap ticks a line off ([onToggle]): it fades to tertiary ink. With
- * [checks], a tick stands before each line, as in cook mode.
- */
+/** Amounts sit right-aligned in their own column; [checks] adds a tick per line, as in cook mode. */
 @Composable
 fun IngredientList(
     rows: List<IngredientRow>,
@@ -65,13 +58,12 @@ fun IngredientList(
         val anyAmount = amounts.any { it.isNotEmpty() }
         val widestAmount = with(density) { widest.toDp() }
         val column = if (anyAmount) widestAmount.coerceAtLeast(AmountColumn).coerceAtMost(maxWidth * AMOUNT_SHARE) else 0.dp
-        // Amounts roll where each keeps to one line; one too long for the column breaks onto a second instead.
+        // Amounts roll only if all fit the column on one line; otherwise they wrap.
         val rolls = widestAmount <= column
         Column {
             rows.forEachIndexed { index, row ->
                 if (!row.section.isNullOrBlank()) {
-                    // A group's name stands nearer its rows than what comes before it: the rows bring
-                    // their own air above their words, so the name takes none below it.
+                    // No bottom padding, since the rows bring their own top padding.
                     Text(
                         text = row.section,
                         style = AromaTheme.type.groupLabel,
@@ -95,7 +87,7 @@ fun IngredientList(
     }
 }
 
-/** The least width of the amounts' column, and the most of the line it may take. */
+/** Min width of the amount column, and its max share of the line. */
 private val AmountColumn = 56.dp
 private const val AMOUNT_SHARE = 0.42f
 
@@ -137,7 +129,7 @@ private fun IngredientLineRow(
         }
         if (amountWidth > 0.dp) {
             if (rolls) {
-                // As the servings change, the amounts roll with the stepper's figure: up as they grow.
+                // Rolls along with the servings stepper.
                 Box(Modifier.width(amountWidth), contentAlignment = Alignment.TopEnd) {
                     RollingText(amount.text, style = AromaTheme.type.body.tabular(), color = amountColor)
                 }
@@ -161,7 +153,7 @@ private fun IngredientLineRow(
     }
 }
 
-/** A line is at least 40 dp tall, as a cookbook sets its list; with a tick before it, as tall as the tick's target. */
+/** Min row height; rows with a tick are a full touch target tall. */
 private val RowHeight = 40.dp
 private val RowTarget = 48.dp
 

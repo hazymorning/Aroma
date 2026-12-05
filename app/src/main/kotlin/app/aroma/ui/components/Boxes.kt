@@ -46,12 +46,7 @@ import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.Radius
 import app.aroma.ui.theme.Space
 
-/**
- * A box: a state, an action or figures, never content to read. A soft tonal fill with 20 dp
- * corners, no edge and no shadow, its content [BoxPadding] in. Controls inside it take the box's
- * own tonal fill, a step lighter, so they never sink into it. With [onClick], the whole box takes
- * the tap and gives way a little while pressed.
- */
+/** For states, actions or figures, not body text; controls inside get a lighter fill to stand out. */
 @Composable
 fun TonalBox(
     modifier: Modifier = Modifier,
@@ -89,10 +84,7 @@ fun TonalBox(
     }
 }
 
-/**
- * Where an item of a lazy list stands in a box that spans several items, as a group of the
- * shopping list does, one item per row: only the first and the last round their corners.
- */
+/** An item's place in a box spanning several lazy-list items, which decides its rounded corners. */
 enum class BoxPart(internal val isTop: Boolean, internal val isBottom: Boolean) {
     Whole(true, true),
     Top(true, false),
@@ -101,7 +93,6 @@ enum class BoxPart(internal val isTop: Boolean, internal val isBottom: Boolean) 
     ;
 
     companion object {
-        /** The part of item [index] in a box of [count] items. */
         fun of(index: Int, count: Int): BoxPart =
             when {
                 count == 1 -> Whole
@@ -113,12 +104,8 @@ enum class BoxPart(internal val isTop: Boolean, internal val isBottom: Boolean) 
 }
 
 /**
- * One [part] of a box that spans several items of a lazy list: the box's fill and the part's
- * corners, nothing more; each row pads itself. What it holds takes the box's own tonal fill. As a
- * row next to it comes or goes, a part's corners ease into their new shape: they square at once to
- * meet a row that comes, and round only as a row that goes fades, so the box shows no notch where
- * the row still stands. While its row is lifted out of the box by a finger, the part keeps its
- * place in the box, empty, and does not [clip] the row that floats above it.
+ * One lazy-list item's slice of a box spanning several items, without padding.
+ * Pass [clip] false while its row is dragged, so the lifted row is not cut off.
  */
 @Composable
 fun TonalBoxPart(part: BoxPart, modifier: Modifier = Modifier, clip: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
@@ -138,11 +125,7 @@ fun TonalBoxPart(part: BoxPart, modifier: Modifier = Modifier, clip: Boolean = t
     }
 }
 
-/**
- * The shape of a row lifted out of this part of its box, [lift] of the way up: its corners round
- * from the part's own to a box's as it rises, and back as it settles, so it leaves the box and
- * returns to it without a seam.
- */
+/** Dragged row shape; corners round from the part's to a full box's as [lift] goes from 0 to 1. */
 fun BoxPart.liftedShape(lift: Float): Shape {
     val top = if (isTop) Radius.box else lerp(0.dp, Radius.box, lift)
     val bottom = if (isBottom) Radius.box else lerp(0.dp, Radius.box, lift)
@@ -150,14 +133,11 @@ fun BoxPart.liftedShape(lift: Float): Shape {
         .RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
 }
 
-/** Corners round as the row that leaves begins to fade, which a list does after an edge's time; they square at once. */
+/** Rounding waits until a removed neighbour starts fading, so no notch shows; squaring starts at once. */
 private fun cornerSpec(round: Boolean): FiniteAnimationSpec<Dp> =
     if (round) tween(Motion.STATE, delayMillis = Motion.EDGE, easing = Motion.Decelerate) else Motion.state()
 
-/**
- * The head of a box: its title on the left, and on the right a [meta] line, a [chevron] where the
- * box leads somewhere, or both. A count in the meta line rolls as it changes ("5 von 7 geplant").
- */
+/** Numbers in [meta] roll as they change; [chevron] marks a box that navigates. */
 @Composable
 fun BoxHeader(
     title: String,
@@ -197,13 +177,10 @@ fun BoxHeader(
     }
 }
 
-/** A box's head is as tall as one line of meta beside its title, so boxes with and without a chevron keep one rhythm. */
+/** One meta line tall, so headers with and without a chevron match in height. */
 private val BoxHeaderHeight = 24.dp
 
-/**
- * The head of a group of rows, as settings and the shopping list group them: its name in the label
- * role and second ink, standing on the page's edge above the group's box.
- */
+/** Heading above a group's box, as in settings and the shopping list. */
 @Composable
 fun GroupHead(text: String, modifier: Modifier = Modifier) {
     Text(
@@ -214,10 +191,7 @@ fun GroupHead(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/**
- * The one line Aroma draws: 1 px between the rows of a grouped list in a box, inset on the left to
- * the rows' text, [start] from the box's edge.
- */
+/** 1 px divider between rows in a box, inset to the row text; the app draws no other lines. */
 @Composable
 fun Separator(modifier: Modifier = Modifier, start: Dp = BoxPadding) {
     val color = AromaTheme.colors.separator
@@ -231,10 +205,7 @@ fun Separator(modifier: Modifier = Modifier, start: Dp = BoxPadding) {
     }
 }
 
-/**
- * A 20 dp glyph on a circle of the box's own fill, as the shopping list's basket stands at the head
- * of its box: a sign of what the box is about, not a button.
- */
+/** Decorative icon on a tonal circle showing what a box is about; not a button. */
 @Composable
 fun IconCircleMark(
     @DrawableRes icon: Int,

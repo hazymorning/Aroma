@@ -41,11 +41,8 @@ import coil3.request.crossfade
 import kotlin.math.roundToInt
 
 /**
- * A recipe's photo: a quiet fill while it loads, then the photo fading in over 200 ms. A fine
- * outline inside its edge keeps a light photo from melting into the paper. Recipes without a photo
- * keep the fill with a plate on it; where a photo will not load, the plate fades in as the photo
- * would have. With [placeholder], a smaller copy already in memory, from a card, stands in until
- * [size] arrives.
+ * Recipe photo with a hairline inner outline so light photos don't blend into the background.
+ * [placeholder] is a smaller size already cached, e.g. by a card, shown until [size] loads.
  */
 @Composable
 fun RecipeImage(
@@ -60,9 +57,8 @@ fun RecipeImage(
     var failed by remember(image) { mutableStateOf(false) }
     val colors = AromaTheme.colors
     val fadeIn = (Motion.IMAGE * systemAnimationScale()).roundToInt()
-    // Ink at 6 % on paper; on dark photos in the dark, white at 6 %.
     val outline = if (colors.isDark) Color.White.copy(alpha = OUTLINE) else colors.ink.copy(alpha = OUTLINE)
-    // A photo that is not there to begin with has its plate at once; one that fails, after a fade.
+    // Without a photo the plate shows at once; after a failed load it fades in.
     val plate = remember(image) { Animatable(if (image == null) 1f else 0f) }
     LaunchedEffect(failed) { if (failed) plate.animateTo(1f, tween(Motion.IMAGE, easing = Motion.Decelerate)) }
     Box(
@@ -72,7 +68,7 @@ fun RecipeImage(
                 .background(colors.surfacePressed)
                 .drawWithCache {
                     val edge = shape.createOutline(this.size, layoutDirection, this)
-                    // Twice as wide as shown: the outer half falls outside the clip, the inner pixel stays.
+                    // 2 px stroke: the clip cuts the outer half, leaving a 1 px inner line.
                     val stroke = Stroke(width = 2f)
                     onDrawWithContent {
                         drawContent()
@@ -98,7 +94,7 @@ fun RecipeImage(
                     ImageRequest
                         .Builder(LocalContext.current)
                         .data(PhotoRequest(image, size))
-                        // Keyed by photo and size alone, so a card's copy can stand in on the next screen.
+                        // Keyed by photo and size only, so the next screen can use a card's copy as placeholder.
                         .memoryCacheKey(PhotoFetcher.memoryKey(image, size))
                         .placeholderMemoryCacheKey(placeholder?.let { PhotoFetcher.memoryKey(image, it) })
                         .crossfade(fadeIn)
@@ -113,5 +109,5 @@ fun RecipeImage(
     }
 }
 
-/** How strong the outline inside a photo's edge is. */
+/** Alpha of the photo's inner outline. */
 private const val OUTLINE = 0.06f

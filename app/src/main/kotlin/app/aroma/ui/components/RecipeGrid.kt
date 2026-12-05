@@ -31,12 +31,8 @@ import app.aroma.ui.theme.Space
 import kotlin.math.max
 
 /**
- * The recipe grid: two columns on a phone, more on wider screens, 16 dp apart and 28 dp between
- * rows. The cards of a row keep room for the longest name among them, so their meta lines stand on
- * one line. [header] comes before the grid in the same list. A long press on a card asks for its
- * [onLongPress] actions; saved recipes wear the ribbon. A row is known by all of its cards: a row
- * that holds others once the recipes change fades into the new one, rather than gliding across the
- * page with its cards swapped, and the cards and the rows of a search fade into each other.
+ * Recipe cards, two columns on a phone and more on wider screens, or a list when [asRows].
+ * Rows are keyed by all their cards, so a changed row fades instead of gliding with swapped cards.
  */
 @Composable
 fun RecipeGrid(
@@ -110,13 +106,12 @@ fun RecipeGrid(
     }
 }
 
-/** How many columns of cards fit [room]: two on a phone, more where each keeps its least width. */
+/** At least two columns, more while each card keeps [GridCardMinWidth]. */
 private fun gridColumns(room: Dp): Int = max(2, ((room + GridColumnGap) / (GridCardMinWidth + GridColumnGap)).toInt())
 
-/** The least width of a card in the grid. */
 private val GridCardMinWidth = 160.dp
 
-/** A row of card-shaped skeletons, for a grid or a page of cards that is still loading. */
+/** Loading placeholders for one row of cards. */
 @Composable
 fun SkeletonCards(columns: Int, modifier: Modifier = Modifier) {
     Row(
@@ -150,7 +145,7 @@ fun SkeletonCards(columns: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** Grid-shaped skeletons that match [RecipeGrid], for a page that is still loading; they fade under the cards as they come. */
+/** Loading rows matching [RecipeGrid]'s layout; they fade out under the arriving cards. */
 fun LazyListScope.recipeGridSkeletons(rows: Int = 3) {
     items(rows, key = { "skeleton$it" }, contentType = { "skeleton" }) { index ->
         SkeletonCards(columns = 2, modifier = Modifier.skeletonRow(this).padding(top = if (index == 0) 0.dp else GridRowGap))

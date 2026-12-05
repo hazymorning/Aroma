@@ -51,11 +51,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.sin
 
-/**
- * Aroma's mark and name, drawn as they come into view: the bowl's rim goes round, the swirl curls
- * in, its leaf unfolds and the name rises letter by letter. Then, while it is in view, the leaf
- * sways and a breath of aroma rises off the bowl. A tap draws it once more.
- */
+/** Animated logo and wordmark: draws in once visible, idles while on screen, and redraws on tap. */
 @Composable
 fun AromaSignature(modifier: Modifier = Modifier) {
     val colors = AromaTheme.colors
@@ -68,7 +64,7 @@ fun AromaSignature(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val draw = { scope.launch { drawn.animateTo(1f, tween(DRAW_MILLIS, easing = LinearEasing)) } }
     LaunchedEffect(inView) { if (inView && drawn.value == 0f) draw() }
-    // The idle motion runs only while it is seen, so the page asks for no frames it does not show.
+    // Idle animation runs only while visible, so no frames are requested off screen.
     LaunchedEffect(inView, drawn.isRunning) {
         if (!inView || drawn.isRunning || drawn.value < 1f) return@LaunchedEffect
         val from = idle.floatValue
@@ -94,7 +90,7 @@ fun AromaSignature(modifier: Modifier = Modifier) {
     }
 }
 
-/** The paths of [vector] in its viewport, each moved as its groups move it. */
+/** Flattens [vector] into paths, applying group translations only. */
 private fun pathsOf(vector: ImageVector): List<Path> {
     val paths = mutableListOf<Path>()
 
@@ -120,7 +116,7 @@ private fun pathsOf(vector: ImageVector): List<Path> {
     return paths
 }
 
-/** The mark's swirl and leaf and the name's letters, with what drawing the swirl by pen takes. */
+/** Signature paths, plus reusable buffers for the swirl's pen reveal. */
 private class SignatureArt(mark: List<Path>, val letters: List<Path>) {
     val swirl: Path = mark[1]
     val leaf: Path = mark[2]
@@ -143,7 +139,7 @@ private class SignatureArt(mark: List<Path>, val letters: List<Path>) {
     private val run = Path()
     private val covered = android.graphics.Path()
 
-    /** The ground a broad pen covers running along the swirl's middle, as far as [share] of it. */
+    /** Area a broad pen covers tracing [share] of the swirl's centre line, for use as a clip. */
     fun penned(share: Float): Path {
         run.reset()
         measure.getSegment(0f, measure.length * share, run, startWithMoveTo = true)
@@ -153,7 +149,7 @@ private class SignatureArt(mark: List<Path>, val letters: List<Path>) {
     }
 }
 
-/** The signature [millis] into its drawing and [idleMillis] into its rest: the rim and the name quiet, the swirl and the leaf in sage. */
+/** Draws the signature [millis] into the intro and [idleMillis] into the idle loop. */
 private fun DrawScope.drawSignature(
     art: SignatureArt,
     millis: Float,
@@ -186,7 +182,7 @@ private fun DrawScope.drawSignature(
             when {
                 swirl >= 1f -> drawPath(art.swirl, accent)
 
-                // The swirl shows where a broad pen along its middle has passed, so it keeps its own shape as it comes.
+                // Clipping the filled swirl to a pen stroke keeps its own shape while it is revealed.
                 swirl > 0f -> clipPath(art.penned(swirl)) { drawPath(art.swirl, accent) }
             }
             val leaf = phase(millis, LEAF_START, LEAF_MILLIS, Unfold)
@@ -204,7 +200,7 @@ private fun DrawScope.drawSignature(
     drawName(art.letters, millis, markTop + markSize + NameGap.toPx(), quiet)
 }
 
-/** The name under the mark, its letters fading in and rising into place one after the other. */
+/** Letters fade in and rise into place one after another. */
 private fun DrawScope.drawName(letters: List<Path>, millis: Float, top: Float, ink: Color) {
     val unit = NameHeight.toPx() / NAME_VIEWPORT_HEIGHT
     val left = (size.width - NAME_VIEWPORT_WIDTH * unit) / 2
@@ -219,7 +215,7 @@ private fun DrawScope.drawName(letters: List<Path>, millis: Float, top: Float, i
     }
 }
 
-/** Three wisps rising off the bowl's rim at [rim], each fading in and out as it goes, one after the other. */
+/** Staggered wisps rising from the bowl's [rim], each fading in and out. */
 private fun DrawScope.drawAroma(idleMillis: Float, calm: Float, rim: Offset, accent: Color) {
     val length = WispLength.toPx()
     val travel = WispTravel.toPx()
@@ -251,13 +247,13 @@ private fun DrawScope.drawAroma(idleMillis: Float, calm: Float, rim: Offset, acc
     }
 }
 
-/** How far [millis] has come through the part from [start] lasting [duration], from 0 to 1, eased. */
+/** Eased progress from 0 to 1 of the step that starts at [start] and lasts [duration]. */
 private fun phase(millis: Float, start: Float, duration: Float, easing: Easing): Float =
     easing.transform(((millis - start) / duration).coerceIn(0f, 1f))
 
 private val Ease = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
 
-/** Past its size a little, and back, as a leaf unfolds. */
+/** Overshoots slightly, then settles. */
 private val Unfold = CubicBezierEasing(0.34f, 1.45f, 0.64f, 1f)
 
 private val Width = 120.dp
@@ -274,7 +270,7 @@ private val WispSway = 1.5.dp
 private val WispSpacing = 7.dp
 private val WispWidth = 1.dp
 
-/** How much of it must be on screen before it is drawn. */
+/** Visible fraction that starts the drawing. */
 private const val SEEN_SHARE = 0.6f
 
 private const val DRAW_MILLIS = 2600
@@ -293,25 +289,25 @@ private const val WISPS = 3
 private const val WISP_STEPS = 12
 private const val WISP_ALPHA = 0.45f
 
-/** The leaf's turn as it unfolds and its sway after, in degrees. */
+/** Leaf rotation while unfolding and swaying, in degrees. */
 private const val LEAF_TURN = -28f
 private const val LEAF_SWAY = 4f
 
-/** The mark's drawing, in the units of its 64 by 64 viewport: the rim's middle and width, and the pen that draws the swirl. */
+/** In units of the mark's 64x64 viewport. */
 private const val MARK_VIEWPORT = 64f
 private const val MARK_CENTRE = 32f
 private const val RIM_RADIUS = 30.21f
 private const val RIM_WIDTH = 3.58f
 private const val PEN_WIDTH = 8f
 
-/** Where the leaf meets the swirl, which it unfolds and sways from. */
+/** Pivot where the leaf meets the swirl, in viewport units. */
 private val LeafBase = Offset(37.6f, 22.3f)
 
-/** The name's viewport. */
+/** Viewport of the wordmark drawable. */
 private const val NAME_VIEWPORT_WIDTH = 618.15f
 private const val NAME_VIEWPORT_HEIGHT = 147.06f
 
-/** The middle of the swirl, from the end of its tail to the heart of its curl, as x and y in turn. */
+/** Swirl centre line from tail end to curl centre, as interleaved x and y viewport coordinates. */
 private val SwirlLine =
     floatArrayOf(
         44.2f,

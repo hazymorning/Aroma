@@ -37,10 +37,7 @@ import app.aroma.ui.theme.LocalTonalFill
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.TouchTarget
 
-/**
- * Fields on the tonal fill where they stand, with no edge: the field with the cursor takes the
- * pressed fill, a step darker, and the cursor is sage.
- */
+/** Borderless fields on the local tonal fill; the focused field darkens to the pressed fill. */
 @Composable
 fun aromaFieldColors(): TextFieldColors {
     val colors = AromaTheme.colors
@@ -67,10 +64,7 @@ fun aromaFieldColors(): TextFieldColors {
     )
 }
 
-/**
- * The label above a field, level with the text inside it, as a group's label stands over its card:
- * never a notched label inside its border.
- */
+/** Label above the field, aligned with its text, instead of Material's notched label. */
 @Composable
 private fun FieldLabel(text: String, modifier: Modifier = Modifier) {
     Text(
@@ -82,7 +76,7 @@ private fun FieldLabel(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** Help or error text under a field, on the same edge as the label above it. */
+/** Help or error text under a field. */
 @Composable
 private fun FieldNote(text: String, isError: Boolean) {
     Text(
@@ -93,28 +87,19 @@ private fun FieldNote(text: String, isError: Boolean) {
     )
 }
 
-/** Where a field's text starts, and its label and note above and below it: notes set under a field outside it stand there too. */
+/** Horizontal inset of a field's text, label and notes; notes placed outside a field use it too. */
 val FieldInset = Space.s16
 
-/** The room around the text of a field for several lines: [FieldInset] at the sides, 12 dp above and below. */
+/** Padding of a multi-line field. */
 private val FieldPadding = PaddingValues(horizontal = FieldInset, vertical = Space.s12)
 
-/**
- * The least room above and below the text of a field of one line. The field is a button's 48 dp,
- * like the button beside it and the search field, with its line in the middle, and grows past that
- * only where the reader's text is so large that the line and this room no longer fit.
- */
+/** Min vertical padding; a single-line field grows past 48 dp only when large text needs it. */
 private val SingleLineRoom = Space.s4
 
-/** The room around a field's text: [FieldInset] at the sides, and above and below as a field of one line or several keeps it. */
 private fun fieldPadding(singleLine: Boolean): PaddingValues =
     if (singleLine) PaddingValues(horizontal = FieldInset, vertical = SingleLineRoom) else FieldPadding
 
-/**
- * How tall a field of one line stands: a button's 48 dp, or its line and the least room around it
- * where the reader's text is larger. The line is measured as the field sets it, since Android
- * scales large text less than its line height would say.
- */
+/** Measures the line, since Android scales large text less than its line height suggests. */
 @Composable
 private fun singleLineFieldHeight(): Dp {
     val measurer = rememberTextMeasurer(cacheSize = 1)
@@ -132,12 +117,7 @@ private fun singleLineFieldHeight(): Dp {
     return maxOf(ButtonHeight, line + SingleLineRoom * 2)
 }
 
-/**
- * A field's button at its end: a 40 dp circle on the box's paper in a 48 dp target, in the middle of
- * the field's round end. Where the largest text makes the field taller than its 48 dp, the button
- * moves in from the end by half as much as the field grew, so its circle keeps as much air at the
- * end as above and below.
- */
+/** Insets the button by half the field's growth past 48 dp, keeping the space around it even. */
 @Composable
 private fun FieldButton(icon: @Composable () -> Unit) {
     val grown = (singleLineFieldHeight() - TouchTarget) / 2
@@ -146,13 +126,10 @@ private fun FieldButton(icon: @Composable () -> Unit) {
     }
 }
 
-/** Where a field for several lines starts. */
+/** Min height of a multi-line field. */
 private val MultiLineFieldHeight = 112.dp
 
-/**
- * A text field with its label above it. Single-line fields are as tall as a button; fields for
- * several lines start at [MultiLineFieldHeight]. [fieldModifier] reaches the field itself, for focus and autofill semantics.
- */
+/** [fieldModifier] applies to the field itself, e.g. for focus and autofill semantics. */
 @Composable
 fun LabeledTextField(
     value: String,

@@ -46,11 +46,7 @@ import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.Space
 
-/**
- * Emptiness, said quietly: one line in the description role and one text action, no picture, never
- * taller than 56 dp and never larger than the content it stands for. Where the two do not fit on
- * one line, the action moves under the words instead of squeezing them.
- */
+/** One line and an optional action, which wraps below rather than squeezing the text. */
 @Composable
 fun EmptyState(
     text: String,
@@ -75,7 +71,7 @@ fun EmptyState(
 
 private val EmptyHeight = 48.dp
 
-/** An error, as one line, with "Try again" where trying again may help. */
+/** One-line error; pass [onRetry] only where retrying may help. */
 @Composable
 fun ErrorState(error: AromaError, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null) {
     EmptyState(
@@ -86,11 +82,7 @@ fun ErrorState(error: AromaError, modifier: Modifier = Modifier, onRetry: (() ->
     )
 }
 
-/**
- * What stands in for content while it loads: a quiet fill in the shape of what is coming, which
- * breathes softly from 60 % to full and back. It waits a moment and then fades in, so what loads
- * at once goes straight to the page without a flash of grey.
- */
+/** Pulsing placeholder that fades in after a delay, so fast loads show no grey flash. */
 @Composable
 fun Skeleton(modifier: Modifier = Modifier, shape: Shape = RectangleShape) {
     val transition = rememberInfiniteTransition(label = "skeleton")
@@ -110,15 +102,11 @@ fun Skeleton(modifier: Modifier = Modifier, shape: Shape = RectangleShape) {
     )
 }
 
-/**
- * A skeleton in a lazy list hands over to what it stood for: it fades out where it stands while
- * the content fades in over it, instead of vanishing and leaving the page bare for a moment. The
- * item needs a key of its own.
- */
+/** Fades the skeleton out under the arriving content, so the page never goes blank; needs its own key. */
 fun Modifier.skeletonRow(scope: LazyItemScope): Modifier =
     with(scope) { animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = tween(Motion.EDGE, easing = LinearEasing)) }
 
-/** A line of text that is still loading, as long as [modifier] makes it, as tall as an x-height and a half. */
+/** Placeholder for a line of text; [modifier] sets its width. */
 @Composable
 fun SkeletonLine(modifier: Modifier = Modifier) {
     Skeleton(modifier.height(Space.s12), shape = AromaTheme.shapes.round)
@@ -126,16 +114,12 @@ fun SkeletonLine(modifier: Modifier = Modifier) {
 
 private const val SKELETON_LOW = 0.6f
 
-/**
- * An error set as text where it happened, under the field or button it belongs to: a small mark and
- * the [title] in the error colour, the [message] below in second ink, and a [hint] on what to do
- * about it where the message does not say. TalkBack reads it out as it appears.
- */
+/** Inline error under its field or button, announced by TalkBack; [hint] suggests a fix. */
 @Composable
 fun ErrorNote(title: String, message: String?, modifier: Modifier = Modifier, hint: String? = null) {
     val colors = AromaTheme.colors
     val type = AromaTheme.type
-    // The mark stands centred on the title's first line, at any font size.
+    // Centres the icon on the title's first line at any font size.
     val firstLine = with(LocalDensity.current) { type.label.lineHeight.toDp() }
     Row(
         modifier
@@ -154,7 +138,7 @@ fun ErrorNote(title: String, message: String?, modifier: Modifier = Modifier, hi
     }
 }
 
-/** [ErrorNote] for an [error] of Aroma's own; an import that failed says why in Mealie's words where it gave some. */
+/** Uses Mealie's own reason for a failed import when it gave one. */
 @Composable
 fun ErrorNote(error: AromaError, modifier: Modifier = Modifier, hint: String? = null) {
     ErrorNote(

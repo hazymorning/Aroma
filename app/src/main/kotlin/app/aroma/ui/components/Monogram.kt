@@ -25,12 +25,12 @@ import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.TouchTarget
 
-/** The first letter of [name] as one character in the reader's capitals; null while there is no name. */
+/** First code point of [name], uppercased for the current locale; null if blank. */
 @Composable
 private fun initialOf(name: String?): String? =
     name?.trim()?.takeIf { it.isNotEmpty() }?.let { it.substring(0, it.offsetByCodePoints(0, 1)).uppercase(currentLocale()) }
 
-/** The user's initial in the serif, in a hairline circle; a person while they gave no name. */
+/** User's initial in a hairline circle, or a person icon without a name. */
 @Composable
 fun Monogram(name: String?, size: Dp, modifier: Modifier = Modifier, style: TextStyle = AromaTheme.type.monogram) {
     val colors = AromaTheme.colors
@@ -55,7 +55,7 @@ fun Monogram(name: String?, size: Dp, modifier: Modifier = Modifier, style: Text
     }
 }
 
-/** The way from Home to the settings: the user's [Monogram] on a 40 dp circle, in a 48 dp target. */
+/** Home's entry to settings, showing the user's [Monogram]. */
 @Composable
 fun ProfileButton(name: String?, contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
@@ -70,6 +70,6 @@ fun ProfileButton(name: String?, contentDescription: String, onClick: () -> Unit
     }
 }
 
-/** How much ink the circle's line takes: as fine as a separator, a little firmer so it holds its round. */
+/** Ring alpha: a little firmer than a separator so the circle reads. */
 private const val LIGHT_RING = 0.18f
 private const val DARK_RING = 0.24f

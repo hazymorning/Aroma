@@ -7,7 +7,7 @@ import app.aroma.data.ai.AiProvider
 import app.aroma.data.ai.AiSetup
 import app.aroma.data.ai.place
 
-/** What goes to the AI at [setup], as the user is told before it first does: to a service, with their key, or to their Mealie. */
+/** Text shown before the first AI request, saying where the data goes. */
 @Composable
 fun aiDisclosure(setup: AiSetup): String =
     if (setup.provider == AiProvider.Mealie) {

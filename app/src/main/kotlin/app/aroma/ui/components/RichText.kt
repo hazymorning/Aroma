@@ -34,11 +34,8 @@ fun rememberRichText(
 ): AnnotatedString = rememberStepText(remember(markdown) { Markdown.parse(markdown) }, emptyList(), onDuration, linkColor)
 
 /**
- * A step's [text], as Markdown reads it, with [amounts] written in and set as the ingredient list sets amounts:
- * in sage, in its weight, with tabular figures and real fractions. Durations become timer links where
- * [onDuration] is set; an amount never does. Where [onIngredient] is set, a word that names an
- * ingredient ([mentions]) ticks it off with a tap one can feel, with the amount written in before
- * it; a word of an ingredient already ticked off ([checked]) fades like its line in the list.
+ * Inserts [amounts] styled like the ingredient list and turns durations into timer links.
+ * With [onIngredient], tapping a word in [mentions] ticks its ingredient off; [checked] ones fade.
  */
 @Composable
 fun rememberStepText(
@@ -79,7 +76,6 @@ fun rememberStepText(
     }
 }
 
-/** The words of a step that tick off ingredients, and how they look open, ticked off and pressed. */
 private class IngredientTaps(
     val mentions: List<StepMention>,
     val checked: Set<Int>,
@@ -88,7 +84,7 @@ private class IngredientTaps(
     val onToggle: (Int) -> Unit,
 )
 
-/** Ink at 6 % under a word while it is pressed, as everything else that takes a tap is tinted. */
+/** Matches the ink alpha of [PressTint]. */
 private const val PRESSED_TINT = 0.06f
 
 private fun richText(
@@ -100,10 +96,10 @@ private fun richText(
     ingredients: IngredientTaps?,
 ): AnnotatedString {
     val links = styled.spans.filterIsInstance<StyledText.Span.Link>()
-    // No amount goes into the text of a link.
+    // Never insert amounts inside link text.
     val edits = amounts.filter { amount -> links.none { amount.start > it.start && amount.start < it.end } }.sortedBy { it.start }
     return buildAnnotatedString {
-        // Each edit with where its amount starts and where its text ends in the new text.
+        // Per edit: where its inserted text starts and ends in the new text.
         val moves = mutableListOf<Triple<StepAmount, Int, Int>>()
         var position = 0
         edits.forEach { edit ->
@@ -117,8 +113,8 @@ private fun richText(
         }
         append(styled.text.substring(position))
 
-        // Where an offset of the step's text lands once the amounts are in: a style starting at an amount starts
-        // after it, one ending there ends before it.
+        // Maps an original offset into the new text. A style starting at an inserted amount
+        // starts after it, and one ending there ends before it.
         fun moved(offset: Int, end: Boolean): Int {
             var moved = offset
             for ((edit, start, after) in moves) {
@@ -156,7 +152,7 @@ private fun richText(
         }
         ingredients?.mentions?.forEach { mention ->
             val end = moved(mention.end, end = true)
-            // The amount written in just before the word is part of the tap: "75 g Couscous".
+            // An amount inserted right before the word joins the tap target, e.g. "75 g Couscous".
             val start =
                 moves
                     .firstOrNull { (edit, _, after) -> edit.ingredient == mention.ingredient && after == moved(mention.start, end = false) }
@@ -173,6 +169,5 @@ private fun richText(
     }
 }
 
-/** What a link in a step does: start a timer, or tick off an ingredient. */
 const val TIMER_TAG = "timer"
 const val INGREDIENT_TAG = "ingredient"

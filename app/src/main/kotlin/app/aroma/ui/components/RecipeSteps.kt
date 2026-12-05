@@ -15,16 +15,13 @@ import app.aroma.core.format.stepMentions
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.Step
 
-/**
- * A recipe's steps as the recipe's page and cook mode set them: each step's text as it reads, the
- * amounts written into it and the words in it that tick an ingredient off.
- */
+/** Per-step display text, inserted amounts, and ingredient mentions that tick ingredients off. */
 class StepTexts(
     private val texts: List<StyledText>,
     private val amounts: List<List<StepAmount>>,
     private val mentions: List<List<StepMention>>,
 ) {
-    /** The text of [step], the one at [index], as it reads; its own text until that is worked out. */
+    /** Falls back to the raw [step] text until the processed text is ready. */
     fun textOf(index: Int, step: Step): StyledText = texts.getOrNull(index) ?: StyledText(step.text, emptyList())
 
     fun amountsOf(index: Int): List<StepAmount> = amounts.getOrNull(index).orEmpty()
@@ -32,10 +29,7 @@ class StepTexts(
     fun mentionsOf(index: Int): List<StepMention> = mentions.getOrNull(index).orEmpty()
 }
 
-/**
- * The steps of [recipe] as they read: temperatures and pan sizes in [measures], and the amounts,
- * scaled by [scale], written in where [amountsInSteps] is set.
- */
+/** Temperatures and pan sizes in [measures]; [amountsInSteps] inserts amounts scaled by [scale]. */
 @Composable
 fun rememberStepTexts(recipe: Recipe?, scale: Double, measures: MeasureSystem, amountsInSteps: Boolean): StepTexts {
     val locale = currentLocale()
@@ -51,7 +45,6 @@ fun rememberStepTexts(recipe: Recipe?, scale: Double, measures: MeasureSystem, a
     return remember(texts, amounts, mentions) { StepTexts(texts, amounts, mentions) }
 }
 
-/** The ingredients of [recipe] as the lists show them: scaled by [scale] and in [measures], under their sections. */
 @Composable
 fun rememberIngredientRows(recipe: Recipe?, scale: Double, measures: MeasureSystem): List<IngredientRow> {
     val locale = currentLocale()

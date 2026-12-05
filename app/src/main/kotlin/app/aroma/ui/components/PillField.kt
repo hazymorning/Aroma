@@ -44,13 +44,9 @@ import app.aroma.ui.theme.LocalTonalFill
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.Space
 
-/** The height of the search field and of a quick entry like it. */
 private val SearchFieldHeight: Dp = 48.dp
 
-/**
- * The search field, and quick entry like it: a 48 dp pill on the tonal fill where it stands, a
- * 20 dp glyph in second ink and a placeholder. While there is text, a clear button takes the end.
- */
+/** Search or quick-entry field; shows [trailing], or else a clear button while there is text. */
 @Composable
 fun PillField(
     value: String,
@@ -98,10 +94,9 @@ fun PillField(
                         .let { if (focusRequester != null) it.focusRequester(focusRequester) else it },
             )
         }
-        // Inside the field, a button stands on the box's paper, a step off the field's fill. It fades
-        // in as there is something to clear or to add, and out again, while the words keep their place.
+        // The in-box fill sets buttons off from the field's own fill.
         CompositionLocalProvider(LocalTonalFill provides colors.surfaceInBox) {
-            // The field's own button as it last stood, so it can fade out once it is gone.
+            // Keeps the last trailing button so it can fade out after the caller drops it.
             val own = remember { LastButton() }
             if (trailing != null) own.content = trailing
             val end =
@@ -141,7 +136,6 @@ fun PillField(
     }
 }
 
-/** What stands at the end of a [PillField]: the field's own button, the one that clears it, or nothing. */
 private enum class FieldEnd { Own, Clear, None }
 
 private class LastButton {

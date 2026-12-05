@@ -28,12 +28,11 @@ val MealType.labelRes: Int
 @ReadOnlyComposable
 fun mealTypeLabel(type: MealType): String = stringResource(type.labelRes)
 
-/** The kind of dish, named as the meal plan names it; also the name of a category made for it. */
+/** Same label the meal plan uses, which also names the category created for it. */
 @Composable
 @ReadOnlyComposable
 fun mealLabel(meal: Meal): String = mealTypeLabel(meal.mealType)
 
-/** The name of a choice of measures, as the recipe's sheet and the setting show it. */
 @StringRes
 fun MeasureSystem.labelRes(): Int =
     when (this) {
@@ -42,7 +41,6 @@ fun MeasureSystem.labelRes(): Int =
         MeasureSystem.US -> R.string.measures_us
     }
 
-/** The name of a choice of ingredients under the steps, as the settings and cook mode show it. */
 @StringRes
 fun IngredientsInSteps.labelRes(): Int =
     when (this) {
@@ -51,7 +49,7 @@ fun IngredientsInSteps.labelRes(): Int =
         IngredientsInSteps.All -> R.string.ingredients_in_steps_all
     }
 
-/** A staple by name, as it stands within a sentence: "salt" in English, "Salz" in German. */
+/** Staple name as used mid-sentence, e.g. "salt" in English, "Salz" in German. */
 @StringRes
 fun Staple.labelRes(): Int =
     when (this) {
@@ -71,7 +69,7 @@ fun Staple.labelRes(): Int =
         Staple.Honey -> R.string.staple_honey
     }
 
-/** [items] as a sentence lists them: "Sahne, Feta und Parmesan", "cream, feta and parmesan". */
+/** Joins [items] as in a sentence, e.g. "cream, feta and parmesan". */
 @Composable
 @ReadOnlyComposable
 fun spokenList(items: List<String>): String =
