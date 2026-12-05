@@ -32,20 +32,30 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import app.aroma.core.format.MeasureSystem
 import app.aroma.core.format.Pantry
-import app.aroma.core.model.CookbookRule
 import app.aroma.core.model.Filing
 import app.aroma.core.model.Meal
 import app.aroma.core.model.Organizer
 import app.aroma.core.model.Organizers
 import app.aroma.core.model.PantryMatch
 import app.aroma.core.model.Recipe
-import app.aroma.core.model.ServerInfo
 import app.aroma.core.model.ShoppingList
 import app.aroma.core.model.ShoppingListInfo
 import app.aroma.core.model.Staple
-import app.aroma.core.model.User
 import app.aroma.data.AromaError
+import app.aroma.data.ai.AiProvider
+import app.aroma.data.ai.AiSettingsState
+import app.aroma.data.ai.AiSetup
+import app.aroma.data.backup.AutoBackupState
+import app.aroma.data.backup.BackupInterval
+import app.aroma.data.backup.BackupPreview
+import app.aroma.data.importer.ImportRequest
+import app.aroma.data.importer.ImportStep
+import app.aroma.data.repository.OrganizerUse
 import app.aroma.data.settings.IngredientsInSteps
+import app.aroma.data.sync.FoundServer
+import app.aroma.data.sync.ServerReading
+import app.aroma.data.sync.SyncAccount
+import app.aroma.data.sync.SyncStatus
 import app.aroma.data.update.UpdateState
 import app.aroma.feature.cook.CookActions
 import app.aroma.feature.cook.CookScreen
@@ -61,8 +71,6 @@ import app.aroma.feature.editor.EditorUiState
 import app.aroma.feature.editor.ImportJob
 import app.aroma.feature.editor.ImportOutcome
 import app.aroma.feature.editor.ImportPhoto
-import app.aroma.feature.editor.ImportRequest
-import app.aroma.feature.editor.ImportStep
 import app.aroma.feature.editor.PasteOffer
 import app.aroma.feature.editor.PhotosNote
 import app.aroma.feature.editor.ReworkJob
@@ -72,10 +80,6 @@ import app.aroma.feature.home.HomeActions
 import app.aroma.feature.home.HomeScreen
 import app.aroma.feature.home.HomeUiState
 import app.aroma.feature.home.RateReminder
-import app.aroma.feature.login.LoginActions
-import app.aroma.feature.login.LoginScreen
-import app.aroma.feature.login.LoginStep
-import app.aroma.feature.login.LoginUiState
 import app.aroma.feature.mealplan.AddMealSheet
 import app.aroma.feature.mealplan.MealPlanActions
 import app.aroma.feature.mealplan.MealPlanScreen
@@ -100,11 +104,25 @@ import app.aroma.feature.recipe.ReworkSheet
 import app.aroma.feature.recipes.CollectionActions
 import app.aroma.feature.recipes.CollectionKind
 import app.aroma.feature.recipes.CollectionScreen
+import app.aroma.feature.recipes.CookbookEditorSheet
 import app.aroma.feature.recipes.RecipeFilter
 import app.aroma.feature.recipes.RecipesActions
 import app.aroma.feature.recipes.RecipesScreen
 import app.aroma.feature.recipes.RecipesUiState
+import app.aroma.feature.settings.AiSettingsActions
+import app.aroma.feature.settings.AiSettingsScreen
+import app.aroma.feature.settings.AiSettingsUiState
+import app.aroma.feature.settings.BackupActions
+import app.aroma.feature.settings.BackupScreen
+import app.aroma.feature.settings.BackupUiState
+import app.aroma.feature.settings.ConnectionTest
 import app.aroma.feature.settings.LicensesScreen
+import app.aroma.feature.settings.MealieActions
+import app.aroma.feature.settings.MealieScreen
+import app.aroma.feature.settings.MealieUiState
+import app.aroma.feature.settings.OrganizersActions
+import app.aroma.feature.settings.OrganizersScreen
+import app.aroma.feature.settings.OrganizersUiState
 import app.aroma.feature.settings.SettingsActions
 import app.aroma.feature.settings.SettingsScreen
 import app.aroma.feature.settings.SettingsUiState
@@ -128,7 +146,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 
 /**
@@ -169,11 +189,13 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
         composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, SCROLL_TO_END) }
     }
 
+    /** [hour]:[minute] on [day] by the phone's clock, so dates and times read the same in any time zone the test runs in. */
+    private fun at(day: LocalDate, hour: Int, minute: Int): Instant = day.atTime(hour, minute).atZone(ZoneId.systemDefault()).toInstant()
+
     private val homeFull
         get() =
             HomeUiState(
                 greeting = Greeting.Evening,
-                firstName = "Mara",
                 date = sample.today,
                 week = sample.mealPlan,
                 recent = sample.recipes.reversed(),
@@ -182,7 +204,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                 suggestionsForMeal = true,
                 quick = sample.recipes.reversed(),
                 openItems = 8,
-                toRate = sample.recipes.first().let { RateReminder(it.id, it.slug, it.name, it.image) },
+                toRate = sample.recipes.first().let { RateReminder(it.id, it.name, it.photo) },
                 isLoading = false,
             )
 
@@ -196,7 +218,6 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             val state =
                 HomeUiState(
                     greeting = Greeting.Morning,
-                    firstName = "Mara",
                     date = sample.today,
                     week = sample.mealPlan.filter { it.date != sample.today },
                     recent = sample.recipes,
@@ -208,18 +229,25 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             TabFrame(Tab.Home) { HomeScreen(state, HomeActions()) }
         }
 
+    /** The first start, before there is any recipe: the greeting, and the way to the first one. */
+    @Test
+    fun homeFirst() =
+        shoot("home_first") {
+            val state = HomeUiState(greeting = Greeting.Morning, date = sample.today, hasRecipes = false, isLoading = false)
+            TabFrame(Tab.Home) { HomeScreen(state, HomeActions()) }
+        }
+
     /** Long compound titles for today and the suggestions, all of the page. */
     @Test
     fun homeExtreme() =
         shootWhole("home_extreme") {
             val state =
                 homeFull.copy(
-                    firstName = "Maximiliane",
                     date = Extremes.today,
                     week = Extremes.entries,
                     suggestions = Extremes.recipes,
                     openItems = 12,
-                    toRate = Extremes.recipes[5].let { RateReminder(it.id, it.slug, it.name, it.image) },
+                    toRate = Extremes.recipes[5].let { RateReminder(it.id, it.name, it.photo) },
                 )
             TabFrame(Tab.Home) { HomeScreen(state, HomeActions()) }
         }
@@ -343,9 +371,6 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                 ),
         )
 
-    @Test
-    fun pantryOffline() = shoot("pantry_offline", content = pantry(pantryFound.copy(isOffline = true)))
-
     /** What always counts as there, a level down, with flour added to the first choice. */
     @Test
     fun pantryStaples() =
@@ -429,7 +454,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     /** What the recipe is filed under, changed right on its page: the kind of dish first. */
     @Test
     fun recipeOrganizers() {
-        fun organizer(name: String) = Organizer(name.lowercase(), name, name.lowercase())
+        fun organizer(name: String) = Organizer(name.lowercase(), name)
         val recipe = sample.recipe
         val group =
             Organizers(
@@ -451,30 +476,25 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             RatingSheet(rating = 4.0, onRate = {}, onDismiss = {})
         }
 
-    /** What a rework with Mealie's AI does, over the recipe it is opened from. */
+    /** What a rework with the AI does, over the recipe it is opened from. */
     @Test
     fun recipeRework() =
         shoot("recipe_rework") {
             RecipeScreen(recipeState(sample.recipe).copy(aiAvailable = true), RecipeActions())
-            ReworkSheet(translate = false, onRework = {}, onDismiss = {})
+            ReworkSheet(translate = false, sendsTo = null, onRework = {}, onDismiss = {})
         }
 
-    /** A rework under way: Mealie's steps under the actions, while the recipe stays as it was. */
+    /** A rework under way: its step under the actions, while the recipe stays as it was. */
     @Test
     fun recipeReworking() {
         val recipe = sample.recipe
         val rework =
             ReworkJob(
                 id = UUID(0, 1),
-                request = ReworkRequest(recipe.id, recipe.slug, recipe.name, translateTo = "en-US"),
+                request = ReworkRequest(recipe.id, recipe.name, translateTo = null),
                 // Half a second into the 13th, so the clock reads 0:12 however long drawing takes.
                 startedAt = System.currentTimeMillis() - 12_500,
-                steps =
-                    listOf(
-                        ImportStep.Waiting,
-                        ImportStep.Server(t("Rezept erstellen...", "Creating recipe...")),
-                        ImportStep.Server(t("Rezept wird übersetzt...", "Translating recipe...")),
-                    ),
+                steps = listOf(ImportStep.ReadingRecipe),
             )
         shoot("recipe_reworking", content = recipe(recipeState(recipe).copy(aiAvailable = true, rework = rework)))
     }
@@ -530,22 +550,18 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             )
         }
 
-    /** The cookbooks to put a recipe into: one it is in, one to put it into, and one Mealie fills by its rules. */
+    /** The cookbooks to put a recipe into: one it is in, one to put it into, and one Mealie fills by a rule of its own. */
     @Test
     fun recipeCookbooks() {
-        val (veggie, weeknight, brunch) = sample.cookbooks
-        val filed = CookbookRule.Filed(emptyList())
-        val any = Filing(emptyList(), emptyList())
+        val recipe = sample.recipe
+        val filing = Filing(recipe.categories, recipe.tags)
+        val organizers = Organizers(sample.categories, sample.tags)
         shoot("recipe_cookbooks") {
-            RecipeScreen(recipeState(sample.recipe), RecipeActions())
+            RecipeScreen(recipeState(recipe), RecipeActions())
             CookbookSheet(
-                choices =
-                    listOf(
-                        CookbookChoice(veggie.copy(rule = filed), held = true, change = any),
-                        CookbookChoice(weeknight.copy(rule = filed), held = false, change = any),
-                        CookbookChoice(brunch, held = false, change = null),
-                    ),
+                choices = sample.cookbooks.map { CookbookChoice.of(it, filing, organizers, held = false) },
                 onToggle = {},
+                onCreate = {},
                 onDismiss = {},
             )
         }
@@ -555,9 +571,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     @Test
     fun recipeMenu() =
         shoot("recipe_menu") {
-            TabFrame(Tab.Recipes) {
-                RecipesScreen(RecipesUiState(recipes = sample.recipes, total = sample.recipes.size, isLoading = false), RecipesActions())
-            }
+            TabFrame(Tab.Recipes) { RecipesScreen(RecipesUiState(recipes = sample.recipes, isLoading = false), RecipesActions()) }
             RecipeActionsSheet(
                 recipe = sample.recipes[1],
                 isFavorite = true,
@@ -583,7 +597,6 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                 recipes(
                     RecipesUiState(
                         recipes = sample.recipes,
-                        total = sample.recipes.size,
                         isLoading = false,
                         categories = sample.categories,
                         tags = sample.tags,
@@ -618,7 +631,6 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                 RecipesScreen(
                     RecipesUiState(
                         recipes = sample.recipes.drop(2).take(3),
-                        total = 3,
                         isLoading = false,
                         categories = sample.categories,
                         tags = sample.tags,
@@ -630,7 +642,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             }
         }
 
-    /** The filter with nothing chosen: no way to reset it, and the button shows all. */
+    /** The filter with nothing chosen: no way to reset it, and the button shows every recipe. */
     @Test
     fun recipesFilterUnused() =
         shoot("recipes_filter_unused", interact = { composeRule.onNodeWithContentDescription("Filter").performClick() }) {
@@ -638,7 +650,6 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                 RecipesScreen(
                     RecipesUiState(
                         recipes = sample.recipes,
-                        total = 48,
                         isLoading = false,
                         categories = sample.categories,
                         tags = sample.tags,
@@ -649,21 +660,20 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             }
         }
 
-    /** A meal nothing is filed under yet, as on a new server: the page says how to file recipes there. */
+    /** A meal nothing is filed under yet, as in a new collection: the page says how to file recipes there. */
     @Test
     fun recipesMealUnfiled() =
         shoot("recipes_meal_unfiled", content = recipes(RecipesUiState(isLoading = false, filter = RecipeFilter(meal = Meal.Lunch))))
 
     /** Long compound titles and the shortest in the grid, two of them saved. */
     @Test
-    fun recipesExtreme() =
+    fun recipesExtreme() {
+        val saved = setOf("k0", "k5")
         shoot(
             "recipes_extreme",
-            content =
-                recipes(
-                    RecipesUiState(recipes = Extremes.recipes, total = Extremes.recipes.size, saved = setOf("k0", "k5"), isLoading = false),
-                ),
+            content = recipes(RecipesUiState(recipes = Extremes.recipes.map { it.copy(isFavorite = it.id in saved) }, isLoading = false)),
         )
+    }
 
     /** A search: what it finds as rows. */
     @Test
@@ -672,12 +682,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             "recipes_search",
             content =
                 recipes(
-                    RecipesUiState(
-                        filter = RecipeFilter(query = "Blech"),
-                        recipes = Extremes.recipes.take(3),
-                        total = 3,
-                        isLoading = false,
-                    ),
+                    RecipesUiState(filter = RecipeFilter(query = "Blech"), recipes = Extremes.recipes.take(3), isLoading = false),
                 ),
         )
 
@@ -686,21 +691,36 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     fun recipesEmpty() =
         shoot(
             "recipes_empty",
-            content =
-                recipes(
-                    RecipesUiState(filter = RecipeFilter(query = "Zwetschgendatschi"), recipes = emptyList(), total = 0, isLoading = false),
-                ),
+            content = recipes(RecipesUiState(filter = RecipeFilter(query = "Zwetschgendatschi"), recipes = emptyList(), isLoading = false)),
         )
 
-    @Test
-    fun cookbook() =
-        shoot("cookbook") {
+    /** A cookbook's own page, with the button that changes it. */
+    private fun cookbookPage(): @Composable () -> Unit =
+        {
+            val book = sample.cookbooks.first()
             CollectionScreen(
                 kind = CollectionKind.Cookbook,
-                name = sample.cookbooks.first().name,
-                description = sample.cookbooks.first().description,
-                state = RecipesUiState(recipes = sample.recipes.take(4), total = 4, isLoading = false),
-                actions = CollectionActions(),
+                name = book.name,
+                description = book.description,
+                state = RecipesUiState(recipes = sample.recipes.take(4), isLoading = false),
+                actions = CollectionActions(onEdit = {}),
+            )
+        }
+
+    @Test
+    fun cookbook() = shoot("cookbook", content = cookbookPage())
+
+    /** A cookbook changed from its page: its name, its description, and the categories and tags of the recipes it holds. */
+    @Test
+    fun cookbookEdit() =
+        shoot("cookbook_edit") {
+            cookbookPage()()
+            CookbookEditorSheet(
+                cookbook = sample.cookbooks.first(),
+                organizers = Organizers(sample.categories, sample.tags),
+                onSave = { _, _, _ -> },
+                onDismiss = {},
+                onDelete = {},
             )
         }
 
@@ -768,12 +788,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             )
         }
 
-    private fun shopping(
-        list: ShoppingList?,
-        settling: Map<String, Boolean> = emptyMap(),
-        offline: Boolean = false,
-        pending: Int = 0,
-    ): @Composable () -> Unit =
+    private fun shopping(list: ShoppingList?, settling: Map<String, Boolean> = emptyMap()): @Composable () -> Unit =
         {
             TabFrame(Tab.Shopping) {
                 ShoppingScreen(
@@ -785,8 +800,6 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                             ),
                         list = list,
                         isLoading = false,
-                        isOffline = offline,
-                        pendingChanges = pending,
                         settlingChecks = settling,
                     ),
                     ShoppingActions(),
@@ -808,10 +821,6 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             onClose = {},
         )
     }
-
-    /** The phone's own copy while Mealie is out of reach, with changes waiting: quiet lines 12 dp under the head, as on every page. */
-    @Test
-    fun shoppingOffline() = shoot("shopping_offline", content = shopping(sample.shoppingList, offline = true, pending = 2))
 
     /** The list, one of it just checked: drawn and struck through, a moment before it moves into the basket. */
     @Test
@@ -857,15 +866,15 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     fun shoppingItem() =
         shoot("shopping_item") {
             shopping(sample.shoppingList)()
-            ItemSheet(sample.shoppingList.items.last(), aisles = sample.shoppingList.labels, onSave = { _, _ -> }, onDismiss = {})
+            ItemSheet(sample.shoppingList.items.last(), aisles = sample.shoppingList.aisles, onSave = { _, _ -> }, onDismiss = {})
         }
 
-    /** The aisles in the order of the shop, each with its handle to drag it by. */
+    /** The aisles in the order of the shop, each with its handle to drag it by, and the button that adds one. */
     @Test
     fun shoppingAisles() =
         shoot("shopping_aisles") {
             shopping(sample.shoppingList)()
-            AislesSheet(sample.shoppingList.labels, onOrder = {}, onDismiss = {})
+            AislesSheet(sample.shoppingList.aisles, onOrder = {}, onCreate = {}, onRename = { _, _ -> }, onDelete = {}, onDismiss = {})
         }
 
     /** An item held and dragged down its aisle: lifted out of its box with its shadow, the row it passed gliding up. */
@@ -883,7 +892,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             content = shopping(sample.shoppingList),
         )
 
-    /** Forty things to buy in four groups and some without, three ticked off, all of them. */
+    /** Forty things to buy in four aisles and some in none, three ticked off, all of them. */
     @Test
     fun shoppingExtreme() = shootWhole("shopping_extreme", shopping(Extremes.longList))
 
@@ -945,64 +954,143 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             )
         }
 
-    @Test
-    fun login() = shoot("login") { LoginScreen(LoginUiState(serverInput = "mealie.example.com"), LoginActions()) }
+    /** What the household's Mealie reads for imports: links the phone finds no recipe in, and anything with its AI, photos too. */
+    private val mealieReading = ServerReading(address = MEALIE, links = true, ai = true, aiPhotos = true)
+
+    /** The AI at the service Aroma comes with, switched on, with its key saved. */
+    private val ownAi = AiSettingsState(AiSetup(), on = true, hasKey = true, disclosed = true, configured = true, server = mealieReading)
+
+    /** Backing up by itself every week into a folder of the household's, the last time in the night. */
+    private val autoBackup
+        get() =
+            AutoBackupState(
+                folder = "content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FAroma",
+                folderName = t("Aroma-Backups", "Aroma backups"),
+                interval = BackupInterval.Weekly,
+                lastBackup = at(sample.today, 3, 12),
+            )
+
+    /** The settings with the AI on, Mealie connected and a backup every week. */
+    private val settingsState
+        get() =
+            SettingsUiState(
+                dynamicColorAvailable = true,
+                version = "1.2.0",
+                ai = ownAi,
+                backup = autoBackup,
+                mealieConnected = true,
+            )
 
     @Test
-    fun loginCredentials() =
-        shoot("login_credentials") {
-            val state =
-                LoginUiState(
-                    step = LoginStep.Credentials,
-                    server = ServerInfo("https://mealie.example.com", "3.31.0", allowPasswordLogin = true),
-                    username = "mara@example.com",
-                    password = "secret",
-                )
-            LoginScreen(state, LoginActions())
-        }
-
-    private fun settings(name: String, email: String) =
-        SettingsUiState(
-            user = User("1", "mara", name, email),
-            server = ServerInfo("https://mealie.example.com", "3.31.0", true),
-            dynamicColorAvailable = true,
-            offlineCount = 18,
-            version = "0.8.0",
-        )
-
-    @Test
-    fun settings() = shoot("settings") { SettingsScreen(settings("Mara Berger", "mara@example.com"), SettingsActions()) }
+    fun settings() = shoot("settings") { SettingsScreen(settingsState, SettingsActions()) }
 
     /** The end of the page: the signature, with room below it. */
     @Test
-    fun settingsEnd() =
-        shoot("settings_end", interact = ::scrollToEnd) { SettingsScreen(settings("Mara Berger", "mara@example.com"), SettingsActions()) }
+    fun settingsEnd() = shoot("settings_end", interact = ::scrollToEnd) { SettingsScreen(settingsState, SettingsActions()) }
 
     /** The settings for cooking on a sheet of their own, opened from the page. */
     @Test
     fun settingsCooking() =
         shoot("settings_cooking", interact = { composeRule.onNodeWithWords(t("Kochen", "Cooking")).performScrollTo().performClick() }) {
-            SettingsScreen(settings("Mara Berger", "mara@example.com"), SettingsActions())
+            SettingsScreen(settingsState, SettingsActions())
         }
 
-    /** A long name and address, all of the page. */
+    /** An AI at an address in the household's own network, named by its long host, all of the page. */
     @Test
     fun settingsExtreme() =
         shootWhole("settings_extreme") {
-            SettingsScreen(settings("Maximiliane Berger-Schönfeld", "maximiliane.berger-schoenfeld@example.com"), SettingsActions())
+            val ai = AiSetup(AiProvider.OpenAiCompatible, "http://server.familie-berger-schoenfeld.fritz.box:8080/v1", model = "")
+            SettingsScreen(settingsState.copy(ai = ownAi.copy(setup = ai, hasKey = false)), SettingsActions())
         }
 
     @Test
     fun settingsUpdate() =
-        shoot("settings_update", interact = { composeRule.onNodeWithWords("Version 0.3.0").performScrollTo() }) {
-            SettingsScreen(
-                settings("Mara Berger", "mara@example.com").copy(
-                    version = "0.3.0",
-                    update = UpdateState.Available("0.4.0", "", 1),
-                    checkUpdatesAtStart = true,
-                ),
-                SettingsActions(),
+        shoot("settings_update", interact = { composeRule.onNodeWithWords("Version 1.2.0").performScrollTo() }) {
+            val state = settingsState.copy(update = UpdateState.Available("1.2.1", "", 1), checkUpdatesAtStart = true)
+            SettingsScreen(state, SettingsActions())
+        }
+
+    /** The categories and tags, each with how many recipes it is on, and the rows that make new ones. */
+    @Test
+    fun organizers() =
+        shoot("organizers") {
+            val state =
+                OrganizersUiState(
+                    categories = sample.categories.zip(listOf(14, 23, 6, 9), ::OrganizerUse),
+                    tags = sample.tags.zip(listOf(31, 7), ::OrganizerUse),
+                )
+            OrganizersScreen(state, OrganizersActions())
+        }
+
+    /** The AI on, at the service Aroma comes with: its key saved, its model, and the test passed. */
+    @Test
+    fun aiSettings() =
+        shoot("ai") {
+            AiSettingsScreen(AiSettingsUiState(ai = ownAi, test = ConnectionTest.Answered(listOf(ownAi.setup.model))), AiSettingsActions())
+        }
+
+    /** The AI of the household's Mealie chosen: ready for texts, links and photos, and no key of Aroma's needed. */
+    @Test
+    fun aiSettingsMealie() =
+        shoot("ai_mealie") {
+            val ai = ownAi.copy(setup = AiSetup(AiProvider.Mealie, MEALIE, model = ""), hasKey = false)
+            AiSettingsScreen(AiSettingsUiState(ai = ai), AiSettingsActions())
+        }
+
+    /** Without Mealie: what it does for Aroma, and the address of the household's typed in, to look for it there. */
+    @Test
+    fun mealie() = shoot("mealie") { MealieScreen(MealieUiState(address = MEALIE_TYPED), MealieActions()) }
+
+    /** Mealie found at the address: its version, and signing in with a password, or a token instead. */
+    @Test
+    fun mealieSignIn() =
+        shoot("mealie_sign_in") {
+            val state =
+                MealieUiState(
+                    address = MEALIE_TYPED,
+                    server = FoundServer(MEALIE, MEALIE_VERSION, passwordSignIn = true),
+                    username = "mara@example.com",
+                )
+            MealieScreen(state, MealieActions())
+        }
+
+    /** Mealie connected: the account, when the phone was last in step, every photo kept on the phone, and links Mealie reads. */
+    private val connectedMealie
+        get() =
+            MealieUiState(
+                status =
+                    SyncStatus(
+                        account = SyncAccount(MEALIE, "Mara Berger", MEALIE_VERSION),
+                        lastSynced = at(sample.today, 18, 42),
+                        photosOffline = true,
+                    ),
+                reading = mealieReading,
             )
+
+    @Test
+    fun mealieConnected() = shoot("mealie_connected") { MealieScreen(connectedMealie, MealieActions()) }
+
+    @Test
+    fun mealieConnectedWhole() = shootWhole("mealie_connected") { MealieScreen(connectedMealie, MealieActions()) }
+
+    /** Backing up by hand, and by itself into a folder every week, with when it last did. */
+    @Test
+    fun backup() = shoot("backup") { BackupScreen(BackupUiState(auto = autoBackup), BackupActions()) }
+
+    /** A backup picked to restore: what it holds, when and by which Aroma it was made, and the two ways to restore it. */
+    @Test
+    fun backupRestore() =
+        shoot("backup_restore") {
+            val preview =
+                BackupPreview(
+                    createdAt = at(sample.today.minusDays(7), 3, 12),
+                    app = "1.2.0",
+                    recipes = 48,
+                    cookbooks = 3,
+                    meals = 12,
+                    shoppingLists = 2,
+                )
+            BackupScreen(BackupUiState(auto = autoBackup, preview = preview), BackupActions())
         }
 
     @Test
@@ -1030,24 +1118,24 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     fun addRecipeText() =
         shoot("add_text", content = add(addReady.copy(input = "${sample.importPost}\n\n${sample.importCaption}", useAi = false)))
 
-    /** Two photos chosen for Mealie's AI, with tiles for more; the AI chip, needless with photos, stepped aside. */
+    /** Two photos chosen for the AI, with tiles for more; the AI chip, needless with photos, stepped aside. */
     @Test
     fun addRecipeWithPhotos() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val photos =
-            sample.importPhotos.map { url ->
-                val file = File(context.cacheDir, url.substringAfterLast('/'))
-                file.outputStream().use { photo(url).compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
+            sample.importPhotos.map { name ->
+                val file = File(context.cacheDir, name)
+                file.outputStream().use { photo(name).compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
                 ImportPhoto(file)
             }
         shoot("add_photos", content = add(addReady.copy(photos = photos)))
     }
 
-    /** Photos shared from the gallery to a server that cannot read them: set aside, and the screen says why. */
+    /** Photos shared from the gallery with no AI to read them: set aside, and the screen says why. */
     @Test
     fun addRecipePhotosUnreadable() = shoot("add_photos_unreadable", content = add(AddRecipeUiState(photosNote = PhotosNote.Unreadable)))
 
-    /** A shared post on its way: the import button has turned into its progress, and the rest stepped aside. */
+    /** A shared post on its way, read on the phone: the import button has turned into its progress, and the rest stepped aside. */
     @Test
     fun addRecipeImporting() {
         val job =
@@ -1055,16 +1143,21 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                 request = ImportRequest(sample.importPost, useAi = true),
                 // Half a second into the 24th, so the clock reads 0:23 however long drawing takes.
                 startedAt = System.currentTimeMillis() - 23_500,
-                steps =
-                    listOf(
-                        ImportStep.ReadingPost,
-                        ImportStep.Waiting,
-                        ImportStep.Server(t("Lese Quelle mit KI...", "Reading source with AI...")),
-                        ImportStep.Server(t("Rezept erstellen...", "Creating recipe...")),
-                        ImportStep.Server("Adding step details..."),
-                    ),
+                steps = listOf(ImportStep.ReadingPost, ImportStep.ReadingRecipe, ImportStep.AddingPhoto),
             )
         shoot("add_importing", content = add(addReady.copy(input = sample.importPost, import = job)))
+    }
+
+    /** The same post read by the AI of the household's Mealie: its caption sent there, and read there while the phone waits. */
+    @Test
+    fun addRecipeImportingAtMealie() {
+        val job =
+            ImportJob(
+                request = ImportRequest(sample.importPost, useAi = true),
+                startedAt = System.currentTimeMillis() - 23_500,
+                steps = listOf(ImportStep.ReadingPost, ImportStep.ToServer, ImportStep.ReadingRecipe),
+            )
+        shoot("add_importing_mealie", content = add(addReady.copy(input = sample.importPost, import = job)))
     }
 
     /** A post nobody could read: what to do about it below the button, and the caption copied since offered to paste. */
@@ -1074,7 +1167,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             ImportJob(
                 request = ImportRequest(sample.importPost, useAi = true),
                 startedAt = System.currentTimeMillis() - 41_000,
-                steps = listOf(ImportStep.ReadingPost, ImportStep.Waiting),
+                steps = listOf(ImportStep.ReadingPost),
                 outcome = ImportOutcome.Failed(AromaError.ImportFailed(AromaError.ImportFailed.Reason.PostUnreadable)),
             )
         shoot("add_error", content = add(addReady.copy(input = sample.importPost, copied = PasteOffer.Text, import = job)))
@@ -1104,7 +1197,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                 form = form,
                 allCategories = recipe.categories,
                 allTags = recipe.tags + recipe.tools,
-                currentImage = recipe.image,
+                currentImage = recipe.photo,
                 isLoading = false,
             )
         }
@@ -1152,6 +1245,11 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
         private const val JPEG_QUALITY = 90
         private val SNACKBAR_LIFT = 96.dp
         private val GESTURE_NAVIGATION = 24.dp
+
+        /** The household's Mealie in its home network: as typed, as found there, and its version. */
+        private const val MEALIE_TYPED = "192.168.178.20:9000"
+        private const val MEALIE = "http://192.168.178.20:9000"
+        private const val MEALIE_VERSION = "3.32.0"
 
         /**
          * German light and dark, whose words run longest; English; and the narrowest phone Aroma is

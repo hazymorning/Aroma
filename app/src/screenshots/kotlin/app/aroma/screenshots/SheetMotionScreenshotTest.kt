@@ -45,10 +45,7 @@ class SheetMotionScreenshotTest(private val look: Look) : ScreenshotTest() {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     var open by remember { mutableStateOf(true) }
                     Box(Modifier.fillMaxSize()) {
-                        RecipesScreen(
-                            RecipesUiState(recipes = sample.recipes, total = sample.recipes.size, isLoading = false),
-                            RecipesActions(),
-                        )
+                        RecipesScreen(RecipesUiState(recipes = sample.recipes, isLoading = false), RecipesActions())
                     }
                     if (open) {
                         RecipeActionsSheet(

@@ -1,6 +1,7 @@
 package app.aroma.feature.settings
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -33,6 +34,7 @@ import app.aroma.ui.components.SettingsTextEdge
 import app.aroma.ui.components.TonalBox
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.HeaderGap
+import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.Space
 
@@ -55,25 +57,27 @@ data class OrganizersActions(
 fun OrganizersScreen(state: OrganizersUiState, actions: OrganizersActions, modifier: Modifier = Modifier) {
     var dialog by rememberSaveable(stateSaver = OrganizerDialog.Saver) { mutableStateOf(null) }
     DetailPage(title = stringResource(R.string.organizers_title), onBack = actions.onBack, modifier = modifier) {
-        OrganizerGroup(
-            title = stringResource(R.string.recipes_categories),
-            uses = state.categories,
-            addLabel = stringResource(R.string.organizers_new_category),
-            onAdd = { dialog = OrganizerDialog(OrganizerDialog.Kind.Create, OrganizerKind.Category, "", "") },
-            onRename = { dialog = OrganizerDialog(OrganizerDialog.Kind.Rename, OrganizerKind.Category, it.id, it.name) },
-            onDelete = { dialog = OrganizerDialog(OrganizerDialog.Kind.Delete, OrganizerKind.Category, it.id, it.name) },
-            modifier = Modifier.padding(top = HeaderGap),
-        )
-        OrganizerGroup(
-            title = stringResource(R.string.recipes_tags),
-            uses = state.tags,
-            addLabel = stringResource(R.string.organizers_new_tag),
-            onAdd = { dialog = OrganizerDialog(OrganizerDialog.Kind.Create, OrganizerKind.Tag, "", "") },
-            onRename = { dialog = OrganizerDialog(OrganizerDialog.Kind.Rename, OrganizerKind.Tag, it.id, it.name) },
-            onDelete = { dialog = OrganizerDialog(OrganizerDialog.Kind.Delete, OrganizerKind.Tag, it.id, it.name) },
-            modifier = Modifier.padding(top = SectionGap),
-        )
-        Spacer(Modifier.navigationBarsPadding().height(SectionGap))
+        Column(Modifier.padding(horizontal = PageMargin)) {
+            OrganizerGroup(
+                title = stringResource(R.string.recipes_categories),
+                uses = state.categories,
+                addLabel = stringResource(R.string.organizers_new_category),
+                onAdd = { dialog = OrganizerDialog(OrganizerDialog.Kind.Create, OrganizerKind.Category, "", "") },
+                onRename = { dialog = OrganizerDialog(OrganizerDialog.Kind.Rename, OrganizerKind.Category, it.id, it.name) },
+                onDelete = { dialog = OrganizerDialog(OrganizerDialog.Kind.Delete, OrganizerKind.Category, it.id, it.name) },
+                modifier = Modifier.padding(top = HeaderGap),
+            )
+            OrganizerGroup(
+                title = stringResource(R.string.recipes_tags),
+                uses = state.tags,
+                addLabel = stringResource(R.string.organizers_new_tag),
+                onAdd = { dialog = OrganizerDialog(OrganizerDialog.Kind.Create, OrganizerKind.Tag, "", "") },
+                onRename = { dialog = OrganizerDialog(OrganizerDialog.Kind.Rename, OrganizerKind.Tag, it.id, it.name) },
+                onDelete = { dialog = OrganizerDialog(OrganizerDialog.Kind.Delete, OrganizerKind.Tag, it.id, it.name) },
+                modifier = Modifier.padding(top = SectionGap),
+            )
+            Spacer(Modifier.navigationBarsPadding().height(SectionGap))
+        }
     }
     val shown = dialog ?: return
     val organizer = Organizer(shown.id, shown.name)

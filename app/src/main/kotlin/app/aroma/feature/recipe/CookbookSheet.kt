@@ -33,6 +33,7 @@ import app.aroma.ui.components.NameDialog
 import app.aroma.ui.components.SettingsRow
 import app.aroma.ui.components.SkeletonLine
 import app.aroma.ui.theme.AromaTheme
+import app.aroma.ui.theme.BoxPadding
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.RowHeight
 import app.aroma.ui.theme.Space
@@ -126,12 +127,14 @@ fun CookbookSheet(
                         )
                     }
                     item(key = "new") {
+                        // On the sheet's margin, as the cookbooks above, rather than inset as in a box.
                         SettingsRow(
                             title = stringResource(R.string.cookbook_new),
                             icon = R.drawable.ic_add,
                             onClick = { naming = true },
                             chevron = false,
                             titleColor = AromaTheme.colors.accent,
+                            modifier = Modifier.padding(horizontal = PageMargin - BoxPadding),
                         )
                     }
                 }

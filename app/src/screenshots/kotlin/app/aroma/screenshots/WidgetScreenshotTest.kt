@@ -58,8 +58,8 @@ class WidgetScreenshotTest(private val look: Look) {
         val entries =
             sample.mealPlan +
                 listOf(
-                    MealPlanEntry(10, sample.today, MealType.Lunch, "", "", sample.recipes[2]),
-                    MealPlanEntry(11, sample.today, MealType.Dessert, "", "", sample.recipes[0]),
+                    MealPlanEntry("10", sample.today, MealType.Lunch, "", "", sample.recipes[2]),
+                    MealPlanEntry("11", sample.today, MealType.Dessert, "", "", sample.recipes[0]),
                 )
         val plan = todayPlan(entries, sample.today.atTime(18, 0))
         val photos = entries.mapNotNull { it.recipe }.associate { it.id to widgetPhoto(it.id, THUMBNAIL) }
@@ -75,62 +75,54 @@ class WidgetScreenshotTest(private val look: Look) {
                 ),
                 photos,
             )
-        TODAY_SIZES.forEach { (name, size) -> today(name, size) { TodayContent(ready, onRetry = {}) } }
+        TODAY_SIZES.forEach { (name, size) -> today(name, size) { TodayContent(ready) } }
 
         // Without a photo; and on a bright one, a white plate on a pale table, where the scrim does the most.
         val noPhoto = ready.copy(hero = null)
         val bright = ready.copy(hero = brightPhoto(HERO))
-        today("tile_no_photo", TILE) { TodayContent(noPhoto, onRetry = {}) }
-        today("banner_no_photo", BANNER) { TodayContent(noPhoto, onRetry = {}) }
-        today("cover_no_photo", COVER) { TodayContent(noPhoto, onRetry = {}) }
-        today("banner_bright", BANNER) { TodayContent(bright, onRetry = {}) }
-        today("banner_landscape_bright", cells(2, 1, landscape = true)) { TodayContent(bright, onRetry = {}) }
-        today("cover_bright", COVER) { TodayContent(bright, onRetry = {}) }
+        today("tile_no_photo", TILE) { TodayContent(noPhoto) }
+        today("banner_no_photo", BANNER) { TodayContent(noPhoto) }
+        today("cover_no_photo", COVER) { TodayContent(noPhoto) }
+        today("banner_bright", BANNER) { TodayContent(bright) }
+        today("banner_landscape_bright", cells(2, 1, landscape = true)) { TodayContent(bright) }
+        today("cover_bright", COVER) { TodayContent(bright) }
 
         // After dinner the widget looks at tomorrow, which starts with a long name.
         val tomorrow = ready.copy(plan = todayPlan(entries, sample.today.atTime(21, 30)), hero = widgetPhoto("pancakes", HERO))
-        today("tomorrow", WIDE) { TodayContent(tomorrow, onRetry = {}) }
-        today("banner_tomorrow", BANNER) { TodayContent(tomorrow, onRetry = {}) }
-        today("cover_tomorrow", COVER) { TodayContent(tomorrow, onRetry = {}) }
+        today("tomorrow", WIDE) { TodayContent(tomorrow) }
+        today("banner_tomorrow", BANNER) { TodayContent(tomorrow) }
+        today("cover_tomorrow", COVER) { TodayContent(tomorrow) }
 
         // A note in place of a recipe has no photo.
         val note = ready.copy(plan = todayPlan(entries, sample.today.plusDays(3).atTime(18, 0)), hero = null)
-        today("tile_note", TILE) { TodayContent(note, onRetry = {}) }
-        today("cover_note", COVER) { TodayContent(note, onRetry = {}) }
+        today("tile_note", TILE) { TodayContent(note) }
+        today("cover_note", COVER) { TodayContent(note) }
 
         val nothingToday = ready.copy(plan = todayPlan(entries.filter { it.date != sample.today }, sample.today.atTime(9, 0)))
-        today("empty_tile", TILE) { TodayContent(nothingToday, onRetry = {}) }
-        today("empty_banner", BANNER) { TodayContent(nothingToday, onRetry = {}) }
-        today("empty_cover", COVER) { TodayContent(nothingToday, onRetry = {}) }
-        today("empty", WIDE) { TodayContent(nothingToday, onRetry = {}) }
-        today("week_empty", cells(4, 3)) { TodayContent(nothingToday, onRetry = {}) }
-        today("signed_out_tile", TILE) { TodayContent(TodayState.SignedOut, onRetry = {}) }
-        today("signed_out_cover", COVER) { TodayContent(TodayState.SignedOut, onRetry = {}) }
-        today("signed_out", WIDE) { TodayContent(TodayState.SignedOut, onRetry = {}) }
-        today("unreachable_tile", TILE) { TodayContent(TodayState.Unreachable, onRetry = {}) }
-        today("unreachable_banner", BANNER) { TodayContent(TodayState.Unreachable, onRetry = {}) }
-        today("unreachable", WIDE) { TodayContent(TodayState.Unreachable, onRetry = {}) }
-        today("loading_tile", TILE) { TodayContent(TodayState.Loading, onRetry = {}) }
-        today("loading", WIDE) { TodayContent(TodayState.Loading, onRetry = {}) }
+        today("empty_tile", TILE) { TodayContent(nothingToday) }
+        today("empty_banner", BANNER) { TodayContent(nothingToday) }
+        today("empty_cover", COVER) { TodayContent(nothingToday) }
+        today("empty", WIDE) { TodayContent(nothingToday) }
+        today("week_empty", cells(4, 3)) { TodayContent(nothingToday) }
+        today("loading_tile", TILE) { TodayContent(TodayState.Loading) }
+        today("loading", WIDE) { TodayContent(TodayState.Loading) }
     }
 
     @Test
     fun shopping() {
         val ready = ShoppingState.Ready(sample.shoppingList)
         SHOPPING_SIZES.forEach { (name, size) ->
-            shopping(name, size) { ShoppingContent(ready, emptySet(), onToggle = {}, onRetry = {}) }
+            shopping(name, size) { ShoppingContent(ready, emptySet(), onToggle = {}) }
         }
         val justChecked = sample.shoppingList.items[1].id
         val items = sample.shoppingList.items.map { it.copy(checked = it.id == justChecked) }
         val lingering = ShoppingState.Ready(sample.shoppingList.copy(items = items))
-        shopping("lingering", TALL) { ShoppingContent(lingering, setOf(justChecked), onToggle = {}, onRetry = {}) }
+        shopping("lingering", TALL) { ShoppingContent(lingering, setOf(justChecked), onToggle = {}) }
         val done = ShoppingState.Ready(sample.shoppingList.copy(items = sample.shoppingList.items.map { it.copy(checked = true) }))
-        shopping("done", SQUARE) { ShoppingContent(done, emptySet(), onToggle = {}, onRetry = {}) }
+        shopping("done", SQUARE) { ShoppingContent(done, emptySet(), onToggle = {}) }
         val empty = ShoppingState.Ready(sample.shoppingList.copy(items = emptyList()))
-        shopping("empty", SQUARE) { ShoppingContent(empty, emptySet(), onToggle = {}, onRetry = {}) }
-        shopping("signed_out", SQUARE) { ShoppingContent(ShoppingState.SignedOut, emptySet(), onToggle = {}, onRetry = {}) }
-        shopping("signed_out_tall", TALL) { ShoppingContent(ShoppingState.SignedOut, emptySet(), onToggle = {}, onRetry = {}) }
-        shopping("no_lists", BAR) { ShoppingContent(ShoppingState.NoLists, emptySet(), onToggle = {}, onRetry = {}) }
+        shopping("empty", SQUARE) { ShoppingContent(empty, emptySet(), onToggle = {}) }
+        shopping("no_lists", BAR) { ShoppingContent(ShoppingState.NoLists, emptySet(), onToggle = {}) }
     }
 
     private fun today(name: String, size: DpSize, content: @Composable () -> Unit) =

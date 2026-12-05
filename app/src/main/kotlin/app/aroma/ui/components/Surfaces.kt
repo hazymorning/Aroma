@@ -258,10 +258,10 @@ private fun SheetBackHandler(sheetState: SheetState, back: Animatable<Float, Ani
 @Composable
 fun rememberFullSheetState(): SheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
 
-/** A sheet's one action, at its foot. */
+/** A sheet's actions, at its foot, one above the other. */
 @Composable
-fun SheetFooter(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Box(modifier.padding(horizontal = PageMargin, vertical = Space.s16)) { content() }
+fun SheetFooter(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.padding(horizontal = PageMargin, vertical = Space.s16)) { content() }
 }
 
 /**

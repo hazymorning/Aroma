@@ -531,10 +531,18 @@ fun SettingsRow(
                     )
                     Spacer(Modifier.width(Space.s16))
                 }
+                // Title and value share the width: a long value, such as an address, is cut short rather than the title.
                 Text(title, style = AromaTheme.type.body, color = titleColor, modifier = Modifier.weight(1f))
                 if (value != null) {
                     Spacer(Modifier.width(Space.s16))
-                    Text(value, style = AromaTheme.type.meta, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
+                    Text(
+                        value,
+                        style = AromaTheme.type.meta,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
                 }
                 when {
                     checked != null -> {

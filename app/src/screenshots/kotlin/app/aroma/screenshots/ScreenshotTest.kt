@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ApplicationProvider
+import app.aroma.data.photo.PhotoRequest
 import app.aroma.ui.theme.AromaTheme
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -51,7 +52,7 @@ data class Look(
 
 /**
  * Base for the screenshots of screens. Recipe photos are drawn as soft gradients ([photo]), from
- * the server's addresses and from files on the phone alike, so the images stay alike from run to run.
+ * the phone's photo store and from files alike, so the images stay alike from run to run.
  */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 abstract class ScreenshotTest {
@@ -65,8 +66,9 @@ abstract class ScreenshotTest {
         val engine =
             FakeImageLoaderEngine
                 .Builder()
-                .intercept({ it is String && it.startsWith(SERVER) }) { chain ->
-                    SuccessResult(photo(chain.request.data as String).asImage(), chain.request, DataSource.MEMORY)
+                .intercept({ it is PhotoRequest }) { chain ->
+                    val seed = (chain.request.data as PhotoRequest).photo.id
+                    SuccessResult(photo(seed).asImage(), chain.request, DataSource.DISK)
                 }.intercept({ it is File }) { chain ->
                     SuccessResult(BitmapFactory.decodeFile((chain.request.data as File).path).asImage(), chain.request, DataSource.DISK)
                 }.build()
