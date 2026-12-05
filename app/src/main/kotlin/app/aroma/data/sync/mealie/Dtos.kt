@@ -5,9 +5,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
 /*
- * Wire formats of the Mealie API (v2 and v3). Fields of responses have defaults where servers may
- * leave them out; MealieJson ignores fields Aroma does not know. Fields of requests have none,
- * because MealieJson does not send a value equal to its default.
+ * Mealie API wire formats (v2 and v3). Response fields have defaults where servers may omit them;
+ * request fields have none, because MealieJson omits values equal to their default.
  */
 
 @Serializable
@@ -43,7 +42,6 @@ data class PageDto<T>(
 @Serializable
 data class OrganizerDto(val id: String, val name: String = "", val slug: String = "")
 
-/** A new category or tag: Mealie gives it its id and slug. */
 @Serializable
 data class CreateOrganizerDto(val name: String)
 
@@ -72,7 +70,6 @@ data class RecipeSummaryDto(
     val dateAdded: String? = null,
     val createdAt: String? = null,
     val lastMade: String? = null,
-    /** When the recipe last changed in Mealie. */
     val updatedAt: String? = null,
 )
 
@@ -101,7 +98,6 @@ data class RecipeDto(
     val dateAdded: String? = null,
     val createdAt: String? = null,
     val lastMade: String? = null,
-    /** When the recipe last changed in Mealie. */
     val updatedAt: String? = null,
     val recipeIngredient: List<IngredientDto> = emptyList(),
     val recipeInstructions: List<StepDto>? = null,
@@ -187,7 +183,7 @@ data class RatingUpdateDto(val rating: Double? = null, val isFavorite: Boolean? 
 @Serializable
 data class ImportRecipeDto(val url: String, val includeTags: Boolean)
 
-/** Only what Aroma needs from the group: whether an AI provider is set up, and one for images (Mealie 3 and newer). */
+/** [aiProviderSettings] exists in Mealie 3 and newer. */
 @Serializable
 data class GroupDto(val aiProviderSettings: AiProviderSettingsDto? = null)
 
@@ -208,7 +204,7 @@ data class CreateTimelineEventDto(
     val timestamp: String,
 )
 
-/** An entry of a recipe's timeline; one of type "system" Mealie writes itself, the others say it was made. */
+/** Mealie writes "system" events itself; other types mean the recipe was made. */
 @Serializable
 data class TimelineEventDto(
     val id: String,
@@ -218,7 +214,7 @@ data class TimelineEventDto(
     val timestamp: String? = null,
 )
 
-/** The key of a recipe's photo, new with each photo. */
+/** [image] is a key that changes with each photo. */
 @Serializable
 data class ImageDto(val image: String? = null)
 
@@ -229,17 +225,16 @@ data class CookbookDto(
     val slug: String? = null,
     val description: String? = null,
     val position: Int = 0,
-    /** The rule that gathers its recipes, as written in Mealie; empty for every recipe. */
+    /** Empty means all recipes. */
     val queryFilterString: String = "",
-    /** The rule as Mealie reads it; empty where it could not, and missing from Mealie before 2.0. */
+    /** Parsed filter; empty if Mealie couldn't parse it, missing before Mealie 2.0. */
     val queryFilter: QueryFilterDto? = null,
 )
 
-/** A cookbook's rule as Mealie reads it: its parts in their order. */
 @Serializable
 data class QueryFilterDto(val parts: List<QueryFilterPartDto> = emptyList())
 
-/** One part of a rule: what it looks at, how and at what, and the word that joins it to the part before. */
+/** [logicalOperator] joins this part to the previous one. */
 @Serializable
 data class QueryFilterPartDto(
     val leftParenthesis: String? = null,
@@ -247,7 +242,7 @@ data class QueryFilterPartDto(
     val logicalOperator: String? = null,
     val attributeName: String? = null,
     val relationalOperator: String? = null,
-    /** One value, or a list of them. */
+    /** A single value or an array. */
     val value: JsonElement? = null,
 )
 
@@ -277,7 +272,7 @@ data class ShoppingListSummaryDto(val id: String, val name: String? = null)
 @Serializable
 data class LabelDto(val id: String, val name: String = "", val color: String? = null)
 
-/** A new label, in Mealie's grey, as its own screens make one. */
+/** Defaults to the grey Mealie's own UI gives new labels. */
 @Serializable
 data class CreateLabelDto(val name: String, val color: String = "#959595")
 

@@ -11,18 +11,13 @@ import androidx.room.Transaction
 import androidx.room.Upsert
 
 /*
- * What the sync with Mealie keeps for itself, apart from the phone's own data: which of the phone's
- * things is which of Mealie's, how each looked when the two last agreed, and changes still to send.
- * A link outlives what it links on the phone: a link whose thing is gone is a removal still to send.
+ * Sync bookkeeping: links between local and Mealie ids, the last agreed state and pending changes.
+ * A link outlives its local row; a link without one is a deletion still to send.
  */
 
 /**
- * A recipe of the phone's and the one of Mealie's it is: Mealie's [mealieId] and [slug], Mealie's
- * [serverVersion] of it and the phone's [localVersion] when the two last agreed, and Mealie's JSON of
- * it then, [base], which tells what each side changed since. [complete] is false while [base] holds
- * only what Mealie lists of a recipe, without its ingredients and steps. [photoVersion] is Mealie's
- * version of the photo the phone's photo [photoId] is a copy of; [rating] and [favorite], the user's
- * own, as the two last agreed.
+ * Links a local recipe to Mealie's, with both sides' state at the last agreement. [base] is Mealie's JSON then, the
+ * merge reference; [complete] is false while it is only a listing summary without ingredients and steps.
  */
 @Entity(
     tableName = "mealie_recipe",
@@ -45,10 +40,7 @@ data class MealieRecipeLink(
 /** What a [MealieLink] links. */
 enum class MealieKind { Category, Tag, Tool, Cookbook, Plan, List, Aisle, Cooked }
 
-/**
- * One of the phone's things of [kind] and the one of Mealie's it is, with the phone's [localVersion]
- * and Mealie's JSON, [base], when the two last agreed.
- */
+/** Links a local row of [kind] to Mealie's; [localVersion] and [base] are as of the last agreement. */
 @Entity(
     tableName = "mealie_link",
     primaryKeys = ["kind", "localId"],
@@ -62,7 +54,7 @@ data class MealieLink(
     val base: String?,
 )
 
-/** An item of a shopping list and the one of Mealie's it is, as [MealieLink] keeps other things. */
+/** Like [MealieLink], for shopping list items. */
 @Entity(
     tableName = "mealie_item",
     indices = [Index(value = ["mealieId"], unique = true), Index("listId")],
@@ -75,10 +67,7 @@ data class MealieItemLink(
     val base: String,
 )
 
-/**
- * A change to a shopping list still to send to Mealie, as Mealie takes it: in the order they were
- * made, by Mealie's ids of the list and the item, with the [payload] Mealie is sent.
- */
+/** A shopping list change Aroma 1.1 had not sent yet, replayed in [id] order with Mealie's ids. */
 @Entity(tableName = "mealie_queue")
 data class MealieQueuedChange(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -89,26 +78,21 @@ data class MealieQueuedChange(
     val createdAt: Long,
 )
 
-/** What became of a recipe Mealie was asked to make for the phone, while it has not come yet. */
+/** What to do with a claimed recipe once Mealie has made it. */
 enum class ClaimKind {
-    /** The recipe of an import still under way, or to be run again after Android ended the app. */
+    /** An import under way, or to resume after process death. */
     Import,
 
-    /** The recipe of an import that failed or was stopped, which goes from Mealie again once it comes. */
+    /** A failed or cancelled import; its recipe is deleted from Mealie once it appears. */
     Stopped,
 
-    /** A draft of Mealie's AI, read for its content, which goes from Mealie again once it is read. */
+    /** An AI draft, deleted from Mealie once read. */
     Draft,
 }
 
 /**
- * A recipe Mealie was asked to make for the phone, as [kind] says what for, until it comes: for an
- * import, as the phone's recipe [id]. Mealie keeps all it makes, also once the phone stopped waiting,
- * so the recipe is told by when it was made: the first one of the user's after the one that was
- * Mealie's newest when the phone asked, made at [newest], from the link the phone asked about,
- * [source], or from none, and of the [name] it is to have, where the phone knows it. [askedAt] is
- * when the phone asked; until [heldUntil], both by the phone's clock, the sync leaves such a recipe
- * alone, and one of a stopped import is looked out for to go again.
+ * A recipe Mealie was asked to create, noted before asking since Mealie keeps it even if the phone stops waiting.
+ * It is the user's first recipe after [newest] with matching [source] and [name]; the sync skips it until [heldUntil].
  */
 @Entity(tableName = "mealie_claim")
 data class MealieClaim(
@@ -120,7 +104,7 @@ data class MealieClaim(
     val askedAt: Long,
     val heldUntil: Long,
 ) {
-    /** Whether the recipe Mealie makes for it is told apart from one the user made meanwhile, so it may go from Mealie again. */
+    /** Whether its recipe can be distinguished from one the user made, so deleting it from Mealie is safe. */
     val known: Boolean get() = source != null || name != null
 }
 
@@ -159,7 +143,6 @@ abstract class MealieDao {
     @Query("SELECT * FROM mealie_recipe WHERE mealieId = :mealieId")
     abstract suspend fun recipeLinkOf(mealieId: String): MealieRecipeLink?
 
-    /** The recipes Mealie was asked to make for the phone, in the order it was asked. */
     @Query("SELECT * FROM mealie_claim ORDER BY askedAt")
     abstract suspend fun claims(): List<MealieClaim>
 
@@ -169,14 +152,12 @@ abstract class MealieDao {
     @Query("DELETE FROM mealie_claim WHERE id = :id")
     abstract suspend fun deleteClaim(id: String)
 
-    /** The recipe whose photo [photoId] is the copy of one of Mealie's. */
     @Query("SELECT * FROM mealie_recipe WHERE photoId = :photoId LIMIT 1")
     abstract suspend fun recipeLinkOfPhoto(photoId: String): MealieRecipeLink?
 
     @Query("DELETE FROM mealie_recipe WHERE localId = :localId")
     abstract suspend fun deleteRecipeLink(localId: String)
 
-    /** The phone's recipes Mealie does not have yet. */
     @Query("SELECT id FROM recipe WHERE id NOT IN (SELECT localId FROM mealie_recipe) ORDER BY createdAt")
     abstract suspend fun unlinkedRecipes(): List<String>
 
@@ -201,11 +182,7 @@ abstract class MealieDao {
     @Query("DELETE FROM mealie_queue WHERE id = :id")
     abstract suspend fun dequeue(id: Long)
 
-    /**
-     * Forgets which of the phone's things are which of Mealie's, the changes still to send and the
-     * recipes still to come, as after the phone's data was replaced: nothing of the data that went
-     * counts as removed, and the next sync matches what there is anew.
-     */
+    /** Clears all sync state, e.g. after a restore, so replaced data isn't sent as deletions and the next sync re-matches. */
     @Transaction
     open suspend fun forgetAll() {
         clearRecipeLinks()

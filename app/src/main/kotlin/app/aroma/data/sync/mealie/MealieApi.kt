@@ -25,8 +25,8 @@ import retrofit2.http.Query
 import retrofit2.http.Streaming
 
 /**
- * The parts of the Mealie API Aroma uses. Paths are relative so servers below a sub path work. A
- * recipe is named by its id wherever Mealie takes one; its photo only by its slug, as Mealie 2.0 asks.
+ * Paths are relative so servers under a sub-path work. Recipes are addressed by id where Mealie allows it;
+ * photo endpoints need the slug in Mealie 2.0.
  */
 interface MealieApi {
     @GET("api/app/about")
@@ -77,8 +77,8 @@ interface MealieApi {
     ): String
 
     /**
-     * Changes the recipe as a whole, as Mealie's own pages do: [body] is the recipe as Mealie just gave
-     * it, with what changes. A new name gets its slug this way, also in Mealie 2.0.
+     * Full update; [body] is Mealie's latest JSON with the changes applied. Renames need it, as Mealie 2.0
+     * updates the slug only here.
      */
     @PUT("api/recipes/{slug}")
     suspend fun updateRecipe(
@@ -86,7 +86,7 @@ interface MealieApi {
         @Body body: JsonObject,
     ): JsonObject
 
-    /** Changes the fields of [body] alone; Mealie answers with the whole recipe as it is then. */
+    /** Returns the whole updated recipe. */
     @PATCH("api/recipes/{slug}")
     suspend fun patchRecipe(
         @Path("slug") slug: String,
@@ -98,18 +98,15 @@ interface MealieApi {
         @Path("slug") slug: String,
     )
 
-    /**
-     * Makes a recipe of the page a link leads to, sent as [ImportRecipeDto]; its slug. The body is sent
-     * once at most (see [Once]): each request makes a recipe.
-     */
+    /** [body] wraps an [ImportRecipeDto]; returns the new slug. [Once] prevents retries, as each request creates a recipe. */
     @POST("api/recipes/create/url")
     suspend fun importRecipe(
         @Body body: Once,
     ): String
 
     /**
-     * Same as [importRecipe], reporting each step as a server-sent event (Mealie 3.13 and newer). A call,
-     * so that cancelling the import can end a read waiting on the stream; answered on OkHttp's thread.
+     * [importRecipe] with server-sent progress events (Mealie 3.13+). Returns a [Call] so cancellation can abort
+     * a blocked stream read; answered on OkHttp's thread.
      */
     @Streaming
     @SkipCallbackExecutor
@@ -118,7 +115,7 @@ interface MealieApi {
         @Body body: Once,
     ): Call<ResponseBody>
 
-    /** Builds a recipe from a link, text or photos with the group's AI provider (Mealie 3.23 and newer), sent as a form. */
+    /** AI import from a multipart form with a link, text or photos (Mealie 3.23+). */
     @POST("api/recipes/create/ai")
     suspend fun importRecipeWithAi(
         @Body body: Once,
@@ -134,7 +131,7 @@ interface MealieApi {
     @GET("api/groups/self")
     suspend fun group(): GroupDto
 
-    /** A recipe's photo, in one of the files Mealie keeps it in, such as "original.webp". */
+    /** [file] is a rendition such as "original.webp". */
     @Streaming
     @GET("api/media/recipes/{id}/images/{file}")
     suspend fun recipePhoto(
@@ -150,7 +147,7 @@ interface MealieApi {
         @Part extension: MultipartBody.Part,
     ): ImageDto
 
-    /** Takes a recipe's photo away; Mealie 2.0 cannot. */
+    /** Not supported by Mealie 2.0. */
     @DELETE("api/recipes/{slug}/image")
     suspend fun deleteImage(
         @Path("slug") slug: String,
@@ -191,7 +188,7 @@ interface MealieApi {
         @Body body: RatingUpdateDto,
     )
 
-    /** The household's categories, tags or tools, as [kind] names them: "categories", "tags" or "tools". */
+    /** [kind] is "categories", "tags" or "tools". */
     @GET("api/organizers/{kind}")
     suspend fun organizers(
         @Path("kind") kind: String,
@@ -204,7 +201,7 @@ interface MealieApi {
         @Body body: CreateOrganizerDto,
     ): JsonObject
 
-    /** Changes an organizer; [body] is it as Mealie gave it, with what changes, so what Aroma does not know of it stays. */
+    /** [body] is Mealie's JSON with the changes applied, so unknown fields survive. */
     @PUT("api/organizers/{kind}/{id}")
     suspend fun updateOrganizer(
         @Path("kind") kind: String,
@@ -218,7 +215,7 @@ interface MealieApi {
         @Path("id") id: String,
     )
 
-    /** The group's labels, which are Aroma's aisles. */
+    /** Labels are Aroma's aisles. */
     @GET("api/groups/labels")
     suspend fun labels(
         @Query("perPage") perPage: Int = -1,
@@ -229,7 +226,7 @@ interface MealieApi {
         @Body body: CreateLabelDto,
     ): JsonObject
 
-    /** Changes a label; [body] is it as Mealie gave it, with what changes, such as its name. */
+    /** [body] is Mealie's JSON with the changes applied. */
     @PUT("api/groups/labels/{id}")
     suspend fun updateLabel(
         @Path("id") id: String,
@@ -304,7 +301,7 @@ interface MealieApi {
         @Body body: CreateShoppingListDto,
     ): JsonObject
 
-    /** Changes a list; Mealie takes it whole, its items as they are, so it is sent as Mealie just gave it. */
+    /** Replaces the whole list, items included, so [body] must be Mealie's latest JSON. */
     @PUT("api/households/shopping/lists/{id}")
     suspend fun updateShoppingList(
         @Path("id") id: String,
@@ -316,14 +313,14 @@ interface MealieApi {
         @Path("id") id: String,
     )
 
-    /** The order of a list's aisles: every one of its label settings, each with its new position. */
+    /** Sets the aisle order; [body] needs every label setting of the list with its new position. */
     @PUT("api/households/shopping/lists/{id}/label-settings")
     suspend fun updateLabelSettings(
         @Path("id") id: String,
         @Body body: JsonArray,
     ): JsonObject
 
-    /** Makes an item, under the id it brings where it brings one; Mealie may join it with one of the same thing. */
+    /** Uses the id in [body] if present; Mealie may merge the item into an equal one. */
     @POST("api/households/shopping/items")
     suspend fun createShoppingItem(
         @Body body: JsonObject,
@@ -341,11 +338,7 @@ interface MealieApi {
     )
 }
 
-/**
- * A request's [body], sent once at most. OkHttp sends a request again by itself where the connection
- * failed on the way, which would have Mealie make a recipe twice: a request that makes one is asked
- * again only as the import decides, once it knows Mealie did not make it.
- */
+/** A one-shot body, so OkHttp never retries a request on its own, which could create a recipe twice. */
 class Once(private val body: RequestBody) : RequestBody() {
     override fun contentType(): MediaType? = body.contentType()
 

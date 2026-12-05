@@ -12,10 +12,8 @@ import retrofit2.HttpException
 import java.util.UUID
 
 /**
- * The categories, tags and tools of both sides. The first time, one of a name the phone has is the
- * phone's; after that each is made, renamed and removed on the other side as on its own. A name the
- * phone was given in the meantime goes to Mealie, as the phone's is the newer. They come before the
- * recipes, which name them.
+ * Syncs categories, tags and tools; runs before recipes, which reference them. Unlinked ones are matched by name,
+ * and a local rename wins over Mealie's.
  */
 internal class OrganizerSync(private val round: SyncRound) {
     private val dao = round.database.organizers()
@@ -46,7 +44,6 @@ internal class OrganizerSync(private val round: SyncRound) {
             val entity = dao.get(link.localId)?.takeIf { it.type == type }
             val agreed = link.base?.let { Listed(MealieJson.parseToJsonElement(it).jsonObject).name }
             when {
-                // Removed on the phone.
                 entity == null -> {
                     orMissing { round.api.deleteOrganizer(path, organizer.id) }
                     round.links.deleteLink(kind, link.localId)
@@ -77,10 +74,7 @@ internal class OrganizerSync(private val round: SyncRound) {
         for (entity in dao.all(type).filter { it.id !in linked }) make(kind, entity)
     }
 
-    /**
-     * Mealie's [organizer], new to the phone: one of its name the phone has is the same, and is written
-     * as Mealie writes it; else it is made.
-     */
+    /** Links a new Mealie organizer to an unlinked local one of the same name, taking Mealie's spelling, or creates it. */
     private suspend fun adopt(kind: MealieKind, organizer: Listed) {
         val type = kind.organizerType()
         val key = nameKey(organizer.name)
@@ -115,10 +109,7 @@ internal class OrganizerSync(private val round: SyncRound) {
         }
     }
 
-    /**
-     * Takes the name Mealie gave [organizer]. Where the phone has another of that name, not in Mealie
-     * yet, the two become one, and its recipes are filed anew.
-     */
+    /** Takes Mealie's rename; a local namesake is merged in and its recipes touched so they sync again. */
     private suspend fun rename(kind: MealieKind, entity: OrganizerEntity, organizer: Listed) {
         round.transaction {
             val key = nameKey(organizer.name)
@@ -134,10 +125,7 @@ internal class OrganizerSync(private val round: SyncRound) {
         }
     }
 
-    /**
-     * One Mealie no longer has: it goes from the phone too, unless the phone renamed it since, which
-     * makes it anew in Mealie.
-     */
+    /** Deleted in Mealie: deletes it locally unless changed here since, in which case it is recreated in Mealie. */
     private suspend fun gone(kind: MealieKind, link: MealieLink) {
         round.transaction {
             val entity = dao.get(link.localId)
@@ -147,9 +135,8 @@ internal class OrganizerSync(private val round: SyncRound) {
     }
 
     /**
-     * Makes the phone's [entity] in Mealie. Mealie gives each slug to one organizer only, so one it has
-     * of a name that comes to the same slug, as "One-Pot" for "One Pot", is the same; where that one is
-     * another of the phone's already, the phone's two become one, as they are in Mealie.
+     * Creates [entity] in Mealie. Slugs are unique there, so on a clash ("One-Pot" vs "One Pot") it links to the
+     * existing organizer and merges into its local twin, if any.
      */
     private suspend fun make(kind: MealieKind, entity: OrganizerEntity) {
         val path = kind.path()
@@ -181,7 +168,7 @@ internal class OrganizerSync(private val round: SyncRound) {
         }
     }
 
-    /** One of Mealie's organizers as it sends it, all of which goes back when it is renamed. */
+    /** Raw organizer JSON, sent back whole on rename so fields Aroma doesn't know survive. */
     private class Listed(val json: JsonObject) {
         val id: String = json.text("id").orEmpty()
         val name: String = json.text("name").orEmpty()

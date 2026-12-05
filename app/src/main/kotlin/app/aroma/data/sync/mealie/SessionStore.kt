@@ -13,11 +13,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 
-/**
- * The connection to the user's Mealie as it stands: the server, the token and the user it signs in as,
- * and what the server can do; whether its group has an AI set up, [ai], which also reads photos,
- * [aiPhotos], as Mealie said when it was last asked.
- */
+/** The signed-in Mealie session; [ai] and [aiPhotos] are as of the last refresh. */
 @Serializable
 data class Session(
     val serverUrl: String,
@@ -34,19 +30,18 @@ data class Session(
     val aiPhotos: Boolean = false,
 )
 
-/** A token Aroma created for a session that has ended, to be revoked in Mealie. */
+/** A token Aroma created for an ended session, still to be revoked. */
 @Serializable
 data class Revocation(val serverUrl: String, val tokenId: Int, val token: String)
 
 /**
- * Keeps the session, and the tokens of ended sessions still to revoke, encrypted at rest; a token is
- * never written in plain text. The Keystore answers through another process and can take a while,
- * so the cipher is used off the main thread.
+ * Stores the session and tokens still to revoke, always encrypted. Keystore calls go through another process
+ * and can be slow, so the cipher runs off the main thread.
  */
 class SessionStore(private val dataStore: DataStore<Preferences>, private val cipher: SecretCipher) {
     private val key = stringPreferencesKey("session")
 
-    // Each token is encrypted on its own, so one can be added or taken away without reading the others.
+    // Encrypted one by one, so a token can be added or removed without decrypting the others.
     private val revocationsKey = stringSetPreferencesKey("revocations")
 
     suspend fun load(): Session? {
@@ -59,10 +54,7 @@ class SessionStore(private val dataStore: DataStore<Preferences>, private val ci
         dataStore.edit { it[key] = encrypted }
     }
 
-    /**
-     * Forgets the session and keeps [revoke] in the same write, so its token waits in [revocations]
-     * even when Android ends the app right after.
-     */
+    /** Removes the session and queues [revoke] in one write, so the token survives process death. */
     suspend fun clear(revoke: Revocation? = null) {
         val kept = revoke?.let { encrypt(it, Revocation.serializer()) }
         dataStore.edit {
@@ -71,14 +63,14 @@ class SessionStore(private val dataStore: DataStore<Preferences>, private val ci
         }
     }
 
-    /** The tokens [clear] kept that are not [revoked] yet. */
+    /** Tokens queued by [clear] and not yet [revoked]. */
     suspend fun revocations(): List<Revocation> =
         dataStore.data
             .first()[revocationsKey]
             .orEmpty()
             .mapNotNull { decrypt(it, Revocation.serializer()) }
 
-    /** Forgets [revocation], once Mealie took the token back or never will. */
+    /** Drops [revocation] once Mealie revoked the token or never will. */
     suspend fun revoked(revocation: Revocation) {
         val stored =
             dataStore.data

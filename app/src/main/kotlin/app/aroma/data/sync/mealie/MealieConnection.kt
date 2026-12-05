@@ -14,45 +14,39 @@ import retrofit2.HttpException
 import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
 
-/** A Mealie server found where the user pointed: its address as Aroma shows it, its version, and whether it takes passwords. */
+/** A server found by [MealieConnection.probe]; [url] has no trailing slash. */
 data class ServerInfo(val url: String, val version: String, val allowPasswordLogin: Boolean)
 
 /**
- * The connection to the user's Mealie: the server behind what they typed, signing in with a password
- * or with a token made in Mealie, and the [session], kept encrypted, until the connection ends. A
- * password is traded for a token of Aroma's own, named after the phone, which is revoked when the
- * connection ends; one Mealie cannot be asked about now is revoked at a later start. Nothing here
- * touches the phone's data.
+ * Sign-in and session for Mealie; never touches local data. A password sign-in creates an API token that is revoked
+ * on disconnect, or at a later start if Mealie is unreachable then.
  */
 class MealieConnection(private val store: SessionStore, private val clients: MealieClientFactory, private val deviceName: String) {
     private val current = MutableStateFlow<Session?>(null)
     val session: StateFlow<Session?> = current.asStateFlow()
 
-    // Signing in, reading the user again and ending never interleave, so nothing brings back a session that just ended.
+    // Serializes sign-in, refresh and end, so a refresh can't restore a session that just ended.
     private val changes = Mutex()
 
     @Volatile
     private var cachedApi: Pair<String, MealieApi>? = null
 
-    /** Reads the session kept from before, as at a start. */
+    /** Loads the stored session at startup. */
     suspend fun restore() {
         current.value = store.load()
     }
 
-    /** Server and token of the session, for the requests to that server alone. */
+    /** For requests to the session's server only. */
     fun credentials(): Credentials? = current.value?.let { Credentials(baseUrl(it.serverUrl), it.token) }
 
-    /** The API of the server of the session; [AromaError.Unauthorized] where there is none. */
+    /** Throws [AromaError.Unauthorized] when signed out. */
     fun api(): MealieApi {
         val session = current.value ?: throw AromaError.Unauthorized()
         cachedApi?.let { (url, api) -> if (url == session.serverUrl) return api }
         return clients.create(baseUrl(session.serverUrl)).also { cachedApi = session.serverUrl to it }
     }
 
-    /**
-     * Finds the Mealie server behind what the user typed. Without a scheme, https is tried first;
-     * plain http only for hosts on a home network (see [ServerAddress]).
-     */
+    /** Finds the server behind user input: https first, plain http only for private hosts (see [ServerAddress]). */
     suspend fun probe(input: String): ServerInfo {
         val candidates = ServerAddress.candidates(input)
         if (candidates.isEmpty()) throw AromaError.HostNotFound()
@@ -73,9 +67,8 @@ class MealieConnection(private val store: SessionStore, private val clients: Mea
     }
 
     /**
-     * Signs in with username and password, then trades the short-lived session token for a long-lived
-     * API token named after this phone. The user is read first: a token made for a sign-in that then
-     * fails would stay valid with nobody holding it.
+     * Trades a password sign-in for a long-lived API token named after the device. The user is read first,
+     * so a failed sign-in leaves no orphaned token.
      */
     suspend fun signIn(server: ServerInfo, username: String, password: String): Session {
         val api = clients.create(baseUrl(server.url))
@@ -86,23 +79,20 @@ class MealieConnection(private val store: SessionStore, private val clients: Mea
             try {
                 mealieCall { api.createApiToken(ApiTokenRequest("Aroma ($deviceName)"), bearer) }
             } catch (_: AromaError) {
-                // Servers that refuse API tokens still take the session token until it runs out.
+                // Servers that refuse API tokens still accept the session token until it expires.
                 null
             }
         return start(server, apiToken?.token ?: accessToken, apiToken?.id, user)
     }
 
-    /** Signs in with a token the user made in Mealie, which stays theirs: ending the connection leaves it valid. */
+    /** The user's own token is never revoked on disconnect. */
     suspend fun signInWithToken(server: ServerInfo, token: String): Session {
         val api = clients.create(baseUrl(server.url))
         val user = signingIn(401) { api.currentUser("Bearer ${token.trim()}") }
         return start(server, token.trim(), null, user)
     }
 
-    /**
-     * Reads the signed-in user and the server again: a new name given in Mealie is the one the timeline
-     * gets, and an update of Mealie, or an AI its admin set up since, is what Aroma goes by.
-     */
+    /** Re-reads user and server, picking up renames, upgrades and a newly set up AI. */
     suspend fun refresh() {
         val api = api()
         val user = mealieCall { api.currentUser() }
@@ -130,11 +120,7 @@ class MealieConnection(private val store: SessionStore, private val clients: Mea
         }
     }
 
-    /**
-     * Ends the connection at once, so no request carries the token any more, and revokes the token
-     * Aroma made. The token is kept, encrypted, until Mealie answers: when it is out of reach now, or
-     * Android ends the app first, it is revoked at a later start.
-     */
+    /** Drops the session at once so no request carries the token, then revokes it; a later start retries if needed. */
     suspend fun end() {
         changes.withLock {
             val session = current.value ?: return
@@ -145,10 +131,7 @@ class MealieConnection(private val store: SessionStore, private val clients: Mea
         revokeEndedTokens()
     }
 
-    /**
-     * Revokes the tokens of ended connections, if Mealie answers within a few seconds. A token is
-     * forgotten once Mealie took it back or refused to; one it could not be asked about is tried again later.
-     */
+    /** Revokes tokens of ended sessions; a token whose server doesn't answer in time is kept for a later try. */
     suspend fun revokeEndedTokens() {
         for (revocation in store.revocations()) {
             val api = clients.create(baseUrl(revocation.serverUrl))
@@ -158,10 +141,10 @@ class MealieConnection(private val store: SessionStore, private val clients: Mea
                         api.deleteApiToken(revocation.tokenId, "Bearer ${revocation.token}")
                         true
                     } catch (_: IOException) {
-                        // Out of reach: many servers answer only at home.
+                        // Unreachable; many servers are only reachable at home.
                         false
                     } catch (error: HttpException) {
-                        // Mealie refuses a token revoked in its settings already; a 5xx may be a proxy in front of a Mealie that is down.
+                        // 4xx: already revoked in Mealie's settings. 5xx may be a proxy in front of a Mealie that is down.
                         error.code() !in 500..599
                     }
                 } ?: false
@@ -190,7 +173,7 @@ class MealieConnection(private val store: SessionStore, private val clients: Mea
             session
         }
 
-    /** Runs [block], a sign-in: Mealie answering with one of the [refusals] means the credentials are wrong. */
+    /** Maps the HTTP codes in [refusals] to [AromaError.InvalidCredentials]. */
     private suspend fun <T> signingIn(vararg refusals: Int, block: suspend () -> T): T =
         try {
             block()
@@ -203,7 +186,7 @@ class MealieConnection(private val store: SessionStore, private val clients: Mea
 
         private val REVOKE_PATIENCE = 5.seconds
 
-        /** Mealie 3.23 brought the import with the group's AI. */
+        /** Mealie 3.23 added AI import. */
         private const val AI_MAJOR = 3
         private const val AI_MINOR = 23
     }

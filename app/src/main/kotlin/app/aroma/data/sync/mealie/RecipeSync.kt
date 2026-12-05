@@ -22,41 +22,32 @@ import java.util.Locale
 import java.util.UUID
 
 /**
- * The recipes of both sides, with their photos.
- *
- * What the two last agreed on is kept with each link: Mealie's JSON of the recipe then, the phone's
- * version, and which photo was which. A part one side changed since goes to the other; a part both
- * changed alike stays; a part both changed otherwise is a conflict: the newer version wins, and the
- * other is kept beside it as a recipe of its own, so nothing is lost. Only the parts the phone changed
- * go to Mealie, and what Aroma does not know of a recipe stays in Mealie as it is.
- *
- * A recipe the phone has and Mealie does not, or the other way round, is first looked for on the other
- * side by its source or its name, so connecting twice makes nothing twice. A recipe gone from Mealie
- * counts as removed only when a whole listing misses it and Mealie says so of it once more.
+ * Per-part three-way merge of recipes and photos; on conflict the newer side wins and the other is kept as a copy.
+ * Unlinked recipes are first matched by source or name, so reconnecting creates no duplicates.
  */
 internal class RecipeSync(private val round: SyncRound) {
     private val api = round.api
     private val links = round.links
     private val rows = round.rows
 
-    /** What Mealie lists of each recipe, by its id, as the listing found it. */
+    /** Listing summaries by Mealie id. */
     private val listed = linkedMapOf<String, RecipeSummaryDto>()
 
-    /** The user's own ratings in Mealie, by Mealie's recipe id. */
+    /** The user's Mealie ratings by recipe id. */
     private var ratings: Map<String, RatingDto> = emptyMap()
 
-    /** The phone's recipes Mealie does not have yet, by source and by name, as long as none of Mealie's is found to be one of them. */
+    /** Local recipes without a link, used up as Mealie recipes are matched to them. */
     private lateinit var unlinked: Unlinked
 
     suspend fun run() {
         ratings = api.ratings().ratings.associateBy { it.recipeId }
         val ids = links.unlinkedRecipes()
         unlinked = Unlinked(ids.chunked(RecipeRepository.MAX_IDS).flatMap { rows.recipesOf(it) })
-        // A recipe the phone has and Mealie does not is looked for among all of Mealie's.
+        // Matching unlinked local recipes needs a full listing.
         val full = round.full || ids.isNotEmpty()
         list(full)
         val known = links.recipeLinks().associateBy { it.mealieId }
-        // A recipe Mealie makes for an import is the import's to take, or to remove again.
+        // Recipes claimed by imports are left to them, so they aren't adopted twice.
         val now = round.now()
         val held = claimed(links.claims().filter { it.heldUntil > now }, listed.values.filter { it.id !in known }, round.session.userId)
         for (summary in listed.values) {
@@ -67,7 +58,7 @@ internal class RecipeSync(private val round: SyncRound) {
                 !link.complete || !sameVersion(summary.updatedAt, link.serverVersion) -> merge(link, api.recipeJson(summary.id))
             }
         }
-        // A recipe Mealie listed only in part before is read whole, whether it changed or not.
+        // Load incomplete recipes in full, even if unchanged.
         for (link in links.recipeLinks().filter { !it.complete && it.mealieId !in listed }) {
             currentCoroutineContext().ensureActive()
             orMissing { api.recipeJson(link.mealieId) }?.let { merge(link, it) }
@@ -90,10 +81,7 @@ internal class RecipeSync(private val round: SyncRound) {
         rate()
     }
 
-    /**
-     * Lists Mealie's recipes, the last changed first. A [full] listing reads them all; another stops at
-     * the first it knows unchanged, as all after it are older.
-     */
+    /** Lists by last change, newest first; unless [full], stops after the page with a known unchanged recipe. */
     private suspend fun list(full: Boolean) {
         val known = links.recipeLinks().associateBy { it.mealieId }
         var page = 1
@@ -110,10 +98,7 @@ internal class RecipeSync(private val round: SyncRound) {
         }
     }
 
-    /**
-     * A recipe of Mealie's the phone has no link to: the phone's of the same source, or else of the same
-     * name, is the same recipe, and the two are joined; else it comes to the phone.
-     */
+    /** Joins an unlinked Mealie recipe with a local one of the same source or name, or brings it to the phone. */
     private suspend fun adopt(summary: RecipeSummaryDto) {
         val server = api.recipeJson(summary.id)
         val dto = server.dto()
@@ -121,10 +106,7 @@ internal class RecipeSync(private val round: SyncRound) {
         if (same != null) join(same, server) else bring(UUID.randomUUID().toString(), server)
     }
 
-    /**
-     * The phone's recipes Mealie does not have, to be found by their source or name once each. Two of
-     * one name from different sources are different recipes.
-     */
+    /** Unlinked local recipes, each matchable once. Same name from different sources means different recipes. */
     private class Unlinked(recipes: List<RecipeEntity>) {
         private val sources = recipes.associate { it.id to it.sourceUrl?.let(::sourceKey) }
         private val bySource =
@@ -133,7 +115,7 @@ internal class RecipeSync(private val round: SyncRound) {
             }
         private val byName = recipes.groupBy { nameKey(it.name) }.mapValues { (_, it) -> it.map { r -> r.id }.toMutableList() }
 
-        /** The id of one of the recipes of [source], or else of [name] and no other source, which is found no more after. */
+        /** Takes a match by [source], else by [name] with no conflicting source; each id matches once. */
         fun take(source: String?, name: String): String? {
             val key = source?.let(::sourceKey)
             val id =
@@ -146,10 +128,10 @@ internal class RecipeSync(private val round: SyncRound) {
         }
     }
 
-    /** Takes Mealie's new recipe [server], made for an import, onto the phone as the recipe [id], linked to it. */
+    /** Saves an import's new Mealie recipe as the linked local recipe [id]. */
     suspend fun take(id: String, server: JsonObject) = bring(id, server)
 
-    /** Takes Mealie's recipe [server] onto the phone as the recipe [id], linked to it. */
+    /** Saves [server] locally as recipe [id], linked. */
     private suspend fun bring(id: String, server: JsonObject) {
         val dto = server.dto()
         val key = imageKey(dto.image)
@@ -170,10 +152,7 @@ internal class RecipeSync(private val round: SyncRound) {
         }
     }
 
-    /**
-     * The phone's [local] recipe and Mealie's [server], found to be the same: each part comes from the
-     * side that has it, and from the newer one where both have it otherwise. The phone then sends what it has more.
-     */
+    /** Merges a matched pair per part: the side that has it wins, else the newer; local extras are pushed later. */
     private suspend fun join(local: Recipe, server: JsonObject) {
         val row = rows.recipe(local.id) ?: return
         val dto = server.dto()
@@ -193,7 +172,7 @@ internal class RecipeSync(private val round: SyncRound) {
             if (takeMealie) merged = merged.with(part, serverLocal)
         }
         val key = imageKey(dto.image)
-        // Where both have a photo, each keeps its own: neither is known to be newer, and none is lost.
+        // If both have a photo, each side keeps its own; neither is known to be newer.
         val takePhoto = key != null && local.photo == null
         val photo = if (takePhoto) Photo(UUID.randomUUID().toString()) else local.photo
         val rating = ratings[dto.id]
@@ -210,7 +189,7 @@ internal class RecipeSync(private val round: SyncRound) {
             if (rows.recipe(local.id)?.updatedAt != row.updatedAt) return@transaction
             round.recipes.restore(merged.copy(updatedAt = Instant.ofEpochMilli(now)), now)
             val agreed = agreed(merged, server, keeps)
-            // A photo only the phone has goes to Mealie.
+            // Without a Mealie photo, leave photoId unset so the local one is pushed.
             val photoId = if (key != null) photo?.id else null
             links.upsertRecipeLinks(
                 listOf(
@@ -229,15 +208,14 @@ internal class RecipeSync(private val round: SyncRound) {
     }
 
     /**
-     * Mealie's recipe [server] changed since the two last agreed, or was listed only in part before:
-     * the parts it changed come to the phone, those both changed otherwise are a conflict, and what the
-     * phone changed is sent after.
+     * Takes Mealie's changes since the base; parts both sides changed differently are conflicts.
+     * Local changes are pushed afterwards.
      */
     private suspend fun merge(link: MealieRecipeLink, server: JsonObject) {
         val row = rows.recipe(link.localId)
         val local = row?.let { round.recipes.get(it.id) }
         if (row == null || local == null) {
-            // Removed on the phone, but changed in Mealie since: the phone takes it back rather than lose those changes.
+            // Deleted locally but changed in Mealie: restore it rather than lose those changes.
             if (!sameVersion(server.text("updatedAt"), link.serverVersion)) bringBack(link, server)
             return
         }
@@ -270,7 +248,7 @@ internal class RecipeSync(private val round: SyncRound) {
         if (takePhoto) merged = merged.copy(photo = key?.let { Photo(UUID.randomUUID().toString()) })
         merged = merged.copy(lastCooked = listOfNotNull(local.lastCooked, lastMade(dto)).maxOrNull())
         val conflict = conflicts.isNotEmpty() || (theirPhoto && ourPhoto)
-        // The version that loses is kept beside the recipe, as a recipe of its own, in the same go as the other wins.
+        // The losing version is kept as a copy, in the same transaction as the merge.
         val beside =
             when {
                 !conflict -> null
@@ -289,10 +267,7 @@ internal class RecipeSync(private val round: SyncRound) {
         }
     }
 
-    /**
-     * [version] of a recipe as one to keep beside it, named so it is told apart, with a photo of its
-     * own: a copy of the phone's, or Mealie's photo of the recipe [mealiePhoto].
-     */
+    /** A renamed conflict copy of [version] with its own photo: a local copy, or Mealie's photo of [mealiePhoto]. */
     private suspend fun besideOf(version: Recipe, mealiePhoto: String? = null): Recipe {
         val photo =
             if (mealiePhoto != null) {
@@ -306,16 +281,13 @@ internal class RecipeSync(private val round: SyncRound) {
         return version.copy(id = "", name = name, photo = photo)
     }
 
-    /** Whether the phone's [recipe] says all Mealie's [server] says, so nothing is left to send. */
+    /** Whether [recipe] matches [server] in every part, so nothing is left to send. */
     private fun agreed(recipe: Recipe, server: JsonObject, keeps: ServerKeeps): Boolean {
         val mealie = compared(server.dto())
         return RecipePart.entries.all { recipe.said(it, keeps, round.organizers::key) == mealie.said(it, keeps, ::mealieKey) }
     }
 
-    /**
-     * Sends what the phone changed since the two last agreed: those parts alone, and the photo. A
-     * change Mealie refuses for good is kept as a recipe of its own, and the recipe takes Mealie's again.
-     */
+    /** Pushes only the parts changed since the base, and the photo. A permanently refused change is kept as a copy. */
     private suspend fun push(link: MealieRecipeLink) {
         val row = rows.recipe(link.localId) ?: return
         val local = round.recipes.get(row.id) ?: return
@@ -332,7 +304,7 @@ internal class RecipeSync(private val round: SyncRound) {
                     ) != agreedOn.said(it, keeps, ::mealieKey)
                 }.toSet()
         var server = base
-        // An organizer Mealie does not have yet goes with the next run, once it is made.
+        // Organizers Mealie lacks are created by the next run, which resends this.
         var unsent = false
         try {
             if (parts.isNotEmpty()) {
@@ -364,10 +336,8 @@ internal class RecipeSync(private val round: SyncRound) {
     }
 
     /**
-     * Notes that Mealie's recipe is now [server], as the phone sent [local]. Where Mealie keeps a part
-     * otherwise than it was sent, as a name it gives one recipe only, the phone takes Mealie's, into
-     * the recipe as it is now, with what the user did with it meanwhile. A change made on the phone
-     * meanwhile is sent with the next run.
+     * Records [server] as the new base. Parts Mealie stored differently, e.g. a deduplicated name, are taken
+     * locally unless the recipe changed meanwhile.
      */
     private suspend fun settle(
         link: MealieRecipeLink,
@@ -396,11 +366,7 @@ internal class RecipeSync(private val round: SyncRound) {
         }
     }
 
-    /**
-     * Sends [patch] for [link]'s recipe. A new name goes with the whole recipe, as Mealie 2.0 gives a
-     * recipe the slug of a new name only so, and as one Mealie does not have yet, as it gives each name
-     * to one recipe only; other parts go alone.
-     */
+    /** Renames go as a full PUT with a free name, as Mealie 2.0 updates the slug only on PUT and names are unique. */
     private suspend fun send(link: MealieRecipeLink, local: Recipe, patch: JsonObject, renamed: Boolean): JsonObject {
         if (!renamed) return api.patchRecipe(link.mealieId, patch)
         val fresh = api.recipeJson(link.mealieId)
@@ -408,7 +374,7 @@ internal class RecipeSync(private val round: SyncRound) {
         return api.updateRecipe(link.mealieId, JsonObject(fresh + patch + ("name" to JsonPrimitive(name))))
     }
 
-    /** [name], or the first of "name (1)", "name (2)" … no other recipe of Mealie's has. */
+    /** [name], or the first of "name (1)", "name (2)", … that is free in Mealie. */
     private suspend fun freeName(name: String, self: String?): String {
         var candidate = name
         var count = 0
@@ -420,12 +386,12 @@ internal class RecipeSync(private val round: SyncRound) {
         }
     }
 
-    /** Sends the phone's photo of [local] for Mealie's [server]; the key Mealie gives it, or null where it has none now. */
+    /** Uploads or removes the photo; returns Mealie's new image key, null if none. */
     private suspend fun sendPhoto(server: JsonObject, local: Recipe): String? {
         val slug = server.text("slug").orEmpty()
         val photo = local.photo
         if (photo == null) {
-            // Mealie 2.0 cannot take a photo away: the phone keeps none, and Mealie its own.
+            // Mealie 2.0 can't delete photos, so there it keeps its own.
             orMissing { api.deleteImage(slug) }
             return imageKey(server.dto().image)
         }
@@ -435,11 +401,7 @@ internal class RecipeSync(private val round: SyncRound) {
         return api.uploadImage(slug, image, extension).image
     }
 
-    /**
-     * The phone's change Mealie will not take: it is kept as a recipe of its own, and the recipe takes
-     * Mealie's version again, in the same go, with what the user did with it. A change made on the
-     * phone meanwhile waits for the next run.
-     */
+    /** Keeps the refused local version as a copy and resets the recipe to Mealie's, in one transaction. */
     private suspend fun refused(link: MealieRecipeLink, local: Recipe) {
         val server = orMissing { api.recipeJson(link.mealieId) } ?: return gone(link)
         val beside = besideOf(local)
@@ -472,7 +434,7 @@ internal class RecipeSync(private val round: SyncRound) {
         }
     }
 
-    /** The phone removed the recipe: so does Mealie, unless it changed there since, which brings it back to the phone. */
+    /** Deleted locally: deletes it in Mealie, unless it changed there since; then it is restored locally. */
     private suspend fun removed(link: MealieRecipeLink) {
         val server = orMissing { api.recipeJson(link.mealieId) }
         when {
@@ -492,9 +454,8 @@ internal class RecipeSync(private val round: SyncRound) {
     }
 
     /**
-     * Takes back the recipe of [link] the phone removed, as Mealie's [server] changed since: when it
-     * was cooked and planned goes with the recipe on the phone, so it comes back from Mealie too,
-     * rather than going from there.
+     * Restores a locally deleted recipe. Its cooked and plan links are dropped, so those entries come back from Mealie
+     * instead of being deleted there.
      */
     private suspend fun bringBack(link: MealieRecipeLink, server: JsonObject) {
         round.transaction {
@@ -508,10 +469,7 @@ internal class RecipeSync(private val round: SyncRound) {
         }
     }
 
-    /**
-     * A recipe a whole listing missed: once Mealie says it has it no more, it goes from the phone too,
-     * unless the phone changed it since; then it stays, and goes to Mealie anew.
-     */
+    /** Missing from a full listing: once Mealie confirms with 404, deleted locally, or recreated if changed here. */
     private suspend fun gone(link: MealieRecipeLink) {
         if (orMissing { api.recipeJson(link.mealieId) } != null) return
         round.transaction {
@@ -521,10 +479,7 @@ internal class RecipeSync(private val round: SyncRound) {
         }
     }
 
-    /**
-     * Makes the phone's recipe [id] in Mealie: under its name, or the name Mealie gives it where another
-     * has that name, which the phone takes too; then it is sent whole, with its photo.
-     */
+    /** Creates the recipe in Mealie under a free name, which the phone adopts, then pushes it in full. */
     private suspend fun make(id: String) {
         val local = round.recipes.get(id) ?: return
         val name = freeName(local.name.trim().ifEmpty { "?" }, null)
@@ -535,7 +490,7 @@ internal class RecipeSync(private val round: SyncRound) {
             val row = rows.recipe(id) ?: return@transaction
             val current = round.recipes.get(id) ?: return@transaction
             val madeName = made.text("name") ?: name
-            // The name Mealie gave it, unless the user renamed it meanwhile; that name goes with the next run.
+            // Take Mealie's name unless the user renamed it meanwhile; that rename goes with the next run.
             if (madeName != current.name && current.name == local.name) {
                 round.recipes.restore(current.copy(name = madeName, updatedAt = Instant.ofEpochMilli(now)), row.userUpdatedAt)
             }
@@ -544,10 +499,7 @@ internal class RecipeSync(private val round: SyncRound) {
         links.recipeLink(id)?.let { push(it) }
     }
 
-    /**
-     * The user's rating and whether the recipe is saved, both kept per user in Mealie: what changed on
-     * one side goes to the other; where both changed, the phone's stays, as Mealie does not say when.
-     */
+    /** Syncs rating and favorite; if both sides changed, the phone wins, as Mealie has no change time. */
     private suspend fun rate() {
         for (link in links.recipeLinks()) {
             currentCoroutineContext().ensureActive()
@@ -583,11 +535,11 @@ internal class RecipeSync(private val round: SyncRound) {
         }
     }
 
-    /** Mealie's recipe as the phone keeps it, as the recipe [id], filed under the phone's organizers, with [photo]. */
+    /** Mealie's recipe with local organizers. */
     private fun local(dto: RecipeDto, id: String, photo: Photo?): Recipe =
         dto.toRecipe(id, round.organizers::local, photo, Instant.EPOCH, Instant.EPOCH)
 
-    /** Mealie's recipe as it is compared: its organizers by Mealie's ids. */
+    /** Mealie's recipe for comparison, organizers keyed by Mealie id. */
     private fun compared(dto: RecipeDto): Recipe =
         dto.toRecipe(
             dto.id,
@@ -602,7 +554,7 @@ internal class RecipeSync(private val round: SyncRound) {
 
     private fun mealieKey(organizer: app.aroma.core.model.Organizer): String = organizer.id
 
-    /** When Mealie 2.0 says the recipe was last made; newer servers keep it per household, and the timeline tells. */
+    /** Only Mealie 2.0 has this per recipe; newer servers keep it per household, so [HistorySync] covers them. */
     private fun lastMade(dto: RecipeDto): Instant? = instantOf(dto.lastMade)?.takeIf { it.isAfter(EarliestMade) }
 
     private fun linkOf(
@@ -635,23 +587,23 @@ internal class RecipeSync(private val round: SyncRound) {
         const val PAGE_SIZE = 100
         const val NOT_FOUND = 404
 
-        /** The file of a recipe's photo Mealie keeps as it was sent. */
+        /** Mealie's unscaled rendition. */
         const val ORIGINAL = "original.webp"
 
-        /** The phone's version of a recipe that has changes still to send: none it ever has. */
+        /** Matches no real version, so the recipe counts as changed locally. */
         const val NOT_AGREED = -1L
 
         val JPEG = "image/jpeg".toMediaType()
 
-        /** Mealie writes a recipe never made as made at the start of 1970 or so. */
+        /** Mealie dates never-made recipes around 1970. */
         val EarliestMade: Instant = Instant.parse("1971-01-01T00:00:00Z")
     }
 }
 
-/** Whether two of Mealie's times are the same, as Mealie writes one time otherwise in a listing than in a recipe. */
+/** Compares as instants, since Mealie formats times differently in listings and recipes. */
 internal fun sameVersion(one: String?, other: String?): Boolean = instantOf(one) == instantOf(other)
 
-/** A recipe's source as it compares: without scheme, "www.", query or a slash at the end. */
+/** Source URL for matching: no scheme, "www.", query, fragment or trailing slash. */
 internal fun sourceKey(url: String): String? =
     url
         .trim()
@@ -663,7 +615,7 @@ internal fun sourceKey(url: String): String? =
         .trimEnd('/')
         .takeIf { it.isNotEmpty() }
 
-/** The slug Mealie makes of a recipe's name, as its slugify does: letters without their marks, digits and dashes. */
+/** Mirrors Mealie's slugify. */
 internal fun mealieSlug(name: String): String =
     Normalizer
         .normalize(name.lowercase(Locale.ROOT).replace("ß", "ss"), Normalizer.Form.NFKD)

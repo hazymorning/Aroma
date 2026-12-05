@@ -51,16 +51,8 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
 /**
- * Recipes Mealie reads for the phone: links the phone finds no recipe in, with Mealie's own importer,
- * and words, links and photos with the AI the admin set up in Mealie, 3.23 and newer. What Mealie
- * reads for an import is the phone's recipe at once, linked, as Mealie made it; a draft of its AI,
- * which goes over a recipe the phone has, is read for its content and goes again.
- *
- * Mealie keeps every recipe it makes, also once the phone stopped waiting for it. So before the phone
- * asks, it notes what it asks for as a [MealieClaim], by which it knows the recipe Mealie makes for it:
- * an import takes it also when Mealie's answer never came, or Android ended the app meanwhile, and
- * what a stopped import or a draft leaves behind goes from Mealie again once it comes. Meanwhile the
- * sync leaves such recipes alone, so none comes to the phone twice.
+ * Imports and AI drafts done by Mealie. Mealie keeps every recipe it creates, so each request is first recorded as a
+ * [MealieClaim] to find that recipe later, delete leftovers and keep the sync from taking it twice.
  */
 class MealieImports(
     private val connection: MealieConnection,
@@ -70,12 +62,12 @@ class MealieImports(
     private val recipes: RecipeRepository,
     private val photos: PhotoStore,
     private val words: () -> SyncWords,
-    /** The app's own scope, where what stopped imports leave behind is looked out for. */
+    /** App scope for cleaning up after stopped imports. */
     private val scope: CoroutineScope,
     private val clock: Clock = Clock.systemUTC(),
-    /** How long an import waits for its recipe when Mealie's answer did not come. */
+    /** How long an import polls for its recipe after Mealie's answer was lost. */
     private val patience: Duration = 5.minutes,
-    /** How long what a stopped import or a draft leaves behind is looked out for. */
+    /** How long to watch for leftovers of stopped imports and drafts. */
     private val lookout: Duration = 10.minutes,
     private val checkEvery: Duration = 5.seconds,
 ) : ServerImports {
@@ -101,7 +93,7 @@ class MealieImports(
         dataStore.edit { it[readLinks] = read }
     }
 
-    /** Looks out for what imports and drafts left behind in Mealie when Android ended the app, once Mealie is connected. */
+    /** Once connected, cleans up after imports and drafts cut short by process death. */
     fun start(): Job =
         scope.launch {
             connection.session.first { it != null }
@@ -121,13 +113,9 @@ class MealieImports(
 
     override suspend fun ai(): RecipeAi? = if (connection.session.value?.ai == true) RecipeAi { request -> draft(request) } else null
 
-    /**
-     * Has Mealie's AI read [request], a recipe to go over or words and photos, and reads the draft it
-     * makes for its content, as Mealie's AI makes nothing but new recipes; the draft goes again. Null
-     * where the AI found no recipe.
-     */
+    /** Mealie's AI only creates recipes, so the result is read as a draft and deleted; null if it found no recipe. */
     private suspend fun draft(request: AiRequest): Recipe? {
-        // The draft of a recipe gone over, not translated, has the recipe's name, by which it is told apart.
+        // An untranslated rework keeps the recipe's name, which identifies the draft.
         val name = request.recipe?.name?.takeIf { request.language == null }
         val claim = claim(UUID.randomUUID().toString(), ClaimKind.Draft, source = null, name = name)
         val content = request.recipe?.let { AiRecipe.Writer.encodeToString(AiRecipe.serializer(), AiRecipe.of(it, Locale.ROOT)) }
@@ -138,7 +126,7 @@ class MealieImports(
                 sync.exclusive {
                     val api = connection.api()
                     val server = api.recipeJson(made)
-                    // One the phone has is no draft, whatever was asked.
+                    // Never delete a recipe the phone has linked.
                     if (links.recipeLinkOf(server.text("id").orEmpty()) != null) throw AromaError.ImportFailed(Reason.NoAnswer)
                     orMissing { api.deleteRecipe(made) }
                     links.deleteClaim(claim.id)
@@ -152,17 +140,17 @@ class MealieImports(
         }
     }
 
-    /** Notes what the phone asks Mealie to make, before it asks: [source] is the link it asks about, [name] the name its recipe is to have. */
+    /** Records a request before it is sent; [source] and [name] help identify the resulting recipe. */
     private suspend fun claim(id: String, kind: ClaimKind, source: String?, name: String? = null): MealieClaim {
         val newest = mealieCall { newest(1) }.firstOrNull()
         val now = clock.millis()
-        // An import may run again a good while later, after Android ended the app; a draft is waited for, then looked out for.
+        // An import may resume long after process death; a draft is only awaited, then watched for.
         val held = if (kind == ClaimKind.Import) IMPORT_HOLD else patience + lookout
         return MealieClaim(id, kind, newest?.createdAt, source?.trim()?.ifEmpty { null }, name, now, now + held.inWholeMilliseconds)
             .also { links.upsertClaim(it) }
     }
 
-    /** Runs [block] for [claim]; where it fails, or is stopped, whatever Mealie makes of it after all goes again once it comes. */
+    /** Runs [block]; on failure or cancellation, the recipe Mealie may still create is marked for deletion. */
     private suspend fun <T> keeping(claim: MealieClaim, block: suspend () -> T): T =
         try {
             block()
@@ -172,9 +160,8 @@ class MealieImports(
         }
 
     /**
-     * The claim [id] got no recipe; where it still waits for one, what comes is looked out for, to go
-     * again. One that cannot be told apart from a recipe the user made meanwhile is let go: what comes
-     * of it comes to the phone as any recipe of Mealie's.
+     * Watches for claim [id]'s recipe to delete it. One that can't be distinguished from the user's own recipes
+     * is released instead, so it syncs like any other.
      */
     private suspend fun stopped(id: String) {
         val claim = links.claim(id) ?: return
@@ -184,11 +171,7 @@ class MealieImports(
         watch()
     }
 
-    /**
-     * Mealie's answer to [request], which makes a recipe: the new recipe's slug, or null where the
-     * answer did not come, though Mealie may have the request and make the recipe all the same. Where
-     * Mealie answers that it makes none, none comes, and [claim] goes.
-     */
+    /** The new slug, or null if the answer was lost but the recipe may still come; a definite failure drops [claim]. */
     private suspend fun answered(claim: MealieClaim, request: suspend () -> String): String? =
         try {
             request()
@@ -201,7 +184,7 @@ class MealieImports(
             throw failure
         }
 
-    /** Has Mealie make the recipe of [source]: with its AI, or from the link with its own importer. */
+    /** Uses Mealie's AI, or its URL importer if [ServerSource.ai] is off. */
     private suspend fun create(source: ServerSource, onStep: (ImportStep) -> Unit): String {
         val onProgress: (String) -> Unit = { message -> MealieWords.step(message)?.let { onStep(it.importStep()) } }
         if (!source.ai) {
@@ -221,10 +204,7 @@ class MealieImports(
         return creating(onProgress, guess, { importRecipeWithAiStream(body) }, { importRecipeWithAi(body) })
     }
 
-    /**
-     * Makes a recipe with the streaming endpoint, which tells each step; a Mealie without one answers
-     * once it is done, so the step under way is [guess]ed.
-     */
+    /** Prefers the streaming endpoint; servers without it (404/405) get the plain one, with the step [guess]ed. */
     private suspend fun creating(
         onProgress: (String) -> Unit,
         guess: () -> Unit,
@@ -242,12 +222,9 @@ class MealieImports(
         }
     }
 
-    /**
-     * The slug of the recipe Mealie made for [claim] after all, once it shows: Mealie finishes what the
-     * phone stopped waiting for. Asked again after Android ended the app, it is looked for at least once.
-     */
+    /** Polls for the recipe Mealie finishes after a lost answer; after process death it looks at least once. */
     private suspend fun awaitMade(claim: MealieClaim): String {
-        // A draft that cannot be told apart from a recipe the user made is not looked for: it would go from Mealie.
+        // Don't look for an unidentifiable draft: deleting it could remove a recipe of the user's.
         if (claim.kind == ClaimKind.Draft && !claim.known) throw AromaError.ImportFailed(Reason.NoAnswer)
         val left = (claim.askedAt + patience.inWholeMilliseconds - clock.millis()).coerceAtLeast(0)
         val until = TimeSource.Monotonic.markNow() + left.milliseconds
@@ -258,7 +235,7 @@ class MealieImports(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
-                    // Out of reach for a moment, as after the connection dropped: looked for again.
+                    // Transient, e.g. the connection dropped; poll again.
                     null
                 }
             made?.let { return it }
@@ -268,8 +245,8 @@ class MealieImports(
     }
 
     /**
-     * The id of the recipe Mealie made for [claim], where it is among the newest; looked for while no
-     * run of the sync makes one, which would be told apart from it only once linked.
+     * Finds [claim]'s recipe among Mealie's newest. Runs outside sync runs, as a recipe a run is creating
+     * looks unlinked until it is linked.
      */
     private suspend fun made(claim: MealieClaim): String? =
         sync.exclusive {
@@ -279,10 +256,7 @@ class MealieImports(
             claimed(claims, unlinked(newest(NEWEST)), session.userId).entries.firstOrNull { it.value.id == claim.id }?.key
         }
 
-    /**
-     * Takes Mealie's recipe [made] for [claim] onto the phone as the import's recipe, linked; where the
-     * sync took it already, as after the claim ran out, the import's recipe is that one.
-     */
+    /** Saves [made] as the import's recipe, or returns the recipe the sync already took after the claim expired. */
     private suspend fun take(claim: MealieClaim, made: String): Recipe =
         sync.exclusive {
             val session = connection.session.value ?: throw AromaError.Unauthorized()
@@ -298,7 +272,7 @@ class MealieImports(
             recipes.get(linked?.localId ?: claim.id) ?: throw AromaError.NotFound()
         }
 
-    /** Looks out for what stopped imports and drafts leave behind in Mealie, and removes it, as long as it may still come. */
+    /** Starts the cleanup loop unless it is running. */
     @Synchronized
     private fun watch() {
         if (watching?.isActive == true) return
@@ -308,7 +282,7 @@ class MealieImports(
             }
     }
 
-    /** Removes from Mealie what stopped imports and drafts left behind; whether any may still come. */
+    /** Deletes leftovers of stopped imports and drafts; returns whether more may still appear. */
     private suspend fun clearAway(): Boolean {
         val now = clock.millis()
         links.claims().filter { it.heldUntil <= now }.forEach { links.deleteClaim(it.id) }
@@ -326,16 +300,15 @@ class MealieImports(
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            // Out of reach now: looked out for again in a moment, as long as the recipe may still come.
+            // Unreachable; retried on the next tick while claims are held.
         }
         return links.claims().any { it.kind != ClaimKind.Import }
     }
 
-    /** The [count] recipes Mealie made last, the newest first. */
+    /** Mealie's [count] most recently created recipes. */
     private suspend fun newest(count: Int): List<RecipeSummaryDto> =
         connection.api().recipes(page = 1, perPage = count, orderBy = "created_at", orderDirection = "desc").items
 
-    /** Those of [recipes] the phone has no link to. */
     private suspend fun unlinked(recipes: List<RecipeSummaryDto>): List<RecipeSummaryDto> =
         recipes.filter {
             links.recipeLinkOf(it.id) ==
@@ -343,12 +316,12 @@ class MealieImports(
         }
 
     private companion object {
-        /** How many of Mealie's newest recipes are looked through for one made for the phone. */
+        /** How many of Mealie's newest recipes are searched for a claimed one. */
         const val NEWEST = 50
         const val NOT_FOUND = 404
         const val METHOD_NOT_ALLOWED = 405
 
-        /** How long the sync leaves the recipe of an import to it, which may run again long after Android ended the app. */
+        /** Imports may resume long after process death, so the sync leaves their recipe alone this long. */
         val IMPORT_HOLD = 1.days
 
         val JSON = "application/json".toMediaType()
@@ -356,10 +329,8 @@ class MealieImports(
 }
 
 /**
- * Which of Mealie's [recipes] is the one each of [claims] waits for, by Mealie's id: each claim, in the
- * order the phone asked, takes the first recipe made after the newest one when it asked, by the user
- * [userId], from the link it asked about, or from none, and of the name it is to have, where it knows
- * one: Mealie numbers a name it has already, as "Gnocchi (1)". Each recipe goes to one claim at most.
+ * Maps recipe ids to the [claims] they answer. In request order, each claim takes the first free recipe by [userId]
+ * created after [MealieClaim.newest], with its source and, if known, its name ignoring Mealie's " (1)" suffix.
  */
 internal fun claimed(claims: List<MealieClaim>, recipes: Collection<RecipeSummaryDto>, userId: String): Map<String, MealieClaim> {
     val made = recipes.mapNotNull { recipe -> instantOf(recipe.createdAt)?.let { recipe to it } }.sortedBy { it.second }
@@ -380,9 +351,8 @@ internal fun claimed(claims: List<MealieClaim>, recipes: Collection<RecipeSummar
 }
 
 /**
- * The parts of a request to Mealie's AI: [text], which Mealie reads as a page where it holds both "<"
- * and ">", one more pass of its AI in a row, so these go as look-alikes; the page at [url]; the language
- * to translate into; and [photos], each a JPEG with a name of its own, as Mealie keeps them by name.
+ * Form parts for Mealie's AI import. Mealie treats [text] containing "<" and ">" as HTML, costing an extra AI pass,
+ * so they are swapped for look-alikes; photos need unique names because Mealie stores them by name.
  */
 private fun aiParts(text: String, url: String?, translateTo: String?, photos: List<ByteArray>): List<MultipartBody.Part> =
     buildList {
@@ -396,9 +366,8 @@ private fun aiParts(text: String, url: String?, translateTo: String?, photos: Li
     }
 
 /**
- * What a request that makes a recipe failed with: Mealie refusing the source is an import that found
- * nothing; 500, which Mealie 2 answers when it cannot load the page at all, a page out of reach. Other
- * 5xx codes come from a proxy in front of Mealie, which may still finish.
+ * Maps import failures: a 4xx means nothing was found, 500 is Mealie 2's answer for an unreachable page, and other
+ * 5xx come from a proxy while Mealie may still finish.
  */
 private fun failureOf(error: Throwable): AromaError {
     val failure = error.toAromaError()
@@ -410,7 +379,6 @@ private fun failureOf(error: Throwable): AromaError {
     }
 }
 
-/** The step of an import that [this] step of Mealie's is. */
 private fun MealieStep.importStep(): ImportStep =
     when (this) {
         MealieStep.FetchingPage, MealieStep.DownloadingVideo -> {
@@ -434,7 +402,7 @@ private fun MealieStep.importStep(): ImportStep =
         }
     }
 
-/** The number Mealie adds to a name it has already. */
+/** The " (1)" suffix Mealie adds to a taken name. */
 private val Numbered = Regex("""\s+\(\d+\)$""")
 
 private val CLIENT_ERRORS = 400..499

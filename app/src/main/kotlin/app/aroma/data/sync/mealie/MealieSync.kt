@@ -56,14 +56,8 @@ import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /**
- * Keeps the phone's data in step with the user's Mealie: connecting and disconnecting, the runs of the
- * sync in the background, and how they go.
- *
- * A run goes through organizers, recipes, the history of what was cooked, cookbooks, the plan and the
- * shopping lists, in that order, as each names things of the one before. It runs some seconds after
- * the phone's data changed, when a network comes back with something still to send, every few hours,
- * and when the user asks. Runs never overlap, and each thing is kept with its link in one transaction,
- * so a run that is stopped, or cut short, loses nothing: the next one goes on from where it stood.
+ * Mealie sync: connection, background runs and status. Steps run in dependency order and runs never overlap; each
+ * row is written with its link in one transaction, so an interrupted run loses nothing and the next one resumes.
  */
 class MealieSync(
     private val context: Context,
@@ -73,7 +67,7 @@ class MealieSync(
     private val recipes: RecipeRepository,
     private val photos: PhotoStore,
     private val words: () -> SyncWords,
-    /** The app's own scope, for asking for a run from anywhere. */
+    /** App scope, so a run can be requested from anywhere. */
     private val scope: CoroutineScope,
     private val clock: Clock = Clock.systemUTC(),
 ) : ServerSync,
@@ -87,7 +81,7 @@ class MealieSync(
 
     private val work get() = WorkManager.getInstance(context)
 
-    /** One run at a time, also where a run asked for and a periodic one meet. */
+    /** One run at a time, also when a requested and a periodic run start together. */
     private val running = Mutex()
 
     override val status: Flow<SyncStatus> by lazy {
@@ -115,7 +109,7 @@ class MealieSync(
         connected()
     }
 
-    /** A new connection joins the phone's data with Mealie's in a full run, at once. */
+    /** Starts an immediate full run to merge local data with Mealie's. */
     private suspend fun connected() {
         dataStore.edit { prefs -> listOf(Keys.lastSync, Keys.lastFull, Keys.failure).forEach { prefs.remove(it) } }
         schedule()
@@ -136,11 +130,7 @@ class MealieSync(
         connection.end()
     }
 
-    /**
-     * Removes from the phone what is Mealie's too: every recipe, organizer, cookbook, meal, list and
-     * aisle linked to it, as the two last agreed on it. What the phone changed since, and has not sent
-     * yet, is the phone's own: it stays.
-     */
+    /** Deletes local data linked to Mealie, except what changed since the last sync, which would otherwise be lost. */
     private suspend fun removeMealiesData() {
         val links = database.mealie()
         val recipes = database.recipes()
@@ -188,10 +178,7 @@ class MealieSync(
         if (offline) syncNow()
     }
 
-    /**
-     * Starts what keeps the phone in step while it is connected: a run every few hours, one now, and
-     * one some seconds after the phone's data changes.
-     */
+    /** Schedules periodic runs, runs once now, and again after local changes settle. */
     @OptIn(FlowPreview::class)
     fun start(): Job =
         scope.launch {
@@ -200,7 +187,7 @@ class MealieSync(
                 schedule()
                 enqueue(full = false)
             }
-            // Watched from the start: a connection made later sends what changes from then on as well.
+            // Watch even while disconnected, so a later connection also sends changes.
             database.invalidationTracker
                 .createFlow(*WATCHED, emitInitialState = false)
                 .debounce(SETTLE_MILLIS)
@@ -208,7 +195,6 @@ class MealieSync(
                 .launchIn(this)
         }
 
-    /** Plans the periodic runs. */
     private fun schedule() {
         val request =
             PeriodicWorkRequestBuilder<MealieSyncWorker>(PERIOD_HOURS, TimeUnit.HOURS)
@@ -219,8 +205,8 @@ class MealieSync(
     }
 
     /**
-     * Asks for a run, once a network is there. A run waiting already takes this one in; one under way
-     * gets one more after it, for what changed while it ran.
+     * Enqueues a run for when online. A waiting run absorbs a non-full request; otherwise another run is appended,
+     * for changes made meanwhile.
      */
     private suspend fun enqueue(full: Boolean) {
         val request =
@@ -236,10 +222,7 @@ class MealieSync(
 
     private fun online() = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
-    /**
-     * One run: [full] where asked for, or where the last full one is a while ago. What went wrong is
-     * noted for the settings to show; whether trying again later may help.
-     */
+    /** One sync, full if asked or overdue; a failure is stored for the settings screen. */
     suspend fun run(full: Boolean): Outcome =
         running.withLock {
             val session = connection.session.value ?: return Outcome.Done
@@ -272,10 +255,9 @@ class MealieSync(
             }
         }
 
-    /** How a run ended: done, as far as it goes, or to be tried again in a while. */
     enum class Outcome { Done, TryAgain }
 
-    /** Runs [block] while no run does, as an import taking a recipe of Mealie's onto the phone, which a run would take too. */
+    /** Runs [block] with no sync running, e.g. so an import and a run can't both take the same recipe. */
     internal suspend fun <T> exclusive(block: suspend () -> T): T = running.withLock { block() }
 
     private fun failureOf(error: Throwable): SyncFailure {
@@ -286,7 +268,7 @@ class MealieSync(
         }
     }
 
-    /** Loads every photo of Mealie's the phone has not loaded yet, in both sizes. */
+    /** Downloads missing Mealie photos in both sizes. */
     private suspend fun loadAllPhotos() {
         for (link in database.mealie().recipeLinks()) {
             currentCoroutineContext().ensureActive()
@@ -295,7 +277,7 @@ class MealieSync(
         }
     }
 
-    /** A photo of Mealie's, loaded when the phone first shows it: the file Mealie keeps closest to [size]. */
+    /** Loads a Mealie photo on first display, in the rendition closest to [size]. */
     override suspend fun fetch(photo: Photo, size: PhotoSize): ByteArray? {
         if (connection.session.value == null) return null
         val link = database.mealie().recipeLinkOfPhoto(photo.id) ?: return null
@@ -308,7 +290,7 @@ class MealieSync(
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            // Out of reach now: the photo comes when it is shown again.
+            // Unreachable; retried the next time the photo is shown.
             null
         }
     }
@@ -320,15 +302,15 @@ class MealieSync(
         private const val PERIOD_HOURS = 6L
         private const val BACKOFF_SECONDS = 30L
 
-        /** How long the phone's data stays unchanged before a run sends what changed. */
+        /** Debounce for local changes, so a burst of edits triggers one run. */
         private const val SETTLE_MILLIS = 5_000L
 
-        /** A run reads all of Mealie's recipes again at least this often. */
+        /** Max time between full runs. */
         private val FULL_AFTER: Duration = Duration.ofHours(6)
         private const val ORIGINAL = "original.webp"
         private const val SMALL = "min-original.webp"
 
-        /** The tables whose changes a run sends. */
+        /** Tables whose changes trigger a run. */
         private val WATCHED =
             arrayOf(
                 "recipe",
@@ -346,7 +328,6 @@ class MealieSync(
     }
 }
 
-/** Runs the sync with Mealie once; see [MealieSync.run]. */
 class MealieSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val container = (applicationContext as AromaApplication).container

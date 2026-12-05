@@ -17,19 +17,12 @@ import java.io.EOFException
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 
-/**
- * Reads the server-sent events of Mealie's streaming import endpoints: any number of
- * `progress` events with a message in the requested language, then `done` with the new
- * recipe's slug or `error` with a message or an error code.
- */
+/** Parses Mealie's import event stream: `progress` events, then `done` with the slug or `error`. */
 internal object ImportStream {
     private val ErrorCodes = setOf("BAD_RECIPE_DATA", "NO_RECIPE_DATA", "Recipe creation failed")
     private const val UNREACHABLE = "CONNECTION_ERROR"
 
-    /**
-     * A read waiting on the socket does not notice the import being cancelled, as on signing out, and
-     * would read on, and tell each step, until a timeout. [cancel] ends the request, which ends that read.
-     */
+    /** A blocking socket read ignores coroutine cancellation, so [cancel] aborts the call to end it. */
     suspend fun slugFrom(body: ResponseBody, onProgress: (String) -> Unit, cancel: () -> Unit): String =
         withContext(Dispatchers.IO) {
             body.use { response ->
@@ -39,7 +32,7 @@ internal object ImportStream {
                             try {
                                 read(response.source(), onProgress)
                             } catch (failure: IOException) {
-                                // Ending the request fails the read; once cancelled, that is no failure of the import.
+                                // Aborting the call fails the read; rethrow the cancellation instead.
                                 ensureActive()
                                 throw failure
                             }
@@ -59,7 +52,7 @@ internal object ImportStream {
         val data = StringBuilder()
         while (true) {
             val line = source.readUtf8Line() ?: break
-            // A line read just as the import was cancelled tells no step any more.
+            // No progress after cancellation.
             ensureActive()
             when {
                 line.isEmpty() -> {
@@ -78,7 +71,7 @@ internal object ImportStream {
                 }
             }
         }
-        // Mealie always ends with done or error; a stream that stops before was cut on the way.
+        // Mealie always ends with done or error, so an earlier end means the connection dropped.
         return handle(event, data.toString(), onProgress) ?: throw AromaError.Offline(EOFException("Import stream ended early"))
     }
 
@@ -103,7 +96,7 @@ internal object ImportStream {
 
                     null, in ErrorCodes -> AromaError.ImportFailed()
 
-                    // Mealie's words where Aroma does not know them; its own where it does.
+                    // Known messages get Aroma's own text; others show Mealie's.
                     else -> MealieWords.error(message) ?: AromaError.ImportFailed(detail = message)
                 }
             }

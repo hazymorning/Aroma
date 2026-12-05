@@ -28,11 +28,10 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 /*
- * Mealie's recipes, cookbooks and plan as the phone keeps them. Ids of Mealie's never reach the phone's
- * data: the caller says which of the phone's things each of Mealie's is.
+ * Mealie data to local models. Mealie ids never reach local data; callers map them to local ids.
  */
 
-/** A time from Mealie's seconds, which Mealie 3 sends, or else its text, as older servers and imports write it. */
+/** Prefers Mealie 3's seconds over the text of older servers and imports. */
 internal fun timeOf(seconds: Int?, text: String?): RecipeTime? {
     if (seconds != null &&
         seconds > 0
@@ -54,14 +53,14 @@ internal fun servingsFrom(servings: Double?, yieldText: String?): Double =
 
 private val LeadingNumber = Regex("""^\d+(?:[.,]\d+)?""")
 
-/** The yield as one text: newer servers keep its amount apart ("1" and "Blech"), as the phone shows them together. */
+/** Joins the amount newer servers keep apart ("1" and "Blech") into one yield text. */
 internal fun yieldTextOf(quantity: Double?, text: String?): String? {
     val written = text?.trim().orEmpty()
     val amount = quantity?.takeIf { it > 0 }?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
     return listOfNotNull(amount, written.takeIf { it.isNotEmpty() }).joinToString(" ").takeIf { it.isNotEmpty() }
 }
 
-/** Mealie's timestamps, with or without a zone ("2026-11-24T18:30:00", "…Z", "…+00:00"); as UTC where it names none. */
+/** Parses Mealie timestamps with or without zone ("2026-11-24T18:30:00", "…Z", "…+00:00"); no zone means UTC. */
 internal fun instantOf(value: String?): Instant? {
     val text = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     return runCatching { OffsetDateTime.parse(text).toInstant() }.getOrNull()
@@ -69,20 +68,15 @@ internal fun instantOf(value: String?): Instant? {
         ?: runCatching { LocalDate.parse(text.take(DATE_LENGTH)).atStartOfDay().toInstant(ZoneOffset.UTC) }.getOrNull()
 }
 
-/** Whether Mealie's [image] field says the recipe has a photo: its key, which changes with the photo. */
+/** The photo key, which changes with each photo; null if there is none (Mealie may send "false"). */
 internal fun imageKey(image: String?): String? = image?.takeIf { it.isNotBlank() && it != "false" }
 
-/** Which of the phone's organizers each of Mealie's is. */
+/** Maps Mealie organizers to local ones. */
 internal fun interface OrganizerMap {
     fun of(kind: MealieKind, organizer: OrganizerDto): Organizer?
 }
 
-/**
- * Mealie's recipe as the phone's recipe [id]: its content, filed under the phone's organizers as
- * [organizers] says, with [photo] as its photo. What the user did with it, rating, saving and cooking
- * it, is told apart; the caller adds it. A summary, which Mealie lists without ingredients and steps,
- * makes a recipe without them.
- */
+/** Content only; the caller adds rating, favorite and last cooked. */
 internal fun RecipeDto.toRecipe(
     id: String,
     organizers: OrganizerMap,
@@ -122,13 +116,13 @@ internal fun RecipeDto.toRecipe(
                 val text = note.text.orEmpty().trim()
                 if (text.isEmpty() && note.title.isNullOrBlank()) null else RecipeNote(note.title.orEmpty().trim(), text)
             },
-        // The phone keeps all of a recipe; whether Mealie's own pages show its nutrition is Mealie's setting.
+        // Kept regardless of Mealie's setting for showing nutrition.
         nutrition = nutrition?.toValues().orEmpty(),
         createdAt = createdAt,
         updatedAt = updatedAt,
     )
 
-/** One of Mealie's ingredient lines; its reference id stays its id, so steps keep pointing at it. */
+/** Uses the reference id as the ingredient id, so steps keep pointing at it. */
 internal fun IngredientDto.toIngredient(): Ingredient {
     val unit = unit?.toUnit()
     val food = food?.toFood()
@@ -139,7 +133,7 @@ internal fun IngredientDto.toIngredient(): Ingredient {
         quantity = quantity ?: 0.0,
         unit = unit,
         food = food,
-        // A line Mealie has not taken apart is all in its note, or only in what it displays.
+        // An unparsed line is all in its note, or only in its display text.
         note =
             if (parsed) {
                 note.orEmpty()
@@ -181,7 +175,6 @@ private fun NutritionDto.toValues(): List<NutritionValue> =
         NutritionKind.Cholesterol to cholesterolContent,
     ).mapNotNull { (kind, value) -> value?.takeIf { it.isNotBlank() }?.let { NutritionValue(kind, it.trim()) } }
 
-/** The field of Mealie's nutrition that holds [kind]. */
 internal fun nutritionField(kind: NutritionKind): String =
     when (kind) {
         NutritionKind.Calories -> "calories"
@@ -195,10 +188,8 @@ internal fun nutritionField(kind: NutritionKind): String =
         NutritionKind.Cholesterol -> "cholesterolContent"
     }
 
-/** The fields of Mealie's nutrition Aroma knows. */
 internal val NutritionFields: List<String> = NutritionKind.entries.map(::nutritionField)
 
-/** Mealie's names of the meals of the plan. */
 internal fun mealTypeOf(value: String?): MealType =
     when (value) {
         "breakfast" -> MealType.Breakfast
@@ -222,7 +213,7 @@ internal val MealType.mealieName: String
             MealType.Dessert -> "dessert"
         }
 
-/** One part of a cookbook's filter as Mealie reads it: what it looks at, how, the values, and the word that joins it to the part before. */
+/** One parsed part of a cookbook filter; [joinedBy] links it to the previous part. */
 internal data class RulePart(
     val attribute: String?,
     val operator: String?,
@@ -243,22 +234,20 @@ internal fun QueryFilterPartDto.toPart() =
         joinedBy = logicalOperator,
     )
 
-/** Which of the phone's categories or tags a value of a cookbook's filter names, by Mealie's id, slug or name. */
+/** Resolves a filter value, by Mealie id, slug or name, to a local category or tag id. */
 internal fun interface RuleOrganizers {
     fun find(kind: OrganizerKind, key: String, value: String): String?
 }
 
 /**
- * The rule of a Mealie cookbook, from Mealie's reading of its filter, [parts] in their order, and the
- * filter as [written]; Mealie leaves the parts empty where it could not read the filter. A rule of
- * categories and tags alone, joined by "and", is one of Aroma's, the organizers it names found through
- * [organizers]; any other, or one naming organizers the phone does not have, is Mealie's [CookbookRule.Own].
+ * An empty filter is [CookbookRule.Everything]. Only AND-joined category and tag conditions on known organizers become
+ * [CookbookRule.Filed]; anything else, including a filter Mealie couldn't parse, is [CookbookRule.Own].
  */
 internal fun cookbookRule(parts: List<RulePart>, written: String, organizers: RuleOrganizers): CookbookRule {
     if (parts.isEmpty()) return if (written.isBlank()) CookbookRule.Everything else CookbookRule.Own
     val conditions =
         parts.mapIndexed { index, part ->
-            // One condition or another is more than filing a recipe can promise.
+            // OR can't be expressed as a filing rule.
             if (index > 0 && !part.joinedBy.equals("AND", ignoreCase = true)) return CookbookRule.Own
             condition(part, organizers) ?: return CookbookRule.Own
         }
@@ -287,10 +276,9 @@ private fun condition(part: RulePart, organizers: RuleOrganizers): FilingConditi
     return FilingCondition(kind, match, ids.distinct())
 }
 
-/** What a filter names an organizer by. */
 private val RuleKeys = setOf("id", "slug", "name")
 
 private const val SECONDS_PER_MINUTE = 60
 
-/** "2026-11-24": the date at the start of Mealie's timestamps. */
+/** Length of the date part, "2026-11-24". */
 private const val DATE_LENGTH = 10

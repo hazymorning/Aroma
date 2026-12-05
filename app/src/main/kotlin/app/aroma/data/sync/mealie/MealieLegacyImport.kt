@@ -52,25 +52,20 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Brings what Aroma 1.1 kept of Mealie on the phone into the phone's own data, once, at the first start
- * after the update: every recipe it had listed or opened, with ratings, the categories and tags, the
- * cookbooks, the plan as far as it was kept, the shopping lists with their aisles, and where things were
- * filed. Each comes with its link to Mealie, so a sync later finds it there and makes nothing twice, and
- * the changes to shopping lists still waiting for Mealie wait on. A recipe of which only Mealie's list
- * was kept comes without ingredients and steps, until a sync brings them. Everything happens in one
- * transaction, which also drops the old tables: cut short, it starts over at the next start.
+ * One-time migration of Aroma 1.1's Mealie cache into local data, linked so the sync duplicates nothing. It runs in
+ * one transaction that also drops the old tables, so an interrupted migration restarts cleanly.
  */
 class MealieLegacyImport(
     private val database: AromaDatabase,
     private val photos: PhotoStore,
-    /** Where 1.1's image loader kept the photos it had shown. */
+    /** Aroma 1.1's image loader cache. */
     private val imageCache: File,
     private val clock: Clock = Clock.systemUTC(),
 ) {
-    /** What the import made of Mealie's lists: the phone's id of each, by Mealie's. */
+    /** Local list ids by Mealie id. */
     data class Result(val lists: Map<String, String>)
 
-    /** Brings 1.1's copy over, if there is one; what became of the lists, or null where there was nothing to bring. */
+    /** Returns null if there was nothing to migrate. */
     suspend fun run(): Result? {
         if (LEGACY_TABLES.none { exists(it) }) return null
         return database.withTransaction {
@@ -88,11 +83,7 @@ class MealieLegacyImport(
                 .use { it.moveToFirst() }
         }
 
-    /**
-     * Copies the photos 1.1's image loader kept of the recipes on [server], each into the photo the
-     * recipe has now, then removes that cache. A photo not among them comes from Mealie once a sync
-     * fetches it. Best effort: cut short, it goes on at the next start.
-     */
+    /** Copies 1.1's cached photos, then deletes the cache; resumes if interrupted. Missing photos load from Mealie later. */
     suspend fun copyPhotos(server: String?) {
         withContext(Dispatchers.IO) {
             if (!imageCache.isDirectory) return@withContext
@@ -122,7 +113,7 @@ class MealieLegacyImport(
         }
     }
 
-    /** One run of the import, on the transaction's connection. */
+    /** Must run on the transaction's connection. */
     private inner class Importer(private val db: SupportSQLiteDatabase, private val now: Instant) {
         private val millis = now.toEpochMilli()
         private val cache: Map<String, String> =
@@ -181,7 +172,7 @@ class MealieLegacyImport(
             copy.tags.forEach { organizer(MealieKind.Tag, it) }
         }
 
-        /** Every recipe 1.1 knew of, whole where it had it whole, from wherever it kept it. */
+        /** Imports every recipe 1.1 cached, preferring full details over summaries. */
         private suspend fun importRecipes() {
             val details =
                 rows("SELECT json FROM legacy_recipe_detail")
@@ -246,7 +237,7 @@ class MealieLegacyImport(
                         ),
                     ),
                 )
-                // What the pantry read of a recipe 1.1 had only listed still answers until a sync brings the recipe whole.
+                // Keep 1.1's pantry data for summary-only recipes until a sync loads them in full.
                 if (detail == null) {
                     needs[mealieId]?.let { kept ->
                         val read = PantryRepository.write(kept.map { it.toNeed() })
@@ -256,7 +247,7 @@ class MealieLegacyImport(
             }
         }
 
-        /** The recipe, filed under the phone's organizers, which are made as they are met, before the recipe that names them. */
+        /** Creates missing organizers first, since the recipe references them. */
         private suspend fun RecipeDto.toFiledRecipe(id: String, photo: Photo?, created: Instant): Recipe {
             (recipeCategory.map { MealieKind.Category to it } + tags.map { MealieKind.Tag to it } + tools.map { MealieKind.Tool to it })
                 .forEach { (kind, dto) -> organizer(kind, dto) }
@@ -298,7 +289,7 @@ class MealieLegacyImport(
             covers.sortedBy { it.cookbook.position }.forEachIndexed { index, cover ->
                 val book = cover.cookbook
                 val id = UUID.randomUUID().toString()
-                // A cookbook kept from before 1.1 read rules has none: Mealie alone knows what it holds then.
+                // Cached before 1.1 parsed filters: fall back to Mealie's member list.
                 val rule =
                     book.queryFilter?.let { filter -> cookbookRule(filter.parts.map { it.toPart() }, book.queryFilterString, find) }
                         ?: CookbookRule.Own
@@ -311,7 +302,7 @@ class MealieLegacyImport(
             }
         }
 
-        /** Every entry of the plan 1.1 kept, from every copy, each once. */
+        /** Plan entries from all cached ranges, without duplicates. */
         private fun plans(): List<MealPlanEntryDto> {
             val entries = mutableListOf<MealPlanEntryDto>()
             cache.keys.filter { it.startsWith("mealplan:") }.forEach { key ->
@@ -334,10 +325,7 @@ class MealieLegacyImport(
             }
         }
 
-        /**
-         * The lists, their items and aisles, the aisles things were filed under, and the changes still to
-         * send; the phone's id of each list by Mealie's.
-         */
+        /** Imports lists, items, aisles, aisle memory and pending changes; returns local list ids by Mealie id. */
         private suspend fun importShopping(): Map<String, String> {
             val dao = database.shopping()
             val mealie = database.mealie()
@@ -352,7 +340,7 @@ class MealieLegacyImport(
                 }
             val names = summaries.associate { it.id to it.name.orEmpty() } + kept.associate { (list, _) -> list.id to list.name.orEmpty() }
 
-            // The aisles: every label any list knows, in the order the first list keeps them, each once.
+            // One aisle per label across all lists, ordered as the first list has them.
             val aisles = mutableMapOf<String, AisleEntity>()
 
             fun aisle(label: LabelDto?): AisleEntity? {
@@ -425,7 +413,7 @@ class MealieLegacyImport(
                             ),
                         ),
                     )
-                    // A recipe 1.1 knew only by its name on the list keeps an id of its own, so the item still names it.
+                    // A recipe known only by name gets a fresh id, so the item still shows it.
                     val forRecipes = item.recipeReferences.mapNotNull { it.recipeId }.distinct()
                     dao.insertItemRecipes(
                         forRecipes.map { recipe ->
@@ -457,19 +445,19 @@ class MealieLegacyImport(
         }
     }
 
-    /** The categories and tags as 1.1 kept them. */
+    /** 1.1's cached categories and tags. */
     @Serializable
     private data class OrganizersCopy(val categories: List<OrganizerDto> = emptyList(), val tags: List<OrganizerDto> = emptyList())
 
-    /** A cookbook as 1.1 kept it, with its newest recipe that has a photo. */
+    /** 1.1's cached cookbook with its cover recipe. */
     @Serializable
     private data class CookbookCoverCopy(val cookbook: CookbookDto, val recipeCount: Int = 0, val cover: RecipeSummaryDto? = null)
 
-    /** The plan for the days from [start] to [end] as 1.1 kept it. */
+    /** 1.1's cached plan from [start] to [end]. */
     @Serializable
     private data class PlanCopy(val start: String, val end: String, val entries: List<MealPlanEntryDto>)
 
-    /** What 1.1's pantry read of every recipe. */
+    /** 1.1's pantry index. */
     @Serializable
     private data class PantryCopy(val format: Int, val recipes: List<PantryEntry>)
 
@@ -510,10 +498,10 @@ class MealieLegacyImport(
         const val DATE_LENGTH = 10
         val SummariesSerializer = ListSerializer(RecipeSummaryDto.serializer())
 
-        /** Recipes never cooked have this as their last time in Mealie 3, or one before it. */
+        /** Mealie 3 dates never-made recipes before this. */
         val EarliestMade: Instant = Instant.parse("2000-01-01T00:00:00Z")
 
-        /** Mealie's renditions of a photo for each size the phone keeps, the closest first. */
+        /** Mealie renditions per local size, closest first. */
         val Renditions =
             mapOf(
                 PhotoSize.Full to listOf("original.webp", "min-original.webp"),

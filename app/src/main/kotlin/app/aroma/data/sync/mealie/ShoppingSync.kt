@@ -28,12 +28,8 @@ import java.util.Locale
 import java.util.UUID
 
 /**
- * The shopping lists of both sides, their items, and the aisles, which are Mealie's labels.
- *
- * A change made on the phone holds there at once. The sync sends what Aroma 1.1 still had to send
- * first, then the phone's changes in the order they were made: what went, what changed, what came.
- * Then the phone takes Mealie's list as it is, as Mealie may have joined two items of the same thing
- * into one. An item that reads as it read keeps the amount, unit and food the phone gave it.
+ * Syncs shopping lists, items and aisles (Mealie labels). Aroma 1.1's queue goes first, then local changes in order;
+ * then Mealie's list is taken as is, since Mealie may have merged items.
  */
 internal class ShoppingSync(private val round: SyncRound) {
     private val api = round.api
@@ -45,7 +41,7 @@ internal class ShoppingSync(private val round: SyncRound) {
         lists()
     }
 
-    /** The aisles and Mealie's labels, by name the first time, then each made, renamed and removed on the other side as on its own. */
+    /** Syncs aisles with labels, matched by name the first time. */
     private suspend fun aisles() {
         val labels = api.labels().items.filter { !it.text("name").isNullOrBlank() }
         val links = round.links.links(MealieKind.Aisle)
@@ -75,7 +71,7 @@ internal class ShoppingSync(private val round: SyncRound) {
                     round.transaction {
                         val now = round.now()
                         val key = nameKey(name)
-                        // Renamed to the name of another aisle, the two become one, as when the phone renames one.
+                        // A rename onto another aisle's name merges the two, as a local rename does.
                         dao.aisleByKey(key)?.takeIf { it.id != aisle.id }?.let { other ->
                             dao.moveAisle(from = other.id, into = aisle.id, at = now)
                             dao.deleteAisle(other.id)
@@ -110,9 +106,8 @@ internal class ShoppingSync(private val round: SyncRound) {
     }
 
     /**
-     * A label new to the phone: an aisle of its name, not linked yet, is the same one, else the aisle is
-     * made, on every list. A label whose name comes to that of another label's aisle, as "obst" beside
-     * "Obst", has no aisle of its own on the phone, which names each aisle once.
+     * Links a new label to an unlinked aisle of the same name, or adds the aisle to every list. A label whose name
+     * matches an already linked aisle ("obst" vs "Obst") stays unlinked, as aisle names are unique.
      */
     private suspend fun adoptLabel(label: JsonObject, name: String) {
         round.transaction {
@@ -134,10 +129,7 @@ internal class ShoppingSync(private val round: SyncRound) {
         }
     }
 
-    /**
-     * Sends what Aroma 1.1 had still to send, in its order, as 1.1 would have: a change Mealie no
-     * longer can take, as of an item gone, is let go.
-     */
+    /** Replays Aroma 1.1's pending changes in order; changes Mealie can no longer accept are dropped. */
     private suspend fun sendQueue() {
         for (change in round.links.queued()) {
             currentCoroutineContext().ensureActive()
@@ -184,7 +176,7 @@ internal class ShoppingSync(private val round: SyncRound) {
         }
     }
 
-    /** A list of Mealie's the phone has no link to: the phone's of its name, not linked yet, is the same one, else it is made. */
+    /** Links a new Mealie list to an unlinked local one of the same name, or creates it. */
     private suspend fun adoptList(summary: ShoppingListSummaryDto): MealieLink =
         round.transaction {
             val name = summary.name.orEmpty().trim()
@@ -195,11 +187,11 @@ internal class ShoppingSync(private val round: SyncRound) {
                     dao.insertList(made)
                     dao.insertListAisles(dao.aisles().mapIndexed { index, aisle -> ListAisleEntity(made.id, aisle.id, index) })
                 }
-            // Joined, the list takes Mealie's name and order of aisles; its items go to Mealie.
+            // No base yet: the joined list takes Mealie's name and aisle order, and its items are pushed.
             MealieLink(MealieKind.List, list.id, summary.id, list.updatedAt, null).also { round.links.upsertLinks(listOf(it)) }
         }
 
-    /** A list Mealie no longer has goes from the phone too, unless the phone changed it or its items since: then it is made anew. */
+    /** Deleted in Mealie: deletes it locally unless it or its items changed since, in which case it is recreated. */
     private suspend fun goneList(link: MealieLink) {
         round.transaction {
             val list = dao.list(link.localId)
@@ -213,7 +205,7 @@ internal class ShoppingSync(private val round: SyncRound) {
         }
     }
 
-    /** One list: its name and order of aisles, the phone's changes to its items, then Mealie's list as it is. */
+    /** Pushes name, aisle order and item changes, then takes Mealie's list. */
     private suspend fun list(link: MealieLink) {
         var fresh = api.shoppingList(link.mealieId)
         val list = dao.list(link.localId) ?: return
@@ -229,7 +221,7 @@ internal class ShoppingSync(private val round: SyncRound) {
         take(link, fresh, sent, takeName = !changedHere && name != list.name && agreed?.text("name") != name, takeOrder = !changedHere)
     }
 
-    /** Sends the order of the list's aisles: every label setting of Mealie's list, at the place its aisle has on the phone. */
+    /** Pushes the local aisle order; Mealie needs every label setting of the list. */
     private suspend fun sendOrder(link: MealieLink, fresh: JsonObject) {
         val labels = round.links.links(MealieKind.Aisle).associate { it.localId to it.mealieId }
         val order = dao.listAisleRows(link.localId).sortedBy { it.position }.mapNotNull { labels[it.aisleId] }
@@ -254,12 +246,8 @@ internal class ShoppingSync(private val round: SyncRound) {
     }
 
     /**
-     * Sends the phone's changes to the list's items, in the order they were made: removed ones first,
-     * then changed ones, as changes to Mealie's items as they are in [fresh], then new ones. A new one
-     * Mealie has already, of the same words, ticked or not alike and linked to none, is the same, as
-     * after connecting anew; the others are made under their ids on the phone, so sending one again
-     * makes nothing twice, and one a run cut short sent but Mealie never made is made then. The
-     * versions of the items as sent, by their ids.
+     * Pushes deletes, then updates onto [fresh], then creates; returns the sent versions by item id. A new item reuses
+     * an identical unlinked Mealie item or is created under its local id, so a retry can't duplicate it.
      */
     private suspend fun sendItems(link: MealieLink, fresh: JsonObject): Map<String, Long> {
         val listId = link.localId
@@ -284,7 +272,7 @@ internal class ShoppingSync(private val round: SyncRound) {
                     sent[item.id] = item.updatedAt
                 }
 
-                // Gone from Mealie, as joined with another item: the phone takes Mealie's list as it is.
+                // Gone from Mealie, e.g. merged into another item; taking Mealie's list handles it.
                 current == null || kept.localVersion == item.updatedAt -> {
                     Unit
                 }
@@ -313,7 +301,7 @@ internal class ShoppingSync(private val round: SyncRound) {
         return sent
     }
 
-    /** Makes the phone's [item] in Mealie as Mealie's item [id], linked before it goes, so a run cut short finds it by that id. */
+    /** Links [item] to [id] before creating it, so an interrupted run finds it by that id. */
     private suspend fun make(item: ShoppingItemEntity, link: MealieLink, id: String, labels: Map<String, String>) {
         round.links.upsertItemLinks(
             listOf(MealieItemLink(item.id, link.localId, id, NOT_AGREED, JsonObject(mapOf("id" to JsonPrimitive(id))).toString())),
@@ -323,7 +311,7 @@ internal class ShoppingSync(private val round: SyncRound) {
         api.createShoppingItem(made(item, link.mealieId, labels, references, id))
     }
 
-    /** Mealie's new item [id] for the phone's [item]: its words, as Mealie takes a unit or food only by its own id. */
+    /** A text-only Mealie item, since Mealie accepts units and foods only by its own ids. */
     private fun made(
         item: ShoppingItemEntity,
         listId: String,
@@ -352,11 +340,7 @@ internal class ShoppingSync(private val round: SyncRound) {
             ) + words(item),
         )
 
-    /**
-     * What the phone changed of [item] since the two agreed on [agreed], onto Mealie's item as it is
-     * now, [current]: only that goes, so a change made in Mealie meanwhile, as to the words of an item
-     * the phone ticked, stays.
-     */
+    /** Applies only the fields changed since [agreed] onto [current], so concurrent edits in Mealie survive. */
     private fun changes(
         item: ShoppingItemEntity,
         agreed: JsonObject,
@@ -376,7 +360,7 @@ internal class ShoppingSync(private val round: SyncRound) {
         return JsonObject(current - "label" + fields)
     }
 
-    /** The words of the phone's [item] as Mealie's item, with no unit or food of Mealie's. */
+    /** [item] as text-only Mealie fields. */
     private fun words(item: ShoppingItemEntity): Map<String, JsonElement> =
         mapOf(
             "note" to JsonPrimitive(said(item)),
@@ -387,10 +371,7 @@ internal class ShoppingSync(private val round: SyncRound) {
             "foodId" to JsonNull,
         )
 
-    /**
-     * Takes Mealie's list [fresh] onto the phone: its items, where the phone did not change them while
-     * this ran, and, where asked, its name and the order of its aisles.
-     */
+    /** Applies Mealie's list locally, skipping items changed on the phone during this run. */
     private suspend fun take(
         link: MealieLink,
         fresh: JsonObject,
@@ -413,7 +394,7 @@ internal class ShoppingSync(private val round: SyncRound) {
             for (theirs in dto.listItems) {
                 val itemLink = links[theirs.id]
                 val ours = itemLink?.let { items[it.localId] }
-                // Changed on the phone while this ran: it goes with the next run.
+                // Changed locally during this run; the next run sends it.
                 if (ours != null && ours.updatedAt != (sent[ours.id] ?: itemLink.localVersion)) {
                     kept += ours.id
                     continue
@@ -426,7 +407,7 @@ internal class ShoppingSync(private val round: SyncRound) {
                             ItemRecipeEntity(id, local, names[reference.recipeId].orEmpty())
                         }
                     }
-                // An item as it was is not written again: each write is a change the next run would look for.
+                // Skip unchanged items; every write looks like a local change to the next run.
                 val same = ours != null && item.copy(updatedAt = ours.updatedAt) == ours && dao.recipesOf(id).toSet() == references.toSet()
                 if (!same) {
                     dao.upsertItems(listOf(item))
@@ -437,7 +418,7 @@ internal class ShoppingSync(private val round: SyncRound) {
                 round.links.upsertItemLinks(listOf(MealieItemLink(id, listId, theirs.id, version, raw.getValue(theirs.id).toString())))
                 kept += id
             }
-            // Items Mealie no longer has, as one it joined with another, go from the phone too.
+            // Delete items Mealie no longer has, e.g. merged ones, unless changed locally.
             val linked = round.links.itemLinks(listId)
             for (gone in linked.filter { it.localId !in kept }) {
                 val item = items[gone.localId]
@@ -456,7 +437,7 @@ internal class ShoppingSync(private val round: SyncRound) {
         }
     }
 
-    /** Puts the list's aisles in the order of Mealie's labels; aisles without a label follow in their own order. */
+    /** Orders aisles as Mealie's labels; aisles without a label follow in their current order. */
     private suspend fun takeOrder(listId: String, dto: ShoppingListDto, aisles: Map<String, String>) {
         val order =
             dto.labelSettings.sortedBy { it.position }.mapNotNull { setting ->
@@ -481,7 +462,7 @@ internal class ShoppingSync(private val round: SyncRound) {
         if (placed != rows.sortedBy { it.position }) dao.upsertListAisles(placed)
     }
 
-    /** Mealie's item [theirs] as the phone's [id]: where it reads as the phone's [ours], with the phone's amount, unit and food. */
+    /** Mealie's item as a local one; if its text matches [ours], it keeps the local amount, unit and food. */
     private fun itemOf(
         theirs: ShoppingItemDto,
         ours: ShoppingItemEntity?,
@@ -506,7 +487,7 @@ internal class ShoppingSync(private val round: SyncRound) {
         )
     }
 
-    /** An item as it reads: amount, unit, food and note in one line. */
+    /** An item as one comparable text line. */
     private fun said(item: ShoppingItemEntity): String =
         IngredientLines.line(Ingredient("", null, item.quantity, item.unit.toUnit(), item.food.toFood(), item.note), Locale.ROOT).trim()
 
@@ -528,7 +509,7 @@ internal class ShoppingSync(private val round: SyncRound) {
     private companion object {
         const val NOT_FOUND = 404
 
-        /** The phone's version of something just linked whose differences are still to send. */
+        /** Matches no real version, so the link counts as changed locally. */
         const val NOT_AGREED = -1L
     }
 }

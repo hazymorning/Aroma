@@ -3,7 +3,7 @@ package app.aroma.data.sync.mealie
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/** Turns what people type ("mealie.home", "192.168.1.5:9000/") into base URLs worth trying. */
+/** Turns user input ("mealie.home", "192.168.1.5:9000/") into candidate base URLs. */
 object ServerAddress {
     fun candidates(input: String): List<HttpUrl> {
         val trimmed = input.trim().trimEnd('/')
@@ -17,8 +17,7 @@ object ServerAddress {
         val hasScheme = withoutUi.startsWith("http://", ignoreCase = true) || withoutUi.startsWith("https://", ignoreCase = true)
         if (hasScheme) return listOfNotNull("$withoutUi/".toHttpUrlOrNull())
         val secure = "https://$withoutUi/".toHttpUrlOrNull() ?: return emptyList()
-        // Plain http only at home. Elsewhere a network that blocks https could otherwise make
-        // Aroma send the password unencrypted; typing http:// still works deliberately.
+        // No http fallback for public hosts: a network blocking https could otherwise expose the password.
         return if (isPrivate(secure.host)) listOfNotNull(secure, "http://$withoutUi/".toHttpUrlOrNull()) else listOf(secure)
     }
 

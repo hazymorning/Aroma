@@ -17,11 +17,8 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * The cookbooks of both sides. Mealie's rule of a cookbook is its filter, which the phone reads where
- * it asks for categories and tags alone; a cookbook made on the phone goes to Mealie with its rule as
- * such a filter. A cookbook whose rule the phone cannot read holds the recipes Mealie says it holds,
- * read anew in every full run. Where both sides changed a cookbook otherwise, the phone's wins, as Mealie
- * does not say when it changed, and Mealie's is kept beside it.
+ * Category and tag filters map to local rules; other filters keep Mealie's member list, refreshed on full runs.
+ * On conflict the phone wins, as Mealie has no change time, and Mealie's version is kept as a copy.
  */
 internal class CookbookSync(private val round: SyncRound) {
     private val api = round.api
@@ -58,7 +55,7 @@ internal class CookbookSync(private val round: SyncRound) {
         if (round.full) members()
     }
 
-    /** What a cookbook says, to compare: its name, description and rule, as the phone reads them. */
+    /** A cookbook's comparable content. */
     private data class Said(val name: String, val description: String, val rule: CookbookRule)
 
     private fun said(book: JsonObject) = Said(book.text("name").orEmpty().trim(), book.text("description").orEmpty().trim(), ruleOf(book))
@@ -78,8 +75,8 @@ internal class CookbookSync(private val round: SyncRound) {
     }
 
     /**
-     * A cookbook of Mealie's new to the phone. One of its name the phone has, not linked yet, is the
-     * same: where the two say otherwise, the phone's goes to Mealie, and Mealie's is kept beside it.
+     * Links a new Mealie cookbook to an unlinked local one of the same name, or creates it. If the two differ,
+     * the phone's wins and Mealie's is kept as a copy.
      */
     private suspend fun adopt(book: JsonObject) {
         val id = book.text("id").orEmpty()
@@ -95,7 +92,7 @@ internal class CookbookSync(private val round: SyncRound) {
             return
         }
         val differs = said(same) != said(book)
-        // Mealie's version is kept beside the phone's in the same go as the two are joined; the phone's goes after.
+        // Link and keep Mealie's copy in one transaction, then push the phone's version.
         val link = MealieLink(MealieKind.Cookbook, same.id, id, if (differs) NOT_AGREED else same.updatedAt, book.toString())
         round.transaction {
             round.links.upsertLinks(listOf(link))
@@ -109,7 +106,7 @@ internal class CookbookSync(private val round: SyncRound) {
         val ours = entity.updatedAt != link.localVersion
         when {
             ours -> {
-                // Where Mealie changed it otherwise too, its version stays beside the phone's, and is what the two agree on from then.
+                // Both changed: keep Mealie's version as a copy and as the new base, then push.
                 var agreed = link
                 if (theirs && said(book) != said(entity)) {
                     agreed = link.copy(base = book.toString())
@@ -136,7 +133,7 @@ internal class CookbookSync(private val round: SyncRound) {
         }
     }
 
-    /** Sends the phone's [entity]: its name and description, and its rule where Mealie's filter can say it. */
+    /** Pushes name and description, and the rule if a Mealie filter can express it. */
     private suspend fun push(link: MealieLink, entity: CookbookEntity, book: JsonObject) {
         val filter = filterOf(CookbookRules.read(entity.rule))
         val changes =
@@ -149,7 +146,7 @@ internal class CookbookSync(private val round: SyncRound) {
         round.links.upsertLinks(listOf(link.copy(localVersion = entity.updatedAt, base = sent.toString())))
     }
 
-    /** Makes the phone's cookbook in Mealie, where its rule is one Mealie's filter can say. */
+    /** Creates the cookbook in Mealie if a filter can express its rule. */
     private suspend fun make(entity: CookbookEntity) {
         val filter = filterOf(CookbookRules.read(entity.rule)) ?: return
         val made =
@@ -167,7 +164,7 @@ internal class CookbookSync(private val round: SyncRound) {
         )
     }
 
-    /** A cookbook Mealie no longer has goes from the phone too, unless the phone changed it since: then it is made anew. */
+    /** Deleted in Mealie: deletes it locally unless changed here since, in which case it is recreated. */
     private suspend fun gone(link: MealieLink) {
         round.transaction {
             val entity = dao.get(link.localId)
@@ -176,14 +173,14 @@ internal class CookbookSync(private val round: SyncRound) {
         }
     }
 
-    /** Keeps Mealie's version of a cookbook beside the phone's, as a cookbook of its own, named so it is told apart. */
+    /** Keeps Mealie's version as a separate, renamed cookbook. */
     private suspend fun keepBeside(book: JsonObject) {
         val name = round.words.otherVersion(book.text("name").orEmpty(), LocalDate.now(round.clock))
         val now = round.now()
         round.transaction { dao.upsert(entityOf(UUID.randomUUID().toString(), book, dao.nextPosition(), now).copy(name = name)) }
     }
 
-    /** Reads which recipes the cookbooks whose rule the phone cannot read hold, as Mealie says. */
+    /** Fetches the members of cookbooks whose filter has no local rule. */
     private suspend fun members() {
         val recipes = round.links.recipeLinks().associate { it.mealieId to it.localId }
         for (link in round.links.links(MealieKind.Cookbook)) {
@@ -212,11 +209,7 @@ internal class CookbookSync(private val round: SyncRound) {
             updatedAt = now,
         )
 
-    /**
-     * [rule] as Mealie's filter: every recipe for no rule, and for a rule of categories and tags each
-     * condition by Mealie's ids, joined by "AND". Null where Mealie cannot say it, as for a rule of
-     * Mealie's own or one naming an organizer Mealie does not have yet.
-     */
+    /** [rule] as a Mealie filter; null for [CookbookRule.Own] or an organizer Mealie doesn't have yet. */
     private fun filterOf(rule: CookbookRule): String? =
         when (rule) {
             CookbookRule.Everything -> {
@@ -249,7 +242,7 @@ internal class CookbookSync(private val round: SyncRound) {
     private companion object {
         const val PAGE_SIZE = 200
 
-        /** The phone's version of a cookbook whose differences are still to send: none it ever has. */
+        /** Matches no real version, so the cookbook counts as changed locally. */
         const val NOT_AGREED = -1L
     }
 }

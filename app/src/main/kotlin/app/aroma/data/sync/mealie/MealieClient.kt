@@ -23,22 +23,18 @@ val MealieJson =
         isLenient = true
     }
 
-/** Server and token of the signed-in account. */
 data class Credentials(val server: HttpUrl, val token: String)
 
-/** Holds the HTTP client for Mealie and creates Mealie APIs on it. Credentials are read on every request. */
+/** Creates Mealie APIs on one shared HTTP client; credentials are read per request. */
 class MealieClientFactory(
     private val userAgent: String,
-    /** How long a request waits for Mealie to answer; a test's Mealie that never does need not hold one a minute. */
+    /** Read and write timeout; tests lower it so a silent server doesn't block for a minute. */
     answerTimeout: Duration = ANSWER_TIMEOUT,
-    /** The language Mealie is to answer in, as [mealieLanguage] names it; read on every request, as the user may change it. */
+    /** Mealie's language tag (see [mealieLanguage]); read per request, as the user may change it. */
     private val language: () -> String = { mealieLanguage(appLocales()) },
     private val credentials: () -> Credentials?,
 ) {
-    /**
-     * A server that answers at all opens a connection within seconds, even over a slow mobile network;
-     * on a network that cannot reach it, a request gives up after the connect timeout.
-     */
+    /** Short connect timeout: a reachable server connects within seconds, even on slow mobile data. */
     val httpClient: OkHttpClient =
         OkHttpClient
             .Builder()
@@ -80,14 +76,12 @@ class MealieClientFactory(
 }
 
 /**
- * The language Mealie answers in, with the steps of an import, its errors and the times it writes
- * into a recipe: the first of [preferred] that Aroma's screens speak, named as Mealie names its
- * translations. Mealie takes only such a name, "de-DE", and answers in English to anything else,
- * also to "de" or "de-DE-u-fw-mon", as Android names German chosen in the app or with Monday first.
+ * The first of [preferred] that Aroma supports, as Mealie's locale tag. Mealie accepts only exact tags like "de-DE"
+ * and answers in English to Android's "de" or "de-DE-u-fw-mon".
  */
 internal fun mealieLanguage(preferred: List<Locale>): String = preferred.firstNotNullOfOrNull { MealieLanguages[it.language] } ?: ENGLISH
 
-/** The languages Aroma's screens speak, Mealie's name for each, and the one they fall back to. */
+/** Aroma's UI languages as Mealie tags. */
 private val MealieLanguages = mapOf("de" to "de-DE", "en" to "en-US")
 private const val ENGLISH = "en-US"
 
@@ -107,7 +101,7 @@ private object ImportTimeouts : Interceptor {
 internal fun HttpUrl.belongsTo(server: HttpUrl): Boolean =
     scheme == server.scheme && host == server.host && port == server.port && encodedPath.startsWith(server.encodedPath)
 
-/** Runs [block], a request to Mealie, and translates any failure into an [app.aroma.data.AromaError]. */
+/** Maps any failure of [block] to an [app.aroma.data.AromaError]. */
 internal suspend inline fun <T> mealieCall(block: suspend () -> T): T =
     try {
         block()

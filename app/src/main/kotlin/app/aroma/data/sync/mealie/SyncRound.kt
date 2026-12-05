@@ -14,23 +14,19 @@ import retrofit2.HttpException
 import java.time.Clock
 import java.time.LocalDate
 
-/** The words the sync writes into Mealie and into the phone's data, in the app's language. */
+/** Localized text the sync writes to Mealie and to local data. */
 interface SyncWords {
-    /** A time as recipes give it, such as "1 Std. 20 Min.". */
+    /** Formats a duration like "1 Std. 20 Min.". */
     fun duration(seconds: Int): String
 
-    /** The line of Mealie's timeline for a recipe [user] cooked, such as "Mara made this". */
+    /** Timeline subject such as "Mara made this". */
     fun madeThis(user: String): String
 
-    /** The name of the version of a recipe kept beside it where the phone and Mealie both changed it, with the [day]. */
+    /** Name of a conflict copy of [name], dated [day]. */
     fun otherVersion(name: String, day: LocalDate): String
 }
 
-/**
- * What one run of the sync works with: the user's Mealie as [session] signed in to it, and the phone's
- * data. A [full] run reads all of Mealie's recipes, so it alone may take one Mealie no longer has
- * for removed there.
- */
+/** State of one sync run. A [full] run lists all recipes, which is required to treat a missing one as deleted. */
 internal class SyncRound(
     val api: MealieApi,
     val session: Session,
@@ -44,7 +40,7 @@ internal class SyncRound(
     val links = database.mealie()
     val rows = database.recipes()
 
-    /** The categories, tags and tools on both sides, as the sync of organizers left them; see [OrganizerSync]. */
+    /** Set by [OrganizerSync], which runs first. */
     var organizers: OrganizerLinks = OrganizerLinks(emptyMap(), emptyMap())
 
     fun now(): Long = clock.millis()
@@ -52,30 +48,26 @@ internal class SyncRound(
     suspend fun <T> transaction(block: suspend () -> T): T = database.withTransaction { block() }
 }
 
-/** Which of Mealie's categories, tags and tools each of the phone's is, and back. */
+/** Two-way mapping between local and Mealie organizers. */
 internal class OrganizerLinks(
-    /** Mealie's organizer, as Mealie sends it, by the phone's id. */
+    /** By local id. */
     private val mealie: Map<String, OrganizerDto>,
-    /** The phone's organizer by its kind and Mealie's id. */
+    /** By kind and Mealie id. */
     private val local: Map<Pair<MealieKind, String>, Organizer>,
 ) {
-    /** What tells [organizer] apart in a recipe: Mealie's id, or its name where Mealie does not have it yet. */
+    /** Comparison key: Mealie's id, or the name while Mealie doesn't have it. */
     fun key(organizer: Organizer): String = mealie[organizer.id]?.id ?: newOrganizerKey(organizer)
 
-    /** Mealie's [organizer] as a recipe names it; null where Mealie does not have it. */
+    /** The organizer as a Mealie recipe references it; null if Mealie doesn't have it. */
     fun json(organizer: Organizer): JsonObject? =
         mealie[organizer.id]?.let { MealieJson.encodeToJsonElement(OrganizerDto.serializer(), it).jsonObject }
 
-    /** The phone's organizer for Mealie's [organizer] of [kind]; one the phone does not have is made by its name as the recipe is kept. */
+    /** The local organizer; an unknown one is created by name when the recipe is saved. */
     fun local(kind: MealieKind, organizer: OrganizerDto): Organizer = local[kind to organizer.id] ?: Organizer.new(organizer.name)
 
-    /** Mealie's id of the phone's organizer [id]; null where Mealie does not have it. */
     fun mealieId(id: String): String? = mealie[id]?.id
 
-    /**
-     * The phone's id of the organizer of [kind] a cookbook's filter names by Mealie's id, slug or name
-     * ([key]) as [value]; null where the phone has none.
-     */
+    /** Local id of the organizer a cookbook filter names by [key] ("id", "slug" or name). */
     fun find(kind: MealieKind, key: String, value: String): String? =
         local.entries
             .firstOrNull { (named, organizer) ->
@@ -109,7 +101,7 @@ internal class OrganizerLinks(
     }
 }
 
-/** The kinds of organizers, in the order the sync goes through them. */
+/** Organizer kinds in sync order. */
 internal val OrganizerKinds = listOf(MealieKind.Category, MealieKind.Tag, MealieKind.Tool)
 
 internal fun MealieKind.organizerType(): OrganizerType =
@@ -119,7 +111,7 @@ internal fun MealieKind.organizerType(): OrganizerType =
         else -> OrganizerType.Tool
     }
 
-/** Where Mealie keeps organizers of this kind: "categories", "tags" or "tools". */
+/** API path segment of this kind. */
 internal fun MealieKind.path(): String =
     when (this) {
         MealieKind.Category -> "categories"
@@ -127,7 +119,7 @@ internal fun MealieKind.path(): String =
         else -> "tools"
     }
 
-/** [block], a request for one thing; null where Mealie has no such thing (any more). */
+/** Runs [block], returning null on 404. */
 internal suspend fun <T> orMissing(block: suspend () -> T): T? =
     try {
         block()
@@ -136,9 +128,8 @@ internal suspend fun <T> orMissing(block: suspend () -> T): T? =
     }
 
 /**
- * Whether Mealie refused a change of one thing for good, so sending it again would be refused again:
- * what it takes for wrong, a recipe of another household it may not change, or, in Mealie 2.0, a
- * recipe renamed by a patch, which it cannot find any more to change.
+ * Whether a retry would be refused again: invalid data, another household's recipe, or, in Mealie 2.0,
+ * a recipe renamed by a PATCH, which then fails with 500 NoResultFound.
  */
 internal fun refusedForGood(error: Throwable): Boolean {
     if (error !is HttpException) return false
@@ -161,7 +152,7 @@ internal fun refusedForGood(error: Throwable): Boolean {
     }
 }
 
-/** Whether [error] says the sign-in is no longer taken. */
+/** Whether [error] means the token is no longer accepted. */
 internal fun signedOut(error: Throwable): Boolean = (error as? HttpException)?.code() == UNAUTHORIZED || error is AromaError.Unauthorized
 
 private const val BAD_REQUEST = 400

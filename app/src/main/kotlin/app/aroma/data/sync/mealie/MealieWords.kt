@@ -4,7 +4,7 @@ import app.aroma.data.AromaError
 import app.aroma.data.AromaError.ImportFailed.Reason
 import java.util.Locale
 
-/** A step of Mealie's import, as Mealie reports it while it works. */
+/** An import step as Mealie reports it. */
 enum class MealieStep {
     FetchingPage,
     ReadingRecipe,
@@ -19,19 +19,15 @@ enum class MealieStep {
 }
 
 /**
- * What Mealie's messages during an import say. Mealie sends them as words, already in the language
- * Aroma asks for (see [mealieLanguage]), and with no key, so Aroma tells them by their words, in
- * English and in German as Mealie 3.13 to 3.31 and its next version have them, and shows its own.
- * Words it has not seen tell nothing.
+ * Recognizes Mealie's import messages. Mealie sends only translated text without a key (see [mealieLanguage]),
+ * so this matches the English and German texts of Mealie 3.13 to 3.31 and the next version.
  */
 object MealieWords {
-    /** The step Mealie's progress [message] tells of, or null. */
     fun step(message: String): MealieStep? = Steps[key(message)]
 
-    /** What went wrong, as Mealie's error [message] tells it, or null. */
     fun error(message: String): AromaError? = Errors[key(message)]?.invoke()
 
-    /** "Rezept wird übersetzt..." and "rezept wird übersetzt" are the same words. */
+    /** Ignores case and trailing dots, so "Rezept wird übersetzt..." matches "rezept wird übersetzt". */
     private fun key(message: String): String = message.trim().trimEnd('.', '…', ' ').lowercase(Locale.ROOT)
 
     private fun <T> table(vararg entries: Pair<List<String>, T>): Map<String, T> =

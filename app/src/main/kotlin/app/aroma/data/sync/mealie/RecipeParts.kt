@@ -19,18 +19,16 @@ import java.util.Locale
 import java.util.UUID
 
 /*
- * A recipe as the sync tells its parts apart. Each part changes on its own: where the phone changed one
- * and Mealie another, both stay. A part is compared by what it says, as a cook reads it, never by ids
- * or by how either side keeps it, so a recipe sent to Mealie and read back says the same.
+ * Per-part recipe comparison, so changes to different parts on each side both survive a merge. Parts compare
+ * by content, never by ids or storage format, so a recipe sent to Mealie and read back compares equal.
  */
 
-/** The parts of a recipe the sync tells apart. Ingredients and steps are one, as a step names the ingredients it uses. */
+/** Merge units; ingredients and steps form one part ([Method]) because steps reference ingredients. */
 internal enum class RecipePart { Name, Description, Times, Yield, Categories, Tags, Tools, Source, Method, Notes, Nutrition }
 
 /**
- * What a Mealie server keeps of a recipe beyond what every version does, as the recipe's JSON shows:
- * servings apart from the yield, and a time for each step. A part the server does not keep is compared
- * without it, as it would never come back.
+ * Optional fields the server stores, detected from a recipe's JSON. Fields it lacks are left out of comparisons,
+ * as they would never round-trip.
  */
 internal data class ServerKeeps(val servings: Boolean, val stepTimes: Boolean) {
     companion object {
@@ -42,10 +40,7 @@ internal data class ServerKeeps(val servings: Boolean, val stepTimes: Boolean) {
     }
 }
 
-/**
- * What [part] of this recipe says. Categories, tags and tools are told by [organizerKey]: Mealie's id
- * of each, so a renamed one is still the same.
- */
+/** Comparable value of [part]; organizers compare by [organizerKey], so a rename is no change. */
 internal fun Recipe.said(part: RecipePart, keeps: ServerKeeps, organizerKey: (Organizer) -> String): Any? =
     when (part) {
         RecipePart.Name -> {
@@ -96,7 +91,7 @@ internal fun Recipe.said(part: RecipePart, keeps: ServerKeeps, organizerKey: (Or
         }
     }
 
-/** Whether [part] of this recipe says nothing, as a recipe just made in Mealie, or one that never had it. */
+/** Whether [part] is empty, as in a recipe just created in Mealie. */
 internal fun Recipe.saysNothing(part: RecipePart): Boolean =
     when (part) {
         RecipePart.Name -> name.isBlank()
@@ -112,7 +107,7 @@ internal fun Recipe.saysNothing(part: RecipePart): Boolean =
         RecipePart.Nutrition -> nutrition.all { it.value.isBlank() }
     }
 
-/** [this] recipe with [part] as [from] has it. */
+/** Copies [part] from [from]. */
 internal fun Recipe.with(part: RecipePart, from: Recipe): Recipe =
     when (part) {
         RecipePart.Name -> copy(name = from.name)
@@ -129,21 +124,20 @@ internal fun Recipe.with(part: RecipePart, from: Recipe): Recipe =
     }
 
 /**
- * [taken], Mealie's ingredients, where a line reads as one of this recipe's does, as this recipe has it:
- * Mealie keeps a line the phone sent as text, and the phone keeps its amount, unit and food. The line
- * keeps Mealie's id, which Mealie's steps name.
+ * Mealie's [taken] lines, replacing each that reads like a local line with that line under Mealie's id. Mealie
+ * stores sent lines as text, so this keeps the local amount, unit and food; Mealie's steps reference its ids.
  */
 private fun Recipe.keptLines(taken: List<Ingredient>): List<Ingredient> {
     val own = ingredients.groupBy { it.said() }.mapValues { it.value.toMutableList() }
     return taken.map { line -> own[line.said()]?.removeFirstOrNull()?.copy(id = line.id) ?: line }
 }
 
-/** A line of the ingredients as it reads: its section, and the line itself. */
+/** An ingredient line as compared. */
 internal data class SaidLine(val section: String?, val text: String)
 
 internal fun Ingredient.said() = SaidLine(section?.trim()?.takeIf { it.isNotEmpty() }, IngredientLines.line(this, Locale.ROOT).trim())
 
-/** A step as it reads: its title and text, the places of the lines it uses, and its time where the server keeps one. */
+/** A step as compared; ingredients by position, since ids differ between the sides. */
 private data class SaidStep(
     val title: String?,
     val text: String,
@@ -175,21 +169,19 @@ private fun RecipeTime?.said(): String? {
     return text?.trim()
 }
 
-/** The yield as one line, as a server without servings keeps it: the text, or else the servings. */
+/** The yield as one text, for servers without a servings field. */
 private fun Recipe.yieldLine(): String? = yieldText?.trim()?.takeIf { it.isNotEmpty() } ?: servings.takeIf { it > 0 }?.let(::number)
 
 private fun number(value: Double): String = if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
 
 /**
- * The fields of a Mealie recipe that say [parts] of the phone's [recipe], to change in Mealie's recipe
- * [base] and nothing else. Lines and steps the recipe has as [base] has them go back as they are, with
- * Mealie's foods and units; others go as text, as Mealie takes a food or unit only by its own id. Times
- * go in the words [durationText] writes them in, with their seconds, which newer servers keep as well.
+ * Builds a patch of [parts] onto Mealie's [base]. Lines that match [base] go back as Mealie has them;
+ * others go as text, since Mealie accepts foods and units only by its own ids.
  */
 internal class RecipePatch(
     private val keeps: ServerKeeps,
     private val durationText: (Int) -> String,
-    /** Mealie's category, tag or tool for the phone's, as it is sent. */
+    /** Mealie's JSON for a local organizer; null if Mealie doesn't have it yet. */
     private val organizer: (RecipePart, Organizer) -> JsonObject?,
 ) {
     fun build(recipe: Recipe, base: JsonObject, parts: Set<RecipePart>): JsonObject =
@@ -261,7 +253,7 @@ internal class RecipePatch(
                     put("id", UUID.randomUUID().toString())
                     put("title", step.title.orEmpty())
                     put("text", step.text)
-                    // What Mealie keeps of a step that Aroma does not, such as its summary, stays with the step.
+                    // Preserve step fields Aroma doesn't model, such as the summary.
                     same?.get("summary")?.let { put("summary", it) }
                     same?.get("noteReferences")?.let { put("noteReferences", it) }
                     put(
@@ -280,7 +272,7 @@ internal class RecipePatch(
         put("recipeInstructions", JsonArray(steps))
     }
 
-    /** A line Mealie keeps as it reads, with no amount, unit or food of its own, in the section it starts. */
+    /** A text-only line; its section is sent as the title. */
     private fun textLine(ingredient: Ingredient, reference: String): JsonObject {
         val text = IngredientLines.line(ingredient, Locale.ROOT).trim()
         return buildJsonObject {
@@ -313,7 +305,7 @@ internal class RecipePatch(
             }
         }
 
-    /** The recipe's nutrition in Mealie's, whose other fields stay as they are. */
+    /** Sets the known nutrition fields and keeps Mealie's others. */
     private fun nutrition(recipe: Recipe, base: JsonObject): JsonObject {
         val values = recipe.nutrition.filter { it.value.isNotBlank() }.associate { nutritionField(it.kind) to it.value.trim() }
         val kept = (base["nutrition"] as? JsonObject).orEmpty().filterKeys { it !in NutritionFields }
@@ -325,7 +317,7 @@ internal class RecipePatch(
     }
 }
 
-/** Whether [id] is a random UUID, the only kind Mealie takes for a line's reference. */
+/** Mealie accepts only random (v4) UUIDs as reference ids. */
 internal fun isUuid4(id: String): Boolean =
     runCatching {
         UUID.fromString(id).version() == 4 &&
@@ -338,5 +330,5 @@ internal fun JsonObject.text(field: String): String? = (this[field] as? JsonPrim
 
 private fun JsonObject?.orEmpty(): JsonObject = this ?: JsonObject(emptyMap())
 
-/** The key of an organizer of the phone's that Mealie does not know yet. */
+/** Comparison key of a local organizer Mealie doesn't have yet. */
 internal fun newOrganizerKey(organizer: Organizer) = "new:" + nameKey(organizer.name)

@@ -10,11 +10,8 @@ import java.util.UUID
 import kotlin.math.abs
 
 /**
- * When recipes were cooked: the phone's history, and Mealie's timeline, where its "I made this" notes
- * each time. Each time cooked goes to the other side once, as its own entry, and one removed goes from
- * there too; Mealie learns the last time from the phone. Mealie's timeline is read whole in a full run,
- * and before the phone sends entries: one Mealie has already, as one sent by a run cut short or before
- * the phone was connected anew, is the same entry, found by its recipe and time rather than sent twice.
+ * Syncs cooking history with Mealie's "I made this" timeline events. The timeline is read before sending, so an event
+ * left by an interrupted run or an earlier connection is matched by recipe and time instead of sent twice.
  */
 internal class HistorySync(private val round: SyncRound) {
     private val api = round.api
@@ -90,7 +87,7 @@ internal class HistorySync(private val round: SyncRound) {
         for (entry in cooked.filter { it.id !in linked }) {
             currentCoroutineContext().ensureActive()
             val recipe = recipes[entry.recipeId] ?: continue
-            // As Mealie's own "I made this" notes it.
+            // Same subject and type as Mealie's own "I made this".
             val event =
                 api.createTimelineEvent(
                     CreateTimelineEventDto(recipe.mealieId, made, COMMENT, Instant.ofEpochMilli(entry.cookedAt).toString()),
@@ -104,17 +101,17 @@ internal class HistorySync(private val round: SyncRound) {
         }
     }
 
-    /** What a link of an entry keeps: the recipe it is of, by Mealie's id, as the entry goes with the recipe on the phone. */
+    /** Link base with the Mealie recipe id, so [RecipeSync] can drop these links when it restores a deleted recipe. */
     private fun baseOf(recipe: MealieRecipeLink): String = JsonObject(mapOf("recipeId" to JsonPrimitive(recipe.mealieId))).toString()
 
     private companion object {
         const val PAGE_SIZE = 200
         const val COMMENT = "comment"
 
-        /** Two entries of one recipe this close in time are one, as a minute holds no two meals of it. */
+        /** Entries of one recipe within a minute are the same meal. */
         const val SAME_TIME_MILLIS = 60_000L
 
-        /** The entries of the timeline that say a recipe was made; Mealie's own of type "system" say other things. */
+        /** Excludes Mealie's own "system" events, which don't mean the recipe was made. */
         const val MADE = """eventType IN ["comment", "info"]"""
     }
 }

@@ -12,9 +12,8 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * The meal plan of both sides, from some weeks back to half a year ahead; what lies outside stays
- * where it is. A meal both sides planned alike, on one day for one meal, is one; a meal changed on
- * both sides otherwise keeps the newer version, and the other stays beside it, as a meal of its own.
+ * Syncs the meal plan from five weeks back to six months ahead; meals outside stay untouched. Identical meals are
+ * matched, and on conflict the newer version wins while the other is kept as a separate meal.
  */
 internal class PlanSync(private val round: SyncRound) {
     private val api = round.api
@@ -54,7 +53,7 @@ internal class PlanSync(private val round: SyncRound) {
         val listed = server.mapNotNullTo(mutableSetOf()) { it.text("id") }
         for (link in links.filter { it.mealieId !in listed }) {
             val entity = dao.get(link.localId)
-            // A meal outside what Mealie was asked for is not gone.
+            // Outside the queried range, so missing doesn't mean deleted.
             if (entity != null && LocalDate.parse(entity.day) !in from..to) continue
             round.transaction {
                 if (entity != null && entity.updatedAt == link.localVersion) dao.delete(entity.id)
@@ -65,7 +64,7 @@ internal class PlanSync(private val round: SyncRound) {
         for (entity in dao.range(from.toString(), to.toString()).filter { it.id !in linked }) make(entity, mealieRecipe)
     }
 
-    /** What a planned meal says: its day and meal, and its recipe, or its own words. */
+    /** A meal's comparable content. */
     private data class Said(
         val day: String,
         val meal: String,
@@ -85,13 +84,13 @@ internal class PlanSync(private val round: SyncRound) {
 
     private fun said(entity: MealPlanEntity) = Said(entity.day, entity.meal, entity.recipeId, entity.title.trim(), entity.note.trim())
 
-    /** A meal of Mealie's new to the phone: one the phone planned alike, not linked yet, is the same, else it comes to the phone. */
+    /** Links a new Mealie meal to an identical unlinked local one, or creates it locally. */
     private suspend fun adopt(meal: JsonObject, theirs: Said) {
         val id = meal.text("id").orEmpty()
         round.transaction {
             val linked = round.links.links(MealieKind.Plan).mapTo(mutableSetOf()) { it.localId }
             val same = dao.range(theirs.day, theirs.day).firstOrNull { it.id !in linked && said(it) == theirs }
-            // A meal of a recipe the phone does not have waits until the recipe comes.
+            // Wait until the meal's recipe is on the phone; a later run adopts the meal.
             if (same == null && theirs.recipe?.startsWith("mealie:") == true) return@transaction
             val entity = same ?: entityOf(UUID.randomUUID().toString(), theirs, round.now()).also { dao.insert(it) }
             round.links.upsertLinks(listOf(MealieLink(MealieKind.Plan, entity.id, id, entity.updatedAt, meal.toString())))
@@ -113,7 +112,7 @@ internal class PlanSync(private val round: SyncRound) {
             changedHere && changedThere && said(entity) != theirs -> {
                 val mealieNewer = (instantOf(meal.text("updatedAt"))?.toEpochMilli() ?: 0L) > entity.updatedAt
                 when {
-                    // Mealie's meal names a recipe the phone does not have yet: both wait until it comes.
+                    // Mealie's meal names a recipe the phone doesn't have yet; leave both until it arrives.
                     mealieNewer && theirs.recipe?.startsWith("mealie:") == true -> {
                         Unit
                     }
@@ -123,7 +122,7 @@ internal class PlanSync(private val round: SyncRound) {
                     }
 
                     else -> {
-                        // Mealie's version is kept beside the phone's before the phone's goes, as the one they last agreed on.
+                        // Keep Mealie's version as a separate meal and as the new base before overwriting it.
                         val agreed = link.copy(base = meal.toString())
                         round.transaction {
                             keepBeside(theirs)
@@ -148,7 +147,7 @@ internal class PlanSync(private val round: SyncRound) {
         }
     }
 
-    /** Takes Mealie's [meal] onto the phone; where the phone's version lost, it stays [beside], in the same go. */
+    /** Applies Mealie's [meal] locally, keeping the losing local version [beside] in the same transaction. */
     private suspend fun take(
         link: MealieLink,
         entity: MealPlanEntity,
@@ -156,7 +155,7 @@ internal class PlanSync(private val round: SyncRound) {
         theirs: Said,
         beside: Said? = null,
     ) {
-        // A meal of a recipe the phone does not have stays as it is, until the recipe comes.
+        // Mealie's meal names a recipe the phone doesn't have yet; keep the local one until it arrives.
         if (theirs.recipe?.startsWith("mealie:") == true) return
         val now = round.now()
         round.transaction {
@@ -173,7 +172,7 @@ internal class PlanSync(private val round: SyncRound) {
         round.links.upsertLinks(listOf(link.copy(localVersion = entity.updatedAt, base = sent.toString())))
     }
 
-    /** Plans the phone's [entity] in Mealie, once its recipe is there. */
+    /** Creates [entity] in Mealie once its recipe is linked. */
     private suspend fun make(entity: MealPlanEntity, mealieRecipe: Map<String, String>) {
         val recipe = entity.recipeId?.let { mealieRecipe[it] ?: return }
         val made = api.createMealPlanEntry(CreateMealPlanDto(entity.day, entity.mealType().mealieName, entity.title, entity.note, recipe))
@@ -182,7 +181,7 @@ internal class PlanSync(private val round: SyncRound) {
         )
     }
 
-    /** Keeps the version of a meal that lost beside the other, as a meal of its own. */
+    /** Keeps a conflict's losing version as a separate meal. */
     private suspend fun keepBeside(version: Said) {
         if (version.recipe?.startsWith("mealie:") == true) return
         dao.insert(entityOf(UUID.randomUUID().toString(), version, round.now()))
