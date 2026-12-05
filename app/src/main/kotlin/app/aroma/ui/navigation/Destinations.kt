@@ -107,6 +107,8 @@ import app.aroma.feature.settings.MealieViewModel
 import app.aroma.feature.settings.OrganizersActions
 import app.aroma.feature.settings.OrganizersScreen
 import app.aroma.feature.settings.OrganizersViewModel
+import app.aroma.feature.settings.PrivacyActions
+import app.aroma.feature.settings.PrivacyScreen
 import app.aroma.feature.settings.SettingsActions
 import app.aroma.feature.settings.SettingsScreen
 import app.aroma.feature.settings.SettingsViewModel
@@ -973,6 +975,7 @@ fun SettingsDestination(nav: NavController) {
                 onOpenAi = { nav.navigate(AiSettingsRoute) },
                 onOpenBackup = { nav.navigate(BackupRoute) },
                 onOpenMealie = { nav.navigate(MealieRoute) },
+                onOpenPrivacy = { nav.navigate(PrivacyRoute) },
                 onCheckForUpdates = vm::checkForUpdates,
                 onInstallUpdate = vm::installUpdate,
                 onCheckUpdatesAtStartChange = { vm.setCheckUpdatesAtStart(it) },
@@ -1082,6 +1085,24 @@ fun BackupDestination(nav: NavController, snackbar: SnackbarHostState) {
                 onDismissPreview = vm::dismissPreview,
                 onPickFolder = { folder.launch(null) },
                 onIntervalChange = { vm.setInterval(it) },
+            ),
+    )
+}
+
+/** What leaves the phone and what stays, with the ways to change it. */
+@Composable
+fun PrivacyDestination(nav: NavController) {
+    val vm = aromaViewModel { SettingsViewModel(settings, updates, aiSettings, autoBackups, sync, recipes, ::deleteAllData) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    PrivacyScreen(
+        state = state,
+        actions =
+            PrivacyActions(
+                onBack = { nav.popBackStack() },
+                onOpenAi = { nav.navigate(AiSettingsRoute) },
+                onOpenMealie = { nav.navigate(MealieRoute) },
+                onOpenBackup = { nav.navigate(BackupRoute) },
+                onCheckUpdatesAtStartChange = { vm.setCheckUpdatesAtStart(it) },
             ),
     )
 }

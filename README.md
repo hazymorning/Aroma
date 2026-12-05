@@ -61,7 +61,7 @@ Download the APK from the [latest release](https://github.com/hazymorning/Aroma/
 
 <br>
 
-Your recipes stay on your phone. Aroma goes online only where you ask it to: to the pages and posts you import, to the AI service you set up, to your Mealie server if you connect one, and to GitHub for the update check, when started manually or, if switched on, at app start. Before the first request to an AI, Aroma tells you what goes there. No account, no analytics, no ads, no tracking.
+Your recipes stay on your phone. Aroma goes online only where you ask it to: to the pages and posts you import, to the AI service you set up, to your Mealie server if you connect one, and to GitHub for the update check, when started manually or, if switched on, at app start. Before the first request to an AI, Aroma tells you what goes there, and Privacy in the settings shows it all for the way you have Aroma set up. No account, no analytics, no ads, no tracking.
 
 </details>
 <details>

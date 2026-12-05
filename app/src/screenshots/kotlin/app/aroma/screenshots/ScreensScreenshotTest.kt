@@ -123,6 +123,8 @@ import app.aroma.feature.settings.MealieUiState
 import app.aroma.feature.settings.OrganizersActions
 import app.aroma.feature.settings.OrganizersScreen
 import app.aroma.feature.settings.OrganizersUiState
+import app.aroma.feature.settings.PrivacyActions
+import app.aroma.feature.settings.PrivacyScreen
 import app.aroma.feature.settings.SettingsActions
 import app.aroma.feature.settings.SettingsScreen
 import app.aroma.feature.settings.SettingsUiState
@@ -1012,6 +1014,14 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             val state = settingsState.copy(update = UpdateState.Available("1.2.1", "", 1), checkUpdatesAtStart = true)
             SettingsScreen(state, SettingsActions())
         }
+
+    /** What leaves the phone with AI and Mealie on, what never happens, and how the rest is kept. */
+    @Test
+    fun privacy() = shootWhole("privacy") { PrivacyScreen(settingsState.copy(checkUpdatesAtStart = true), PrivacyActions()) }
+
+    /** Nothing set up yet: only imports leave the phone. */
+    @Test
+    fun privacyFirst() = shoot("privacy_first") { PrivacyScreen(SettingsUiState(version = "1.2.0"), PrivacyActions()) }
 
     /** Categories and tags with recipe counts, and rows to add new ones. */
     @Test

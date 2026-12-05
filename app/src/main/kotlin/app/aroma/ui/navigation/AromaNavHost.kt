@@ -201,6 +201,7 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
             composable<AiSettingsRoute> { entry -> pushed(entry) { AiSettingsDestination(nav) } }
             composable<BackupRoute> { entry -> pushed(entry) { BackupDestination(nav, snackbar) } }
             composable<MealieRoute> { entry -> pushed(entry) { MealieDestination(nav) } }
+            composable<PrivacyRoute> { entry -> pushed(entry) { PrivacyDestination(nav) } }
         }
         // The bar fades with its tab page, also while the back gesture brings that page back.
         val tabPage = presence.tabPages.values.firstOrNull()

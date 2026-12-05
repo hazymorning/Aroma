@@ -15,6 +15,7 @@ Aroma now keeps your recipes on your phone and works without Mealie. If you use 
 - Make cookbooks of your own, filled by hand or by categories and tags.
 - Home greets you by name if you give one in the settings, and your initial at the top leads there.
 - Delete all data from the settings.
+- Privacy in the settings shows what leaves your phone as you have Aroma set up, what never happens, and how keys, photos and backups are kept.
 
 **Better**
 - Updating from 1.1 keeps everything: your recipes and lists come onto the phone, and Aroma stays connected to Mealie.

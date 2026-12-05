@@ -65,6 +65,9 @@ data object BackupRoute
 @Serializable
 data object MealieRoute
 
+@Serializable
+data object PrivacyRoute
+
 enum class Tab(
     val route: Any,
     val label: Int,

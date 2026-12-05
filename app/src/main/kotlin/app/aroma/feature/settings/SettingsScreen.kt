@@ -119,6 +119,7 @@ data class SettingsActions(
     val onOpenAi: () -> Unit = {},
     val onOpenBackup: () -> Unit = {},
     val onOpenMealie: () -> Unit = {},
+    val onOpenPrivacy: () -> Unit = {},
     val onCheckForUpdates: () -> Unit = {},
     val onInstallUpdate: (UpdateState.Available) -> Unit = {},
     val onCheckUpdatesAtStartChange: (Boolean) -> Unit = {},
@@ -155,6 +156,14 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
                     status = syncStatus(state.sync),
                     warning = state.sync.account != null && state.sync.failure != null,
                     onClick = actions.onOpenMealie,
+                )
+                Separator(start = StatusTextEdge)
+                StatusRow(
+                    icon = R.drawable.ic_shield,
+                    title = stringResource(R.string.settings_privacy),
+                    status = stringResource(R.string.settings_privacy_status),
+                    warning = false,
+                    onClick = actions.onOpenPrivacy,
                 )
             }
             Group(stringResource(R.string.settings_recipes)) {
