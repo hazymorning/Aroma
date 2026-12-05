@@ -102,7 +102,7 @@ class AddRecipeViewModel(
             form.update { it.copy(useAi = preferences.importWithAi, translate = preferences.translateImports) }
             // A link shared from another app starts right away, with the user's usual import settings,
             // so leaving the screen at once loses nothing.
-            if (importsSharedLink) import()
+            if (importsSharedLink) begin()
             // Shared photos wait aside where nothing can read them, and the screen says why.
             if (!form.value.photosAvailable && sharedPhotos.isNotEmpty()) setPhotosAside()
             ai.state.collect(::onAi)
@@ -180,14 +180,18 @@ class AddRecipeViewModel(
         savePhotos()
     }
 
-    /**
-     * Starts the import. The first one with the AI at a server waits for the user to learn what goes
-     * there, as does a link shared to Aroma, which otherwise starts at once.
-     */
+    /** Starts the import the user asked for, where there is something to import and no import under way. */
     fun import() {
-        val current = form.value
-        if (!current.copy(import = currentJob()).canImport) return
-        val setup = aiNow?.takeIf { current.usesAi && !it.disclosed }?.setup
+        if (form.value.copy(import = currentJob()).canImport) begin()
+    }
+
+    /**
+     * Starts the import; the first one with the AI at a server waits for the user to learn what goes
+     * there. A link shared to Aroma comes here without the check of [import]: its screen shows the
+     * import starting from the first moment, which the check would take for an import under way.
+     */
+    private fun begin() {
+        val setup = aiNow?.takeIf { form.value.usesAi && !it.disclosed }?.setup
         if (setup == null) return start()
         form.update { it.copy(starting = false, sendsTo = setup) }
     }

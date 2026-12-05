@@ -3,12 +3,16 @@ package app.aroma.feature.editor
 import android.os.Looper
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import app.aroma.core.model.RecipeQuery
 import app.aroma.testing.ScreenTest
 import app.aroma.testing.TestApp
+import app.aroma.testing.testServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,13 +45,48 @@ class AddRecipeViewModelTest {
     }
 
     @Test
-    fun `a shared web link is imported at once, but not again when Android brings the screen back`() {
-        val saved = SavedStateHandle()
-        assertTrue(open(saved, sharedUrl = LINK).state.value.isImporting)
+    fun `a shared web link is imported at once, to its recipe, and not again when Android brings the screen back`() {
+        val page =
+            testServer {
+                MockResponse
+                    .Builder()
+                    .addHeader("Content-Type", "text/html; charset=utf-8")
+                    .body(PAGE)
+                    .build()
+            }
+        try {
+            // By its address: the test's phone finds no name on the internet.
+            val link = "http://127.0.0.1:${page.port}/lauchpuffer"
+            val saved = SavedStateHandle()
+            val shared = open(saved, sharedUrl = link)
+            assertTrue("the screen shows the import from the first moment", shared.state.value.isImporting)
+            shared.state.launchIn(screen)
 
-        val restored = open(saved, sharedUrl = LINK)
-        assertFalse(restored.state.value.isImporting)
-        assertEquals(LINK, restored.state.value.input)
+            app.until {
+                shared.state.value.import
+                    ?.outcome != null
+            }
+            val outcome =
+                shared.state.value.import
+                    ?.outcome
+            assertEquals("$outcome", "Lauchpuffer", (outcome as? ImportOutcome.Added)?.name)
+
+            val restored = open(saved, sharedUrl = link)
+            restored.state.launchIn(screen)
+            assertFalse(restored.shown.isImporting)
+            assertEquals(link, restored.shown.input)
+            assertEquals(1, page.requestCount)
+            assertEquals(
+                listOf("Lauchpuffer"),
+                runBlocking {
+                    app.container.recipes
+                        .read(RecipeQuery())
+                        .map { it.name }
+                },
+            )
+        } finally {
+            page.close()
+        }
     }
 
     @Test
@@ -111,5 +150,14 @@ class AddRecipeViewModelTest {
     private companion object {
         const val LINK = "https://example.com/lauchpuffer"
         const val CAPTION = "Lauchpuffer\n\nZutaten:\n2 Stangen Lauch\n2 Eier"
+
+        /** A recipe's page as recipe sites describe it for search engines. */
+        val PAGE =
+            """
+            <html><head><script type="application/ld+json">
+            {"@context": "https://schema.org", "@type": "Recipe", "name": "Lauchpuffer",
+             "recipeIngredient": ["2 Stangen Lauch", "2 Eier"], "recipeInstructions": "Alles verrühren und ausbacken."}
+            </script></head><body><h1>Lauchpuffer</h1></body></html>
+            """.trimIndent()
     }
 }
