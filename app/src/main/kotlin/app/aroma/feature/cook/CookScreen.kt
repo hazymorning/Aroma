@@ -381,7 +381,7 @@ private fun StepPage(
         modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = PageMargin, end = PageMargin, top = Space.s24, bottom = Space.s24),
+            .padding(start = PageMargin, end = PageMargin, top = Space.s24, bottom = EndSpace),
     ) {
         Row(Modifier.semantics(mergeDescendants = true) { contentDescription = stepLabel }) {
             Text((index + 1).toString(), style = AromaTheme.type.numeralLarge, modifier = Modifier.alignByBaseline())
@@ -588,7 +588,7 @@ private fun MarkCooked(marked: Boolean, failed: Boolean, onMark: () -> Unit) {
 @Composable
 private fun Timers(timers: List<CookTimerUi>, actions: CookActions) {
     AnimatedVisibility(visible = timers.isNotEmpty(), enter = RoomOpens, exit = RoomCloses) {
-        TonalBox(Modifier.padding(start = PageMargin, end = PageMargin, bottom = EndSpace), contentPadding = PaddingValues()) {
+        TonalBox(Modifier.padding(start = PageMargin, end = PageMargin, bottom = Space.s24), contentPadding = PaddingValues()) {
             // Indexes travel with the rows, so a row animating out keeps its separator.
             RowsInMotion(timers.withIndex().toList(), key = { it.value.id }) { (index, timer) ->
                 Column {

@@ -22,9 +22,10 @@ shapes at least 3 : 1 against their ground.
   title 16, title to subtitle 4, head to content 24, back button row to title 16, eyebrow to title 8.
   Recipe grid: 2 columns, 16 apart, rows 28 apart. The 28 is the one distance off the scale: a row
   of cards carries its names and times under the photos and needs a little more than 24. Content
-  that scrolls ends 24 above any bar, so nothing stays hidden under one. Touch targets at least 48.
-  The ingredients on a recipe's page are lines of 40, as a cookbook sets its list: at 48 they read
-  like a list of settings. They meet without a gap across the page, so a tap still finds its line.
+  that scrolls ends 64 above any bar, so its last lines come to rest clear of it rather than
+  pressed against it. Touch targets at least 48. The ingredients on a recipe's page are lines of
+  40, as a cookbook sets its list: at 48 they read like a list of settings. They meet without a gap
+  across the page, so a tap still finds its line.
 - **Edges.** Text, boxes, fields and the first pill of a selection row all start on the page
   margin, with nothing reaching past it. The meal plan sets its days on that margin, every row as
   tall as a meal's 64 dp picture; today says "Heute" in sage over its date in full ink. Only the
