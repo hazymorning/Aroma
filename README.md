@@ -74,7 +74,7 @@ Your recipes stay on your phone. Aroma goes online only where you ask it to: to 
 
 <br>
 
-Your Mealie password is only used for connecting. Tokens and AI keys are kept encrypted on the phone, only sent to the server they belong to, and never part of a backup or a move to a new phone. Only official Aroma updates can be installed. Found a security problem? Please don't post the details publicly: start a discussion saying you found one, and we'll take it from there in private.
+Your Mealie password is only used for connecting. Tokens and AI keys are kept encrypted on the phone, only sent to the server they belong to, and never part of a backup or a move to a new phone. Only official Aroma updates can be installed. Found a security problem? Please start a discussion saying you found one, and we'll take it from there in private.
 
 </details>
 <details>
@@ -82,7 +82,7 @@ Your Mealie password is only used for connecting. Tokens and AI keys are kept en
 
 <br>
 
-Aroma's maintainer decides what it does, how it works and how it looks, and reviews every change before it goes in. AI helps with research and much of the implementation, and a real household tests each version in daily cooking. So far, that makes a pretty good team.
+I decide what it does, how it works, and how it looks, and I review every change before it goes in. AI helps with research and implementation, and a real household tests each version in everyday cooking. So far, that's made for a pretty good team. If you'd like to join it, contributions are very welcome :)
 
 </details>
 <details>
