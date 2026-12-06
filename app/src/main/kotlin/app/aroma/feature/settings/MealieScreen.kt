@@ -233,7 +233,6 @@ private fun ColumnScope.Connected(account: SyncAccount, state: MealieUiState, ac
             title = stringResource(R.string.mealie_disconnect),
             onClick = onDisconnect,
             chevron = false,
-            titleColor = AromaTheme.colors.error,
         )
     }
 }

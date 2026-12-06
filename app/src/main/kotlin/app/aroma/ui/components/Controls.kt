@@ -543,7 +543,7 @@ fun SettingsRow(
                     Icon(
                         painterResource(icon),
                         contentDescription = null,
-                        tint = if (titleColor == colors.error) colors.error else colors.inkSecondary,
+                        tint = colors.inkSecondary,
                         modifier = Modifier.size(Glyph.control),
                     )
                     Spacer(Modifier.width(Space.s16))

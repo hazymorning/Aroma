@@ -247,7 +247,6 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
                     icon = R.drawable.ic_delete,
                     onClick = { confirmDelete = true },
                     chevron = false,
-                    titleColor = AromaTheme.colors.error,
                 )
             }
             AromaSignature(
