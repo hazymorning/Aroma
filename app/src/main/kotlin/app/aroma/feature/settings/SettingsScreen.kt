@@ -8,10 +8,13 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -75,6 +78,7 @@ import app.aroma.ui.components.emblemSize
 import app.aroma.ui.components.rememberFullSheetState
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.BoxPadding
+import app.aroma.ui.theme.EndSpace
 import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.SectionGap
@@ -253,10 +257,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
                 emblemSize = emblemSize(EMBLEM_SHARE, EmblemMax),
                 onClick = { actions.onOpenUrl(AROMA_REPOSITORY) },
                 onClickLabel = stringResource(R.string.settings_source),
-                modifier =
-                    Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(top = SignatureGap, bottom = SignatureEnd),
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = EndSpace + gestureBar()),
             )
         }
     }
@@ -587,9 +588,17 @@ private val StatusRowHeight = 72.dp
 private val StatusGap = Space.s16
 private val StatusTextEdge = BoxPadding + IconCircle + StatusGap
 
-/** Sets the signature apart from the last box, with room below to end the page. */
-private val SignatureGap = Space.s48
-private val SignatureEnd = Space.s64
+/**
+ * Height of the gesture bar, or 0 with navigation buttons. The page ends [EndSpace] above the system bar. A gesture
+ * bar is see-through, so it adds to the space under the signature, and the same is added above it. A button bar is
+ * visible and is itself the end of the page.
+ */
+@Composable
+private fun gestureBar(): Dp {
+    val density = LocalDensity.current
+    val bar = WindowInsets.navigationBars.getBottom(density) - WindowInsets.tappableElement.getBottom(density)
+    return with(density) { bar.coerceAtLeast(0).toDp() }
+}
 
 /** The emblem takes this share of the screen's width, up to the size it was drawn at. */
 private const val EMBLEM_SHARE = 0.4f
