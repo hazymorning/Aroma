@@ -11,6 +11,7 @@ import androidx.glance.ColorFilter
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.Action
 import androidx.glance.action.clickable
@@ -106,41 +107,73 @@ internal fun FilledButton(text: String, onClick: Action) {
     }
 }
 
+/**
+ * A widget's name in the serif, as a list's name atop shopping mode, smaller where an action leaves it little room,
+ * and on a second line rather than cut short where the height allows. Under a name on one line goes the first of
+ * [subtitles] that fits, so they run from the fullest to the shortest.
+ */
 @Composable
 internal fun WidgetHeader(
     title: String,
     onClick: Action,
     modifier: GlanceModifier = GlanceModifier,
-    subtitle: String? = null,
+    subtitles: List<String> = emptyList(),
     action: (@Composable () -> Unit)? = null,
 ) {
+    val context = LocalContext.current
+    val size = LocalSize.current
+    // An action's target runs on to the widget's edge.
+    val end = if (action != null) 0.dp else WidgetPadding
+    val width = size.width - WidgetPadding - end - if (action != null) TargetSize else 0.dp
+    val serif = if (width >= LargeTitleWidth) Serif.BarTitle else Serif.CardTitle
+    val room = size.height - HeaderInset * 2
+    val lines = context.serifLines(title, serif, width, maxLines = if (room >= context.linesHeight(serif, 2)) 2 else 1)
+    val subtitle =
+        subtitles
+            .takeIf { lines == 1 && room >= context.linesHeight(serif) + context.spHeight(SUBTITLE_LINE) }
+            ?.let { all -> all.firstOrNull { context.fitsLine(it, WidgetType.small, width) } ?: all.lastOrNull() }
     Row(
-        modifier.fillMaxWidth().padding(start = WidgetPadding, end = if (action != null) ActionEdge else WidgetPadding),
+        modifier.fillMaxWidth().padding(start = WidgetPadding, end = end),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(GlanceModifier.defaultWeight().height(TargetSize).clickable(onClick), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = WidgetType.title, maxLines = 1)
+        Column(
+            GlanceModifier.defaultWeight().clickable(onClick).padding(vertical = HeaderInset),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SerifText(title, serif, width, maxLines = lines)
             if (subtitle != null) Text(subtitle, style = WidgetType.small, maxLines = 1)
         }
         action?.invoke()
     }
 }
 
+/** Below this a widget's name takes the smaller serif, as two cells leave it little room beside an action. */
+private val LargeTitleWidth = 160.dp
+
+/** Above and below the header's words, so a name over its subtitle makes a touch target's height. */
+private val HeaderInset = 4.dp
+
+/** The subtitle's line at 14 sp in the system's sans. */
+private const val SUBTITLE_LINE = 20f
+
 /** With the header's 48 dp, matches the app's 56 dp rows. */
 internal val HeaderTop = 8.dp
 
+/**
+ * A bare glyph, as the app's header buttons, in line with the content's edge; the circle shows only while pressed.
+ * Its target runs on to the widget's edge, which leaves the name beside it all the room there is.
+ */
 @Composable
 internal fun AddButton(description: String, onClick: Action) {
     Box(
         GlanceModifier
             .size(TargetSize)
-            .clickable(onClick, rippleOverride = R.drawable.widget_ripple_circle)
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.Center,
+            .clickable(onClick, rippleOverride = R.drawable.widget_ripple_header)
+            .semantics { contentDescription = description }
+            .padding(end = WidgetPadding),
+        contentAlignment = Alignment.CenterEnd,
     ) {
-        Box(GlanceModifier.size(CompactHeight).fill(WidgetColors.cta, R.drawable.widget_circle), contentAlignment = Alignment.Center) {
-            Glyph(R.drawable.ic_add, WidgetColors.onCta, size = 20.dp)
-        }
+        Glyph(R.drawable.ic_add, WidgetColors.onSurface)
     }
 }
 
@@ -188,7 +221,7 @@ internal fun WidgetMessage(
                 ) {
                     Glyph(icon, WidgetColors.onSurfaceVariant)
                     Spacer(GlanceModifier.height(8.dp))
-                    Text(title, style = WidgetType.name.copy(textAlign = TextAlign.Center), maxLines = 2)
+                    SerifText(title, Serif.CardTitle, size.width - WidgetPadding * 2, maxLines = 2, centred = true)
                     if (body != null && size.height >= MessageWithBodyHeight) {
                         Spacer(GlanceModifier.height(4.dp))
                         Text(body, style = WidgetType.small.copy(textAlign = TextAlign.Center), maxLines = 3)
@@ -239,9 +272,6 @@ internal object WidgetSizes {
     /** From here a photo fits beside a list. */
     val Wide = 240.dp
 
-    /** Lower is a landscape row, with room for one or two lines of text. */
-    val Low = 100.dp
-
     /** Three portrait rows: room for a header over a week of meals. */
     val Tall = 300.dp
 }
@@ -258,6 +288,3 @@ private val OutlineLine = 12.dp
 private val MessageHeight = 170.dp
 
 private val MessageWithBodyHeight = 240.dp
-
-/** Aligns the button's circle, not its touch target, with the content edge. */
-private val ActionEdge: Dp = WidgetPadding - (TargetSize - CompactHeight) / 2

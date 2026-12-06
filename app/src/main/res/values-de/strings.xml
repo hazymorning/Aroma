@@ -736,7 +736,6 @@
     <string name="widget_today_empty">Für heute ist nichts geplant</string>
     <string name="widget_tomorrow_empty">Für morgen ist nichts geplant</string>
     <string name="widget_day_empty">Nichts geplant</string>
-    <string name="widget_plan_meal">Mahlzeit planen</string>
     <string name="widget_error">Aroma kann das gerade nicht anzeigen.</string>
     <string name="widget_no_lists_title">Noch keine Einkaufsliste</string>
     <string name="widget_no_lists_message">Lege in Aroma eine an.</string>
@@ -746,6 +745,7 @@
     <string name="widget_add_item">Zur Liste hinzufügen</string>
     <string name="widget_item_open">%1$s, nicht abgehakt</string>
     <string name="widget_item_checked">%1$s, abgehakt</string>
+    <string name="widget_in_basket_short">%1$d von %2$d</string>
     <plurals name="widget_items_left">
         <item quantity="one">noch %1$d</item>
         <item quantity="other">noch %1$d</item>
@@ -762,8 +762,18 @@
     <string name="widget_preview_dinner">Gemüselasagne</string>
     <string name="widget_preview_dessert">Zitronentarte</string>
     <string name="widget_preview_tomorrow">Grünes Curry mit Reis</string>
+    <string name="widget_preview_risotto">Pilzrisotto</string>
+    <string name="widget_preview_tray_bake">Ofengemüse mit Feta</string>
+    <string name="widget_preview_time">1\u202FStd. 15\u202FMin.</string>
+    <string name="widget_preview_monday">Mo</string>
+    <string name="widget_preview_tuesday">Di</string>
+    <string name="widget_preview_wednesday">Mi</string>
+    <string name="widget_preview_thursday">Do</string>
+    <string name="widget_preview_friday">Fr</string>
+    <string name="widget_preview_saturday">Sa</string>
+    <string name="widget_preview_sunday">So</string>
     <string name="widget_preview_list">Einkauf</string>
-    <string name="widget_preview_left">noch 5</string>
+    <string name="widget_preview_basket">1 von 5</string>
     <string name="widget_preview_produce">Obst und Gemüse</string>
     <string name="widget_preview_dairy">Milchprodukte</string>
     <string name="widget_preview_baking">Backen</string>

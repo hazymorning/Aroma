@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    The shopping widget in the picker before Android 15: its two by two layout with a sample list.
-    Launchers inflate it as RemoteViews, with the platform's views, so tints are android:tint.
+    The shopping widget in the picker before Android 15: its two by two layout with a sample list, one
+    item already in the basket. Launchers inflate it as RemoteViews, with the platform's views and fonts,
+    so tints are android:tint and the serif is the system's.
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
@@ -14,12 +15,13 @@
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="wrap_content"
         android:baselineAligned="false"
         android:gravity="center_vertical"
+        android:minHeight="48dp"
         android:orientation="horizontal"
         android:paddingStart="16dp"
-        android:paddingEnd="10dp">
+        tools:ignore="RtlSymmetry">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -28,40 +30,51 @@
             android:orientation="vertical">
 
             <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:maxLines="1"
-                android:text="@string/widget_preview_list"
-                android:textColor="@color/widget_on_surface"
-                android:textSize="16sp" />
+                style="@style/WidgetPreviewTitle"
+                android:text="@string/widget_preview_list" />
 
             <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:maxLines="1"
-                android:text="@string/widget_preview_left"
-                android:textColor="@color/widget_on_surface_variant"
-                android:textSize="14sp" />
+                style="@style/WidgetPreviewSubtitle"
+                android:text="@string/widget_preview_basket" />
         </LinearLayout>
 
+        <!-- The bare glyph in line with the content's edge, its target running on to the widget's. -->
         <FrameLayout
             android:layout_width="48dp"
-            android:layout_height="48dp">
+            android:layout_height="48dp"
+            android:paddingEnd="16dp"
+            tools:ignore="RtlSymmetry">
 
             <ImageView
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:layout_gravity="center"
-                android:background="@drawable/widget_circle"
-                android:backgroundTint="@color/widget_cta"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="end|center_vertical"
                 android:contentDescription="@null"
-                android:padding="8dp"
                 android:src="@drawable/ic_add"
-                android:tint="@color/widget_on_cta"
+                android:tint="@color/widget_on_surface"
                 tools:ignore="UseAppTint" />
         </FrameLayout>
+    </LinearLayout>
+
+    <!-- A fifth of the list in the basket: sage on the pressed track. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="3dp"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/widget_line"
+        android:backgroundTint="@color/widget_pressed"
+        android:orientation="horizontal"
+        android:weightSum="5">
+
+        <ImageView
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/widget_line"
+            android:backgroundTint="@color/widget_primary"
+            android:contentDescription="@null" />
     </LinearLayout>
 
     <TextView
@@ -70,9 +83,9 @@
 
     <TextView
         style="@style/WidgetPreviewItem"
-        android:text="@string/widget_preview_lemons" />
+        android:text="@string/widget_preview_milk" />
 
     <TextView
         style="@style/WidgetPreviewItem"
-        android:text="@string/widget_preview_milk" />
+        android:text="@string/widget_preview_butter" />
 </LinearLayout>

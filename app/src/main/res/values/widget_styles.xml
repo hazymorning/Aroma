@@ -1,12 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The words of the widgets' previews, set as the widgets set them. -->
+<!-- The words and marks of the widgets' previews, set as the widgets set them. -->
 <resources>
-    <!-- An item in the shopping widget's preview: the check's ring on the widget's edge, then its words. -->
+    <!-- The list's name atop the shopping widget's preview, in the serif that names things. -->
+    <style name="WidgetPreviewTitle">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:fontFamily">serif</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">@color/widget_on_surface</item>
+        <item name="android:textSize">17sp</item>
+    </style>
+
+    <!-- How far the shopping has come, under the list's name. -->
+    <style name="WidgetPreviewSubtitle">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">@color/widget_on_surface_variant</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+
+    <!-- An item in the shopping widget's preview: the check's ring on the content's edge, then its words. -->
     <style name="WidgetPreviewItem">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:drawableStart">@drawable/widget_check_off</item>
-        <item name="android:drawablePadding">16dp</item>
+        <item name="android:drawablePadding">12dp</item>
         <item name="android:drawableTint">@color/widget_outline</item>
         <item name="android:gravity">center_vertical</item>
         <item name="android:maxLines">1</item>
@@ -16,24 +36,73 @@
         <item name="android:textSize">14sp</item>
     </style>
 
-    <!-- The kind of a meal in the Today widget's preview. -->
-    <style name="WidgetPreviewMealKind">
+    <!-- The line above the next meal in the Today widget's preview, such as "Tonight". -->
+    <style name="WidgetPreviewEyebrow">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:maxLines">1</item>
-        <item name="android:paddingHorizontal">8dp</item>
         <item name="android:textColor">@color/widget_on_surface_variant</item>
         <item name="android:textSize">14sp</item>
     </style>
 
-    <!-- A recipe's name in the Today widget's preview, in the serif that names things. -->
+    <!-- The next meal's name in the Today widget's preview, in the serif that names things. -->
     <style name="WidgetPreviewMealName">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
+        <item name="android:ellipsize">end</item>
         <item name="android:fontFamily">serif</item>
         <item name="android:maxLines">2</item>
-        <item name="android:paddingHorizontal">8dp</item>
         <item name="android:textColor">@color/widget_on_surface</item>
-        <item name="android:textSize">16sp</item>
+        <item name="android:textSize">17sp</item>
+    </style>
+
+    <!-- The next meal's time, and a weekday over its date. -->
+    <style name="WidgetPreviewMeta">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">@color/widget_on_surface_variant</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+
+    <!-- A day of the week in the Today widget's preview: its name, its date, and a dot when something is planned. -->
+    <style name="WidgetPreviewDay">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center_horizontal</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+
+    <style name="WidgetPreviewDate">
+        <item name="android:layout_width">32dp</item>
+        <item name="android:layout_height">32dp</item>
+        <item name="android:layout_marginTop">4dp</item>
+        <item name="android:fontFamily">serif</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">@color/widget_on_surface</item>
+        <item name="android:textSize">17sp</item>
+    </style>
+
+    <!-- The day the widget shows, on the ink circle. -->
+    <style name="WidgetPreviewDate.Shown">
+        <item name="android:background">@drawable/widget_circle</item>
+        <item name="android:backgroundTint">@color/widget_cta</item>
+        <item name="android:textColor">@color/widget_on_cta</item>
+    </style>
+
+    <style name="WidgetPreviewPlanned">
+        <item name="android:layout_width">4dp</item>
+        <item name="android:layout_height">4dp</item>
+        <item name="android:layout_marginTop">4dp</item>
+        <item name="android:background">@drawable/widget_circle</item>
+        <item name="android:backgroundTint">@color/widget_primary</item>
+    </style>
+
+    <!-- Nothing planned: the dot's room is kept so the dates stay in line. -->
+    <style name="WidgetPreviewPlanned.Free">
+        <item name="android:visibility">invisible</item>
     </style>
 </resources>

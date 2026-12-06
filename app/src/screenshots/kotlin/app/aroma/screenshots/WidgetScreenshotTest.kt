@@ -25,7 +25,6 @@ import app.aroma.widget.TodayState
 import app.aroma.widget.WidgetLook
 import app.aroma.widget.WidgetTheme
 import app.aroma.widget.cells
-import app.aroma.widget.shownAt
 import app.aroma.widget.todayPlan
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.runBlocking
@@ -39,7 +38,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
 import kotlin.math.roundToInt
 
-/** Widgets through RemoteViews at phone sizes, laid out at the launcher's picked size, then stretched. */
+/** Widgets through RemoteViews at phone sizes, each laid out at its own size as a placed widget is. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WidgetScreenshotTest(private val look: Look) {
@@ -122,20 +121,18 @@ class WidgetScreenshotTest(private val look: Look) {
         shopping("no_lists", BAR) { ShoppingContent(ShoppingState.NoLists, emptySet(), onToggle = {}) }
     }
 
-    private fun today(name: String, size: DpSize, content: @Composable () -> Unit) =
-        capture("today_$name", size, TodayLayout.sizes, content)
+    private fun today(name: String, size: DpSize, content: @Composable () -> Unit) = capture("today_$name", size, content)
 
-    private fun shopping(name: String, size: DpSize, content: @Composable () -> Unit) =
-        capture("shopping_$name", size, ShoppingLayout.sizes, content)
+    private fun shopping(name: String, size: DpSize, content: @Composable () -> Unit) = capture("shopping_$name", size, content)
 
-    /** Renders [content] as a launcher shows a [size] widget declaring [sizes], with a margin to show its corners. */
+    /** Renders [content] as a launcher shows a [size] widget, with a margin to show its corners. */
     @OptIn(ExperimentalGlanceRemoteViewsApi::class)
-    private fun capture(name: String, size: DpSize, sizes: Set<DpSize>, content: @Composable () -> Unit) {
+    private fun capture(name: String, size: DpSize, content: @Composable () -> Unit) {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         val views =
             runBlocking {
                 GlanceRemoteViews()
-                    .compose(activity, sizes.shownAt(size)) { WidgetTheme(WidgetLook(ThemeMode.System, wallpaperColors = false), content) }
+                    .compose(activity, size) { WidgetTheme(WidgetLook(ThemeMode.System, wallpaperColors = false), content) }
                     .remoteViews
             }
         val density = activity.resources.displayMetrics.density
@@ -212,7 +209,9 @@ class WidgetScreenshotTest(private val look: Look) {
             listOf(
                 "count" to DpSize(70.dp, 90.dp),
                 "bar" to BAR,
+                "bar_landscape" to cells(4, 1, landscape = true),
                 "small" to DpSize(150.dp, 110.dp),
+                "two_by_two" to cells(2, 2),
                 "square" to SQUARE,
                 "wide" to DpSize(300.dp, 220.dp),
                 "tall" to DpSize(150.dp, 400.dp),

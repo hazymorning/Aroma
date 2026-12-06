@@ -1,5 +1,6 @@
 package app.aroma.ui.components
 
+import android.content.res.Resources
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -289,12 +290,13 @@ fun RecipeMetaLine(recipe: RecipeSummary, modifier: Modifier = Modifier) {
 @Composable
 fun recipeTime(recipe: RecipeSummary): String? {
     val resources = LocalResources.current
-    return remember(recipe, resources) {
-        resources.recipeTimeText(totalTime(recipe.totalTime, recipe.prepTime, recipe.cookTime))
-            ?: resources.recipeTimeText(recipe.cookTime)
-            ?: resources.recipeTimeText(recipe.prepTime)
-    }
+    return remember(recipe, resources) { resources.recipeTime(recipe) }
 }
+
+fun Resources.recipeTime(recipe: RecipeSummary): String? =
+    recipeTimeText(totalTime(recipe.totalTime, recipe.prepTime, recipe.cookTime))
+        ?: recipeTimeText(recipe.cookTime)
+        ?: recipeTimeText(recipe.prepTime)
 
 private val FallbackGlyph = 20.dp
 

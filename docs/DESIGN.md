@@ -5,8 +5,9 @@ names and recipes, a calm sans (Instrument Sans) for everything that is read or 
 text, icons and the one main action. Sage marks amounts, links, progress and what is chosen, and
 red is kept for errors and for removing something for good. The photos bring all other colour.
 Light and dark follow the system; "Colours from your wallpaper" tints only the sage. The widgets
-take the same colours, from `widget_colors.xml`, which follows `Color.kt`. Launchers set a widget's
-words in the system's serif and sans, as they allow no other fonts.
+take the same colours, from `widget_colors.xml`, which follows `Color.kt`. Launchers allow a widget
+no fonts of its own, so its names and figures come in Newsreader as images, tinted like text, and
+its other words in the system's sans.
 
 The values live in `ui/theme` (`Color.kt`, `Type.kt`, `Tokens.kt`, `Shadows.kt`, `Theme.kt`), the
 pieces in `ui/components`, one of each. Screens under `feature/` are built from those two only, and
@@ -71,6 +72,12 @@ shapes at least 3 : 1 against their ground.
   struck through in its place, the aisle's name stays at the top while its rows go by, and the head
   counts what is in the basket, in words and in a fine sage bar. Once all of it is, "Done" stands at
   the foot.
+- **Widgets.** A widget is a piece of the app on the home screen, each size laid out for itself
+  rather than squeezed: the next meal as in Home's Today box, the week as Home's strip, the coming
+  days as the plan sets them, and a list under its name with shopping mode's sage bar. Names keep to
+  the serif and take a second line where the height allows; other words take a shorter form before
+  they are cut. A header's button is a bare glyph on the content's edge, its target running on to
+  the widget's.
 - **States.** Emptiness is quiet: one line and its action, no picture, never taller than what it
   stands for. Where the two do not fit on one line, the action moves under the words instead of
   squeezing them. A page that cannot load says so the same way, with "Try again". An error of a

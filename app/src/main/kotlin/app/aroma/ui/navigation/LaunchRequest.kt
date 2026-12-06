@@ -13,6 +13,8 @@ import androidx.core.graphics.drawable.IconCompat
 import app.aroma.MainActivity
 import app.aroma.R
 import app.aroma.feature.editor.ImportInput
+import java.time.LocalDate
+import java.time.format.DateTimeParseException
 import java.util.UUID
 
 /** Why the app was opened: a share, a launcher shortcut, a notification or a widget. */
@@ -42,8 +44,9 @@ sealed interface LaunchRequest {
 
     data object AddRecipe : LaunchRequest
 
-    data object MealPlan : LaunchRequest {
-        fun intent(context: Context): Intent = Shortcut.MealPlan.intent(context)
+    /** From a shortcut, or from a widget at [day]. */
+    data class MealPlan(val day: LocalDate? = null) : LaunchRequest {
+        fun intent(context: Context): Intent = Shortcut.MealPlan.intent(context).apply { day?.let { putExtra(EXTRA, it.toString()) } }
     }
 
     /** From a widget: [listId] is its list, and [add] focuses the add field. */
@@ -76,6 +79,10 @@ sealed interface LaunchRequest {
 
                 SHOW_BACKUP -> {
                     Backup
+                }
+
+                Shortcut.MealPlan.action -> {
+                    MealPlan(day(intent.getStringExtra(EXTRA)))
                 }
 
                 Shortcut.Shopping.action -> {
@@ -122,6 +129,14 @@ sealed interface LaunchRequest {
             } catch (_: IllegalArgumentException) {
                 null
             }
+
+        /** Likewise a malformed day, which opens the plan where it was. */
+        private fun day(text: String?): LocalDate? =
+            try {
+                text?.let(LocalDate::parse)
+            } catch (_: DateTimeParseException) {
+                null
+            }
     }
 }
 
@@ -134,7 +149,7 @@ enum class Shortcut(
 ) {
     Search(LaunchRequest.Search, R.string.shortcut_search, R.string.shortcut_search_long, R.drawable.shortcut_search),
     AddRecipe(LaunchRequest.AddRecipe, R.string.shortcut_add, R.string.shortcut_add_long, R.drawable.shortcut_add),
-    MealPlan(LaunchRequest.MealPlan, R.string.nav_meal_plan, R.string.shortcut_plan_long, R.drawable.shortcut_plan),
+    MealPlan(LaunchRequest.MealPlan(), R.string.nav_meal_plan, R.string.shortcut_plan_long, R.drawable.shortcut_plan),
     Shopping(LaunchRequest.Shopping(), R.string.nav_shopping, R.string.shortcut_shopping_long, R.drawable.shortcut_shopping),
     ;
 

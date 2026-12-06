@@ -77,6 +77,9 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
     // One-shot from a shopping widget: its list, with "+" also focusing the add field.
     val shoppingRequest = remember { mutableStateOf<LaunchRequest.Shopping?>(null) }
 
+    // One-shot from Home's week or a widget: the day for the plan to show.
+    val planFocus = remember { PlanFocus() }
+
     // One-shot: shared text or photos for the add screen to take.
     val sharedRecipe = remember { mutableStateOf<LaunchRequest.Shared?>(null) }
     val launchConsume by rememberUpdatedState(onLaunchConsume)
@@ -113,7 +116,8 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
                 nav.navigateToTab(Tab.Recipes)
             }
 
-            LaunchRequest.MealPlan -> {
+            is LaunchRequest.MealPlan -> {
+                launch.day?.let { planFocus.day = it }
                 nav.navigateToTab(Tab.MealPlan)
             }
 
@@ -144,7 +148,6 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
             TabPage(entry, tab, presence, reselected, barInset, page)
         }
         val pushed: @Composable (NavBackStackEntry, @Composable () -> Unit) -> Unit = { entry, page -> PushedPage(entry, presence, page) }
-        val planFocus = remember { PlanFocus() }
         val quiet = reducedMotion()
         NavHost(
             nav,

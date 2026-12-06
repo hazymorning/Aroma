@@ -1,6 +1,7 @@
 package app.aroma.widget
 
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import app.aroma.core.model.Aisle
 import app.aroma.core.model.ShoppingItem
 import app.aroma.core.model.ShoppingList
@@ -47,7 +48,7 @@ internal enum class ShoppingLayout {
     /** One cell: the open item count only. */
     Count,
 
-    /** One row: list name, open count and the add button. */
+    /** Too low for more than an item under the header: the list's name, how far it has come and the add button. */
     Bar,
 
     /** Checkable items under a header. */
@@ -58,19 +59,25 @@ internal enum class ShoppingLayout {
     ;
 
     companion object {
-        /** Responsive breakpoints; the launcher uses the closest that fits. */
+        /** Room for the header over two items. */
+        private val ListHeight = 150.dp
+
+        /**
+         * Each layout's lower corners, for the previews in the widget picker, which Android lays out at the largest
+         * of them that fits. Placed widgets are laid out at their own size.
+         */
         val sizes: Set<DpSize> =
             setOf(
                 DpSize(WidgetSizes.Smallest, WidgetSizes.Smallest),
                 DpSize(WidgetSizes.Narrow, WidgetSizes.Smallest),
-                DpSize(WidgetSizes.Narrow, WidgetSizes.Low),
+                DpSize(WidgetSizes.Narrow, ListHeight),
                 DpSize(WidgetSizes.Narrow, WidgetSizes.Tall),
             )
 
         fun at(size: DpSize): ShoppingLayout =
             when {
                 size.width < WidgetSizes.Narrow -> Count
-                size.height < WidgetSizes.Low -> Bar
+                size.height < ListHeight -> Bar
                 size.height >= WidgetSizes.Tall -> Aisles
                 else -> List
             }
