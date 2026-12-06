@@ -176,7 +176,6 @@ fun HomeDestination(nav: NavController, snackbar: SnackbarHostState, planFocus: 
                 onAddRecipe = { nav.navigate(AddRecipeRoute()) },
                 onRestoreBackup = { nav.navigate(BackupRoute) },
                 onConnectMealie = { nav.navigate(MealieRoute) },
-                onOpenPrivacy = { nav.navigate(PrivacyRoute) },
                 onRateCooked = vm::rateCooked,
                 onDismissReminder = vm::dismissReminder,
             ),

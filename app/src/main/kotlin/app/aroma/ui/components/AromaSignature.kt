@@ -46,10 +46,10 @@ import app.aroma.ui.theme.AromaTheme
 
 /**
  * Aroma's emblem over its name. Each time the emblem comes into view, its leaves grow out of the mark, and each time
- * the name does, its letters rise one after another. A tap does [onClick].
+ * the name does, its letters rise one after another. A tap does [onClick], if there is one.
  */
 @Composable
-fun AromaSignature(emblemSize: Dp, onClick: () -> Unit, onClickLabel: String, modifier: Modifier = Modifier) {
+fun AromaSignature(emblemSize: Dp, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, onClickLabel: String? = null) {
     val ink = AromaTheme.colors.inkTertiary
     val nameVector = ImageVector.vectorResource(R.drawable.aroma_wordmark)
     val letters = remember(nameVector) { pathsOf(nameVector) }
@@ -72,12 +72,18 @@ fun AromaSignature(emblemSize: Dp, onClick: () -> Unit, onClickLabel: String, mo
     val name = stringResource(R.string.app_name)
     Column(
         modifier
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClickLabel = onClickLabel,
-                role = Role.Button,
-                onClick = onClick,
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClickLabel = onClickLabel,
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                },
             ).semantics(mergeDescendants = true) { contentDescription = name },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

@@ -232,7 +232,6 @@ data class HomeActions(
     /** Before the first recipe: the ways to bring recipes back, and what the signature promises. */
     val onRestoreBackup: () -> Unit = {},
     val onConnectMealie: () -> Unit = {},
-    val onOpenPrivacy: () -> Unit = {},
     val onRateCooked: (Int) -> Unit = {},
     val onDismissReminder: () -> Unit = {},
 )
@@ -395,11 +394,9 @@ fun HomeScreen(state: HomeUiState, actions: HomeActions, modifier: Modifier = Mo
                     if (firstUse) {
                         item(key = "signature") {
                             FirstPageSignature(
-                                onOpenPrivacy = actions.onOpenPrivacy,
-                                modifier =
-                                    Modifier
-                                        .animateRow(this)
-                                        .padding(top = SectionGap),
+                                Modifier
+                                    .animateRow(this)
+                                    .padding(top = SectionGap),
                             )
                         }
                     }
@@ -661,21 +658,11 @@ private fun FirstRecipe(actions: HomeActions, modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * The emblem and the name at the foot of Home's first page, as a book's title page carries its maker's mark,
- * over the one promise a new user may wonder about. A tap opens what that promise covers.
- */
+/** The emblem and the name at the foot of Home's first page. */
 @Composable
-private fun FirstPageSignature(onOpenPrivacy: () -> Unit, modifier: Modifier = Modifier) {
-    val privacy = stringResource(R.string.settings_privacy)
+private fun FirstPageSignature(modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        AromaSignature(emblemSize = emblemSize(FIRST_EMBLEM_SHARE, FirstEmblemMax), onClick = onOpenPrivacy, onClickLabel = privacy)
-        Text(
-            stringResource(R.string.settings_privacy_status),
-            style = AromaTheme.type.meta,
-            color = AromaTheme.colors.inkTertiary,
-            modifier = Modifier.padding(top = Space.s8),
-        )
+        AromaSignature(emblemSize = emblemSize(FIRST_EMBLEM_SHARE, FirstEmblemMax))
     }
 }
 
