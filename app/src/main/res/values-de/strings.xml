@@ -511,6 +511,7 @@
     <string name="add_create">Rezept anlegen</string>
     <string name="add_creating">Rezept wird angelegt …</string>
     <string name="editor_title">Rezept bearbeiten</string>
+    <string name="editor_title_new">Neues Rezept</string>
     <string name="editor_name">Name</string>
     <string name="editor_description">Beschreibung</string>
     <string name="editor_servings">Portionen</string>

@@ -94,6 +94,8 @@ data class EditorUiState(
     val isLoading: Boolean = true,
     val isSaving: Boolean = false,
     val error: AromaError? = null,
+    /** Just started by name on the add page, so titled as new. */
+    val isNew: Boolean = false,
 )
 
 data class EditorActions(
@@ -108,7 +110,7 @@ data class EditorActions(
 fun EditorScreen(state: EditorUiState, actions: EditorActions, modifier: Modifier = Modifier) {
     val scroll = rememberScrollState()
     DetailPage(
-        title = stringResource(R.string.editor_title),
+        title = stringResource(if (state.isNew) R.string.editor_title_new else R.string.editor_title),
         onBack = actions.onBack,
         modifier = modifier,
         scroll = scroll,

@@ -202,7 +202,7 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
             composable<AddRecipeRoute> { entry ->
                 pushed(entry) { AddRecipeDestination(entry.toRoute(), nav, sharedRecipe.value) { sharedRecipe.value = null } }
             }
-            composable<EditorRoute> { entry -> pushed(entry) { EditorDestination(entry.toRoute<EditorRoute>().id, nav) } }
+            composable<EditorRoute> { entry -> pushed(entry) { EditorDestination(entry.toRoute(), nav) } }
             composable<SettingsRoute> { entry -> pushed(entry) { SettingsDestination(nav) } }
             composable<OrganizersRoute> { entry -> pushed(entry) { OrganizersDestination(nav, snackbar) } }
             composable<LicensesRoute> { entry -> pushed(entry) { LicensesDestination(nav) } }

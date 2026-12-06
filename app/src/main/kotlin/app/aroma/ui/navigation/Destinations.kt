@@ -885,7 +885,7 @@ fun AddRecipeDestination(
     val fromShare = rememberSaveable { route.sharedUrl != null || shared != null }
     BackHandler(enabled = fromShare && activity?.isTaskRoot == false) { activity?.finish() }
     LaunchedEffect(vm) {
-        vm.created.collect { id -> nav.navigate(EditorRoute(id)) { popUpTo<AddRecipeRoute> { inclusive = true } } }
+        vm.created.collect { id -> nav.navigate(EditorRoute(id, fresh = true)) { popUpTo<AddRecipeRoute> { inclusive = true } } }
     }
     val outcome = state.import?.outcome
     LaunchedEffect(outcome) {
@@ -921,16 +921,18 @@ fun AddRecipeDestination(
 }
 
 @Composable
-fun EditorDestination(id: String, nav: NavController) {
+fun EditorDestination(route: EditorRoute, nav: NavController) {
+    val id = route.id
     val locale = currentLocale()
-    val vm = aromaViewModel { EditorViewModel(id, recipes, organizers, photos, locale, it) }
+    // A fresh recipe left unsaved is deleted in the app's own scope, as that outlives the editor.
+    val vm = aromaViewModel { EditorViewModel(id, recipes, organizers, photos, locale, it, discardUnsaved = scope.takeIf { route.fresh }) }
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val reading = rememberCoroutineScope()
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             if (uri != null) {
-                scope.launch { readPickedPhoto(context, uri)?.let { vm.setImage(uri, it.bytes) } }
+                reading.launch { readPickedPhoto(context, uri)?.let { vm.setImage(uri, it.bytes) } }
             }
         }
     LaunchedEffect(vm) {

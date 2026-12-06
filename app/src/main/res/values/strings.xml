@@ -520,6 +520,7 @@
     <string name="add_create">Create recipe</string>
     <string name="add_creating">Creating the recipe …</string>
     <string name="editor_title">Edit recipe</string>
+    <string name="editor_title_new">New recipe</string>
     <string name="editor_name">Name</string>
     <string name="editor_description">Description</string>
     <string name="editor_servings">Servings</string>
