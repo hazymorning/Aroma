@@ -80,6 +80,7 @@ import app.aroma.ui.components.IconButtonReach
 import app.aroma.ui.components.LargeHeader
 import app.aroma.ui.components.LocalBottomBarInset
 import app.aroma.ui.components.PressTint
+import app.aroma.ui.components.RaiseTabBarOver
 import app.aroma.ui.components.RecipeRow
 import app.aroma.ui.components.SEPARATOR
 import app.aroma.ui.components.ScrollToTopOnReselect
@@ -337,6 +338,7 @@ private fun WeekPage(
 ) {
     val listState = rememberLazyListState()
     ScrollToTopOnReselect(listState)
+    RaiseTabBarOver(listState)
     val past = if (state.showsToday) state.days.filter { it.date < state.today } else emptyList()
     val folded = past.size >= FOLD_FROM && !pastOpen
     val shown = if (folded) state.days - past.toSet() else state.days

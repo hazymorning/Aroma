@@ -137,6 +137,8 @@ import app.aroma.feature.shopping.ShoppingUiState
 import app.aroma.onNodeWithWords
 import app.aroma.ui.components.AromaSnackbarHost
 import app.aroma.ui.components.LocalBottomBarInset
+import app.aroma.ui.components.LocalTabBarLift
+import app.aroma.ui.components.TabBarLift
 import app.aroma.ui.navigation.Tab
 import app.aroma.ui.navigation.TabBar
 import app.aroma.ui.navigation.TabBarHeight
@@ -1271,9 +1273,20 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     /** A tab page with the tab bar at the bottom, above typical gesture navigation. */
     @Composable
     private fun TabFrame(tab: Tab, page: @Composable () -> Unit) {
+        val lift = remember { TabBarLift() }
         Box(Modifier.fillMaxSize()) {
-            CompositionLocalProvider(LocalBottomBarInset provides TabBarHeight + GESTURE_NAVIGATION, content = page)
-            TabBar(selected = tab, onSelect = {}, navigationInset = GESTURE_NAVIGATION, modifier = Modifier.align(Alignment.BottomCenter))
+            CompositionLocalProvider(
+                LocalBottomBarInset provides TabBarHeight + GESTURE_NAVIGATION,
+                LocalTabBarLift provides lift,
+                content = page,
+            )
+            TabBar(
+                selected = tab,
+                onSelect = {},
+                navigationInset = GESTURE_NAVIGATION,
+                raised = { lift.raised },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
 

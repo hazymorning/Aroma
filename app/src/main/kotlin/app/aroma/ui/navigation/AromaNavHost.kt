@@ -53,6 +53,8 @@ import app.aroma.ui.components.ActionBarHeight
 import app.aroma.ui.components.AromaSnackbarHost
 import app.aroma.ui.components.LocalBottomBarInset
 import app.aroma.ui.components.LocalScrollToTop
+import app.aroma.ui.components.LocalTabBarLift
+import app.aroma.ui.components.TabBarLift
 import app.aroma.ui.components.reducedMotion
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.Space
@@ -223,10 +225,13 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
                 exit = fadeOut(Motion.edge()),
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
+                // Over the page of the tab it shows, which may still be fading in.
+                val lift = (presence.tabPages.values.firstOrNull { it.tab == barTab } ?: tabPage).lift
                 TabBar(
                     selected = barTab,
                     onSelect = nav::navigateToTab,
                     navigationInset = navigationInset,
+                    raised = { lift.raised },
                     onReselect = { reselected.tryEmit(it) },
                     modifier = Modifier.graphicsLayer { alpha = if (betweenTabs) 1f else follow?.value ?: 0f },
                 )
@@ -259,7 +264,7 @@ private fun NavDestination.isTab(tab: Tab): Boolean = hasRoute(tab.route::class)
 
 private fun NavDestination.tab(): Tab? = Tab.entries.firstOrNull { isTab(it) }
 
-/** Reserves the bar's space, scrolls to top on reselect and reports its visibility to [presence]. */
+/** Reserves the bar's space, scrolls to top on reselect and reports its visibility and its list to [presence]. */
 @Composable
 private fun AnimatedVisibilityScope.TabPage(
     entry: NavBackStackEntry,
@@ -273,12 +278,18 @@ private fun AnimatedVisibilityScope.TabPage(
         transition.animateFloat(transitionSpec = { Transitions.barFade(this) }, label = "tabBar") { state ->
             if (state == EnterExitState.Visible) 1f else 0f
         }
-    DisposableEffect(presence, entry.id, tab, shown) {
-        presence.tabPages[entry.id] = TabPageShown(tab, shown)
+    val lift = remember { TabBarLift() }
+    DisposableEffect(presence, entry.id, tab, shown, lift) {
+        presence.tabPages[entry.id] = TabPageShown(tab, shown, lift)
         onDispose { presence.tabPages.remove(entry.id) }
     }
     val scrollToTop = remember(tab, reselected) { reselected.filter { it == tab }.map { } }
-    CompositionLocalProvider(LocalBottomBarInset provides barInset, LocalScrollToTop provides scrollToTop, content = page)
+    CompositionLocalProvider(
+        LocalBottomBarInset provides barInset,
+        LocalScrollToTop provides scrollToTop,
+        LocalTabBarLift provides lift,
+        content = page,
+    )
 }
 
 /** Reports to [presence] while in view. */
@@ -298,9 +309,9 @@ private class PagesInView {
     val pushedPages = mutableStateSetOf<String>()
 }
 
-/** [shown] runs from 0 to 1 as the page fades in. */
+/** [shown] runs from 0 to 1 as the page fades in; [lift] says whether it runs on beneath the bar. */
 @Immutable
-private class TabPageShown(val tab: Tab, val shown: State<Float>)
+private class TabPageShown(val tab: Tab, val shown: State<Float>, val lift: TabBarLift)
 
 /** One entry per tab, with state saved and restored across switches. */
 fun NavController.navigateToTab(tab: Tab) {

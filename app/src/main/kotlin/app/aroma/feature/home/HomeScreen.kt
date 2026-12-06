@@ -76,6 +76,7 @@ import app.aroma.ui.components.LocalBottomBarInset
 import app.aroma.ui.components.MetaLine
 import app.aroma.ui.components.PrimaryButton
 import app.aroma.ui.components.ProfileButton
+import app.aroma.ui.components.RaiseTabBarOver
 import app.aroma.ui.components.RatingStars
 import app.aroma.ui.components.RecipeCard
 import app.aroma.ui.components.RecipeImage
@@ -244,6 +245,7 @@ private val MealType.hour: Int
 fun HomeScreen(state: HomeUiState, actions: HomeActions, modifier: Modifier = Modifier) {
     val listState = rememberLazyListState()
     ScrollToTopOnReselect(listState)
+    RaiseTabBarOver(listState)
     val inspiration = remember(state.week, state.date, state.suggestions, state.quick, state.recent, state.sections) { state.inspiration() }
     Box(modifier.fillMaxSize()) {
         LazyColumn(

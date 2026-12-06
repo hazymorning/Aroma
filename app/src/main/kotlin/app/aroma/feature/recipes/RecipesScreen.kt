@@ -53,6 +53,7 @@ import app.aroma.ui.components.LocalBottomBarInset
 import app.aroma.ui.components.PillField
 import app.aroma.ui.components.Pills
 import app.aroma.ui.components.PrimaryButton
+import app.aroma.ui.components.RaiseTabBarOver
 import app.aroma.ui.components.RecipeGrid
 import app.aroma.ui.components.SEPARATOR
 import app.aroma.ui.components.ScrollToTopOnReselect
@@ -174,6 +175,7 @@ fun RecipesScreen(
     var filtering by rememberSaveable { mutableStateOf(false) }
     val list = rememberLazyListState()
     ScrollToTopOnReselect(list)
+    RaiseTabBarOver(list)
     val searchFocus = remember { FocusRequester() }
     val consumeFocusSearch by rememberUpdatedState(onFocusSearchConsume)
     // Home's search lands here; the field is in the first item, so scroll up and focus it once laid out.

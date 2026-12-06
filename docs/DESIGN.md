@@ -35,8 +35,10 @@ shapes at least 3 : 1 against their ground.
   borders. A box holds a state, an action or figures, such as today's meal, the week or the
   shopping list. What is read, recipes, ingredients and steps, stands open on the paper, as in a
   cookbook. The one line is `separator`, inset to the text, between rows of a grouped list in a box.
-  Bottom bars and sheets cast a soft warm shadow, twice as dense in the dark, and have no line. Only
-  what floats over the page casts a shadow, never a box. Photos have a fine outline at 6 % inside
+  Bottom bars and sheets cast a soft warm shadow, twice as dense in the dark, and have no line. The
+  tab bar casts it only while content lies beneath it, as the head shows its edge only while content
+  scrolls under it, so a page that ends above the bar ends on clear paper. Only what floats over
+  the page casts a shadow, never a box. Photos have a fine outline at 6 % inside
   their edge, so a light one does not melt into the paper. A recipe's photo at the head of its page
   is shaded at the top, so the status bar and the buttons read on it.
 - **Bars.** Navigation bar 80 dp (16 above the pill, 12 below the label), labels grow to 130 %.
