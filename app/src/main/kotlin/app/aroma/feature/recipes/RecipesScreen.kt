@@ -77,6 +77,7 @@ import app.aroma.ui.components.rememberHeaderState
 import app.aroma.ui.components.rememberTitleLines
 import app.aroma.ui.components.requestWhenAttached
 import app.aroma.ui.components.scrolledBeneath
+import app.aroma.ui.components.shareTip
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.ContentMaxWidth
 import app.aroma.ui.theme.EndSpace
@@ -306,7 +307,7 @@ private fun FirstRecipe(cardWidth: Dp, onAdd: () -> Unit) {
             modifier = Modifier.width(cardWidth),
         )
         Text(
-            stringResource(R.string.share_tip, stringResource(R.string.share_import_label)),
+            shareTip(),
             style = AromaTheme.type.bodySmall,
             color = AromaTheme.colors.inkSecondary,
             modifier = Modifier.padding(top = GridRowGap),

@@ -66,6 +66,7 @@ import app.aroma.ui.components.Text
 import app.aroma.ui.components.TextAction
 import app.aroma.ui.components.TonalBox
 import app.aroma.ui.components.aiDisclosure
+import app.aroma.ui.components.shareTip
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
@@ -241,7 +242,7 @@ private fun ImportForm(state: AddRecipeUiState, actions: AddRecipeActions, photo
 
                 ImportStep.Waiting -> {
                     Text(
-                        stringResource(R.string.share_tip, stringResource(R.string.share_import_label)),
+                        shareTip(),
                         style = AromaTheme.type.bodySmall,
                         color = AromaTheme.colors.inkSecondary,
                         modifier =
