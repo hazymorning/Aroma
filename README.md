@@ -12,7 +12,8 @@ The idea is an app the whole household enjoys using, which is why usability gets
 
 Connecting a Mealie server is optional, as is using AI for better recipe import.
 
-<a href="https://github.com/hazymorning/Aroma/releases/latest/download/aroma.apk"><img src="docs/assets/download.png" width="260" alt="Download for Android"></a>
+<a href="https://github.com/hazymorning/Aroma/releases/latest/download/aroma.apk"><img src="docs/assets/download.png" width="260" alt="Download for Android"></a><br>
+<sub>Only for the [installation](#installation). The app can update itself.</sub><br><br>
 
 <br>
 
@@ -53,6 +54,7 @@ Connecting a Mealie server is optional, as is using AI for better recipe import.
 Android 8.0 or newer. Mealie is optional: syncing needs Mealie 2.0 or newer, and Mealie's AI needs Mealie 3.23 or newer with an AI provider set up there.
 
 </details>
+<a id="installation"></a>
 <details>
 <summary><b>Installation</b></summary>
 
