@@ -15,6 +15,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -92,10 +93,13 @@ import app.aroma.R
 import app.aroma.ui.theme.AromaColors
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Glyph
+import app.aroma.ui.theme.HeaderGap
 import app.aroma.ui.theme.LocalTonalFill
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.SectionTitleGap
 import app.aroma.ui.theme.Space
+import app.aroma.ui.theme.SubtitleGap
 import app.aroma.ui.theme.layeredShadow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -113,7 +117,7 @@ fun AromaBottomSheet(
     title: String,
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberFullSheetState(),
-    titleStyle: TextStyle = AromaTheme.type.labelLarge,
+    titleStyle: TextStyle = AromaTheme.type.section,
     meta: (@Composable () -> Unit)? = null,
     titleAction: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -149,7 +153,7 @@ fun AromaBottomSheet(
     ) {
         SheetBackHandler(sheetState, back, onDismissRequest)
         CompositionLocalProvider(LocalTonalFill provides colors.surfaceOnBar) {
-            Row(Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s4, bottom = Space.s16)) {
+            Row(Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s4, bottom = SheetHeadGap)) {
                 Column(Modifier.weight(1f)) {
                     // Multi-step sheets, e.g. planning moving on to ingredients, change the title in place.
                     AnimatedContent(
@@ -187,6 +191,9 @@ fun AromaBottomSheet(
 }
 
 private val HandleWidth = 32.dp
+
+/** Below the head, where a list of rows starts: their own padding sets their words apart. */
+private val SheetHeadGap = Space.s16
 
 /**
  * Material lays the sheet out at the window top, so a plain shadow would darken the page there.
@@ -247,10 +254,80 @@ private fun SheetBackHandler(sheetState: SheetState, back: Animatable<Float, Ani
 @Composable
 fun rememberFullSheetState(): SheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
 
+/** A sheet's buttons, 24 from what is above them, from its sides and from its bottom edge. */
 @Composable
 fun SheetFooter(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.padding(horizontal = PageMargin, vertical = Space.s16)) { content() }
+    Column(modifier.padding(SheetEdge)) { content() }
 }
+
+/**
+ * A sheet's groups, such as a day and a meal: 24 below its title and 24 apart, then its [button], if any.
+ * The groups scroll once the sheet runs out of room, so the button stays in sight.
+ */
+@Composable
+fun ColumnScope.SheetGroups(
+    modifier: Modifier = Modifier,
+    button: (@Composable ColumnScope.() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier
+            .weight(1f, fill = false)
+            .verticalScroll(rememberScrollState())
+            .padding(top = HeaderGap - SheetHeadGap, bottom = if (button == null) SheetEdge else 0.dp),
+        verticalArrangement = Arrangement.spacedBy(GroupGap),
+        content = content,
+    )
+    if (button != null) SheetFooter(content = button)
+}
+
+/**
+ * [title] 12 above its [content], such as pills to choose from; [description] says more about them under the title.
+ * [actionLabel] ends the title's line with a way to change what the group holds, such as a note instead of a recipe.
+ */
+@Composable
+fun SheetGroup(
+    title: String,
+    modifier: Modifier = Modifier,
+    description: String? = null,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val type = AromaTheme.type
+    Column(modifier) {
+        Row(Modifier.padding(start = PageMargin, end = PageMargin, bottom = SectionTitleGap)) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .semantics(mergeDescendants = true) {},
+            ) {
+                GroupHead(title)
+                if (description != null) {
+                    Text(
+                        description,
+                        style = type.bodySmall,
+                        color = AromaTheme.colors.inkSecondary,
+                        modifier = Modifier.padding(top = SubtitleGap),
+                    )
+                }
+            }
+            if (actionLabel != null && onAction != null) {
+                val line = with(LocalDensity.current) { type.label.lineHeight.toDp() }
+                Spacer(Modifier.width(Space.s16))
+                // The action's 48 dp target overhangs the title's line without pushing the content down.
+                Box(Modifier.height(line).wrapContentHeight(unbounded = true)) { TextAction(actionLabel, onAction) }
+            }
+        }
+        content()
+    }
+}
+
+/** A sheet's margin on every side, the page's: its title, groups and buttons keep this far from its edges. */
+private val SheetEdge = PageMargin
+
+/** Between a sheet's groups: closer than a page's sections, as a sheet holds the parts of one choice. */
+private val GroupGap = Space.s24
 
 /**
  * Runs [then] after the sheet hides, so the change underneath is visible.

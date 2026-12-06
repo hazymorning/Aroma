@@ -38,8 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.FirstBaseline
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -57,7 +55,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.core.model.Meal
@@ -99,6 +96,7 @@ import app.aroma.ui.components.animateOpenRow
 import app.aroma.ui.components.animateRow
 import app.aroma.ui.components.breakable
 import app.aroma.ui.components.currentLocale
+import app.aroma.ui.components.figuresCentred
 import app.aroma.ui.components.longestWord
 import app.aroma.ui.components.mealLabel
 import app.aroma.ui.components.mealTypeLabel
@@ -129,7 +127,6 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /** Time of day for the greeting; [asks] is the meal a greeting may ask about unless today's plan has it. */
 enum class Greeting(val asks: MealType?) {
@@ -730,19 +727,6 @@ private fun WeekDay(
 
 private val TodayCircle = 32.dp
 private val PlannedDot = 4.dp
-
-/** Centres digits optically; centring the line box sets them too high since they sit on the baseline. */
-private fun Modifier.figuresCentred(fontSize: TextUnit): Modifier =
-    layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-        val width = constraints.maxWidth
-        val height = constraints.maxHeight
-        val middle = placeable[FirstBaseline] - fontSize.toPx() * FIGURE_HEIGHT / 2
-        layout(width, height) { placeable.place((width - placeable.width) / 2, (height / 2f - middle).roundToInt()) }
-    }
-
-/** Digit height of the serif face as a fraction of the font size. */
-private const val FIGURE_HEIGHT = 0.7f
 
 @Composable
 private fun ShoppingBox(open: Int, onOpen: () -> Unit, modifier: Modifier = Modifier) {

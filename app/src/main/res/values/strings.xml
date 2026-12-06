@@ -370,9 +370,11 @@
     <string name="plan_tomorrow">Tomorrow</string>
     <string name="plan_day">Day</string>
     <string name="plan_meal">Meal</string>
+    <string name="day_today">Today, %1$s</string>
     <string name="plan_for_day">Plan for %1$s</string>
-    <string name="plan_mode_recipe">Recipe</string>
-    <string name="plan_mode_note">Note</string>
+    <string name="plan_dish_title">Dish</string>
+    <string name="plan_without_recipe">Without a recipe</string>
+    <string name="plan_choose_recipe">Choose a recipe</string>
     <string name="plan_note_title">What’s for dinner?</string>
     <string name="plan_note_text">Note (optional)</string>
     <string name="plan_tap_recipe">Tap a recipe to add it.</string>

@@ -26,7 +26,7 @@ shapes at least 3 : 1 against their ground.
   pressed against it. Touch targets at least 48. The ingredients on a recipe's page are lines of
   40, as a cookbook sets its list: at 48 they read like a list of settings. They meet without a gap
   across the page, so a tap still finds its line.
-- **Edges.** Text, boxes, fields and the first pill of a selection row all start on the page
+- **Edges.** Text, boxes, fields and the first pill of a row of choices all start on the page
   margin, with nothing reaching past it. The meal plan sets its days on that margin, every row as
   tall as a meal's 64 dp picture; today says "Heute" in sage over its date in full ink. Only the
   week strip on Home puts today's date in an ink circle.
@@ -52,6 +52,13 @@ shapes at least 3 : 1 against their ground.
   line fits in it. The back button keeps one size and place as the head collapses: over a recipe's
   photo, its buttons stand in the row the collapsed head will have. Icons in a button with words, a
   row or a line of meta have no circle of their own.
+- **Sheets.** A sheet is titled like a section, and a sheet about one thing, such as a planned
+  dish, by its name, as on a card. Its choices come in groups 24 apart, each 12 under its label.
+  A choice is a filled pill, and the pills wrap within the margins, so every choice stays in sight;
+  the chosen one turns sage and takes a tick. Spacing is measured from the pills themselves, and
+  their targets reach into it. A day is picked on a calendar of the coming two weeks, a figure for
+  each day under its name. The button keeps 24 from what is above it, from the sides and from the
+  bottom edge, and stays in sight while the choices scroll.
 - **Actions.** A screen has at most one primary button, in ink, for its main action. A screen
   without one, such as the plan or the shopping list, has none rather than one made up for it. What
   manages a thing rather than uses it waits a level down, in the ⋯ menu, a sheet or the editor, so

@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,6 +64,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
@@ -76,6 +79,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import app.aroma.R
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.BoxPadding
@@ -349,6 +353,56 @@ private val SegmentPadding = Space.s12
 
 /** Keeps adjacent selected pills from touching. */
 val SegmentGap: Dp = Space.s4
+
+/** Filled pills that wrap within the page margins, so every choice stays in sight. */
+@Composable
+fun Pills(modifier: Modifier = Modifier, content: @Composable FlowRowScope.() -> Unit) {
+    FlowRow(
+        modifier
+            .padding(horizontal = PageMargin)
+            .pillBounds(),
+        horizontalArrangement = Arrangement.spacedBy(PillGap),
+        content = content,
+    )
+}
+
+/**
+ * Bounds that end where the first and last rows of pills do, so space around them is measured from what is seen.
+ * Their touch targets reach [PillInset] beyond, into that space.
+ */
+private fun Modifier.pillBounds(): Modifier =
+    layout { measurable, constraints ->
+        val inset = PillInset.roundToPx()
+        val placeable = measurable.measure(constraints.offset(vertical = 2 * inset))
+        layout(placeable.width, (placeable.height - 2 * inset).coerceAtLeast(0)) { placeable.place(0, -inset) }
+    }
+
+/** One choice among [options], as [Pills]. */
+@Composable
+fun ChoicePills(options: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val haptics = LocalHapticFeedback.current
+    Pills(modifier.selectableGroup()) {
+        options.forEachIndexed { index, option ->
+            Segment(
+                text = option,
+                selected = index == selectedIndex,
+                onClick = {
+                    if (index != selectedIndex) {
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        onSelect(index)
+                    }
+                },
+                filled = true,
+            )
+        }
+    }
+}
+
+/** Between filled pills, as between the words offered in the pantry. */
+val PillGap: Dp = Space.s8
+
+/** How far a pill's touch target reaches above and below the pill. */
+private val PillInset: Dp = (TouchTarget - SegmentHeight) / 2
 
 /** Checklist tick. Not clickable itself: the enclosing row takes the tap and gives the haptic. */
 @Composable

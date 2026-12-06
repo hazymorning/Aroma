@@ -3,9 +3,6 @@ package app.aroma.feature.settings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -70,7 +67,6 @@ fun OrganizersScreen(state: OrganizersUiState, actions: OrganizersActions, modif
                 onDelete = { dialog = OrganizerDialog(OrganizerDialog.Kind.Delete, OrganizerKind.Tag, it.id, it.name) },
                 modifier = Modifier.padding(top = SectionGap),
             )
-            Spacer(Modifier.navigationBarsPadding().height(SectionGap))
         }
     }
     val shown = dialog ?: return

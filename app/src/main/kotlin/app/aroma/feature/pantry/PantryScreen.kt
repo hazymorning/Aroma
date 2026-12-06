@@ -69,13 +69,14 @@ import app.aroma.ui.components.HeaderState
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.LargeHeader
 import app.aroma.ui.components.PillField
+import app.aroma.ui.components.Pills
 import app.aroma.ui.components.RecipeRow
 import app.aroma.ui.components.RollingText
 import app.aroma.ui.components.SEPARATOR
 import app.aroma.ui.components.SectionTitle
 import app.aroma.ui.components.Segment
-import app.aroma.ui.components.SegmentGap
 import app.aroma.ui.components.SelectionRow
+import app.aroma.ui.components.SheetGroups
 import app.aroma.ui.components.Skeleton
 import app.aroma.ui.components.SkeletonLine
 import app.aroma.ui.components.Text
@@ -493,16 +494,16 @@ private fun StaplesSheet(staples: Set<Staple>, actions: PantryActions, onDismiss
             }
         },
     ) {
-        FlowRow(
-            Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s12, bottom = Space.s24),
-            horizontalArrangement = Arrangement.spacedBy(SegmentGap),
-        ) {
-            Staple.entries.forEach { staple ->
-                Segment(
-                    text = stringResource(staple.labelRes()).replaceFirstChar { it.titlecase(locale) },
-                    selected = staple in staples,
-                    onClick = { actions.onToggleStaple(staple) },
-                )
+        SheetGroups {
+            Pills {
+                Staple.entries.forEach { staple ->
+                    Segment(
+                        text = stringResource(staple.labelRes()).replaceFirstChar { it.titlecase(locale) },
+                        selected = staple in staples,
+                        onClick = { actions.onToggleStaple(staple) },
+                        filled = true,
+                    )
+                }
             }
         }
     }

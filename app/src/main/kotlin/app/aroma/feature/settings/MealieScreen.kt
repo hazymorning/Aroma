@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -85,7 +84,6 @@ fun MealieScreen(state: MealieUiState, actions: MealieActions, modifier: Modifie
             } else {
                 Connected(account, state, actions) { disconnecting = true }
             }
-            Spacer(Modifier.navigationBarsPadding().height(SectionGap))
         }
     }
     if (disconnecting && account != null) {

@@ -14,14 +14,15 @@ import app.aroma.R
 import app.aroma.core.format.MeasureSystem
 import app.aroma.data.settings.IngredientsInSteps
 import app.aroma.ui.components.AromaBottomSheet
-import app.aroma.ui.components.SelectionRow
+import app.aroma.ui.components.ChoicePills
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.labelRes
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.SectionTitleGap
 import app.aroma.ui.theme.Space
 
-/** Multi-value settings use inline selection rows so no second sheet opens over this one. */
+/** Multi-value settings offer their values as pills here, so no second sheet opens over this one. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CookingSheet(state: SettingsUiState, actions: SettingsActions, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
@@ -83,17 +84,17 @@ private fun SheetChoice(
     Column(modifier.padding(top = Space.s12)) {
         Column(
             Modifier
-                .padding(horizontal = PageMargin)
+                .padding(start = PageMargin, end = PageMargin, bottom = SectionTitleGap)
                 .semantics(mergeDescendants = true) {},
         ) {
             Text(title, style = AromaTheme.type.body)
             Text(hint, style = AromaTheme.type.bodySmall)
         }
-        SelectionRow(options = options, selectedIndex = selectedIndex, onSelect = onSelect, modifier = Modifier.padding(top = Space.s4))
+        ChoicePills(options = options, selectedIndex = selectedIndex, onSelect = onSelect)
     }
 }
 
-/** Short labels that fit a selection row. */
+/** Short labels, so the three pills fit one line. */
 @StringRes
 private fun MeasureSystem.choiceLabelRes(): Int =
     when (this) {

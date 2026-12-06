@@ -362,9 +362,11 @@
     <string name="plan_tomorrow">Morgen</string>
     <string name="plan_day">Tag</string>
     <string name="plan_meal">Mahlzeit</string>
+    <string name="day_today">Heute, %1$s</string>
     <string name="plan_for_day">Für %1$s planen</string>
-    <string name="plan_mode_recipe">Rezept</string>
-    <string name="plan_mode_note">Notiz</string>
+    <string name="plan_dish_title">Gericht</string>
+    <string name="plan_without_recipe">Ohne Rezept</string>
+    <string name="plan_choose_recipe">Rezept wählen</string>
     <string name="plan_note_title">Was gibt es?</string>
     <string name="plan_note_text">Notiz (optional)</string>
     <string name="plan_tap_recipe">Tippe auf ein Rezept, um es einzuplanen.</string>

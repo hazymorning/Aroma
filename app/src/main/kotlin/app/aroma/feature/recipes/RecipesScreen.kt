@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,9 +16,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,23 +42,24 @@ import app.aroma.core.model.RecipeSort
 import app.aroma.core.model.RecipeSummary
 import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.CarouselCardWidth
+import app.aroma.ui.components.ChoicePills
 import app.aroma.ui.components.CookbookCard
 import app.aroma.ui.components.EmptyState
-import app.aroma.ui.components.GroupHead
 import app.aroma.ui.components.HeaderState
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.IconButtonPlace
 import app.aroma.ui.components.LargeHeader
 import app.aroma.ui.components.LocalBottomBarInset
 import app.aroma.ui.components.PillField
+import app.aroma.ui.components.Pills
 import app.aroma.ui.components.PrimaryButton
 import app.aroma.ui.components.RecipeGrid
 import app.aroma.ui.components.SEPARATOR
 import app.aroma.ui.components.ScrollToTopOnReselect
 import app.aroma.ui.components.SectionTitle
 import app.aroma.ui.components.Segment
-import app.aroma.ui.components.SegmentGap
-import app.aroma.ui.components.SheetFooter
+import app.aroma.ui.components.SheetGroup
+import app.aroma.ui.components.SheetGroups
 import app.aroma.ui.components.Subtitle
 import app.aroma.ui.components.TextAction
 import app.aroma.ui.components.TopBar
@@ -371,73 +369,66 @@ private fun FilterSheet(state: RecipesUiState, actions: RecipesActions, onDismis
             }
         },
     ) {
-        Column(
-            Modifier
-                .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState())
-                .padding(top = Space.s12, bottom = Space.s8),
+        SheetGroups(
+            button = {
+                PrimaryButton(
+                    text =
+                        state.recipes.size.let { total -> pluralStringResource(R.plurals.recipes_show, total, total) }
+                            ?: stringResource(R.string.recipes_show_all),
+                    onClick = { scope.hideThen(sheetState, onDismiss) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
         ) {
-            FilterGroup(stringResource(R.string.organizers_meal)) {
-                Chips(Modifier.selectableGroup()) {
-                    Segment(stringResource(R.string.recipes_all_kinds), filter.meal == null, { filter.meal?.let(actions.onToggleMeal) })
+            SheetGroup(stringResource(R.string.organizers_meal)) {
+                Pills(Modifier.selectableGroup()) {
+                    Segment(
+                        text = stringResource(R.string.recipes_all_kinds),
+                        selected = filter.meal == null,
+                        onClick = { filter.meal?.let(actions.onToggleMeal) },
+                        filled = true,
+                    )
                     meals.forEach { meal ->
-                        Segment(mealLabel(meal), filter.meal == meal, { if (filter.meal != meal) actions.onToggleMeal(meal) })
+                        Segment(mealLabel(meal), filter.meal == meal, {
+                            if (filter.meal !=
+                                meal
+                            ) {
+                                actions.onToggleMeal(meal)
+                            }
+                        }, filled = true)
                     }
                 }
             }
-            FilterGroup(stringResource(R.string.recipes_narrow), Modifier.padding(top = Space.s24)) {
-                Chips {
-                    Segment(stringResource(R.string.recipes_quick), filter.quick, actions.onToggleQuick)
-                    Segment(stringResource(R.string.recipes_saved), filter.favoritesOnly, actions.onToggleFavorites)
-                    Segment(stringResource(R.string.recipes_long_ago), filter.longAgo, actions.onToggleLongAgo)
+            SheetGroup(stringResource(R.string.recipes_narrow)) {
+                Pills {
+                    Segment(stringResource(R.string.recipes_quick), filter.quick, actions.onToggleQuick, filled = true)
+                    Segment(stringResource(R.string.recipes_saved), filter.favoritesOnly, actions.onToggleFavorites, filled = true)
+                    Segment(stringResource(R.string.recipes_long_ago), filter.longAgo, actions.onToggleLongAgo, filled = true)
                 }
             }
             listOf(OrganizerKind.Category, OrganizerKind.Tag).forEach { kind ->
                 val options = state.choices(kind)
                 if (options.isNotEmpty()) {
                     val chosen = filter.selected(kind)
-                    FilterGroup(stringResource(kind.labelRes()), Modifier.padding(top = Space.s24)) {
-                        Chips {
+                    SheetGroup(stringResource(kind.labelRes())) {
+                        Pills {
                             options.forEach { option ->
-                                Segment(option.name, chosen.any { it.id == option.id }, { actions.onToggleOrganizer(kind, option) })
+                                val isChosen = chosen.any { it.id == option.id }
+                                Segment(option.name, isChosen, { actions.onToggleOrganizer(kind, option) }, filled = true)
                             }
                         }
                     }
                 }
             }
-            FilterGroup(stringResource(R.string.sort_title), Modifier.padding(top = Space.s24)) {
-                Chips(Modifier.selectableGroup()) {
-                    RecipeSort.entries.forEach { sort ->
-                        val choose = { if (filter.sort != sort) actions.onSortChange(sort) }
-                        Segment(stringResource(sort.labelRes()), filter.sort == sort, choose)
-                    }
-                }
+            SheetGroup(stringResource(R.string.sort_title)) {
+                ChoicePills(
+                    options = RecipeSort.entries.map { stringResource(it.labelRes()) },
+                    selectedIndex = filter.sort.ordinal,
+                    onSelect = { actions.onSortChange(RecipeSort.entries[it]) },
+                )
             }
         }
-        SheetFooter {
-            PrimaryButton(
-                text =
-                    state.recipes.size.let { total -> pluralStringResource(R.plurals.recipes_show, total, total) }
-                        ?: stringResource(R.string.recipes_show_all),
-                onClick = { scope.hideThen(sheetState, onDismiss) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
     }
-}
-
-@Composable
-private fun FilterGroup(label: String, modifier: Modifier = Modifier, choices: @Composable () -> Unit) {
-    Column(modifier) {
-        GroupHead(label, Modifier.padding(horizontal = PageMargin))
-        choices()
-    }
-}
-
-/** Wraps so every choice stays in sight; single-choice groups pass selectableGroup() in [modifier]. */
-@Composable
-private fun Chips(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    FlowRow(modifier.padding(horizontal = PageMargin), horizontalArrangement = Arrangement.spacedBy(SegmentGap)) { content() }
 }
 
 private fun OrganizerKind.labelRes() =

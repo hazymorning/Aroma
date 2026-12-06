@@ -1,9 +1,5 @@
 package app.aroma.feature.recipe
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -14,9 +10,8 @@ import app.aroma.core.model.Organizers
 import app.aroma.feature.editor.MealChips
 import app.aroma.feature.editor.OrganizerChips
 import app.aroma.ui.components.AromaBottomSheet
-import app.aroma.ui.components.GroupHead
-import app.aroma.ui.theme.PageMargin
-import app.aroma.ui.theme.Space
+import app.aroma.ui.components.SheetGroup
+import app.aroma.ui.components.SheetGroups
 
 /** Each choice is saved at once; [organizers] is null until loaded. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -30,27 +25,26 @@ fun OrganizerSheet(
 ) {
     val categories = organizers?.categories.orEmpty()
     AromaBottomSheet(onDismissRequest = onDismiss, title = stringResource(R.string.organizers_title), modifier = modifier) {
-        Column(
-            Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(top = Space.s12, bottom = Space.s24),
-        ) {
-            GroupHead(stringResource(R.string.organizers_meal), Modifier.padding(horizontal = PageMargin))
-            MealChips(filing.meals, onToggle = { meal, label -> onFile(filing.toggle(meal, categories, label)) })
-            GroupHead(stringResource(R.string.recipes_categories), Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s24))
-            OrganizerChips(
-                options = categories,
-                selected = filing.categories,
-                onChange = { onFile(filing.copy(categories = it)) },
-                newLabel = stringResource(R.string.organizers_new_category),
-            )
-            GroupHead(stringResource(R.string.recipes_tags), Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s24))
-            OrganizerChips(
-                options = organizers?.tags.orEmpty(),
-                selected = filing.tags,
-                onChange = { onFile(filing.copy(tags = it)) },
-                newLabel = stringResource(R.string.organizers_new_tag),
-            )
+        SheetGroups {
+            SheetGroup(stringResource(R.string.organizers_meal)) {
+                MealChips(filing.meals, onToggle = { meal, label -> onFile(filing.toggle(meal, categories, label)) })
+            }
+            SheetGroup(stringResource(R.string.recipes_categories)) {
+                OrganizerChips(
+                    options = categories,
+                    selected = filing.categories,
+                    onChange = { onFile(filing.copy(categories = it)) },
+                    newLabel = stringResource(R.string.organizers_new_category),
+                )
+            }
+            SheetGroup(stringResource(R.string.recipes_tags)) {
+                OrganizerChips(
+                    options = organizers?.tags.orEmpty(),
+                    selected = filing.tags,
+                    onChange = { onFile(filing.copy(tags = it)) },
+                    newLabel = stringResource(R.string.organizers_new_tag),
+                )
+            }
         }
     }
 }
