@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
@@ -37,12 +38,13 @@ import app.aroma.ui.theme.EmblemColors
 import app.aroma.ui.theme.LightEmblem
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Aroma's mark on a quiet rosette in one tone, printed with a fine grain. While [turning] and the system's
- * animations are on, the rosette turns slowly and breathes a little, and the ring of dots turns back; the
+ * Aroma's mark in a ring of leaves in one quiet tone, printed with a fine grain. While [turning] and the system's
+ * animations are on, the leaves turn slowly and breathe a little, and the ring of dots turns the other way; the
  * mark stays still.
  */
 @Composable
@@ -69,7 +71,7 @@ fun AromaEmblem(turning: Boolean, modifier: Modifier = Modifier) {
                 drawRect(grain, blendMode = BlendMode.DstOut)
             },
     ) {
-        Layer(rotation = { turned(seconds.floatValue, PETALS_TURN) }, scale = { breath(seconds.floatValue) }) { drawPetals(art, tones) }
+        Layer(rotation = { turned(seconds.floatValue, LEAVES_TURN) }, scale = { breath(seconds.floatValue) }) { drawLeaves(art, tones) }
         Layer(rotation = { -turned(seconds.floatValue, DOTS_TURN) }) { drawRing(tones) }
         Canvas(Modifier.matchParentSize()) { inUnits { drawMark(art.mark, tones) } }
     }
@@ -90,7 +92,7 @@ private fun BoxScope.Layer(rotation: () -> Float, scale: () -> Float = { 1f }, d
 /** Degrees turned clockwise after [seconds] at a whole turn every [secondsPerTurn]. */
 private fun turned(seconds: Float, secondsPerTurn: Float): Float = FULL_TURN * (seconds / secondsPerTurn % 1f)
 
-/** The rosette's size after [seconds]: a slow, slight breath in and out. */
+/** The leaves' size after [seconds]: a slow, slight breath in and out. */
 private fun breath(seconds: Float): Float = 1f - BREATH * (1f - cos(2 * PI.toFloat() * seconds / BREATH_SECONDS)) / 2
 
 /** Draws in the emblem's grid of 300 units around its centre, whatever its size. */
@@ -102,15 +104,15 @@ private fun DrawScope.inUnits(draw: DrawScope.() -> Unit) {
     }) { draw() }
 }
 
-/** Twelve slender petals around the mark and, between them, twelve short buds. */
-private fun DrawScope.drawPetals(art: EmblemArt, tones: EmblemColors) {
-    repeat(PETALS) { i ->
-        rotate(i * FULL_TURN / PETALS, Offset.Zero) { drawPath(art.petal, tones.ornament) }
-        rotate((i + 0.5f) * FULL_TURN / PETALS, Offset.Zero) { drawPath(art.bud, tones.ornament) }
+/** Twelve slender leaves around the mark and, between them, twelve small ones. */
+private fun DrawScope.drawLeaves(art: EmblemArt, tones: EmblemColors) {
+    repeat(LEAVES) { i ->
+        rotate(i * FULL_TURN / LEAVES, Offset.Zero) { drawPath(art.leaf, tones.ornament) }
+        rotate((i + 0.5f) * FULL_TURN / LEAVES, Offset.Zero) { drawPath(art.sprout, tones.ornament) }
     }
 }
 
-/** A fine circle around the rosette and a ring of dots beyond it, between the petals' tips. */
+/** A fine circle around the leaves and a ring of dots beyond it. */
 private fun DrawScope.drawRing(tones: EmblemColors) {
     drawCircle(tones.line, radius = RING_RADIUS, center = Offset.Zero, style = Stroke(RING_WIDTH))
     repeat(DOTS) { i ->
@@ -142,23 +144,45 @@ private fun DrawScope.drawMark(mark: Path, tones: EmblemColors) {
 
 /** The emblem's shapes in its own units; made once. */
 private class EmblemArt(markVector: ImageVector) {
-    val petal = almond(foot = 72f, length = 40f, halfWidth = 10f)
-    val bud = almond(foot = 74f, length = 18f, halfWidth = 6f)
+    val leaf = leaf(foot = 70f, length = 46f, halfWidth = 6.8f, rib = 0.85f)
+    val sprout = leaf(foot = 74f, length = 24f, halfWidth = 3.9f, rib = 0.6f)
     val mark = Path().apply { pathsOf(markVector).forEach { addPath(it) } }
 }
 
-/** A pointed petal on the axis that points up, from radius [foot] outwards. */
-private fun almond(foot: Float, length: Float, halfWidth: Float): Path =
-    Path().apply {
-        moveTo(0f, -foot)
-        for (side in listOf(1f, -1f)) {
-            for (i in 1..ALMOND_STEPS) {
-                val t = if (side > 0) i.toFloat() / ALMOND_STEPS else 1f - i.toFloat() / ALMOND_STEPS
-                lineTo(side * halfWidth * sin(PI.toFloat() * t), -foot - length * t)
-            }
-        }
-        close()
+/**
+ * A leaf pointing up from radius [foot] on a short stalk: widest a little below its middle, one side a little
+ * fuller, its tip bending back against the turn, and its midrib left open as a fine line, as a print leaves it.
+ */
+private fun leaf(foot: Float, length: Float, halfWidth: Float, rib: Float): Path {
+    val axis = LeafAxis(foot, length)
+    val blade = axis.band(0f, 1f, left = LEAF_LEFT) { t -> halfWidth * sin(PI.toFloat() * t.pow(LEAF_WIDEST)) }
+    val stalk = axis.band(-STALK / length, STALK_IN / length) { STALK_WIDTH / 2 }
+    val midrib = axis.band(RIB_FROM, RIB_TO) { t -> rib / 2 * (1f - RIB_TAPER * (t - RIB_FROM) / (RIB_TO - RIB_FROM)) }
+    val solid = Path().apply { op(blade, stalk, PathOperation.Union) }
+    return Path().apply { op(solid, midrib, PathOperation.Difference) }
+}
+
+/** A leaf's middle line, from radius [foot] outwards for [length], bending back by [LEAF_BEND] of it at the tip. */
+private class LeafAxis(private val foot: Float, private val length: Float) {
+    fun at(t: Float) = Offset(LEAF_BEND * length * t * t, -(foot + length * t))
+
+    /** One unit to the right of the line at [t], as the leaf points up. */
+    fun right(t: Float): Offset {
+        val along = Offset(2 * LEAF_BEND * length * t, -length)
+        return Offset(-along.y, along.x) / along.getDistance()
     }
+
+    /** The shape along the line from [from] to [to], [half] wide on the right at each point and [left] times that on the left. */
+    fun band(from: Float, to: Float, left: Float = 1f, half: (Float) -> Float): Path =
+        Path().apply {
+            val steps = (0..LEAF_STEPS).map { from + (to - from) * it / LEAF_STEPS }
+            val start = at(from) + right(from) * half(from)
+            moveTo(start.x, start.y)
+            steps.drop(1).forEach { t -> (at(t) + right(t) * half(t)).let { lineTo(it.x, it.y) } }
+            steps.asReversed().forEach { t -> (at(t) - right(t) * (half(t) * left)).let { lineTo(it.x, it.y) } }
+            close()
+        }
+}
 
 /** A tile of fine specks, the same each time, where a print would miss ink. */
 private fun grainTile(): ImageBitmap {
@@ -179,13 +203,30 @@ private const val UNITS = 300f
 private const val FULL_TURN = 360f
 private const val MILLIS_PER_SECOND = 1000f
 
-private const val PETALS = 12
-private const val ALMOND_STEPS = 24
+private const val LEAVES = 12
 private const val DOTS = 24
 private const val RING_RADIUS = 120f
 private const val RING_WIDTH = 0.9f
 private const val DOT_RADIUS = 130f
-private const val DOT_SIZE = 1.8f
+private const val DOT_SIZE = 2.3f
+
+/** A leaf's tip bends back against the turn by this share of its length; widest where [LEAF_WIDEST] puts it. */
+private const val LEAF_BEND = -0.1f
+private const val LEAF_WIDEST = 0.82f
+
+/** The left side's width against the right's, as no leaf is quite even. */
+private const val LEAF_LEFT = 0.88f
+private const val LEAF_STEPS = 32
+
+/** The stalk runs this far below the leaf and on into it, at this width. */
+private const val STALK = 5f
+private const val STALK_IN = 2f
+private const val STALK_WIDTH = 1f
+
+/** The open midrib runs between these shares of the leaf's length and narrows by [RIB_TAPER] towards the tip. */
+private const val RIB_FROM = 0.06f
+private const val RIB_TO = 0.86f
+private const val RIB_TAPER = 0.75f
 
 /** The mark's radius in the emblem, and in the 64-unit grid of its drawable. */
 private const val MARK_RADIUS = 64f
@@ -196,11 +237,11 @@ private const val STEAM_INSET = 0.5f
 private val MarkLight = Offset(12f, 4f)
 private val MarkShade = Offset(52f, 61.33f)
 
-/** Seconds a whole turn takes: slow enough to calm, quick enough to see that it lives. */
-private const val PETALS_TURN = 90f
-private const val DOTS_TURN = 180f
+/** Seconds a whole turn takes: the leaves slow enough to calm, the dots, the other way, quick enough to be seen to. */
+private const val LEAVES_TURN = 90f
+private const val DOTS_TURN = 60f
 
-/** The rosette shrinks by this share at most, and back, once in [BREATH_SECONDS]. */
+/** The leaves shrink by this share at most, and back, once in [BREATH_SECONDS]. */
 private const val BREATH = 0.025f
 private const val BREATH_SECONDS = 8f
 
