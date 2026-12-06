@@ -13,7 +13,7 @@ The idea is an app the whole household enjoys using, which is why usability gets
 Connecting a Mealie server is optional, as is using AI for better recipe import.
 
 <a href="https://github.com/hazymorning/Aroma/releases/latest/download/aroma.apk"><img src="docs/assets/download.png" width="260" alt="Download for Android"></a><br>
-<sub>Only for the [installation](#installation). The app can update itself.</sub><br><br>
+<sub>Only for the [installation](#installation). The app can update itself.</sub>
 
 <br>
 
@@ -22,6 +22,7 @@ Connecting a Mealie server is optional, as is using AI for better recipe import.
   <img src="docs/assets/aroma-screens-light.webp" alt="Home, the meal plan, the shopping list, recipes and cooking mode" width="100%">
 </picture>
 
+<br>
 <br>
 
 <details>
