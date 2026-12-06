@@ -107,4 +107,4 @@ Aroma is free and open source (GPL-3.0).
 </details>
 
 
-<sub>Enjoying the app? A star is appreciated ❤️</sub>
+<sub>Enjoying Aroma? Ideas in the [discussions](https://github.com/hazymorning/Aroma/discussions), pull requests and stars are all very much appreciated ❤️</sub>
