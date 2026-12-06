@@ -364,6 +364,8 @@
     <string name="plan_meal">Mahlzeit</string>
     <string name="day_today">Heute, %1$s</string>
     <string name="plan_for_day">Für %1$s planen</string>
+    <string name="plan_for_today">Für heute planen</string>
+    <string name="plan_for_tomorrow">Für morgen planen</string>
     <string name="plan_dish_title">Gericht</string>
     <string name="plan_without_recipe">Ohne Rezept</string>
     <string name="plan_choose_recipe">Rezept wählen</string>

@@ -731,11 +731,16 @@ fun MealPlanDestination(nav: NavController, snackbar: SnackbarHostState, focus: 
     addFor?.let { day ->
         AddMealSheet(
             date = LocalDate.ofEpochDay(day),
+            today = state.today,
             search = search,
             onSearch = vm::onSearchChange,
             onAdd = { type, recipe, title, note ->
                 vm.add(LocalDate.ofEpochDay(day), type, recipe, title, note)
                 addFor = null
+            },
+            onAddRecipe = {
+                addFor = null
+                nav.navigate(AddRecipeRoute())
             },
             onDismiss = { addFor = null },
         )

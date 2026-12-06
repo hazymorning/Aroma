@@ -6,6 +6,7 @@ import app.aroma.testing.ScreenTest
 import app.aroma.testing.TestApp
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,6 +21,25 @@ class MealPlanScreenTest {
     val screen = ScreenTest()
 
     private fun planned() = screen.now(screen.container.mealPlans.range(WEDNESDAY.minusDays(2), DAYS))
+
+    @Test
+    fun `a first recipe added while the plan is open is there to pick`() {
+        val plan = screen.plan()
+        screen.until(clockRunning = true) { !plan.search.value.hasRecipes && !plan.search.value.isLoading }
+
+        screen.addRecipe("Linsensuppe")
+
+        screen.until(clockRunning = true) {
+            plan.search.value.results
+                .isNotEmpty()
+        }
+        assertEquals(
+            listOf("Linsensuppe"),
+            plan.search.value.results
+                .map { it.name },
+        )
+        assertTrue(plan.search.value.hasRecipes)
+    }
 
     @Test
     fun `removing a meal says so even to a page that starts listening only afterwards`() {

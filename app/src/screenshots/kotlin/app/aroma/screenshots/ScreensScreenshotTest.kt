@@ -792,9 +792,41 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
         shoot("mealplan_add") {
             AddMealSheet(
                 date = sample.today.plusDays(3),
+                today = sample.today,
                 search = PlanSearchState(results = sample.recipes),
                 onSearch = {},
                 onAdd = { _, _, _, _ -> },
+                onAddRecipe = {},
+                onDismiss = {},
+            )
+        }
+
+    /** Planning a dish by its name instead of a recipe: what there is and a note, each asked inside its field. */
+    @Test
+    fun mealPlanAddByName() =
+        shoot("mealplan_add_name", interact = { composeRule.onNodeWithWords(t("Ohne Rezept", "Without a recipe")).performClick() }) {
+            AddMealSheet(
+                date = sample.today.plusDays(3),
+                today = sample.today,
+                search = PlanSearchState(results = sample.recipes),
+                onSearch = {},
+                onAdd = { _, _, _, _ -> },
+                onAddRecipe = {},
+                onDismiss = {},
+            )
+        }
+
+    /** Adding to a day before there are recipes: a note is the way. */
+    @Test
+    fun mealPlanAddFirst() =
+        shoot("mealplan_add_first") {
+            AddMealSheet(
+                date = sample.today,
+                today = sample.today,
+                search = PlanSearchState(hasRecipes = false),
+                onSearch = {},
+                onAdd = { _, _, _, _ -> },
+                onAddRecipe = {},
                 onDismiss = {},
             )
         }

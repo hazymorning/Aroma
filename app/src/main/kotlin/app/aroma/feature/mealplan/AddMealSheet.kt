@@ -70,9 +70,11 @@ import java.time.format.TextStyle
 @Composable
 fun AddMealSheet(
     date: LocalDate,
+    today: LocalDate,
     search: PlanSearchState,
     onSearch: (String) -> Unit,
     onAdd: (MealType, RecipeSummary?, String, String) -> Unit,
+    onAddRecipe: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -89,9 +91,18 @@ fun AddMealSheet(
     // The title names only the weekday, so the date tells this week's day from next week's.
     val day =
         remember(date, locale) { date.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "MMMMd"), locale)) }
+    // As the plan names its days: today and tomorrow by those words.
+    val heading =
+        when (date) {
+            today -> stringResource(R.string.plan_for_today)
+            today.plusDays(1) -> stringResource(R.string.plan_for_tomorrow)
+            else -> stringResource(R.string.plan_for_day, date.dayOfWeek.getDisplayName(TextStyle.FULL, locale))
+        }
+    // Before there is a recipe to pick, a dish is planned by its name, and the way to a first recipe stands at the label.
+    val byName = noteMode || !search.hasRecipes
     AromaBottomSheet(
         onDismissRequest = onDismiss,
-        title = stringResource(R.string.plan_for_day, date.dayOfWeek.getDisplayName(TextStyle.FULL, locale)),
+        title = heading,
         modifier = modifier,
         sheetState = sheetState,
         meta = { Text(day, style = AromaTheme.type.bodySmall, color = AromaTheme.colors.inkSecondary) },
@@ -106,12 +117,19 @@ fun AddMealSheet(
             }
             SheetGroup(
                 title = stringResource(R.string.plan_dish_title),
-                actionLabel = stringResource(if (noteMode) R.string.plan_choose_recipe else R.string.plan_without_recipe),
-                onAction = { noteMode = !noteMode },
+                actionLabel =
+                    stringResource(
+                        when {
+                            !search.hasRecipes -> R.string.recipes_add
+                            noteMode -> R.string.plan_choose_recipe
+                            else -> R.string.plan_without_recipe
+                        },
+                    ),
+                onAction = if (search.hasRecipes) ({ noteMode = !noteMode }) else onAddRecipe,
             ) {
                 // SizeTransform animates the sheet's height instead of jumping.
                 AnimatedContent(
-                    targetState = noteMode,
+                    targetState = byName,
                     transitionSpec = {
                         fadeIn(tween(Motion.STATE)) togetherWith fadeOut(tween(Motion.STATE)) using
                             SizeTransform(clip = false) { _, _ -> tween(Motion.STATE, easing = Motion.Decelerate) }

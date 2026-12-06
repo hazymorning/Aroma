@@ -372,6 +372,8 @@
     <string name="plan_meal">Meal</string>
     <string name="day_today">Today, %1$s</string>
     <string name="plan_for_day">Plan for %1$s</string>
+    <string name="plan_for_today">Plan for today</string>
+    <string name="plan_for_tomorrow">Plan for tomorrow</string>
     <string name="plan_dish_title">Dish</string>
     <string name="plan_without_recipe">Without a recipe</string>
     <string name="plan_choose_recipe">Choose a recipe</string>

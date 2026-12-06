@@ -21,11 +21,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -33,8 +36,13 @@ import java.time.Clock
 import java.time.DayOfWeek
 import java.time.LocalDate
 
-/** Recipe search inside the "plan a meal" sheet. */
-data class PlanSearchState(val query: String = "", val results: List<RecipeSummary> = emptyList(), val isLoading: Boolean = false)
+/** Recipe search inside the "plan a meal" sheet; without [hasRecipes] there is nothing to search yet. */
+data class PlanSearchState(
+    val query: String = "",
+    val results: List<RecipeSummary> = emptyList(),
+    val isLoading: Boolean = false,
+    val hasRecipes: Boolean = true,
+)
 
 sealed interface MealPlanEvent {
     data class AddedToList(val listName: String) : MealPlanEvent
@@ -93,6 +101,13 @@ class MealPlanViewModel(
                 }
         }
         observeSearch()
+        viewModelScope.launch {
+            recipes
+                .count()
+                .map { it > 0 }
+                .distinctUntilChanged()
+                .collect { any -> mutableSearch.update { it.copy(hasRecipes = any) } }
+        }
     }
 
     private data class Week(val start: LocalDate, val days: List<MealPlanDay>, val items: Int?)
@@ -191,15 +206,18 @@ class MealPlanViewModel(
         searchQuery.value = text
     }
 
-    /** collectLatest cancels an older search, so a slow one never delays the current query. */
+    /**
+     * Follows the collection as well as the query, so a recipe added since the plan opened is there to pick. A newer
+     * query replaces an older one, so a slow search never delays the current one.
+     */
     @OptIn(FlowPreview::class)
     private fun observeSearch() =
         viewModelScope.launch {
-            searchQuery.debounce(SEARCH_SETTLE_MILLIS).collectLatest { text ->
-                mutableSearch.update { it.copy(isLoading = true) }
-                val results = attempt { recipes.read(RecipeQuery(search = text), limit = SEARCH_RESULTS) }.getOrDefault(emptyList())
-                mutableSearch.update { it.copy(results = results, isLoading = false) }
-            }
+            searchQuery
+                .debounce(SEARCH_SETTLE_MILLIS)
+                .onEach { mutableSearch.update { it.copy(isLoading = true) } }
+                .flatMapLatest { text -> recipes.recipes(RecipeQuery(search = text), limit = SEARCH_RESULTS).catch { emit(emptyList()) } }
+                .collect { results -> mutableSearch.update { it.copy(results = results, isLoading = false) } }
         }
 
     private companion object {
