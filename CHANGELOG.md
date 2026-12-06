@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.0 – 2026-12-06
+
+New widgets, and calmer sheets throughout the app.
+
+**New**
+- Redesigned widgets: tonight's dish with its photo and cooking time, your week at a glance, and how far your shopping has come
+
+**Better**
+- Move or plan a dish up to two weeks ahead
+- Clearer, calmer sheets for moving a dish, tags and other choices
+- More room at the end of every page, so scrolling comes to a gentle stop
+
 ## 1.2.0 – 2026-12-06
 
 Aroma now works on its own, and Mealie becomes optional.
