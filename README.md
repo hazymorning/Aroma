@@ -6,7 +6,7 @@
 <br>
 <br>
 
-Aroma is an Android recipe manager with Mealie support, made for daily cooking. It is free and open source, and always will be.
+Aroma is an Android recipe manager with Mealie support, made for daily cooking. It is free and open source, with no ads, no tracking and no paid extras.
 
 The idea is an app the whole household enjoys using, which is why usability gets special attention. It comes with recipe import, meal plans, a shopping list and more. Everything works offline and all data stays on the device, so no server is needed.
 
@@ -66,7 +66,7 @@ Download the APK from the [latest release](https://github.com/hazymorning/Aroma/
 
 <br>
 
-Your recipes stay on your phone. Aroma goes online only where you ask it to: to the pages and posts you import, to the AI service you set up, to your Mealie server if you connect one, and to GitHub for the update check, when started manually or, if switched on, at app start. Before the first request to an AI, Aroma tells you what goes there, and Privacy in the settings shows it all for the way you have Aroma set up. No account, no analytics, no ads, no tracking.
+Your recipes stay on your phone. Aroma goes online only where you ask it to: to the pages and posts you import, to the AI service you set up, to your Mealie server if you connect one, and to GitHub for the update check, when started manually or, if switched on, at app start. Before the first request to an AI, Aroma tells you what goes there, and Privacy in the settings shows it all for the way you have Aroma set up. No account, no analytics, no ads, no tracking. If you see anything that could be more private, please share it in a [discussion](https://github.com/hazymorning/Aroma/discussions).
 
 </details>
 <details>
@@ -74,15 +74,25 @@ Your recipes stay on your phone. Aroma goes online only where you ask it to: to 
 
 <br>
 
-Your Mealie password is only used for connecting. Tokens and AI keys are kept encrypted on the phone, only sent to the server they belong to, and never part of a backup or a move to a new phone. Only official Aroma updates can be installed.
+Your Mealie password is only used for connecting. Tokens and AI keys are kept encrypted on the phone, only sent to the server they belong to, and never part of a backup or a move to a new phone. Only official Aroma updates can be installed. Found a security problem? Please don't post the details publicly: start a discussion saying you found one, and we'll take it from there in private.
 
 </details>
 <details>
-<summary><b>Feedback</b></summary>
+<summary><b>How AI is used here</b></summary>
 
 <br>
 
-Questions and ideas are welcome in the [Discussions](https://github.com/hazymorning/Aroma/discussions).
+AI helps with research and does much of the implementation. I take care of the design and review every change before it goes in, and our household, me included, tests each version in daily cooking. Together that makes a pretty good team.
+
+</details>
+<details>
+<summary><b>Contributing</b></summary>
+
+<br>
+
+Missing a feature, or want to build one yourself? Both are more than welcome. Please start a [discussion](https://github.com/hazymorning/Aroma/discussions) first, so we can talk it through together before any code is written. Questions are welcome there too.
+
+Privacy, speed and an app the whole household finds easy matter most here. If something falls short, like a slow screen, a confusing step or data going somewhere it shouldn't, sharing it in a discussion helps a lot. Bugs can go straight to the [issues](https://github.com/hazymorning/Aroma/issues).
 
 </details>
 <details>
