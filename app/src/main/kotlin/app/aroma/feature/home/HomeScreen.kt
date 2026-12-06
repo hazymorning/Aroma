@@ -66,7 +66,6 @@ import app.aroma.core.model.Photo
 import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.RecipeSummary
 import app.aroma.data.settings.HomeSection
-import app.aroma.ui.components.AromaSignature
 import app.aroma.ui.components.BoxHeader
 import app.aroma.ui.components.CarouselCardWidth
 import app.aroma.ui.components.EmptyState
@@ -100,7 +99,6 @@ import app.aroma.ui.components.animateOpenRow
 import app.aroma.ui.components.animateRow
 import app.aroma.ui.components.breakable
 import app.aroma.ui.components.currentLocale
-import app.aroma.ui.components.emblemSize
 import app.aroma.ui.components.figuresCentred
 import app.aroma.ui.components.longestWord
 import app.aroma.ui.components.mealLabel
@@ -391,15 +389,6 @@ fun HomeScreen(state: HomeUiState, actions: HomeActions, modifier: Modifier = Mo
                             )
                         }
                     }
-                    if (firstUse) {
-                        item(key = "signature") {
-                            FirstPageSignature(
-                                Modifier
-                                    .animateRow(this)
-                                    .padding(top = SectionGap),
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -657,18 +646,6 @@ private fun FirstRecipe(actions: HomeActions, modifier: Modifier = Modifier) {
         }
     }
 }
-
-/** The emblem and the name at the foot of Home's first page. */
-@Composable
-private fun FirstPageSignature(modifier: Modifier = Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        AromaSignature(emblemSize = emblemSize(FIRST_EMBLEM_SHARE, FirstEmblemMax))
-    }
-}
-
-/** Smaller than at the end of the settings, which stays the larger moment. */
-private const val FIRST_EMBLEM_SHARE = 0.3f
-private val FirstEmblemMax = 200.dp
 
 /** Today-relative meal label, e.g. "Heute Abend". */
 @Composable

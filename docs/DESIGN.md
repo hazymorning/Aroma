@@ -86,18 +86,18 @@ shapes at least 3 : 1 against their ground.
 - **States.** A page with nothing in it yet shows where its first item will go, in the shape that
   item will have, instead of saying that nothing is there. On a first start, Home shows a box for
   the first recipe with the one ink button, and links to restore a backup or connect Mealie for
-  people who already have recipes. The week follows, and the emblem ends the page. The recipe
-  library shows the place of its first card. The plan offers a dish only on its next free day and
-  leaves out past days with nothing planned. The shopping list opens on its field. Until there is
-  something to import, the add page explains how to share recipes from other apps. Search, filters
-  and counts appear only once there is something to search, filter or count, so no page shows a "0".
-  Emptiness after use is quiet: one line and its action, no picture, never taller than what it
-  stands for. Where the two do not fit on one line, the action moves under the words instead of
-  squeezing them. A page that cannot load says so the same way, with "Try again". An error of a
-  field or a button stands under it, where it happened. What loads shows a skeleton in the shape of
-  what is coming. The only spinner turns in a button, or in its place, while its action runs. What a
-  recipe does not have is left out, not shown empty: empty stars would read as a poor rating, and
-  "0 min" as a dish that takes no time. A recipe without a photo opens like any pushed page.
+  people who already have recipes. The week follows. The recipe library shows the place of its first
+  card. The plan offers a dish only on its next free day and leaves out past days with nothing
+  planned. The shopping list opens on its field. Until there is something to import, the add page
+  explains how to share recipes from other apps. Search, filters and counts appear only once there
+  is something to search, filter or count, so no page shows a "0". Emptiness after use is quiet: one
+  line and its action, no picture, never taller than what it stands for. Where the two do not fit on
+  one line, the action moves under the words instead of squeezing them. A page that cannot load says
+  so the same way, with "Try again". An error of a field or a button stands under it, where it
+  happened. What loads shows a skeleton in the shape of what is coming. The only spinner turns in a
+  button, or in its place, while its action runs. What a recipe does not have is left out, not shown
+  empty: empty stars would read as a poor rating, and "0 min" as a dish that takes no time. A recipe
+  without a photo opens like any pushed page.
 - **Type.** Only the roles in `Type.kt`. The serif names: page titles, recipe names, section titles,
   group labels, figures. Everything else is the sans. Titles hyphenate and break balanced; words of
   four to seven letters are never hyphenated. A compound breaks after a hyphen, never before one,
