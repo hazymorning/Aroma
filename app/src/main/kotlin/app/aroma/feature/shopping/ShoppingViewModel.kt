@@ -90,6 +90,15 @@ class ShoppingViewModel(
                     mutableState.update { it.copy(lists = lists, list = list, isLoading = false, settlingChecks = checks) }
                 }
         }
+        mealPlans?.let { plans ->
+            viewModelScope.launch {
+                plans
+                    .range(LocalDate.now(clock), PLAN_DAYS)
+                    .map { entries -> entries.mapNotNull { it.recipe?.id }.distinct().size }
+                    .distinctUntilChanged()
+                    .collect { planned -> mutableState.update { it.copy(plannedRecipes = planned) } }
+            }
+        }
     }
 
     fun select(listId: String) {
@@ -99,17 +108,20 @@ class ShoppingViewModel(
 
     fun onNewItemChange(text: String) = mutableState.update { it.copy(newItem = text) }
 
-    /** Pasted multi-line text becomes one item per line. */
+    /** Pasted multi-line text becomes one item per line; the very first item starts the list it goes on. */
     fun addItem() {
         val lines =
             state.value.newItem
                 .lines()
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
-        val listId = state.value.list?.id ?: return
-        if (lines.isEmpty()) return
+        if (lines.isEmpty() || state.value.isLoading) return
+        val listId = state.value.list?.id
         mutableState.update { it.copy(newItem = "") }
-        edit { lines.forEach { shopping.add(listId, it) } }
+        edit {
+            val id = listId ?: shopping.listToFill(preferred = null).id.also(::select)
+            lines.forEach { shopping.add(id, it) }
+        }
     }
 
     /**

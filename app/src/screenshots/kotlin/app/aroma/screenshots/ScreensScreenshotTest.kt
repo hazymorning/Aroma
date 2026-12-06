@@ -908,8 +908,22 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     @Test
     fun shoppingEmptyList() = shoot("shopping_empty", content = shopping(sample.shoppingList.copy(items = emptyList())))
 
+    /** First launch: the one list made on demand, still empty. */
     @Test
-    fun shoppingNoList() = shoot("shopping_no_list") { ShoppingScreen(ShoppingUiState(isLoading = false), ShoppingActions()) }
+    fun shoppingFirst() =
+        shoot("shopping_first") {
+            val list = ShoppingList("1", t("Einkaufsliste", "Shopping list"), emptyList())
+            TabFrame(Tab.Shopping) {
+                ShoppingScreen(
+                    ShoppingUiState(lists = listOf(ShoppingListInfo(list.id, list.name)), list = list, isLoading = false),
+                    ShoppingActions(),
+                )
+            }
+        }
+
+    @Test
+    fun shoppingNoList() =
+        shoot("shopping_no_list") { TabFrame(Tab.Shopping) { ShoppingScreen(ShoppingUiState(isLoading = false), ShoppingActions()) } }
 
     /** The curry's nine-ingredient step with inline amounts, two checked, and a running timer. */
     @Test

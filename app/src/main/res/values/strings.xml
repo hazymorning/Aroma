@@ -405,9 +405,10 @@
     <string name="shopping_checked">Checked off</string>
     <string name="shopping_unchecked">Not checked off</string>
     <string name="shopping_empty_title">The list is empty</string>
-    <string name="shopping_add_from_plan">Add ingredients from the meal plan</string>
+    <string name="shopping_empty_hint">Write down what you need. A recipe’s ingredients come in from its page.</string>
+    <string name="shopping_planned">Something is planned for the coming days.</string>
+    <string name="shopping_add_from_plan">Add the ingredients</string>
     <string name="shopping_done_title">All done</string>
-    <string name="shopping_no_lists_title">No shopping list yet</string>
     <string name="shopping_check_all">Check off everything</string>
     <string name="shopping_put_back_all">Put everything back</string>
     <string name="shopping_order_aisles">Order the aisles</string>

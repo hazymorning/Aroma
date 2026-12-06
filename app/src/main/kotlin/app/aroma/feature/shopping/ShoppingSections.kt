@@ -145,12 +145,7 @@ internal fun LazyListScope.shoppingSections(
     if (groups.sections.isEmpty()) {
         item(key = "empty") {
             if (groups.checked.isEmpty()) {
-                EmptyState(
-                    text = stringResource(R.string.shopping_empty_title),
-                    actionLabel = stringResource(R.string.shopping_add_from_plan),
-                    onAction = actions.onAddFromPlan,
-                    modifier = Modifier.animateRow(this).paperGround(),
-                )
+                EmptyList(state.plannedRecipes, actions.onAddFromPlan, Modifier.animateRow(this).paperGround())
             } else {
                 EmptyState(text = stringResource(R.string.shopping_done_title), modifier = Modifier.animateRow(this).paperGround())
             }
@@ -180,6 +175,24 @@ internal fun LazyListScope.shoppingSections(
             )
         }
         if (showDone) itemRows(groups.checked, state, actions, onEdit, reorder = null, onDrop = onDrop)
+    }
+}
+
+/**
+ * Under an empty list's open field: the way to the ingredients of the [planned] recipes of the coming days while
+ * there are any, else a word on how the list fills.
+ */
+@Composable
+internal fun EmptyList(planned: Int, onAddFromPlan: () -> Unit, modifier: Modifier = Modifier) {
+    if (planned > 0) {
+        EmptyState(
+            text = stringResource(R.string.shopping_planned),
+            actionLabel = stringResource(R.string.shopping_add_from_plan),
+            onAction = onAddFromPlan,
+            modifier = modifier,
+        )
+    } else {
+        EmptyState(text = stringResource(R.string.shopping_empty_hint), modifier = modifier)
     }
 }
 

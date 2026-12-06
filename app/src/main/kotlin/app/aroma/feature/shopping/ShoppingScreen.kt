@@ -39,6 +39,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
@@ -97,6 +98,8 @@ data class ShoppingUiState(
     val isLoading: Boolean = true,
     /** Checks shown before the list has them, by item id. */
     val settlingChecks: Map<String, Boolean> = emptyMap(),
+    /** Recipes planned for the coming days, whose ingredients the empty list offers to add. */
+    val plannedRecipes: Int = 0,
 ) {
     fun isChecked(item: ShoppingItem): Boolean = settlingChecks[item.id] ?: item.checked
 }
@@ -160,8 +163,8 @@ fun ShoppingScreen(
     LaunchedEffect(focusAdd) {
         if (focusAdd) {
             adding = true
-            // The field is a list item, so wait for the list before scrolling and focusing.
-            snapshotFlow { current.list != null }.first { it }
+            // The field is a list item, so wait for the page before scrolling and focusing.
+            snapshotFlow { current.isLoading }.first { !it }
             listState.scrollToItem(0)
             addFocus.requestWhenAttached()
             // Last, since consuming changes the key and would cancel this effect.
@@ -212,18 +215,23 @@ fun ShoppingScreen(
     val headActions: @Composable () -> Unit = {
         val list = state.list
         if (list != null) {
-            IconButton(
-                R.drawable.ic_cart,
-                stringResource(R.string.shopping_mode_on),
-                onClick = actions.onShop,
-                place = IconButtonPlace.Header,
-            )
-            IconButton(
-                R.drawable.ic_add,
-                stringResource(R.string.shopping_add_hint),
-                onClick = { adding = !adding },
-                place = IconButtonPlace.Header,
-            )
+            // Shopping mode waits for something to shop, and "+" for a list that has items: an empty one keeps its field open.
+            if (groups?.sections?.isNotEmpty() == true) {
+                IconButton(
+                    R.drawable.ic_cart,
+                    stringResource(R.string.shopping_mode_on),
+                    onClick = actions.onShop,
+                    place = IconButtonPlace.Header,
+                )
+            }
+            if (list.items.isNotEmpty()) {
+                IconButton(
+                    R.drawable.ic_add,
+                    stringResource(R.string.shopping_add_hint),
+                    onClick = { adding = !adding },
+                    place = IconButtonPlace.Header,
+                )
+            }
             ListMenu(
                 choices =
                     MenuChoices(
@@ -254,9 +262,19 @@ fun ShoppingScreen(
                 item(key = "header") {
                     Header(state = state, groups = groups, header = header, headActions = headActions)
                 }
-                // A separate item, so the list animates as the field comes and goes.
-                if (state.list != null && (adding || state.newItem.isNotEmpty())) {
-                    item(key = "add") { AddField(state, addFocus, actions, Modifier.animateRow(this)) }
+                // A separate item, so the list animates as the field comes and goes. It stands open while the list is
+                // empty, and once typed in stays until "+" closes it, so adding the first item does not take it away.
+                if (!state.isLoading && (state.list?.items.isNullOrEmpty() || adding || state.newItem.isNotEmpty())) {
+                    item(key = "add") {
+                        AddField(
+                            state,
+                            addFocus,
+                            actions,
+                            Modifier
+                                .animateRow(this)
+                                .onFocusChanged { if (it.hasFocus) adding = true },
+                        )
+                    }
                 }
                 item(key = "headGap") { Spacer(Modifier.animateRow(this).height(HeaderGap)) }
                 body(
@@ -266,7 +284,6 @@ fun ShoppingScreen(
                     showDone = showDone,
                     onShowDone = { showDone = it },
                     onEdit = { editingId = it.id },
-                    onCreateList = { dialog = ShoppingDialog.Create },
                     reorder = reorder,
                     onDrop = onDrop,
                 )
@@ -412,7 +429,6 @@ private fun LazyListScope.body(
     showDone: Boolean,
     onShowDone: (Boolean) -> Unit,
     onEdit: (ShoppingItem) -> Unit,
-    onCreateList: () -> Unit,
     reorder: ListReorder,
     onDrop: () -> Unit,
 ) {
@@ -421,15 +437,9 @@ private fun LazyListScope.body(
             item(key = "loading") { Loading(Modifier.skeletonRow(this)) }
         }
 
+        // No list yet: the open field above starts one with its first item.
         groups == null -> {
-            item(key = "noLists") {
-                EmptyState(
-                    text = stringResource(R.string.shopping_no_lists_title),
-                    actionLabel = stringResource(R.string.shopping_create_list),
-                    onAction = onCreateList,
-                    modifier = Modifier.animateOpenRow(this),
-                )
-            }
+            item(key = "empty") { EmptyList(state.plannedRecipes, actions.onAddFromPlan, Modifier.animateOpenRow(this)) }
         }
 
         else -> {
@@ -440,18 +450,15 @@ private fun LazyListScope.body(
 
 @Composable
 private fun Header(state: ShoppingUiState, groups: ShoppingGroups?, header: HeaderState, headActions: @Composable () -> Unit) {
-    val list = state.list
     val open = groups?.sections?.sumOf { it.items.size } ?: 0
+    // The list's name only where there are others to tell it from, and no count of nothing.
+    val name = state.list?.name?.takeIf { state.lists.size > 1 }
+    val count = if (open > 0) pluralStringResource(R.plurals.shopping_open, open, open) else null
+    val subtitle = listOfNotNull(name, count).joinToString(SEPARATOR).takeIf { it.isNotEmpty() }
     LargeHeader(
         title = stringResource(R.string.nav_shopping),
         state = header,
-        subtitle =
-            list?.let {
-                {
-                    val count = pluralStringResource(R.plurals.shopping_open, open, open)
-                    Subtitle(if (state.lists.size > 1) "${list.name}$SEPARATOR$count" else count)
-                }
-            },
+        subtitle = subtitle?.let { { Subtitle(it) } },
         actions = { headActions() },
     )
 }
