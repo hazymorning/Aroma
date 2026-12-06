@@ -1,6 +1,7 @@
 package app.aroma.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -33,6 +34,7 @@ import kotlin.math.max
 /**
  * Recipe cards, two columns on a phone and more on wider screens, or a list when [asRows].
  * Rows are keyed by all their cards, so a changed row fades instead of gliding with swapped cards.
+ * While there are no recipes, [empty] takes the grid's place, given the width of a card.
  */
 @Composable
 fun RecipeGrid(
@@ -43,6 +45,7 @@ fun RecipeGrid(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     asRows: Boolean = false,
+    empty: (@Composable (cardWidth: Dp) -> Unit)? = null,
     header: LazyListScope.() -> Unit,
 ) {
     BoxWithConstraints(modifier) {
@@ -52,6 +55,17 @@ fun RecipeGrid(
         val rows = remember(recipes, columns) { recipes.chunked(columns) }
         LazyColumn(state = state, contentPadding = contentPadding, horizontalAlignment = Alignment.CenterHorizontally) {
             header()
+            if (recipes.isEmpty() && empty != null) {
+                item(key = "empty") {
+                    Box(
+                        Modifier
+                            .widthIn(max = ContentMaxWidth)
+                            .fillMaxWidth()
+                            .padding(horizontal = PageMargin)
+                            .animateRow(this),
+                    ) { empty(cardWidth) }
+                }
+            }
             if (asRows) {
                 itemsIndexed(recipes, key = { _, recipe -> "row-${recipe.id}" }, contentType = { _, _ -> "row" }) { index, recipe ->
                     RecipeRow(

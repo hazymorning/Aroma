@@ -27,10 +27,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import app.aroma.R
 import app.aroma.core.model.Cookbook
 import app.aroma.core.model.CookbookCover
@@ -61,7 +63,9 @@ import app.aroma.ui.components.SectionTitle
 import app.aroma.ui.components.Segment
 import app.aroma.ui.components.SheetGroup
 import app.aroma.ui.components.SheetGroups
+import app.aroma.ui.components.SlotCard
 import app.aroma.ui.components.Subtitle
+import app.aroma.ui.components.Text
 import app.aroma.ui.components.TextAction
 import app.aroma.ui.components.TopBar
 import app.aroma.ui.components.animateOpenRow
@@ -73,15 +77,18 @@ import app.aroma.ui.components.rememberHeaderState
 import app.aroma.ui.components.rememberTitleLines
 import app.aroma.ui.components.requestWhenAttached
 import app.aroma.ui.components.scrolledBeneath
+import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.ContentMaxWidth
 import app.aroma.ui.theme.EndSpace
 import app.aroma.ui.theme.GridColumnGap
+import app.aroma.ui.theme.GridRowGap
 import app.aroma.ui.theme.HeaderGap
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.SectionTitleGap
 import app.aroma.ui.theme.Space
+import kotlinx.coroutines.flow.first
 import java.time.LocalTime
 
 data class RecipeFilter(
@@ -136,6 +143,10 @@ data class RecipesUiState(
             OrganizerKind.Tag -> tags
         }
 
+    /** No recipe at all, rather than none that matches: there is nothing to search, filter or count yet. */
+    val isEmptyLibrary: Boolean
+        get() = !isLoading && recipes.isEmpty() && filter.query.isBlank() && !filter.hasFilters
+
     /** Hidden while searching or filtering so the matches come first. */
     val showsCookbooks: Boolean
         get() = cookbooks.isNotEmpty() && filter.query.isBlank() && !filter.hasFilters
@@ -178,23 +189,28 @@ fun RecipesScreen(
     RaiseTabBarOver(list)
     val searchFocus = remember { FocusRequester() }
     val consumeFocusSearch by rememberUpdatedState(onFocusSearchConsume)
+    val current by rememberUpdatedState(state)
     // Home's search lands here; the field is in the first item, so scroll up and focus it once laid out.
+    // An empty library has no field, so the request simply ends.
     LaunchedEffect(focusSearch) {
         if (!focusSearch) return@LaunchedEffect
         list.scrollToItem(0)
-        searchFocus.requestWhenAttached()
+        snapshotFlow { current.isLoading }.first { !it }
+        if (!current.isEmptyLibrary) searchFocus.requestWhenAttached()
         consumeFocusSearch()
     }
     val header = rememberHeaderState()
     val barInset = LocalBottomBarInset.current
     val headActions: @Composable () -> Unit = {
-        IconButton(
-            R.drawable.ic_sliders,
-            stringResource(R.string.recipes_filter),
-            { filtering = true },
-            place = IconButtonPlace.Header,
-            dot = state.filter.hasFiltersOrSort,
-        )
+        if (!state.isEmptyLibrary) {
+            IconButton(
+                R.drawable.ic_sliders,
+                stringResource(R.string.recipes_filter),
+                { filtering = true },
+                place = IconButtonPlace.Header,
+                dot = state.filter.hasFiltersOrSort,
+            )
+        }
         IconButton(R.drawable.ic_add, stringResource(R.string.recipes_add), actions.onAddRecipe, place = IconButtonPlace.Header)
     }
     Box(modifier.fillMaxSize()) {
@@ -206,6 +222,7 @@ fun RecipesScreen(
                 state = list,
                 // Search results scan better as a list of names.
                 asRows = state.filter.query.isNotBlank(),
+                empty = if (state.isEmptyLibrary) ({ cardWidth -> FirstRecipe(cardWidth, actions.onAddRecipe) }) else null,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = barInset + EndSpace),
                 header = {
@@ -260,7 +277,11 @@ private fun LazyListScope.body(state: RecipesUiState, actions: RecipesActions) {
             item(key = "noResults") {
                 EmptyState(
                     text = stringResource(R.string.recipes_no_results_title),
-                    actionLabel = stringResource(R.string.recipes_clear_filters),
+                    // Says what it undoes: a search alone is cleared, filters are reset.
+                    actionLabel =
+                        stringResource(
+                            if (state.filter.hasFilters) R.string.recipes_clear_filters else R.string.recipes_clear_search,
+                        ),
                     onAction = {
                         actions.onQueryChange("")
                         actions.onClearFilters()
@@ -270,16 +291,26 @@ private fun LazyListScope.body(state: RecipesUiState, actions: RecipesActions) {
             }
         }
 
-        state.recipes.isEmpty() -> {
-            item(key = "empty") {
-                EmptyState(
-                    text = stringResource(R.string.recipes_empty_title),
-                    actionLabel = stringResource(R.string.recipes_add),
-                    onAction = actions.onAddRecipe,
-                    modifier = Modifier.animateOpenRow(this),
-                )
-            }
-        }
+        // An empty library shows where its first recipe will stand, in the grid's own place.
+    }
+}
+
+/** The first card's place, and a word on the way most recipes come in: shared from another app. */
+@Composable
+private fun FirstRecipe(cardWidth: Dp, onAdd: () -> Unit) {
+    Column {
+        SlotCard(
+            title = stringResource(R.string.first_recipe_title),
+            meta = stringResource(R.string.recipes_first_ways),
+            onClick = onAdd,
+            modifier = Modifier.width(cardWidth),
+        )
+        Text(
+            stringResource(R.string.share_tip, stringResource(R.string.share_import_label)),
+            style = AromaTheme.type.bodySmall,
+            color = AromaTheme.colors.inkSecondary,
+            modifier = Modifier.padding(top = GridRowGap),
+        )
     }
 }
 
@@ -292,7 +323,7 @@ private fun Header(
     headActions: @Composable () -> Unit,
 ) {
     val count =
-        state.recipes.size.takeUnless { state.isLoading }?.let { total ->
+        state.recipes.size.takeUnless { state.isLoading || state.isEmptyLibrary }?.let { total ->
             pluralStringResource(R.plurals.recipe_count, total, total)
         }
     val narrowed = narrowedBy(state.filter).joinToString(", ").takeIf { it.isNotEmpty() }
@@ -304,13 +335,15 @@ private fun Header(
             subtitle = subtitle?.let { { Subtitle(it) } },
             actions = { headActions() },
         )
-        PillField(
-            value = state.filter.query,
-            onValueChange = actions.onQueryChange,
-            placeholder = stringResource(R.string.search_recipes_hint),
-            focusRequester = searchFocus,
-            modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s16),
-        )
+        if (!state.isEmptyLibrary) {
+            PillField(
+                value = state.filter.query,
+                onValueChange = actions.onQueryChange,
+                placeholder = stringResource(R.string.search_recipes_hint),
+                focusRequester = searchFocus,
+                modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s16),
+            )
+        }
     }
 }
 

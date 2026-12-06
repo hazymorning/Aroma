@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.graphics.vector.toPath
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
@@ -86,6 +88,13 @@ fun AromaSignature(emblemSize: Dp, onClick: () -> Unit, onClickLabel: String, mo
             },
         ) { drawName(letters, written.value * NAME_MILLIS, ink) }
     }
+}
+
+/** The emblem's size at [share] of the window's width, at most [max], the largest it is drawn at there. */
+@Composable
+fun emblemSize(share: Float, max: Dp): Dp {
+    val window = LocalWindowInfo.current.containerSize.width
+    return with(LocalDensity.current) { (window * share).toDp() }.coerceAtMost(max)
 }
 
 /** Flattens [vector] into paths, applying group translations only. */

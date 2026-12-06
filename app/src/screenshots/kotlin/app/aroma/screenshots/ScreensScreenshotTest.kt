@@ -252,6 +252,22 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             TabFrame(Tab.Home) { HomeScreen(state, HomeActions()) }
         }
 
+    /** Right after the first recipe: what Home makes of a single one. */
+    @Test
+    fun homeOneRecipe() =
+        shoot("home_one") {
+            val first = sample.recipes.first()
+            val state =
+                HomeUiState(
+                    greeting = Greeting.Morning,
+                    date = sample.today,
+                    recent = listOf(first),
+                    suggestions = listOf(first),
+                    isLoading = false,
+                )
+            TabFrame(Tab.Home) { HomeScreen(state, HomeActions()) }
+        }
+
     /** Long compound titles for today and the suggestions, whole page. */
     @Test
     fun homeExtreme() =
@@ -697,6 +713,14 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                     RecipesUiState(filter = RecipeFilter(query = "Blech"), recipes = Extremes.recipes.take(3), isLoading = false),
                 ),
         )
+
+    /** First launch: no recipes yet. */
+    @Test
+    fun recipesFirst() = shoot("recipes_first", content = recipes(RecipesUiState(isLoading = false)))
+
+    /** The library with its first recipe. */
+    @Test
+    fun recipesOne() = shoot("recipes_one", content = recipes(RecipesUiState(recipes = sample.recipes.take(1), isLoading = false)))
 
     /** A search without results. */
     @Test
@@ -1206,9 +1230,13 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     private val addReady = AddRecipeUiState(aiAvailable = true, photosAvailable = true)
 
-    /** The opened add screen: one field, AI options as chips, and the non-link sources below. */
+    /** The opened add screen: one field, the AI options as pills, and the non-link sources below. */
     @Test
     fun addRecipe() = shoot("add", content = add(addReady))
+
+    /** As a new user first sees it: no AI set up yet, so photos ask for one. */
+    @Test
+    fun addRecipeFirst() = shoot("add_first", content = add(AddRecipeUiState()))
 
     /** A link copied elsewhere, offered under the empty field. */
     @Test

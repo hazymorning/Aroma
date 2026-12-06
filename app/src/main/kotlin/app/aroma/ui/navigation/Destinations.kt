@@ -125,6 +125,7 @@ import app.aroma.ui.components.currentLocale
 import app.aroma.ui.components.messageRes
 import app.aroma.ui.components.titleRes
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -173,6 +174,9 @@ fun HomeDestination(nav: NavController, snackbar: SnackbarHostState, planFocus: 
                 onOpenShopping = { nav.navigateToTab(Tab.Shopping) },
                 onOpenPantry = { nav.navigate(PantryRoute) },
                 onAddRecipe = { nav.navigate(AddRecipeRoute()) },
+                onRestoreBackup = { nav.navigate(BackupRoute) },
+                onConnectMealie = { nav.navigate(MealieRoute) },
+                onOpenPrivacy = { nav.navigate(PrivacyRoute) },
                 onRateCooked = vm::rateCooked,
                 onDismissReminder = vm::dismissReminder,
             ),
@@ -897,11 +901,15 @@ fun AddRecipeDestination(
         if (outcome != null) vm.onOutcomeShown()
         if (outcome is ImportOutcome.Added) nav.navigate(RecipeRoute(outcome.recipeId)) { popUpTo<AddRecipeRoute> { inclusive = true } }
     }
-    // Imports can outlive the screen and report by notification; asks for permission once.
+    // Imports can outlive the screen and report by notification. Most finish while the user watches, so permission
+    // is asked for once, and only when an import runs long enough that leaving would make sense.
     val askForNotifications = rememberNotificationPermissionRequest()
     var askedForNotifications by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state.isImporting) {
-        if (state.isImporting && !askedForNotifications) askedForNotifications = askForNotifications()
+        if (state.isImporting && !askedForNotifications) {
+            delay(NOTIFY_IMPORT_AFTER_MILLIS)
+            askedForNotifications = askForNotifications()
+        }
     }
     AddRecipeScreen(
         state = state,
@@ -1185,3 +1193,6 @@ private fun openUrl(context: Context, url: String) {
             .launchUrl(context, url.toUri())
     }.onFailure { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
 }
+
+/** How long an import runs before it is worth a notification when it ends. */
+private const val NOTIFY_IMPORT_AFTER_MILLIS = 4_000L

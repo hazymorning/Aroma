@@ -73,12 +73,9 @@ fun PrimaryButton(
 ) {
     val colors = AromaTheme.colors
     val usable = enabled && !loading
-    val fill by animateColorAsState(if (enabled || loading) colors.ink else colors.ink.copy(alpha = 0.12f), Motion.state(), label = "fill")
-    val content by animateColorAsState(
-        if (enabled || loading) colors.onInk else colors.ink.copy(alpha = DISABLED),
-        Motion.state(),
-        label = "content",
-    )
+    // Until it can act, it rests in the paper's own pressed tone rather than a grey wash of ink.
+    val fill by animateColorAsState(if (enabled || loading) colors.ink else colors.surfacePressed, Motion.state(), label = "fill")
+    val content by animateColorAsState(if (enabled || loading) colors.onInk else colors.inkTertiary, Motion.state(), label = "content")
     ButtonFrame(
         onClick = onClick,
         enabled = usable,

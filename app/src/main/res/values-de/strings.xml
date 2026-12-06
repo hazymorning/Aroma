@@ -138,7 +138,12 @@
     <string name="home_week_day_free">%1$s, %2$d.</string>
     <string name="home_shopping_list">Einkaufsliste</string>
     <string name="home_today_empty">Für heute ist noch nichts geplant</string>
-    <string name="home_first_recipe">Füg dein erstes Rezept hinzu: über einen Link, einen Text oder von Hand.</string>
+    <string name="home_welcome">Willkommen</string>
+    <string name="first_recipe_title">Dein erstes Rezept</string>
+    <string name="home_first_sources">Aus dem Netz, aus einem Kochbuch oder aus deiner eigenen Küche.</string>
+    <string name="home_first_returning">Schon Rezepte?</string>
+    <string name="home_first_restore">Sicherung laden</string>
+    <string name="home_first_mealie">Mealie verbinden</string>
     <string name="home_today_plan">Gericht einplanen</string>
     <string name="home_ideas">Ideen für heute</string>
     <string name="home_quick">Schnell gemacht</string>
@@ -277,6 +282,7 @@
     <string name="recipes_categories">Kategorien</string>
     <string name="recipes_tags">Schlagwörter</string>
     <string name="recipes_clear_filters">Filter zurücksetzen</string>
+    <string name="recipes_clear_search">Suche löschen</string>
     <string name="recipes_reset">Zurücksetzen</string>
     <string name="recipes_all">Alle Rezepte</string>
     <string name="recipes_show_all">Rezepte anzeigen</string>
@@ -285,6 +291,8 @@
         <item quantity="other">%1$d Rezepte anzeigen</item>
     </plurals>
     <string name="recipes_empty_title">Noch keine Rezepte</string>
+    <string name="recipes_first_ways">Link, Foto oder von Hand</string>
+    <string name="share_tip">Rezepte kommen auch aus anderen Apps: teilen, dann „%1$s“.</string>
     <string name="recipes_no_results_title">Nichts gefunden</string>
     <string name="recipes_meal_empty_title">Noch keine Rezepte dieser Art</string>
     <plurals name="recipe_count">
@@ -477,7 +485,7 @@
     <string name="add_other_ways">Weitere Möglichkeiten</string>
     <string name="add_photos">Aus Fotos</string>
     <string name="add_photos_hint">Kochbuchseite oder Rezeptkarte</string>
-    <string name="add_photos_needs_ai">Dafür brauchst du eine KI. Richte sie in den Einstellungen ein.</string>
+    <string name="add_photos_needs_ai">Kochbuchseite oder Rezeptkarte. Dafür richtest du einmal eine KI ein.</string>
     <string name="add_photos_choose">Fotos hinzufügen</string>
     <string name="add_photos_take">Foto aufnehmen</string>
     <string name="add_photos_remove">Foto %1$d entfernen</string>
@@ -549,7 +557,7 @@
     <string name="settings_name_title">Dein Name</string>
     <string name="settings_name_placeholder">Vorname</string>
     <string name="settings_name_hint">Damit begrüßt dich die Startseite. Dein Name bleibt auf diesem Handy.</string>
-    <string name="settings_no_recipes">Noch keine Rezepte</string>
+    <string name="settings_name_reason">Damit begrüßt dich die Startseite</string>
     <string name="settings_look">Aussehen und Sprache</string>
     <string name="settings_theme">Design</string>
     <string name="settings_theme_system">System</string>

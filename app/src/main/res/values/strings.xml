@@ -141,7 +141,12 @@
     <string name="home_week_day_free">%1$s %2$d</string>
     <string name="home_shopping_list">Shopping list</string>
     <string name="home_today_empty">Nothing planned for today yet</string>
-    <string name="home_first_recipe">Add your first recipe: from a link, a text you have, or by hand.</string>
+    <string name="home_welcome">Welcome</string>
+    <string name="first_recipe_title">Your first recipe</string>
+    <string name="home_first_sources">From the web, from a cookbook or from your own kitchen.</string>
+    <string name="home_first_returning">Already have recipes?</string>
+    <string name="home_first_restore">Restore a backup</string>
+    <string name="home_first_mealie">Connect Mealie</string>
     <string name="home_today_plan">Plan a meal</string>
     <string name="home_ideas">Ideas for today</string>
     <string name="home_quick">Quick to make</string>
@@ -284,6 +289,7 @@
     <string name="recipes_categories">Categories</string>
     <string name="recipes_tags">Tags</string>
     <string name="recipes_clear_filters">Clear filters</string>
+    <string name="recipes_clear_search">Clear search</string>
     <string name="recipes_reset">Reset</string>
     <string name="recipes_all">All recipes</string>
     <string name="recipes_show_all">Show recipes</string>
@@ -292,6 +298,8 @@
         <item quantity="other">Show %1$d recipes</item>
     </plurals>
     <string name="recipes_empty_title">No recipes yet</string>
+    <string name="recipes_first_ways">Link, photo or by hand</string>
+    <string name="share_tip">Recipes come from other apps too: share them, then “%1$s”.</string>
     <string name="recipes_no_results_title">Nothing found</string>
     <string name="recipes_meal_empty_title">No recipes for this meal yet</string>
     <plurals name="recipe_count">
@@ -485,7 +493,7 @@
     <string name="add_other_ways">Other ways</string>
     <string name="add_photos">From photos</string>
     <string name="add_photos_hint">A cookbook page or a recipe card</string>
-    <string name="add_photos_needs_ai">Needs an AI. Set one up in the settings.</string>
+    <string name="add_photos_needs_ai">A cookbook page or a recipe card. Set up an AI once for this.</string>
     <string name="add_photos_choose">Add photos</string>
     <string name="add_photos_take">Take a photo</string>
     <string name="add_photos_remove">Remove photo %1$d</string>
@@ -558,7 +566,7 @@
     <string name="settings_name_title">Your name</string>
     <string name="settings_name_placeholder">First name</string>
     <string name="settings_name_hint">Home greets you by it. It stays on this phone.</string>
-    <string name="settings_no_recipes">No recipes yet</string>
+    <string name="settings_name_reason">Home greets you by it</string>
     <string name="settings_look">Look and language</string>
     <string name="settings_theme">Theme</string>
     <string name="settings_theme_system">System</string>
