@@ -725,6 +725,8 @@ fun MealPlanDestination(nav: NavController, snackbar: SnackbarHostState, focus: 
             ),
         focus = focusDay,
         onFocusConsume = { focus.day = null },
+        pastOpen = focus.pastOpen,
+        onOpenPast = { focus.pastOpen = true },
     )
     addFor?.let { day ->
         AddMealSheet(

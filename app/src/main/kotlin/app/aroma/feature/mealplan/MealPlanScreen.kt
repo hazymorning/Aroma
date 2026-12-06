@@ -154,8 +154,8 @@ data class MealPlanActions(
 )
 
 /**
- * Week agenda, turned by swipe or the header arrows; past days fold into one line.
- * [onFocusConsume] fires once [focus] is in view.
+ * Week agenda, turned by swipe or the header arrows; past days fold into one line unless [pastOpen], and
+ * [onOpenPast] asks to open them. [onFocusConsume] fires once [focus] is in view.
  */
 @Composable
 fun MealPlanScreen(
@@ -164,6 +164,8 @@ fun MealPlanScreen(
     modifier: Modifier = Modifier,
     focus: LocalDate? = null,
     onFocusConsume: () -> Unit = {},
+    pastOpen: Boolean = false,
+    onOpenPast: () -> Unit = {},
 ) {
     // By id, so the sheets survive rotation and close once their entry is gone.
     var sheetEntryId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -235,6 +237,8 @@ fun MealPlanScreen(
                 actions,
                 focus,
                 onFocusConsume,
+                pastOpen,
+                onOpenPast,
                 onMore = { sheetEntryId = it.id },
                 onShopWeek = { confirmShopping = true },
                 pulled = { pull.offsetOf(week.weekStart) },
@@ -325,27 +329,29 @@ private fun WeekPage(
     actions: MealPlanActions,
     focus: LocalDate?,
     onFocusConsume: () -> Unit,
+    pastOpen: Boolean,
+    onOpenPast: () -> Unit,
     onMore: (MealPlanEntry) -> Unit,
     onShopWeek: () -> Unit,
     pulled: () -> Float,
 ) {
     val listState = rememberLazyListState()
     ScrollToTopOnReselect(listState)
-    var pastOpen by rememberSaveable(state.weekStart) { mutableStateOf(false) }
     val past = if (state.showsToday) state.days.filter { it.date < state.today } else emptyList()
     val folded = past.size >= FOLD_FROM && !pastOpen
     val shown = if (folded) state.days - past.toSet() else state.days
     val focused by rememberUpdatedState(onFocusConsume)
+    val openPast by rememberUpdatedState(onOpenPast)
     LaunchedEffect(focus, state.isLoading, state.weekStart) {
         val day = focus ?: return@LaunchedEffect
         if (state.isLoading || day !in state.weekStart..state.weekEnd) return@LaunchedEffect
-        if (day < state.today) pastOpen = true
+        if (day < state.today) openPast()
         shownIndex(state, day, folded = day >= state.today && folded)?.let { listState.animateScrollToItem(it) }
         focused()
     }
     // Inside the week page, so the status bar edge moves with the week.
     Box(Modifier.fillMaxSize()) {
-        WeekList(state, listState, actions, past, folded, shown, onOpenPast = { pastOpen = true }, onMore, onShopWeek, pulled)
+        WeekList(state, listState, actions, past, folded, shown, onOpenPast, onMore, onShopWeek, pulled)
         StatusBarEdge(scrolled = listState::scrolledBeneath)
     }
 }

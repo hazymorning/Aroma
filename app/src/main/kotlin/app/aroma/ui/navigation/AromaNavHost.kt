@@ -77,8 +77,11 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
     // One-shot from a shopping widget: its list, with "+" also focusing the add field.
     val shoppingRequest = remember { mutableStateOf<LaunchRequest.Shopping?>(null) }
 
-    // One-shot from Home's week or a widget: the day for the plan to show.
+    // From Home's week or a widget, the day for the plan to show; and whether its past days are open.
     val planFocus = remember { PlanFocus() }
+    // Past days opened in the plan fold again once another tab is chosen; a page opened from the plan keeps them open.
+    val tab = destination?.tab()
+    LaunchedEffect(tab) { if (tab != null && tab != Tab.MealPlan) planFocus.pastOpen = false }
 
     // One-shot: shared text or photos for the add screen to take.
     val sharedRecipe = remember { mutableStateOf<LaunchRequest.Shared?>(null) }
