@@ -1,6 +1,7 @@
 package app.aroma.ui.components
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -43,12 +44,14 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Aroma's mark in a ring of leaves in one quiet tone, printed with a fine grain. While [turning] and the system's
- * animations are on, the leaves turn slowly and breathe a little, and the ring of dots turns the other way; the
- * mark stays still.
+ * Aroma's mark in a ring of leaves in one quiet tone, printed with a fine grain. While [turning], the leaves turn
+ * slowly and breathe a little, and the ring of dots turns the other way; the mark stays still. [growth] is the time
+ * in seconds since the emblem came into view: the leaves and the ring grow out from under the mark, turning fast at
+ * first and slowing until they turn at their usual pace. With the system's animations off, it is shown fully grown
+ * and does not move.
  */
 @Composable
-fun AromaEmblem(turning: Boolean, modifier: Modifier = Modifier) {
+fun AromaEmblem(turning: Boolean, modifier: Modifier = Modifier, growth: () -> Float = { GROWTH_SECONDS }) {
     val tones = if (AromaTheme.colors.isDark) DarkEmblem else LightEmblem
     val markVector = ImageVector.vectorResource(R.drawable.aroma_mark)
     val art = remember(markVector) { EmblemArt(markVector) }
@@ -61,6 +64,8 @@ fun AromaEmblem(turning: Boolean, modifier: Modifier = Modifier) {
         val start = withInfiniteAnimationFrameMillis { it }
         while (true) withInfiniteAnimationFrameMillis { seconds.floatValue = from + (it - start) / MILLIS_PER_SECOND }
     }
+    val grown = if (still) ({ GROWTH_SECONDS }) else growth
+    val leaves = { turned(seconds.floatValue, LEAVES_TURN) + spun(grown(), LEAVES_SPIN) }
     Box(
         modifier
             .aspectRatio(1f)
@@ -71,20 +76,34 @@ fun AromaEmblem(turning: Boolean, modifier: Modifier = Modifier) {
                 drawRect(grain, blendMode = BlendMode.DstOut)
             },
     ) {
-        Layer(rotation = { turned(seconds.floatValue, LEAVES_TURN) }, scale = { breath(seconds.floatValue) }) { drawLeaves(art, tones) }
-        Layer(rotation = { -turned(seconds.floatValue, DOTS_TURN) }) { drawRing(tones) }
+        Layer(
+            rotation = leaves,
+            scale = { breath(seconds.floatValue) * scaled(LEAVES_FROM, opened(grown(), LEAVES_START)) },
+            alpha = { faded(opened(grown(), LEAVES_START)) },
+        ) { drawLeaves(art.leaf, tones, offset = 0f) }
+        Layer(
+            rotation = leaves,
+            scale = { breath(seconds.floatValue) * scaled(LEAVES_FROM, opened(grown(), SPROUTS_START)) },
+            alpha = { faded(opened(grown(), SPROUTS_START)) },
+        ) { drawLeaves(art.sprout, tones, offset = 0.5f) }
+        Layer(
+            rotation = { -turned(seconds.floatValue, DOTS_TURN) - spun(grown(), DOTS_SPIN) },
+            scale = { scaled(RING_FROM, opened(grown(), RING_START)) },
+            alpha = { faded(opened(grown(), RING_START)) },
+        ) { drawRing(tones) }
         Canvas(Modifier.matchParentSize()) { inUnits { drawMark(art.mark, tones) } }
     }
 }
 
-/** Part of the emblem, drawn once and turned and scaled as a layer, read while drawing so motion composes nothing. */
+/** Part of the emblem, drawn once and moved as a layer. The values are read in the layer, so motion causes no recomposition. */
 @Composable
-private fun BoxScope.Layer(rotation: () -> Float, scale: () -> Float = { 1f }, draw: DrawScope.() -> Unit) {
+private fun BoxScope.Layer(rotation: () -> Float, scale: () -> Float, alpha: () -> Float, draw: DrawScope.() -> Unit) {
     Canvas(
         Modifier.matchParentSize().graphicsLayer {
             rotationZ = rotation()
             scaleX = scale()
             scaleY = scale()
+            this.alpha = alpha()
         },
     ) { inUnits(draw) }
 }
@@ -95,6 +114,25 @@ private fun turned(seconds: Float, secondsPerTurn: Float): Float = FULL_TURN * (
 /** The leaves' size after [seconds]: a slow, slight breath in and out. */
 private fun breath(seconds: Float): Float = 1f - BREATH * (1f - cos(2 * PI.toFloat() * seconds / BREATH_SECONDS)) / 2
 
+/** How far a part has grown, from 0 to 1, [seconds] into the growth when it starts [start] seconds in. */
+private fun opened(seconds: Float, start: Float): Float = Grow.transform(((seconds - start) / GROW_SECONDS).coerceIn(0f, 1f))
+
+/** A part's scale when it has grown by [opened], from [from], where it is still hidden under the mark. */
+private fun scaled(from: Float, opened: Float): Float = from + (1f - from) * opened
+
+/** A part fades in during the first [FADE_SHARE] of its growth, so it doesn't pop in. */
+private fun faded(opened: Float): Float = (opened / FADE_SHARE).coerceAtMost(1f)
+
+/**
+ * Extra degrees turned [seconds] into the growth, [degrees] in all. The extra speed is highest at the start and
+ * falls away as a cube, so speed and acceleration both reach zero together and the usual turn takes over without
+ * a jolt.
+ */
+private fun spun(seconds: Float, degrees: Float): Float {
+    val left = 1f - (seconds / GROWTH_SECONDS).coerceIn(0f, 1f)
+    return degrees * (1f - left * left * left * left)
+}
+
 /** Draws in the emblem's grid of 300 units around its centre, whatever its size. */
 private fun DrawScope.inUnits(draw: DrawScope.() -> Unit) {
     val unit = size.minDimension / UNITS
@@ -104,12 +142,9 @@ private fun DrawScope.inUnits(draw: DrawScope.() -> Unit) {
     }) { draw() }
 }
 
-/** Twelve slender leaves around the mark and, between them, twelve small ones. */
-private fun DrawScope.drawLeaves(art: EmblemArt, tones: EmblemColors) {
-    repeat(LEAVES) { i ->
-        rotate(i * FULL_TURN / LEAVES, Offset.Zero) { drawPath(art.leaf, tones.ornament) }
-        rotate((i + 0.5f) * FULL_TURN / LEAVES, Offset.Zero) { drawPath(art.sprout, tones.ornament) }
-    }
+/** Twelve of [leaf] around the mark, [offset] of a step along: the slender leaves at 0, the small ones between at 0.5. */
+private fun DrawScope.drawLeaves(leaf: Path, tones: EmblemColors, offset: Float) {
+    repeat(LEAVES) { i -> rotate((i + offset) * FULL_TURN / LEAVES, Offset.Zero) { drawPath(leaf, tones.ornament) } }
 }
 
 /** A fine circle around the leaves and a ring of dots beyond it. */
@@ -240,6 +275,29 @@ private val MarkShade = Offset(52f, 61.33f)
 /** Seconds a whole turn takes: the leaves slow enough to calm, the dots, the other way, quick enough to be seen to. */
 private const val LEAVES_TURN = 90f
 private const val DOTS_TURN = 60f
+
+/**
+ * The growth: each part grows for [GROW_SECONDS], the slender leaves first, then the small ones, then the ring. From
+ * the start, the leaves turn [LEAVES_SPIN] and the dots [DOTS_SPIN] more than their usual turn, both slowing to it by
+ * [GROWTH_SECONDS], when all is grown.
+ */
+internal const val GROWTH_SECONDS = 3.4f
+private const val GROW_SECONDS = 2.2f
+private const val LEAVES_START = 0f
+private const val SPROUTS_START = 0.15f
+private const val RING_START = 0.35f
+private const val LEAVES_SPIN = 140f
+private const val DOTS_SPIN = 80f
+
+/** Scales at which the leaves still lie under the mark, and from which the ring widens into place. */
+private const val LEAVES_FROM = 0.56f
+private const val RING_FROM = 0.84f
+
+/** A part fades in over this share of its growth. */
+private const val FADE_SHARE = 0.25f
+
+/** Gentle start, steady middle, long slow end, no overshoot. */
+private val Grow = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
 
 /** The leaves shrink by this share at most, and back, once in [BREATH_SECONDS]. */
 private const val BREATH = 0.025f

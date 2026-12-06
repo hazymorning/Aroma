@@ -45,8 +45,8 @@ import app.aroma.R
 import app.aroma.ui.theme.AromaTheme
 
 /**
- * Aroma's emblem, turning while in view, over its name, whose letters rise one after another each time it
- * comes into view. A tap does [onClick].
+ * Aroma's emblem over its name. Each time the emblem comes into view, its leaves grow out of the mark, and each time
+ * the name does, its letters rise one after another. A tap does [onClick].
  */
 @Composable
 fun AromaSignature(emblemSize: Dp, onClick: () -> Unit, onClickLabel: String, modifier: Modifier = Modifier) {
@@ -54,12 +54,21 @@ fun AromaSignature(emblemSize: Dp, onClick: () -> Unit, onClickLabel: String, mo
     val nameVector = ImageVector.vectorResource(R.drawable.aroma_wordmark)
     val letters = remember(nameVector) { pathsOf(nameVector) }
     val written = remember { Animatable(0f) }
+    val growth = remember { Animatable(0f) }
     var inView by remember { mutableStateOf(false) }
-    // A visit of the name begins once it is in view and ends once it is out of it, which wipes it for the next.
+    // A visit begins once a part is in view and ends once it is out of view, which resets it for the next visit.
+    var emblemAway by remember { mutableStateOf(true) }
+    var emblemVisits by remember { mutableIntStateOf(0) }
     var nameAway by remember { mutableStateOf(true) }
     var nameVisits by remember { mutableIntStateOf(0) }
+    LaunchedEffect(emblemAway) { if (emblemAway) growth.snapTo(0f) }
+    LaunchedEffect(emblemVisits) {
+        if (emblemVisits > 0) growth.animateTo(GROWTH_SECONDS, tween((GROWTH_SECONDS * MILLIS).toInt(), easing = LinearEasing))
+    }
     LaunchedEffect(nameAway) { if (nameAway) written.snapTo(0f) }
-    LaunchedEffect(nameVisits) { if (nameVisits > 0) written.animateTo(1f, tween(NAME_MILLIS, easing = LinearEasing)) }
+    LaunchedEffect(nameVisits) {
+        if (nameVisits > 0) written.animateTo(1f, tween(NAME_MILLIS, NAME_DELAY_MILLIS, LinearEasing))
+    }
     val name = stringResource(R.string.app_name)
     Column(
         modifier
@@ -69,12 +78,24 @@ fun AromaSignature(emblemSize: Dp, onClick: () -> Unit, onClickLabel: String, mo
                 onClickLabel = onClickLabel,
                 role = Role.Button,
                 onClick = onClick,
-            ).onGloballyPositioned { coordinates ->
-                inView = coordinates.boundsInWindow().height >= coordinates.size.height * SEEN_SHARE
-            }.semantics(mergeDescendants = true) { contentDescription = name },
+            ).semantics(mergeDescendants = true) { contentDescription = name },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        AromaEmblem(turning = inView, Modifier.size(emblemSize))
+        AromaEmblem(
+            turning = inView,
+            growth = { growth.value },
+            modifier =
+                Modifier.size(emblemSize).onGloballyPositioned { coordinates ->
+                    val seen = coordinates.boundsInWindow().height / coordinates.size.height
+                    inView = seen >= SEEN_SHARE
+                    if (seen <= 0f) {
+                        emblemAway = true
+                    } else if (emblemAway && inView) {
+                        emblemAway = false
+                        emblemVisits++
+                    }
+                },
+        )
         Spacer(Modifier.height(NameGap))
         Canvas(
             Modifier.size(NameWidth, NameHeight + LetterRise).onGloballyPositioned { coordinates ->
@@ -148,10 +169,14 @@ private const val NAME_VIEWPORT_WIDTH = 618.15f
 private const val NAME_VIEWPORT_HEIGHT = 147.06f
 private val NameWidth = NameHeight * (NAME_VIEWPORT_WIDTH / NAME_VIEWPORT_HEIGHT)
 
-/** Visible fraction that counts as in view, for the emblem and for its name. */
+/** Visible share that counts as in view, for the emblem and for its name. */
 private const val SEEN_SHARE = 0.6f
 private const val NAME_SEEN_SHARE = 0.9f
 
 private const val LETTER_STEP = 90f
 private const val LETTER_MILLIS = 520f
 private const val NAME_MILLIS = 1000
+
+/** The name waits until the emblem's leaves are about half open, so the two do not compete. */
+private const val NAME_DELAY_MILLIS = 700
+private const val MILLIS = 1000f
