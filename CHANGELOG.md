@@ -2,15 +2,22 @@
 
 ## 1.3.0 – 2026-12-06
 
-New widgets, and calmer sheets throughout the app.
+New widgets, a friendlier first start and calmer sheets throughout the app.
 
 **New**
 - Redesigned widgets: tonight's dish with its photo and cooking time, your week at a glance, and how far your shopping has come
 
 **Better**
+- A friendlier first start: each page shows how to begin
+- Write the first item on your shopping list without making a list first
 - Move or plan a dish up to two weeks ahead
 - Clearer, calmer sheets for moving a dish, tags and other choices
 - More room at the end of every page, so scrolling comes to a gentle stop
+- A finer logo at the end of the settings
+
+**Fixed**
+- Past days you open in the plan no longer stay open after you switch tabs
+- A new recipe you leave without saving no longer stays behind with only its name
 
 ## 1.2.0 – 2026-12-06
 
