@@ -83,7 +83,7 @@ Your Mealie password is only used for connecting. Tokens and AI keys are kept en
 
 <br>
 
-AI helps with research and implementation in this project. I decide what it does, how it works, and how it looks, and I review every change before it goes in. A real household tests each version in everyday cooking. So far, that's made for a pretty good team. If you'd like to join it, contributions are very welcome :)
+AI is one of the tools behind Aroma, mostly used for research and to write code faster. Every version gets tested in a real household's everyday cooking before it's released, and so far that's made for a pretty good team. If you'd like to join it, contributions are very welcome :)
 
 </details>
 <details>
