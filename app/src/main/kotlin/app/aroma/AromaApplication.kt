@@ -1,15 +1,14 @@
 package app.aroma
 
 import android.app.Application
+import app.aroma.data.backup.BackupNotifications
+import app.aroma.data.photo.PhotoFetcher
 import app.aroma.feature.editor.ImportNotifications
 import app.aroma.timer.TimerNotifications
 import app.aroma.widget.Widgets
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
-import coil3.disk.DiskCache
-import coil3.disk.directory
-import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 
 open class AromaApplication :
     Application(),
@@ -17,29 +16,26 @@ open class AromaApplication :
     lateinit var container: AppContainer
         private set
 
-    /** The app's long-lived objects; a test's app builds them on stand-ins for what only a phone has. */
+    /** Overridden by the test app to swap in fakes for device-only dependencies. */
     protected open fun createContainer(): AppContainer = AppContainer(this)
 
     override fun onCreate() {
         super.onCreate()
         container = createContainer()
         container.settings.restoreLanguage()
-        container.restore()
         TimerNotifications.createChannel(this)
         ImportNotifications.createChannel(this)
+        BackupNotifications.createChannel(this)
         Widgets.follow(this, container)
     }
 
-    /** Images share the API's HTTP client and get a disk cache large enough for offline use. */
+    /** No disk cache, as the photo store already keeps every photo on disk in the sizes shown. */
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader
             .Builder(context)
-            .components { add(OkHttpNetworkFetcherFactory(callFactory = { container.clients.httpClient })) }
-            .diskCache {
-                DiskCache
-                    .Builder()
-                    .directory(context.cacheDir.resolve("images"))
-                    .maxSizeBytes(300L * 1024 * 1024)
-                    .build()
-            }.build()
+            .components {
+                add(PhotoFetcher.Factory(container.photos))
+                add(PhotoFetcher.Key)
+            }.diskCache(null)
+            .build()
 }

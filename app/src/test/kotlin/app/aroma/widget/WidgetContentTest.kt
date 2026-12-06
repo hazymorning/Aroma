@@ -12,11 +12,11 @@ import androidx.glance.testing.unit.hasContentDescriptionEqualTo
 import androidx.glance.testing.unit.hasText
 import androidx.glance.testing.unit.hasTextEqualTo
 import androidx.test.core.app.ApplicationProvider
+import app.aroma.core.model.Aisle
 import app.aroma.core.model.MealPlanEntry
 import app.aroma.core.model.MealType
 import app.aroma.core.model.RecipeSummary
 import app.aroma.core.model.ShoppingItem
-import app.aroma.core.model.ShoppingLabel
 import app.aroma.core.model.ShoppingList
 import app.aroma.ui.navigation.LaunchRequest
 import org.junit.Test
@@ -24,22 +24,22 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.time.LocalDate
 
-/** What each state of the widgets shows and where a tap on it leads. */
+/** What each widget state shows and where a tap leads. */
 @RunWith(RobolectricTestRunner::class)
 class WidgetContentTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val today: LocalDate = LocalDate.of(2026, 11, 23)
-    private val pasta = RecipeSummary("pasta", "pasta", "Pasta", "", null, null, null, null, 0.0, null, emptyList(), emptyList())
+    private val pasta = RecipeSummary("pasta", "Pasta")
     private val photo: Bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.RGB_565)
     private val plan =
         todayPlan(
             listOf(
-                MealPlanEntry(1, today, MealType.Dinner, "", "", pasta),
-                MealPlanEntry(2, today.plusDays(1), MealType.Lunch, "Leftovers", "", null),
+                MealPlanEntry("1", today, MealType.Dinner, "", "", pasta),
+                MealPlanEntry("2", today.plusDays(1), MealType.Lunch, "Leftovers", "", null),
             ),
             today.atTime(18, 0),
         )
-    private val openPasta = LaunchRequest.Recipe(pasta.slug).intent(context)
+    private val openPasta = LaunchRequest.Recipe(pasta.id).intent(context)
     private val openPlan = LaunchRequest.MealPlan.intent(context)
 
     @Test
@@ -47,7 +47,7 @@ class WidgetContentTest {
         runGlanceAppWidgetUnitTest {
             setAppWidgetSize(DpSize(276.dp, 455.dp))
             setContext(context)
-            provideComposable { TodayContent(TodayState.Ready(plan, null, emptyMap()), onRetry = {}) }
+            provideComposable { TodayContent(TodayState.Ready(plan, null, emptyMap())) }
 
             onNode(hasText("Today")).assertExists()
             onNode(hasText("Tomorrow")).assertExists()
@@ -60,7 +60,7 @@ class WidgetContentTest {
         runGlanceAppWidgetUnitTest {
             setAppWidgetSize(cells(1, 1))
             setContext(context)
-            provideComposable { TodayContent(TodayState.Ready(plan, photo, emptyMap()), onRetry = {}) }
+            provideComposable { TodayContent(TodayState.Ready(plan, photo, emptyMap())) }
 
             onNode(hasContentDescriptionEqualTo("Pasta")).assert(hasStartActivityClickAction(openPasta))
         }
@@ -70,35 +70,36 @@ class WidgetContentTest {
         runGlanceAppWidgetUnitTest {
             setAppWidgetSize(cells(2, 1))
             setContext(context)
-            provideComposable { TodayContent(TodayState.Ready(todayPlan(emptyList(), today.atTime(9, 0)), null, emptyMap()), onRetry = {}) }
+            provideComposable { TodayContent(TodayState.Ready(todayPlan(emptyList(), today.atTime(9, 0)), null, emptyMap())) }
 
             onNode(hasTextEqualTo("Today")).assertExists()
             onNode(hasClickAction() and hasAnyDescendant(hasTextEqualTo("Nothing planned"))).assert(hasStartActivityClickAction(openPlan))
         }
 
     @Test
-    fun `signed out, the widget says so and opens the app to sign in`() =
+    fun `without a shopping list, the widget says so and opens the shopping tab`() =
         runGlanceAppWidgetUnitTest {
             setAppWidgetSize(cells(2, 2))
             setContext(context)
-            provideComposable { TodayContent(TodayState.SignedOut, onRetry = {}) }
+            provideComposable { ShoppingContent(ShoppingState.NoLists, emptySet()) {} }
 
-            onNode(hasClickAction() and hasAnyDescendant(hasTextEqualTo("Not signed in"))).assert(hasStartActivityClickAction(openPlan))
+            onNode(hasClickAction() and hasAnyDescendant(hasTextEqualTo("No shopping list yet")))
+                .assert(hasStartActivityClickAction(LaunchRequest.Shopping().intent(context)))
         }
 
     @Test
     fun `the list shows its aisles and items left, every item is checked off with a tap, and the plus adds to the list`() =
         runGlanceAppWidgetUnitTest {
-            val produce = ShoppingLabel("produce", "Produce")
+            val produce = Aisle("produce", "Produce")
             val items =
                 listOf(
-                    ShoppingItem("apples", "list", 0.0, null, null, "Apples", false, 0, produce, emptyList()),
-                    ShoppingItem("lemons", "list", 0.0, null, null, "2 lemons", true, 1, produce, emptyList()),
+                    ShoppingItem("apples", "list", note = "Apples", position = 0, aisle = produce),
+                    ShoppingItem("lemons", "list", note = "2 lemons", checked = true, position = 1, aisle = produce),
                 )
             setAppWidgetSize(DpSize(276.dp, 455.dp))
             setContext(context)
             provideComposable {
-                ShoppingContent(ShoppingState.Ready(ShoppingList("list", "Weekly shop", items, listOf("produce"))), setOf("lemons"), {}, {})
+                ShoppingContent(ShoppingState.Ready(ShoppingList("list", "Weekly shop", items, listOf(produce))), setOf("lemons")) {}
             }
 
             onNode(hasText("Weekly shop")).assertExists()

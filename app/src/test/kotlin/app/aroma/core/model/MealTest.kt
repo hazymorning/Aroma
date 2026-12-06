@@ -6,7 +6,7 @@ import org.junit.Test
 import java.io.File
 
 class MealTest {
-    private fun organizer(name: String) = Organizer(name.lowercase(), name, name.lowercase())
+    private fun organizer(name: String) = Organizer(name.lowercase(), name)
 
     private val group = listOf(organizer("Hauptgericht"), organizer("Dinner"), organizer("Abendessen"), organizer("Kuchen"))
 
@@ -50,7 +50,7 @@ class MealTest {
         assertEquals(listOf("Brunch"), Meal.Breakfast.namesIn(Organizers(filing.categories)))
     }
 
-    /** A category made under a label must be read back as that kind of dish, in every language the app speaks. */
+    /** A category created from a label must read back as that dish kind in every app language. */
     @Test
     fun `every label names its kind of dish`() {
         val keys =

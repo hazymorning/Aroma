@@ -4,9 +4,11 @@ import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.aroma.core.model.RecipeImage
+import app.aroma.core.model.Recipe
+import app.aroma.data.AromaError
 import app.aroma.data.attempt
-import app.aroma.data.remote.MealieJson
+import app.aroma.data.photo.PhotoStore
+import app.aroma.data.repository.OrganizerRepository
 import app.aroma.data.repository.RecipeRepository
 import app.aroma.data.toAromaError
 import kotlinx.coroutines.channels.Channel
@@ -14,39 +16,37 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.Json
 import java.util.Locale
 
+/** Edits [recipeId]; the form is kept in [SavedStateHandle] so edits survive process death. */
 class EditorViewModel(
-    private var slug: String,
+    private val recipeId: String,
     private val recipes: RecipeRepository,
-    private val serverUrl: String,
+    organizers: OrganizerRepository,
+    private val photos: PhotoStore,
     private val locale: Locale,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(EditorUiState())
     val state: StateFlow<EditorUiState> = mutableState.asStateFlow()
 
-    private val outbox = Channel<String>(Channel.BUFFERED)
+    private val outbox = Channel<Unit>(Channel.BUFFERED)
 
-    /** Emits the (possibly renamed) slug after a successful save. */
-    val saved: Flow<String> = outbox.receiveAsFlow()
+    val saved: Flow<Unit> = outbox.receiveAsFlow()
 
-    private var original: JsonObject? = null
-    private var image: Pair<ByteArray, String>? = null
+    private var original: Recipe? = null
+    private var image: ByteArray? = null
 
     init {
         load()
         viewModelScope.launch {
-            recipes.organizers().catch { }.collect { loadable ->
-                mutableState.update { it.copy(allCategories = loadable.data.categories, allTags = loadable.data.tags) }
+            organizers.organizers().collect { all ->
+                mutableState.update { it.copy(allCategories = all.categories, allTags = all.tags) }
             }
         }
     }
@@ -54,58 +54,53 @@ class EditorViewModel(
     fun load() =
         viewModelScope.launch {
             mutableState.update { it.copy(isLoading = true, error = null) }
-            attempt { recipes.recipeJson(slug) }
-                .onSuccess { json ->
-                    original = json
-                    val image = (json["image"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-                    val id = (json["id"] as? JsonPrimitive)?.contentOrNull
-                    // Changes made before Android ended the app come back instead of the server's copy.
-                    val edited = savedState.get<String>(FORM)?.let { MealieJson.decodeFromString(EditorForm.serializer(), it) }
-                    mutableState.update {
-                        it.copy(
-                            form = edited ?: RecipeDraft.formFrom(json, locale),
-                            currentImage = if (image != null && id != null) RecipeImage(serverUrl, id, image) else null,
-                            isLoading = false,
-                        )
-                    }
-                }.onFailure { error -> mutableState.update { it.copy(isLoading = false, error = error.toAromaError()) } }
+            val recipe = recipes.get(recipeId)
+            if (recipe == null) {
+                mutableState.update { it.copy(isLoading = false, error = AromaError.NotFound()) }
+                return@launch
+            }
+            original = recipe
+            // Restore unsaved edits after process death instead of the stored recipe.
+            val edited =
+                savedState
+                    .get<String>(
+                        FORM,
+                    )?.let { runCatching { FormJson.decodeFromString(EditorForm.serializer(), it) }.getOrNull() }
+            mutableState.update {
+                it.copy(form = edited ?: RecipeForms.formFrom(recipe, locale), currentImage = recipe.photo, isLoading = false)
+            }
         }
 
     fun update(change: (EditorForm) -> EditorForm) {
         val form = mutableState.updateAndGet { it.copy(form = change(it.form), error = null) }.form
-        savedState[FORM] = MealieJson.encodeToString(EditorForm.serializer(), form)
+        savedState[FORM] = FormJson.encodeToString(EditorForm.serializer(), form)
     }
 
-    fun setImage(uri: Uri, bytes: ByteArray, extension: String) {
-        image = bytes to extension
+    /** Holds the picked photo until save; [uri] only feeds the preview. */
+    fun setImage(uri: Uri, bytes: ByteArray) {
+        image = bytes
         mutableState.update { it.copy(newImage = uri) }
     }
 
-    fun save(durationText: (Int) -> String) {
-        val json = original ?: return
+    fun save() {
+        val recipe = original ?: return
         if (state.value.isSaving) return
         viewModelScope.launch {
             mutableState.update { it.copy(isSaving = true, error = null) }
             attempt {
-                val form =
-                    state.value.form.let { form ->
-                        form.copy(categories = recipes.ensureCategories(form.categories), tags = recipes.ensureTags(form.tags))
-                    }
-                // Made once: a retry after a failure further on finds them with their ids.
-                if (form != state.value.form) update { form }
-                val patch = RecipeDraft.patch(json, form, locale, durationText)
-                if (patch.isNotEmpty()) {
-                    slug = recipes.update(slug, patch)
-                    // Saved even if the photo fails next: a retry starts from here, under the new slug.
-                    original = JsonObject(json + patch)
-                }
-                image?.let { (bytes, extension) -> recipes.uploadImage(slug, bytes, extension) }
-                slug
-            }.onSuccess { outbox.send(it) }
-                .onFailure { error -> mutableState.update { it.copy(error = error.toAromaError()) } }
+                // Store the photo first so the recipe never points at a missing file.
+                val photo = image?.let { photos.save(it) ?: throw AromaError.PhotoUnreadable() }
+                recipes.update(RecipeForms.applied(recipe, state.value.form, locale).copy(photo = photo ?: recipe.photo))
+            }.onSuccess {
+                image = null
+                outbox.send(Unit)
+            }.onFailure { error -> mutableState.update { it.copy(error = error.toAromaError()) } }
             mutableState.update { it.copy(isSaving = false) }
         }
     }
-}
 
-private const val FORM = "form"
+    private companion object {
+        const val FORM = "form"
+        val FormJson = Json { ignoreUnknownKeys = true }
+    }
+}

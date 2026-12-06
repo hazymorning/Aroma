@@ -32,27 +32,20 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.core.model.CookbookCover
-import app.aroma.core.model.ImageSize
-import app.aroma.core.model.RecipeImage
+import app.aroma.core.model.Photo
+import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.RecipeSummary
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.ThumbnailSize
 
-/** A recipe card's photo is a little taller than wide, as a page of a cookbook is. */
+/** Card photo aspect ratio; portrait, like a cookbook page. */
 private const val CARD_PHOTO = 4f / 5f
 
-/** A card's name keeps room for this many lines, and runs to at most [MAX_TITLE_LINES]. */
 const val MIN_TITLE_LINES = 2
 private const val MAX_TITLE_LINES = 3
 
-/**
- * A recipe as a card: its photo, 4:5 with 14 dp corners, its name under it and a meta line, all
- * flush with the photo's edge. A saved recipe wears the bookmark ribbon on its photo, which slides
- * down from the photo's edge as the recipe is saved and back up as it is let go. The name keeps
- * room for [titleLines] lines, so the meta lines of cards side by side stand on one line (see
- * [rememberTitleLines]). Pressing shrinks the card a little and tints its photo.
- */
+/** [titleLines] keeps the meta lines of cards in a row aligned; see [rememberTitleLines]. */
 @Composable
 fun RecipeCard(
     recipe: RecipeSummary,
@@ -82,8 +75,8 @@ fun RecipeCard(
                 .aspectRatio(CARD_PHOTO),
         ) {
             RecipeImage(
-                image = recipe.image,
-                size = ImageSize.Medium,
+                image = recipe.photo,
+                size = PhotoSize.Small,
                 shape = AromaTheme.shapes.cardImage,
                 modifier =
                     Modifier
@@ -104,11 +97,7 @@ fun RecipeCard(
     }
 }
 
-/**
- * A cookbook as a card, as a recipe stands in a row of them: the photo of its newest recipe, 4:5
- * with 14 dp corners, its name under it, and under that how many recipes it holds beside a book's
- * glyph, which tells it from a recipe. Pressing shrinks the card a little and tints its photo.
- */
+/** Sized like [RecipeCard]; the book icon by the recipe count tells it apart from a recipe. */
 @Composable
 fun CookbookCard(cover: CookbookCover, onClick: () -> Unit, modifier: Modifier = Modifier, titleLines: Int = MIN_TITLE_LINES) {
     val interaction = remember { MutableInteractionSource() }
@@ -121,7 +110,7 @@ fun CookbookCard(cover: CookbookCover, onClick: () -> Unit, modifier: Modifier =
     ) {
         RecipeImage(
             image = cover.photo,
-            size = ImageSize.Medium,
+            size = PhotoSize.Small,
             shape = AromaTheme.shapes.cardImage,
             fallbackIcon = R.drawable.ic_recipes,
             modifier =
@@ -142,14 +131,10 @@ fun CookbookCard(cover: CookbookCover, onClick: () -> Unit, modifier: Modifier =
     }
 }
 
-/** How wide a card stands in a row that scrolls sideways: the third is cut by the edge, so the row reads as more. */
+/** Card width in a horizontal row; the third card is cut off at the edge to hint at more. */
 val CarouselCardWidth: Dp = 148.dp
 
-/**
- * How many lines the longest of [names] takes on a card [width] wide, at least [least], two unless
- * said otherwise, and at most three: cards side by side keep this many for their names, so their
- * meta lines stand on one line.
- */
+/** Lines the longest of [names] needs at [width], so cards in a row can reserve equal title height. */
 @Composable
 fun rememberTitleLines(names: List<String>, width: Dp, least: Int = MIN_TITLE_LINES): Int {
     val measurer = rememberTextMeasurer()
@@ -165,16 +150,11 @@ fun rememberTitleLines(names: List<String>, width: Dp, least: Int = MIN_TITLE_LI
     }
 }
 
-/**
- * A recipe as a row: a thumbnail with 12 dp corners, 56 dp unless [thumbnail] says otherwise, the
- * name beside it in at most two lines and a meta line under it. Rows stand 12 dp apart. A [dimmed] row is past: its words in tertiary
- * ink and its photo faded. A [trailing] action stands on the right; on a narrow phone or with large
- * text it moves under the meta line, so the name keeps its width instead of a narrow column.
- */
+/** [dimmed] marks a past day; [trailing] moves below when it would squeeze the title too narrow. */
 @Composable
 fun RecipeRow(
     title: String,
-    image: RecipeImage?,
+    image: Photo?,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     meta: List<String> = emptyList(),
@@ -207,7 +187,7 @@ fun RecipeRow(
                 {
                     RecipeImage(
                         image = image,
-                        size = ImageSize.Thumbnail,
+                        size = PhotoSize.Small,
                         shape = AromaTheme.shapes.thumbnail,
                         fallbackIcon = fallbackIcon,
                         fallbackIconSize = FallbackGlyph,
@@ -227,7 +207,7 @@ fun RecipeRow(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        // A row's meta line may take a second line with large text, so nothing of it is lost.
+                        // Allows a second line so large text does not cut the meta off.
                         MetaLine(
                             items = meta,
                             icon = metaIcon,
@@ -250,7 +230,7 @@ fun RecipeRow(
         val width = constraints.maxWidth
         val wordsWidth = (width - picture.width - gap).coerceAtLeast(0)
         val end = action.firstOrNull()?.measure(Constraints(maxWidth = wordsWidth))
-        // The action stands beside the name while the name keeps a fair column, else under the meta line.
+        // The action goes below when beside it the title would be narrower than NameColumn.
         val besideWidth = wordsWidth - (end?.let { it.width + gap } ?: 0)
         val below = end != null && besideWidth < (NameColumn * fontScale).roundToPx()
         val text = words.first().measure(Constraints(maxWidth = if (end == null || below) wordsWidth else besideWidth))
@@ -272,7 +252,7 @@ fun RecipeRow(
     }
 }
 
-/** A recipe of the library as a [RecipeRow], with its time or its category under its name. */
+/** [RecipeRow] for a library recipe, showing its time or else its category. */
 @Composable
 fun RecipeRow(
     recipe: RecipeSummary,
@@ -284,7 +264,7 @@ fun RecipeRow(
     val time = recipeTime(recipe)
     RecipeRow(
         title = recipe.name,
-        image = recipe.image,
+        image = recipe.photo,
         onClick = onClick,
         meta = listOfNotNull(time ?: recipe.categories.firstOrNull()?.name),
         metaIcon = if (time != null) R.drawable.ic_clock else null,
@@ -294,7 +274,7 @@ fun RecipeRow(
     )
 }
 
-/** How long a recipe takes, "25 Min.", or else what kind of dish it is; left out where there is neither. */
+/** The recipe's time, or else its first category; renders nothing if neither exists. */
 @Composable
 fun RecipeMetaLine(recipe: RecipeSummary, modifier: Modifier = Modifier) {
     val time = recipeTime(recipe)
@@ -305,7 +285,7 @@ fun RecipeMetaLine(recipe: RecipeSummary, modifier: Modifier = Modifier) {
     )
 }
 
-/** A recipe's time as cards and rows show it: the total, or prep and cook added up, or either alone. */
+/** Total time, or prep plus cook, or whichever of the two exists. */
 @Composable
 fun recipeTime(recipe: RecipeSummary): String? {
     val resources = LocalResources.current
@@ -318,11 +298,10 @@ fun recipeTime(recipe: RecipeSummary): String? {
 
 private val FallbackGlyph = 20.dp
 
-/** How much of a past day's photos still shows. */
+/** Photo alpha of a dimmed row. */
 private const val DIMMED_PHOTO = 0.6f
 
-/** How many lines a row's meta line may take. */
 private const val ROW_META_LINES = 2
 
-/** The narrowest column a row's name keeps beside its action, at the normal font size; else the action moves under it. */
+/** Min title width beside the action at 1x font scale; any narrower moves the action below. */
 private val NameColumn = 136.dp

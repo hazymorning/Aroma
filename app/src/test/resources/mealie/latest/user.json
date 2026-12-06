@@ -1,0 +1,23 @@
+{
+  "id": "75906e69-b8ab-4aec-a154-a4ff1c10ddc3",
+  "username": "admin",
+  "fullName": "Change Me",
+  "email": "changeme@example.com",
+  "authMethod": "Mealie",
+  "admin": true,
+  "group": "Home",
+  "household": "Family",
+  "advanced": true,
+  "showAnnouncements": true,
+  "lastReadAnnouncement": null,
+  "canInvite": true,
+  "canManage": true,
+  "canManageHousehold": true,
+  "canOrganize": true,
+  "groupId": "7c07bb3d-e7bb-428b-bbd4-66a875a8e25b",
+  "groupSlug": "home",
+  "householdId": "44afb6f7-83aa-4c55-be05-bf77f2cd65c8",
+  "householdSlug": "family",
+  "tokens": [],
+  "cacheKey": "1234"
+}

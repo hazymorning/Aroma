@@ -4,7 +4,7 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToLong
 
-/** An amount in another unit: [amount] up to [upper] [unit], shown as a fraction or as a decimal. */
+/** A converted amount; [fraction] chooses fraction over decimal display. */
 internal data class Conversion(
     val amount: Double,
     val upper: Double?,
@@ -13,10 +13,8 @@ internal data class Conversion(
 )
 
 /**
- * Converts amounts the way cooks measure. Metric amounts are rounded to steps a scale or jug
- * shows; US amounts to the closest cup, spoon or ounce fraction within [CLOSE_ENOUGH]. An amount
- * that has none stays as written, as does one in the target system already: never worse than
- * the recipe.
+ * Rounds metric amounts to scale or jug steps and US amounts to the nearest common fraction within [CLOSE_ENOUGH].
+ * Amounts without a close fraction stay as written, so the result is never worse than the recipe.
  */
 internal object UnitConversion {
     /** A little over 5 %, so that 30 g still reads as 1 oz. */
@@ -26,11 +24,7 @@ internal object UnitConversion {
     private val cupFractions = listOf(0.25, 1.0 / 3, 0.5, 2.0 / 3, 0.75)
     private val spoonFractions = listOf(0.125, 0.25, 0.5, 0.75)
 
-    /**
-     * The units of a US kitchen, largest first, with the fractions and counts cooks use for each.
-     * Fluid ounces come last, for what no cup or spoon measures, like 200 ml: every US measuring
-     * jug is marked in them.
-     */
+    /** Largest first. Fluid ounces come last, for amounts like 200 ml that no cup or spoon fits; US jugs show them. */
     private val usVolumes =
         listOf(
             UsUnit("qt", "qt", 4 * CUP, quarters, min = 1.0),
@@ -46,10 +40,8 @@ internal object UnitConversion {
         )
 
     /**
-     * [amount] up to [upper] of [measure] in [system]. In metric, cups of a [food] whose weight is
-     * known become grams, as metric kitchens weigh solids; other volumes become millilitres.
-     * Weights never become cups: they are exact, while a cup of flour varies by a fifth with how
-     * it is filled.
+     * In metric, cups of a known [food] become grams, as metric kitchens weigh solids; other volumes become ml.
+     * Weights never become cups: a cup of flour varies by a fifth with how it is filled.
      */
     fun convert(
         amount: Double,
@@ -96,7 +88,7 @@ internal object UnitConversion {
         return (value / step).roundToLong() * step
     }
 
-    /** Both ends of a range in the first unit that measures both. */
+    /** Uses the first unit that fits both ends of a range. */
     private fun toUs(amount: Double, upper: Double?, measure: Measure): Conversion? {
         val units = if (measure.dimension == Dimension.Mass) usWeights else usVolumes
         return units.firstNotNullOfOrNull { unit ->
@@ -114,7 +106,7 @@ internal object UnitConversion {
         val min: Double,
         val max: Double = Double.MAX_VALUE,
     ) {
-        /** The amount of this unit closest to [base] grams or millilitres, if it is close enough. */
+        /** Null unless a usable fraction lies within [CLOSE_ENOUGH] of [base] grams or ml. */
         fun nearest(base: Double): Double? {
             val amount = base / size
             val whole = floor(amount)

@@ -4,11 +4,12 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
 import androidx.work.testing.WorkManagerTestInitHelper
-import app.aroma.data.TestEnvironment
-import app.aroma.data.remote.SocialPosts
+import app.aroma.data.importer.ImportRequest
+import app.aroma.testing.LocalData
+import app.aroma.testing.importer
 import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -23,8 +24,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.util.concurrent.Executor
 
-/** An import keeps its photos where nothing removes them while it runs, and removes them when it ends. */
+/** Imports keep their photos safe from cleanup while running, and delete them when done. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ImportPhotoFilesTest {
@@ -32,22 +34,28 @@ class ImportPhotoFilesTest {
     val folder = TemporaryFolder()
 
     private val context = ApplicationProvider.getApplicationContext<Application>()
-    private val env = TestEnvironment()
+    private val data = LocalData()
     private val imports =
-        RecipeImports(
-            context,
-            env.recipes,
-            RecipeImporter(env.recipes, SocialPosts(OkHttpClient()) { "Test browser" }, untitled = { "Rezept" }),
-        )
+        RecipeImports(context, data.importer())
 
     @Before
     fun setUp() {
-        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        // Tests run imports directly; queued work goes to a no-op executor and never starts.
+        val held = Executor { }
+        WorkManagerTestInitHelper.initializeTestWorkManager(
+            context,
+            Configuration
+                .Builder()
+                .setExecutor(held)
+                .setTaskExecutor(held)
+                .build(),
+            WorkManagerTestInitHelper.ExecutorsMode.PRESERVE_EXECUTORS,
+        )
         ImportNotifications.createChannel(context)
     }
 
     @After
-    fun tearDown() = env.close()
+    fun tearDown() = data.close()
 
     @Test
     fun `an import keeps copies of its photos until it ends, then deletes them`() =
@@ -68,8 +76,8 @@ class ImportPhotoFilesTest {
             }
             assertTrue("the screen keeps its own for another try", prepared.all { it.exists() })
 
-            // Signed out, the import fails at once, which is all this test needs.
-            imports.run(id, ImportRequest("", photos = kept), System.currentTimeMillis(), rerun = false)
+            // With no AI to read photos the import fails at once, which suffices here.
+            imports.run(id, ImportRequest("", photos = kept), System.currentTimeMillis())
 
             assertTrue(imports.job(id).value?.outcome is ImportOutcome.Failed)
             assertFalse(kept.any { it.exists() })
@@ -91,7 +99,7 @@ class ImportPhotoFilesTest {
     }
 
     @Test
-    fun `signing out drops the photos of the imports still queued`() =
+    fun `deleting all data drops the photos of the imports still queued`() =
         runBlocking {
             val id = imports.start(ImportRequest("", photos = listOf(photo("a"))))
 

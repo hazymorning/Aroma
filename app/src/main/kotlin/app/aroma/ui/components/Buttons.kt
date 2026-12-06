@@ -50,20 +50,15 @@ import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.TouchTarget
 
-/** The height of a button, of a compact one inside a box, and of a tall one in cook mode, hit from across the counter. */
+/** Compact fits inside a box; tall is for cook mode, easier to hit from across the counter. */
 val ButtonHeight: Dp = 48.dp
 val CompactButtonHeight: Dp = 36.dp
 private val TallButtonHeight: Dp = 56.dp
 
-/** How dim a control is while it cannot be used. */
+/** Content alpha of a disabled control. */
 private const val DISABLED = 0.38f
 
-/**
- * The one main action of a screen: ink, with its label in paper and an optional 20 dp glyph before
- * it. [compact] is the one inside a box. While [loading], a fine ring takes the label's place, and
- * the button keeps its width. It takes on and gives up its ink as it becomes usable or not, and a
- * label that changes cross-fades while the pill finds its new width.
- */
+/** A screen's main action; while [loading], a spinner replaces the label at the same width. */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -114,17 +109,13 @@ fun PrimaryButton(
     }
 }
 
-/** What a button says: its label and its glyphs. */
 private data class ButtonWords(
     val text: String,
     @param:DrawableRes val icon: Int?,
     @param:DrawableRes val trailingIcon: Int?,
 )
 
-/**
- * An action beside or below the main one: on the tonal fill where it stands, the page's or the
- * box's, in ink. [confirmed] turns its glyph into a check for a moment once the action went through.
- */
+/** Action beside the main one. [confirmed] swaps [icon] for a check once the action succeeds. */
 @Composable
 fun SecondaryButton(
     text: String,
@@ -157,10 +148,7 @@ fun SecondaryButton(
     }
 }
 
-/**
- * A button's label, and the fine ring that takes its place while the button's work runs: the label
- * fades out as the ring fades in, and back, in an edge's time, and the button keeps its width.
- */
+/** Cross-fades [label] with a spinner; the label stays laid out, so the button keeps its width. */
 @Composable
 private fun Busy(loading: Boolean, tint: Color, label: @Composable () -> Unit) {
     val busy by animateFloatAsState(if (loading) 1f else 0f, Motion.edge(), label = "busy")
@@ -182,8 +170,7 @@ private fun ButtonFrame(
     label: @Composable (Color) -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    // A width given to the button reaches its pill, so it can span a column; its height does not,
-    // so a compact pill keeps its 36 dp inside a 48 dp target.
+    // Width reaches the pill but height does not, so a compact pill stays 36 dp in a 48 dp target.
     Box(
         modifier =
             modifier
@@ -198,7 +185,7 @@ private fun ButtonFrame(
                     .wrapContentHeight()
                     .heightIn(min = height)
                     .clip(CircleShape)
-                    // Drawn rather than composed, so the fill eases without composing the button anew.
+                    // Drawn, not composed, so the animated fill causes no recomposition.
                     .drawBehind { drawRect(fill()) }
                     .indication(interaction, if (onInk) PressTintOnInk else PressTint)
                     .padding(horizontal = if (height == CompactButtonHeight) Space.s16 else Space.s24, vertical = Space.s8),
@@ -230,21 +217,13 @@ private fun ButtonLabel(
     }
 }
 
-/**
- * The ring that turns while a button's action runs; the only spinner Aroma shows, in a button or in
- * the progress that takes a button's place while its work runs.
- */
+/** The app's only spinner, shown in a button or in place of one while its action runs. */
 @Composable
 fun ButtonProgress(color: Color, modifier: Modifier = Modifier) {
     CircularProgressIndicator(strokeWidth = 1.5.dp, color = color, modifier = modifier.size(Glyph.control))
 }
 
-/**
- * A text action in sage, with no fill: "Alle", "Einplanen", "Erneut versuchen". Its text, or the
- * [icon] before it, stands on the edge; the touch area grows away from it to 48 dp. One with long
- * words, as large text makes them, takes a second line rather than losing its end. An [inline]
- * action stands within a line of meta text, in its size.
- */
+/** Accent text button aligned to the content edge; [inline] fits within a line of meta text. */
 @Composable
 fun TextAction(
     text: String,
@@ -262,7 +241,7 @@ fun TextAction(
     Row(
         modifier =
             modifier
-                // Within a line, the target reaches past it without pushing the lines apart.
+                // Inline, the touch target extends past the line without a min height that would push lines apart.
                 .then(if (inline) Modifier else Modifier.heightIn(min = TouchTarget))
                 .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
                 .graphicsLayer { alpha = shown },
@@ -270,9 +249,9 @@ fun TextAction(
     ) {
         Row(
             Modifier
-                // The tint reaches a little past the words on either side; the words stay on the edge.
+                // The press tint extends past the words on both sides while the words stay on the edge.
                 .offset(x = -Space.s4)
-                // Its ends are as round as a line is tall, so a second line keeps its first letters whole.
+                // A radius of half a line height keeps a wrapped second line's first letters unclipped.
                 .clip(RoundedCornerShape(line / 2))
                 .indication(interaction, PressTint)
                 .padding(horizontal = Space.s4),
@@ -293,26 +272,24 @@ fun TextAction(
     }
 }
 
-/** Where an icon button stands, which sets its circle's size and fill. */
+/** Where an icon button sits, which sets its circle's size and fill. */
 enum class IconButtonPlace {
-    /** On the page or in a box: a 40 dp circle on the tonal fill where it stands. */
+    /** On the page or in a box. */
     Content,
 
-    /** In a bar: a 48 dp circle on the tonal fill of bars. */
     Bar,
 
-    /** On a photo: a 40 dp circle of paper, so it reads on any picture. */
+    /** On a light circle so it reads on any picture. */
     Photo,
 
-    /** In cook mode's bar: a 56 dp circle beside the tall button, hit from across the counter. */
+    /** Cook mode's bar, next to the tall button. */
     TallBar,
+
+    /** Bare glyph in a page header; the circle shows only while pressed. */
+    Header,
 }
 
-/**
- * An icon that stands alone and takes a tap: always on a circle, a 20 dp glyph in ink, a 48 dp
- * target. [dot] marks it, as a filter in use. [confirmed] turns the glyph into a check for a moment.
- * The glyph dims and brightens as the button becomes usable or not, and the dot fades in and out.
- */
+/** [dot] flags a state such as an active filter; [confirmed] swaps the icon for a check. */
 @Composable
 fun IconButton(
     @DrawableRes icon: Int,
@@ -328,6 +305,7 @@ fun IconButton(
     val fill =
         when (place) {
             IconButtonPlace.Content -> AromaTheme.tonalFill
+            IconButtonPlace.Header -> Color.Transparent
             IconButtonPlace.Bar, IconButtonPlace.TallBar -> colors.surfaceOnBar
             IconButtonPlace.Photo -> colors.background.copy(alpha = ON_PHOTO)
         }
@@ -362,7 +340,7 @@ fun IconButton(
                     tint = if (confirmed) colors.accent else colors.ink,
                     modifier =
                         Modifier
-                            .size(Glyph.control)
+                            .size(if (place == IconButtonPlace.Header) Glyph.nav else Glyph.control)
                             .graphicsLayer { alpha = shown },
                 )
             }
@@ -385,14 +363,13 @@ fun IconButton(
     }
 }
 
-/** The visible circle of an icon button on the page and on a photo. */
+/** Circle diameter of an icon button on the page or on a photo. */
 val IconCircle: Dp = 40.dp
 
-/** How far an icon button's 48 dp target reaches past its circle: rows end this much short of the margin, so the circle ends on it. */
+/** Target overhang past the circle; end rows this much short of the margin to align the circle. */
 val IconButtonReach: Dp = (TouchTarget - IconCircle) / 2
 
-/** The mark on an icon button, such as a filter in use. */
 private val DotSize = 8.dp
 
-/** How much of the page's paper the circle of a button on a photo keeps. */
+/** Background alpha of an icon button's circle on a photo. */
 private const val ON_PHOTO = 0.9f

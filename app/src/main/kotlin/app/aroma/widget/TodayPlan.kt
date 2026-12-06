@@ -10,18 +10,15 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 
-/** A day of the plan, its meals in the order of the day. */
+/** [meals] are in time-of-day order. */
 internal data class PlanDay(val date: LocalDate, val meals: List<MealPlanEntry>)
 
-/** What the Today widget shows: [days] from the one it looks at on, and the meal it leads with, if that day has one. */
+/** [days] start at the day shown; [next] is the meal the widget leads with, if that day has any. */
 internal data class TodayPlan(val today: LocalDate, val days: List<PlanDay>, val next: MealPlanEntry?) {
     val day: PlanDay get() = days.first()
 }
 
-/**
- * The plan as it stands at [now]: today until dinner is over, then tomorrow, led by the first meal
- * of that day that is not over yet, or by its last once all are.
- */
+/** Shows today until dinner is over, then tomorrow, led by the first meal not yet over, else the last. */
 internal fun todayPlan(entries: List<MealPlanEntry>, now: LocalDateTime, dayCount: Int = SHOWN_DAYS): TodayPlan {
     val time = now.toLocalTime()
     val today = now.toLocalDate()
@@ -33,7 +30,7 @@ internal fun todayPlan(entries: List<MealPlanEntry>, now: LocalDateTime, dayCoun
     return TodayPlan(today, days, next)
 }
 
-/** When the plan seen at [now] next looks different: as a meal is over, and at midnight. */
+/** The next meal end or midnight, whichever comes first. */
 internal fun nextChange(now: LocalDateTime): LocalDateTime {
     val later =
         MealType.entries
@@ -43,10 +40,10 @@ internal fun nextChange(now: LocalDateTime): LocalDateTime {
     return later?.let { now.toLocalDate().atTime(it) } ?: now.toLocalDate().plusDays(1).atStartOfDay()
 }
 
-/** How long from [now] in [zone] until [nextChange], so a night that changes the clocks still ends at midnight. */
+/** Measured on zoned times, so a DST night still ends at local midnight. */
 internal fun untilNextChange(now: LocalDateTime, zone: ZoneId): Duration = Duration.between(now.atZone(zone), nextChange(now).atZone(zone))
 
-/** By when a meal of this type is over, so the widget moves on to the next. */
+/** When the widget moves on from a meal of this type. */
 internal val MealType.over: LocalTime
     get() =
         when (this) {
@@ -58,56 +55,49 @@ internal val MealType.over: LocalTime
 
 private val DINNER_OVER: LocalTime = LocalTime.of(21, 0)
 
-/** Breakfast, lunch, the afternoon snack, then dinner with what goes with it, in Mealie's order. */
+/** Sides, drinks and desserts end with dinner, so the type's order breaks the tie. */
 private val ByTimeOfDay = compareBy<MealPlanEntry>({ it.type.over }, { it.type.ordinal })
 
-/** The day the widget looks at and the six after it: a week, which the cached plan always covers. */
-private const val SHOWN_DAYS = 7
+/** A week, which the cached plan always covers. */
+internal const val SHOWN_DAYS = 7
 
 /**
- * How the Today widget arranges itself at a size. A cell of a phone is 57 to about 100 dp wide and
- * about 100 to 120 dp high in portrait, and 127 to about 200 dp wide and 51 to about 70 dp high in
- * landscape (the least are those of Android's guide to widget sizes), so the layouts change where
- * one number of cells gives way to the next, in both.
+ * Breakpoints fall between cell counts in both orientations. A phone cell is about 57-100 x 100-120 dp in
+ * portrait and 127-200 x 51-70 dp in landscape, minimums per Android's widget size guide.
  */
 internal enum class TodayLayout {
-    /** One cell: the next meal's photo and nothing else. */
+    /** One cell: the lead meal's photo only. */
     Tile,
 
-    /** About two by one: the next meal's name on its photo, darkened. */
+    /** About 2x1: the name over the darkened photo. */
     Banner,
 
-    /** Four cells in a row in landscape: the next meal's name beside its thumbnail. */
+    /** Four cells in a landscape row: the name beside a thumbnail. */
     Line,
 
-    /** About two by two: the next meal's photo filling the widget, its name set at its foot. */
+    /** About 2x2: a full-bleed photo with the name at the bottom. */
     Cover,
 
-    /** Wide: the next meal's photo beside the day's meals. */
+    /** Wide: the photo beside the day's meals. */
     PhotoAndDay,
 
-    /** Tall: a header over the day and the days after it. */
+    /** Tall: a header over the coming days. */
     Week,
     ;
 
     companion object {
-        /**
-         * From here a widget is a row in portrait, about 100 dp high or more, with room for a meal's
-         * kind over three lines of its name; lower, it is a row in landscape.
-         */
+        /** Lower is a landscape row; from here a portrait row fits the meal type over three name lines. */
         val PortraitRow = 90.dp
 
-        /** From here a row in landscape is four cells long, too long and thin for a photo behind its words. */
+        /** Four landscape cells: too long and thin for words over a photo. */
         private val LongRow = 440.dp
 
-        /** From here a widget about two cells wide has room for the photo above the name set on it. */
+        /** Tall enough at two cells wide for the photo above the name. */
         private val CoverHeight = 170.dp
 
         /**
-         * The sizes laid out for, each at the corner of the sizes its layout takes. From Android 12
-         * the launcher shows the largest that fits and Glance before it the closest that fits, so
-         * the corners form a grid wherever one layout meets another: then both pick the layout [at]
-         * gives for the widget's own size. A widget smaller than all of them shows the first.
+         * Each layout's lower corners, forming a grid at every boundary, so the size the launcher picks (largest fit
+         * on Android 12+, closest fit before) maps through [at] to the layout of the real size.
          */
         val sizes: Set<DpSize> =
             setOf(

@@ -1,0 +1,132 @@
+package app.aroma.ui.components
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.VectorGroup
+import androidx.compose.ui.graphics.vector.VectorPath
+import androidx.compose.ui.graphics.vector.toPath
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.aroma.R
+import app.aroma.ui.theme.AromaTheme
+
+/**
+ * Aroma's emblem, turning while in view, over its name, whose letters rise one after another the first
+ * time it comes into view. A tap does [onClick].
+ */
+@Composable
+fun AromaSignature(emblemSize: Dp, onClick: () -> Unit, onClickLabel: String, modifier: Modifier = Modifier) {
+    val ink = AromaTheme.colors.inkTertiary
+    val nameVector = ImageVector.vectorResource(R.drawable.aroma_wordmark)
+    val letters = remember(nameVector) { pathsOf(nameVector) }
+    val written = remember { Animatable(0f) }
+    var inView by remember { mutableStateOf(false) }
+    LaunchedEffect(inView) { if (inView && written.value == 0f) written.animateTo(1f, tween(NAME_MILLIS, easing = LinearEasing)) }
+    val name = stringResource(R.string.app_name)
+    Column(
+        modifier
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClickLabel = onClickLabel,
+                role = Role.Button,
+                onClick = onClick,
+            ).onGloballyPositioned { coordinates ->
+                inView = coordinates.boundsInWindow().height >= coordinates.size.height * SEEN_SHARE
+            }.semantics(mergeDescendants = true) { contentDescription = name },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        AromaEmblem(turning = inView, Modifier.size(emblemSize))
+        Spacer(Modifier.height(NameGap))
+        Canvas(Modifier.size(NameWidth, NameHeight + LetterRise)) { drawName(letters, written.value * NAME_MILLIS, ink) }
+    }
+}
+
+/** Flattens [vector] into paths, applying group translations only. */
+internal fun pathsOf(vector: ImageVector): List<Path> {
+    val paths = mutableListOf<Path>()
+
+    fun walk(group: VectorGroup, offset: Offset) {
+        val moved = offset + Offset(group.translationX, group.translationY)
+        group.forEach { node ->
+            when (node) {
+                is VectorPath -> {
+                    paths +=
+                        node.pathData
+                            .toPath()
+                            .apply { fillType = node.pathFillType }
+                            .also { it.translate(moved) }
+                }
+
+                is VectorGroup -> {
+                    walk(node, moved)
+                }
+            }
+        }
+    }
+    walk(vector.root, Offset.Zero)
+    return paths
+}
+
+/** Letters fade in and rise into place one after another, [millis] into the writing. */
+private fun DrawScope.drawName(letters: List<Path>, millis: Float, ink: Color) {
+    val unit = NameHeight.toPx() / NAME_VIEWPORT_HEIGHT
+    val rise = LetterRise.toPx()
+    letters.forEachIndexed { index, letter ->
+        val shown = Ease.transform(((millis - index * LETTER_STEP) / LETTER_MILLIS).coerceIn(0f, 1f))
+        if (shown > 0f) {
+            translate(0f, rise * (1f - shown)) {
+                scale(unit, unit, pivot = Offset.Zero) { drawPath(letter, ink, alpha = shown) }
+            }
+        }
+    }
+}
+
+private val Ease = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
+
+private val NameGap = 20.dp
+private val NameHeight = 20.dp
+private val LetterRise = 6.dp
+
+/** The wordmark's viewport, which sets its width at [NameHeight]. */
+private const val NAME_VIEWPORT_WIDTH = 618.15f
+private const val NAME_VIEWPORT_HEIGHT = 147.06f
+private val NameWidth = NameHeight * (NAME_VIEWPORT_WIDTH / NAME_VIEWPORT_HEIGHT)
+
+/** Visible fraction that counts as in view. */
+private const val SEEN_SHARE = 0.6f
+
+private const val LETTER_STEP = 90f
+private const val LETTER_MILLIS = 520f
+private const val NAME_MILLIS = 1000

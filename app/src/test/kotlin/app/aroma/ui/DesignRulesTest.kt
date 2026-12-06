@@ -14,17 +14,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/**
- * The rules of docs/DESIGN.md that can be read from the code: colours from the theme, text set with
- * Aroma's Text in roles that hyphenate, none of the pieces the design does without, and words and
- * meaningful shapes legible on every ground.
- */
+/** Code-checkable rules of docs/DESIGN.md: theme colours, hyphenating text, banned pieces, contrast. */
 class DesignRulesTest {
     private val root = File("src/main/kotlin/app/aroma")
 
     private fun files(vararg dirs: String) = dirs.flatMap { File(root, it).walk().filter { file -> file.extension == "kt" }.toList() }
 
-    /** Every line of code in [dirs] that matches [pattern]. */
     private fun violations(pattern: Regex, vararg dirs: String): List<String> =
         files(*dirs).flatMap { file ->
             file.readLines().mapIndexedNotNull { index, line ->
@@ -52,7 +47,7 @@ class DesignRulesTest {
                 },
         )
 
-    /** Every role of [AromaTypography], found by reflection so that a new role is checked too. */
+    /** Finds the roles by reflection so a new role is checked too. */
     @Test
     fun everyRoleHyphenatesInTheAppsLanguage() {
         val type = AromaTypography(LightColors, LocaleList("de-DE"))
@@ -68,7 +63,10 @@ class DesignRulesTest {
     fun noneOfThePiecesTheDesignDoesWithout() {
         val found =
             Bans.mapNotNull { ban ->
-                violations(ban.pattern, *ban.dirs).takeIf { it.isNotEmpty() }?.joinToString("\n", "${ban.rule}\n")
+                violations(ban.pattern, *ban.dirs)
+                    .filterNot { found -> ban.exempt.any { found.startsWith("$it:") } }
+                    .takeIf { it.isNotEmpty() }
+                    ?.joinToString("\n", "${ban.rule}\n")
             }
         assertTrue(found.joinToString("\n\n"), found.isEmpty())
     }
@@ -134,20 +132,25 @@ class DesignRulesTest {
         }
     }
 
-    /** The contrast of two colours as WCAG has it, from 1 to 21. */
+    /** WCAG contrast ratio, from 1 to 21. */
     private fun contrast(a: Color, b: Color): Float {
         val (lighter, darker) = listOf(a.compositeOver(b).luminance(), b.luminance()).sortedDescending()
         return (lighter + 0.05f) / (darker + 0.05f)
     }
 
-    /** A piece the design does without, as a line of code shows it, with what to use instead, and where the rule holds. */
-    private class Ban(val rule: String, val pattern: Regex, vararg val dirs: String)
+    /** A pattern the design bans in [dirs], with a [rule] saying what to use instead. */
+    private class Ban(
+        val rule: String,
+        val pattern: Regex,
+        vararg val dirs: String,
+        val exempt: Set<String> = emptySet(),
+    )
 
     private companion object {
-        /** WCAG's least contrast for text of a normal size. */
+        /** WCAG AA minimum for normal-size text. */
         const val MIN_CONTRAST = 4.5f
 
-        /** WCAG's least contrast for icons and shapes that carry meaning. */
+        /** WCAG AA minimum for meaningful icons and shapes. */
         const val MIN_SHAPE_CONTRAST = 3f
 
         const val MATERIAL_PRIMITIVES =
@@ -173,8 +176,10 @@ class DesignRulesTest {
                     "feature",
                     "ui/components",
                     "ui/navigation",
+                    // The monogram is no control; its fine ring sets it apart from adjacent buttons.
+                    exempt = setOf("ui/components/Monogram.kt"),
                 ),
-                // An initial is a name's own capital, and an intent's action is no text; screens set none in capitals.
+                // Screens only: components uppercase a name's initial, and intent actions are not text.
                 Ban("Set text in sentence case:", Regex("""\.uppercase\(|\.toUpperCase\("""), "feature"),
                 Ban("Set text without letter spacing:", Regex("""letterSpacing\s*="""), "feature", "ui/components", "ui/navigation"),
                 Ban("Use AromaTheme.shapes or CircleShape:", Regex("""RoundedCornerShape\("""), "feature", "ui/navigation"),

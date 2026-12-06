@@ -15,7 +15,7 @@ class TodayPlanTest {
     private val tomorrow: LocalDate = today.plusDays(1)
 
     private fun meal(type: MealType, date: LocalDate = today) =
-        MealPlanEntry(type.ordinal + 10 * date.dayOfMonth, date, type, type.name, "", null)
+        MealPlanEntry("${type.ordinal + 10 * date.dayOfMonth}", date, type, type.name, "", null)
 
     private fun planAt(hour: Int, minute: Int, vararg entries: MealPlanEntry) = todayPlan(entries.toList(), today.atTime(hour, minute))
 
@@ -77,11 +77,11 @@ class TodayPlanTest {
         }
     }
 
-    /** Android lays a widget out for the one of its [sizes] it picks for [size]: that must take the layout of [size] itself. */
+    /** The size Android picks from [sizes] for [size] must get the same layout as [size] itself. */
     private fun assertShown(size: DpSize, sizes: Set<DpSize>, layoutAt: (DpSize) -> Any) {
         val layout = layoutAt(size)
         val shown = layoutAt(sizes.shownAt(size)) to layoutAt(sizes.shownBefore12At(size))
-        // Spelling out the sizes of the hundred thousand checks that pass would take most of the test's time.
+        // Building the message for ~100k passing checks would dominate the test's run time.
         if (shown != layout to layout) assertEquals("$size from Android 12, and before", layout to layout, shown)
     }
 }

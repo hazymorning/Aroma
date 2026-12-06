@@ -15,22 +15,27 @@ import app.aroma.R
 import app.aroma.feature.editor.ImportInput
 import java.util.UUID
 
-/** What Aroma was opened for: something shared to it, one of its launcher shortcuts, a notification or a widget. */
+/** Why the app was opened: a share, a launcher shortcut, a notification or a widget. */
 sealed interface LaunchRequest {
-    /** A link shared to Aroma, imported at once. */
+    /** A shared link, imported right away. */
     data class Import(val url: String) : LaunchRequest
 
-    /** A recipe's text or photos shared to Aroma, which wait on the add screen for a look before they are imported. */
+    /** Shared text or photos, reviewed on the add screen before import. */
     data class Shared(val text: String = "", val photos: List<Uri> = emptyList()) : LaunchRequest
 
-    /** A recipe an import added, or a planned one tapped in a widget. */
-    data class Recipe(val slug: String) : LaunchRequest {
-        fun intent(context: Context): Intent = Intent(OPEN_RECIPE, null, context, MainActivity::class.java).putExtra(EXTRA, slug)
+    /** From an import notification or a meal tapped in a widget. */
+    data class Recipe(val id: String) : LaunchRequest {
+        fun intent(context: Context): Intent = Intent(OPEN_RECIPE, null, context, MainActivity::class.java).putExtra(EXTRA, id)
     }
 
-    /** An import as its screen shows it, running or ended. */
+    /** Shows an import, running or ended, from its notification. */
     data class ShowImport(val job: UUID) : LaunchRequest {
         fun intent(context: Context): Intent = Intent(SHOW_IMPORT, null, context, MainActivity::class.java).putExtra(EXTRA, job.toString())
+    }
+
+    /** From a failed backup's notification. */
+    data object Backup : LaunchRequest {
+        fun intent(context: Context): Intent = Intent(SHOW_BACKUP, null, context, MainActivity::class.java)
     }
 
     data object Search : LaunchRequest
@@ -41,7 +46,7 @@ sealed interface LaunchRequest {
         fun intent(context: Context): Intent = Shortcut.MealPlan.intent(context)
     }
 
-    /** The shopping tab; from a widget with the widget's list, and with [add] ready to add to it. */
+    /** From a widget: [listId] is its list, and [add] focuses the add field. */
     data class Shopping(val listId: String? = null, val add: Boolean = false) : LaunchRequest {
         fun intent(context: Context): Intent =
             Shortcut.Shopping.intent(context).apply {
@@ -51,7 +56,6 @@ sealed interface LaunchRequest {
     }
 
     companion object {
-        /** The request [intent] carries, if any. */
         fun from(intent: Intent?): LaunchRequest? =
             when (intent?.action) {
                 Intent.ACTION_SEND -> {
@@ -70,6 +74,10 @@ sealed interface LaunchRequest {
                     importId(intent.getStringExtra(EXTRA))?.let(::ShowImport)
                 }
 
+                SHOW_BACKUP -> {
+                    Backup
+                }
+
                 Shortcut.Shopping.action -> {
                     Shopping(intent.getStringExtra(EXTRA), intent.getBooleanExtra(ADD, false))
                 }
@@ -81,16 +89,16 @@ sealed interface LaunchRequest {
 
         private const val OPEN_RECIPE = "app.aroma.action.OPEN_RECIPE"
         private const val SHOW_IMPORT = "app.aroma.action.SHOW_IMPORT"
+        private const val SHOW_BACKUP = "app.aroma.action.SHOW_BACKUP"
         private const val EXTRA = "id"
         private const val ADD = "add"
 
         /**
-         * What another app shared: a link alone is imported at once, as sharing it to Aroma already
-         * said what to do with it; a recipe's text or photos open the add screen for a look first.
-         * Photos come as content uris only, since a file would be one of Aroma's own.
+         * A lone link is imported at once, on the phone; text and photos are reviewed first.
+         * Only content URIs are taken, since a file URI could expose Aroma's own files.
          */
         private fun shared(intent: Intent, streams: List<Uri>): LaunchRequest? {
-            // Some apps share styled text, which a plain string extra would not return.
+            // getStringExtra returns null for the styled text some apps share.
             val text =
                 intent
                     .getCharSequenceExtra(Intent.EXTRA_TEXT)
@@ -107,7 +115,7 @@ sealed interface LaunchRequest {
             }
         }
 
-        /** Any app can send these actions, so an id that is none opens nothing. */
+        /** Any app can send these actions, so a malformed id is ignored. */
         private fun importId(text: String?): UUID? =
             try {
                 text?.let(UUID::fromString)
@@ -117,7 +125,7 @@ sealed interface LaunchRequest {
     }
 }
 
-/** The actions a long press on Aroma's launcher icon offers. */
+/** Launcher icon shortcuts. */
 enum class Shortcut(
     val request: LaunchRequest,
     @StringRes private val label: Int,
@@ -135,7 +143,7 @@ enum class Shortcut(
     fun intent(context: Context): Intent = Intent(action, null, context, MainActivity::class.java)
 
     companion object {
-        /** Publishes the shortcuts in the app's current language; launchers keep them until the next call. */
+        /** Launchers keep the labels until the next call, so call again after a language change. */
         fun publish(context: Context) {
             val shortcuts =
                 entries.map { shortcut ->

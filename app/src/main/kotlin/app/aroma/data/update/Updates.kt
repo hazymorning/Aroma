@@ -23,44 +23,42 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** What is known about Aroma's newest release. */
 sealed interface UpdateState {
-    /** Not asked in this run of the app. */
+    /** Not checked since the app started. */
     data object Unknown : UpdateState
 
     data object Checking : UpdateState
 
-    /** This version is the newest. */
+    /** The installed version is the latest. */
     data object Current : UpdateState
 
-    /** [version] is out; [apkUrl] downloads it, [size] bytes long (0 where GitHub does not say). */
+    /** [size] is in bytes, or 0 if GitHub does not report it. */
     data class Available(val version: String, val apkUrl: String, val size: Long) : UpdateState
 
-    /** [update] is downloading; [progress] runs from 0 to 1. */
+    /** [progress] runs from 0 to 1. */
     data class Downloading(val update: Available, val progress: Float) : UpdateState
 
-    /** GitHub could not be reached, or answered unexpectedly. */
+    /** GitHub was unreachable or answered unexpectedly. */
     data object Failed : UpdateState
 }
 
-/** What the app says about an update outside of the settings. */
+/** One-off update events shown outside the settings screen. */
 sealed interface UpdateMessage {
-    /** Found when the app started. */
+    /** Found by the check at app start. */
     data class Found(val update: UpdateState.Available) : UpdateMessage
 
-    /** Downloaded and checked: ready for Android's installer, which asks before it replaces the app. */
+    /** Downloaded and verified; the system installer still asks before replacing the app. */
     data class Install(val apk: File) : UpdateMessage
 
     data class NotDownloaded(val update: UpdateState.Available) : UpdateMessage
 
-    /** The download is another app, which Android would install next to Aroma. */
+    /** The APK has another package name, so Android would install it beside Aroma. */
     data class NotAroma(val version: String) : UpdateMessage
 }
 
 /**
- * Aroma's updates from its releases on GitHub: looked for when asked in the settings, or once at
- * start if that is turned on, never in the background. Android's installer checks that an update
- * carries Aroma's signing key; [isAroma] checks before that the download is Aroma at all.
+ * Checks GitHub releases on request or once at start, never in the background.
+ * The installer verifies the signing key; [isAroma] first rejects downloads that are another app.
  */
 class Updates(
     private val http: OkHttpClient,
@@ -78,7 +76,7 @@ class Updates(
 
     private val checkedAtStart = AtomicBoolean(false)
 
-    /** Once per run. A download from an earlier run goes first: it is installed by now, or was not wanted. */
+    /** Runs once per process and deletes earlier downloads, which are installed or unwanted by now. */
     fun checkAtStart(enabled: suspend () -> Boolean) {
         if (!checkedAtStart.compareAndSet(false, true)) return
         scope.launch {
@@ -93,7 +91,7 @@ class Updates(
         if (current != UpdateState.Checking && current !is UpdateState.Downloading) scope.launch { check() }
     }
 
-    /** Downloads [update] and hands it to the installer; tapped again, the download is reused. */
+    /** Reuses a complete earlier download when the user taps install again. */
     fun install(update: UpdateState.Available) {
         if (mutableState.value is UpdateState.Downloading) return
         mutableState.value = UpdateState.Downloading(update, 0f)
@@ -200,17 +198,17 @@ class Updates(
     )
 
     private companion object {
-        /** Releases are published as regular releases, so the latest is the newest. */
+        /** No pre-releases are published, so GitHub's "latest" is the newest. */
         const val LATEST_RELEASE = "https://api.github.com/repos/hazymorning/Aroma/releases/latest"
 
-        /** Far above the size of Aroma's APK: anything larger is not Aroma. */
+        /** Far above Aroma's APK size; anything larger is not Aroma. */
         const val MAX_BYTES = 64L * 1024 * 1024
 
         val json = Json { ignoreUnknownKeys = true }
     }
 }
 
-/** Whether version [candidate] comes after [current], comparing their numbers from the left. */
+/** Compares dot-separated numbers from the left; missing or non-numeric parts count as 0. */
 internal fun isNewer(candidate: String, current: String): Boolean {
     val new = candidate.split('.').map { it.toIntOrNull() ?: 0 }
     val old = current.split('.').map { it.toIntOrNull() ?: 0 }

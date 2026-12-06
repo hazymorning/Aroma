@@ -1,5 +1,4 @@
-// From Android 8 on, the platform's ExifInterface reads a photo's orientation as well as androidx's,
-// which is not among Aroma's libraries.
+// The platform ExifInterface reads orientation correctly from API 26, and androidx exifinterface is not a dependency.
 @file:Suppress("ExifInterface")
 
 package app.aroma.feature.editor
@@ -21,20 +20,17 @@ import java.io.OutputStream
 import java.util.UUID
 import kotlin.math.max
 
-/** A photo from the picker, ready to upload. */
+/** A picked photo, already downscaled for upload. */
 class PickedPhoto(val bytes: ByteArray, val extension: String)
 
-/**
- * Reads a picked photo off the main thread. Camera photos are scaled down to what a recipe page
- * can show, so uploads stay small and fast; Mealie stores its own smaller copies anyway.
- */
+/** Downscales the photo to what a recipe page can show, so stored photos stay small. */
 suspend fun readPickedPhoto(context: Context, uri: Uri): PickedPhoto? =
     withContext(Dispatchers.IO) {
         val out = ByteArrayOutputStream()
         if (scaleDown({ context.contentResolver.openInputStream(uri) }, out)) PickedPhoto(out.toByteArray(), "jpg") else null
     }
 
-/** Writes a picked photo into [target], scaled down as [readPickedPhoto] does it; false when it cannot be read. */
+/** Like [readPickedPhoto] but writes to [target]; false when the photo cannot be read. */
 suspend fun savePickedPhoto(context: Context, uri: Uri, target: File): Boolean =
     withContext(Dispatchers.IO) {
         target.parentFile?.mkdirs()
@@ -49,9 +45,8 @@ suspend fun savePickedPhoto(context: Context, uri: Uri, target: File): Boolean =
     }
 
 /**
- * Writes the photo [open] reads as a JPEG of at most [MAX_EDGE] on its longest side, upright as
- * the camera was held. It is decoded at the smallest power-of-two fraction of its size that still
- * covers [MAX_EDGE], so a photo of many megapixels never fills the memory. False when it cannot be read.
+ * Writes an upright JPEG at most [MAX_EDGE] on its longest side; false if unreadable.
+ * Decodes with the largest power-of-two sample size that still covers [MAX_EDGE], so huge photos fit in memory.
  */
 internal fun scaleDown(open: () -> InputStream?, out: OutputStream): Boolean {
     try {
@@ -78,9 +73,8 @@ internal fun scaleDown(open: () -> InputStream?, out: OutputStream): Boolean {
 }
 
 /**
- * Turns a photo upright: cameras save what the sensor saw and note in the photo's EXIF data how
- * they were held, as a mirroring and then a turn clockwise. Decoding ignores the note, and the
- * JPEG written afterwards has none.
+ * EXIF orientation as a mirror followed by a clockwise turn.
+ * Decoding ignores the tag and the re-encoded JPEG drops it, so it must be baked into the pixels.
  */
 private fun upright(open: () -> InputStream?): Matrix {
     val orientation =
@@ -110,21 +104,18 @@ private fun upright(open: () -> InputStream?): Matrix {
     }
 }
 
-/**
- * A new place in the cache for the camera app to save a photo into, as a uri it may write to. The
- * app's one file provider, declared for downloaded updates, serves the camera's folder too.
- */
+/** A writable cache uri for the camera app; the single file provider, declared for updates, serves it too. */
 fun newCameraPhoto(context: Context): Uri {
     val file = File(context.cacheDir, "$CAMERA_FOLDER/${UUID.randomUUID()}.jpg").apply { parentFile?.mkdirs() }
     return FileProvider.getUriForFile(context, filesAuthority(context), file)
 }
 
-/** Removes a photo the camera app saved for Aroma; picked photos are someone else's and stay. */
+/** Deletes a camera photo Aroma owns; picked photos belong to other apps and are left alone. */
 fun forgetCameraPhoto(context: Context, uri: Uri) {
     if (uri.authority == filesAuthority(context)) context.contentResolver.delete(uri, null, null)
 }
 
-/** Removes every photo the camera app saved for Aroma, as when the user signs out. */
+/** Deletes all camera photos, as on sign-out. */
 fun forgetCameraPhotos(context: Context) {
     File(context.cacheDir, CAMERA_FOLDER).deleteRecursively()
 }

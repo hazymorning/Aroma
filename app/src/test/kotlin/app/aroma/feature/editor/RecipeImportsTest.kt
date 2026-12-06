@@ -4,12 +4,12 @@ import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import androidx.test.core.app.ApplicationProvider
-import app.aroma.data.TestEnvironment
-import app.aroma.data.remote.SocialPosts
+import app.aroma.data.importer.ImportRequest
+import app.aroma.testing.LocalData
+import app.aroma.testing.importer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -18,19 +18,16 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import java.io.File
 import java.util.UUID
 
-/** How an import tells that it ended: on its screen when that is open, otherwise in a notification. */
+/** Import results show on their screen when open, otherwise in a notification. */
 @RunWith(RobolectricTestRunner::class)
 class RecipeImportsTest {
     private val context = ApplicationProvider.getApplicationContext<Application>()
-    private val env = TestEnvironment()
+    private val data = LocalData()
     private val imports =
-        RecipeImports(
-            context,
-            env.recipes,
-            RecipeImporter(env.recipes, SocialPosts(OkHttpClient()) { "Test browser" }, untitled = { "Rezept" }),
-        )
+        RecipeImports(context, data.importer())
     private val notifications get() = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications
 
     @Before
@@ -40,15 +37,15 @@ class RecipeImportsTest {
     }
 
     @After
-    fun tearDown() = env.close()
+    fun tearDown() = data.close()
 
     @Test
     fun `an import that ends while nobody looks says how in a notification`() =
         runBlocking {
             val id = UUID.randomUUID()
 
-            // Signed out, the import fails at once, which is all this test needs.
-            imports.run(id, ImportRequest(PAGE), System.currentTimeMillis(), rerun = false)
+            // With no AI to read photos the import fails at once, which suffices here.
+            imports.run(id, PHOTOS, System.currentTimeMillis())
 
             assertTrue(imports.job(id).value?.outcome is ImportOutcome.Failed)
             assertEquals("only the notification of the ended import is left", 1, notifications.size)
@@ -60,7 +57,7 @@ class RecipeImportsTest {
             val id = UUID.randomUUID()
             val screen = launch(Dispatchers.Unconfined) { imports.job(id).collect { } }
 
-            imports.run(id, ImportRequest(PAGE), System.currentTimeMillis(), rerun = false)
+            imports.run(id, PHOTOS, System.currentTimeMillis())
             screen.cancel()
 
             assertTrue(imports.job(id).value?.outcome is ImportOutcome.Failed)
@@ -68,6 +65,6 @@ class RecipeImportsTest {
         }
 
     private companion object {
-        const val PAGE = "https://www.example.com/gnocchi"
+        val PHOTOS = ImportRequest("", photos = listOf(File("photo.jpg")))
     }
 }

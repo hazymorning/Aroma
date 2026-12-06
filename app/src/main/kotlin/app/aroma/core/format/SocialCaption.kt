@@ -1,27 +1,18 @@
 package app.aroma.core.format
 
-/**
- * Recipe text from social media posts. When Mealie finds no recipe data on a page, it builds the
- * recipe from the link preview, which for Instagram and similar sites is the whole caption,
- * framed by the platform: `Name on Instagram: "…"`. This recovers the caption and splits it into
- * the parts of a recipe.
- */
+/** Splits free-text recipes, such as post captions or shared text, and unwraps `Name on Instagram: "…"` previews. */
 object SocialCaption {
-    // Mealie numbers a name it already has, so a post imported twice ends in " (1)" after the quote.
+    // Mealie appends " (1)" to a name it already has, e.g. for a post imported twice.
     private val Quoted = Regex("""^[^\n]{0,200}?:\s*["“„«](.*)["”“»]\s*\.?(\s+\(\d+\))?\s*$""", RegexOption.DOT_MATCHES_ALL)
     private val SiteSuffix = Regex("""\s+[|·•–-]\s+(Instagram|TikTok|Facebook|YouTube|Pinterest|Threads)\s*$""", RegexOption.IGNORE_CASE)
 
-    /** The post's own text from a link preview's title and description, whichever holds more of it. */
+    /** Takes the caption from whichever of title and description holds more of it. */
     fun extract(title: String, description: String): String =
         listOf(title, description)
             .map(::unwrap)
             .maxBy { it.length }
 
-    /**
-     * Whether a link preview shows the platform's sign-in page, which it shows visitors it does not
-     * let in, rather than a post: no text framed as a post's, and a title that names only the
-     * platform or the signing in ("Instagram", "Login • Instagram").
-     */
+    /** Platforms show blocked visitors a sign-in page, titled just "Instagram" or "Login • Instagram". */
     fun isSignInPage(title: String, description: String): Boolean {
         if (listOf(title, description).any { Quoted.containsMatchIn(it.trim()) }) return false
         val name = title.trim().replace(Numbered, "")
@@ -41,9 +32,8 @@ object SocialCaption {
 }
 
 /**
- * A recipe read out of free text, without its emoji. Ingredient lines starting with "# " are section
- * titles, as in the editor. [name] is empty when the text does not start with anything that reads as
- * a title.
+ * A recipe parsed from free text. Ingredients and steps starting with "# " are section titles, as in the editor.
+ * [name] is empty without a title line, times are as written, and [source] is the origin link the text names.
  */
 data class CaptionRecipe(
     val name: String,
@@ -52,8 +42,12 @@ data class CaptionRecipe(
     val steps: List<String>,
     val notes: List<String>,
     val servings: Double?,
+    val yieldText: String? = null,
+    val prepTime: String? = null,
+    val cookTime: String? = null,
+    val totalTime: String? = null,
+    val source: String? = null,
 ) {
-    /** Whether the text holds a whole recipe: ingredients and the steps to make it. */
     val isRecipe: Boolean get() = ingredients.isNotEmpty() && steps.isNotEmpty()
 }
 
@@ -72,13 +66,25 @@ private class CaptionParser(caption: String) {
         var numberedSteps = false
         var continuesStep = false
         var servings: Double? = null
+        var facts: Facts? = null
+        var source: String? = null
         for (line in lines) {
-            // Numbers, bullets and tips are read from the line as written, as some bullets are emoji ("▪️").
-            // Everything else leaves the emoji out, and a line of only emoji ends a step as an empty one does.
+            // Numbers, bullets and tips match the raw line since some bullets are emoji ("▪️").
+            // An emoji-only line ends a step like an empty one.
             val text = line.withoutPictographs()
             if (text.isEmpty()) {
                 continuesStep = false
                 continue
+            }
+            val link = SourceLine.matchEntire(text)?.groupValues?.get(1)
+            if (link != null && source == null) {
+                source = link
+                continue
+            }
+            // Aroma's own shares put the yield and times on the line under the name.
+            if (part == Part.Intro && intro.size == 1 && facts == null && ingredients.isEmpty()) {
+                facts = factsOf(text)
+                if (facts != null) continue
             }
             val header = headerOf(text)
             if (header != null) {
@@ -101,6 +107,11 @@ private class CaptionParser(caption: String) {
                     numberedSteps = true
                     steps += withoutLeadingSymbols(numbered)
                     addsToStep = true
+                }
+
+                // A section title, only after a break from the previous step.
+                part == Part.Steps && !continuesStep && isSubHeader(text, bullet) -> {
+                    steps += "# " + plain(text)
                 }
 
                 part == Part.Steps && numberedSteps && continuesStep -> {
@@ -145,19 +156,57 @@ private class CaptionParser(caption: String) {
             name = name,
             description = description.joinToString("\n").trim(),
             ingredients = ingredients.filter { it.isNotBlank() }.dropLastWhile { it.startsWith("# ") },
-            steps = steps.filter { it.isNotBlank() },
+            steps = steps.filter { it.isNotBlank() }.dropLastWhile { it.startsWith("# ") },
             notes = notes.filter { it.isNotBlank() },
-            servings = servings ?: lines.firstNotNullOfOrNull(::servingsIn),
+            servings = facts?.servings ?: servings ?: lines.firstNotNullOfOrNull(::servingsIn),
+            yieldText = facts?.yieldText,
+            prepTime = facts?.prepTime,
+            cookTime = facts?.cookTime,
+            totalTime = facts?.totalTime,
+            source = source,
         )
     }
 
-    /** First line of the intro, cut after its first sentence when it runs long. */
+    private class Facts(
+        val servings: Double?,
+        val yieldText: String?,
+        val prepTime: String?,
+        val cookTime: String?,
+        val totalTime: String?,
+    )
+
+    /** Parses a facts line like "4 Portionen · Vorbereitung 10 Min. · Gesamt 30 Min."; null for anything else. */
+    private fun factsOf(line: String): Facts? {
+        val parts = line.split(FactSeparator).map { it.trim() }.filter { it.isNotEmpty() }
+        var servings: Double? = null
+        var yieldText: String? = null
+        val times = mutableMapOf<TimeKind, String>()
+        for (part in parts) {
+            val time =
+                TimeLabels.firstNotNullOfOrNull { (kind, label) ->
+                    label.matchEntire(part)?.let { kind to it.groupValues[1].trim() }
+                }
+            when {
+                time != null -> times[time.first] = time.second
+                servings == null && ServingsOnly.matches(part) -> servings = servingsIn(part)
+                yieldText == null -> yieldText = part
+                else -> return null
+            }
+        }
+        // Rejects look-alikes such as "Total lecker · schnell", which have no servings or readable time.
+        if (servings == null && times.values.none { TimeText.read(it) != null }) return null
+        return Facts(servings, yieldText, times[TimeKind.Prep], times[TimeKind.Cook], times[TimeKind.Total])
+    }
+
+    private enum class TimeKind { Prep, Cook, Total }
+
+    /** The intro's first line, cut after its first sentence if long; the rest goes to the description. */
     private fun title(): Pair<String, String?> {
         val clean = plain(intro.firstOrNull() ?: return "" to null)
         if (clean.length <= SHORT_TITLE) return clean to null
         val end = SentenceEnd.find(clean)?.takeIf { it.range.first in MIN_TITLE..MAX_SENTENCE }
         if (end != null) return clean.substring(0, end.range.first).trim() to clean.substring(end.range.last + 1).trim().ifEmpty { null }
-        // A long name without a sentence in it stays whole; only a paragraph is cut.
+        // Long names without a sentence end stay whole; only paragraphs are cut.
         if (clean.length <= MAX_TITLE) return clean to null
         val words = clean.take(MAX_TITLE).substringBeforeLast(' ')
         return words to clean.removePrefix(words).trim().ifEmpty { null }
@@ -179,8 +228,9 @@ private class CaptionParser(caption: String) {
         }
     }
 
+    /** A short line ending in a colon that is no amount, unlike "2 EL Öl:". */
     private fun isSubHeader(line: String, bullet: String?): Boolean =
-        bullet == null && line.endsWith(":") && line.length <= MAX_HEADER && line.none { it.isDigit() }
+        bullet == null && line.endsWith(":") && line.length <= MAX_HEADER && !line.first().isDigit()
 
     private fun servingsIn(line: String): Double? =
         Servings
@@ -201,6 +251,18 @@ private class CaptionParser(caption: String) {
         private const val MAX_HEADER = 48
 
         private val Numbered = Regex("""^(?:(?:schritt|step)\s*)?\d{1,2}\s*[.):]\s+(.+)$""", RegexOption.IGNORE_CASE)
+        private val SourceLine =
+            Regex("""^(?:quelle|source|original|rezept von|recipe from)\s*:\s*(https?://\S+)$""", RegexOption.IGNORE_CASE)
+        private val FactSeparator = Regex("""\s+·\s+""")
+        private val ServingsOnly =
+            Regex("""^\d+(?:[.,]\d+)?\s*(?:portionen|portion|personen|person|servings|serving|people|persons)$""", RegexOption.IGNORE_CASE)
+
+        private val TimeLabels =
+            listOf(
+                TimeKind.Prep to "vorbereitung|vorbereitungszeit|arbeitszeit|prep|prep time|preparation",
+                TimeKind.Cook to "kochzeit|koch-/backzeit|backzeit|garzeit|cooking|cook time|baking|bake time",
+                TimeKind.Total to "gesamt|gesamtzeit|total|total time|ready in",
+            ).map { (kind, names) -> kind to Regex("""^(?:$names)\s*:?\s+(.+)$""", RegexOption.IGNORE_CASE) }
         private val Bullet = Regex("""^[-–—•·*▪▫◦●○✓✔➤►▶→]\s*(.+)$""")
         private val InlineNote = Regex("""^\W*(?:tipp|tip|hinweis|note)\s*:\s*(.+)$""", RegexOption.IGNORE_CASE)
         private val SentenceEnd = Regex("""[.!?]\s|\s[–—-]\s|\s\|\s""")
@@ -241,7 +303,7 @@ private class CaptionParser(caption: String) {
                 "how to make",
                 "preparation",
             )
-        private val NoteHeaders = listOf("tipp", "tipps", "tip", "tips", "hinweis", "hinweise", "notes", "note")
+        private val NoteHeaders = listOf("tipp", "tipps", "tip", "tips", "hinweis", "hinweise", "notiz", "notizen", "notes", "note")
         private val CallsToAction =
             listOf(
                 "speicher",
@@ -258,18 +320,18 @@ private class CaptionParser(caption: String) {
                 "comment",
             )
 
-        /** Keycap digits ("1️⃣") become plain numbering; hashtags at the end of a line go, inline ones keep their word. */
+        /** Turns keycap digits ("1️⃣") into "1." and drops trailing hashtags, keeping the word of inline ones. */
         private fun normalize(line: String): String {
             val text = line.replace(Keycap, "$1.").trim()
             if (OnlyTags.matches(text)) return ""
             return text.replace(TrailingTags, "").replace(InlineTag, "$1").trim()
         }
 
-        /** Symbols that are not emoji, such as "✦" or "☆", still decorate a line or lead it as bullets do; "°" is a temperature's. */
+        /** Decorative non-emoji symbols such as "✦" or "☆", but not "°", which belongs to temperatures. */
         private fun isSymbol(codePoint: Int): Boolean =
             Character.getType(codePoint) == Character.OTHER_SYMBOL.toInt() && codePoint != DEGREE
 
-        /** [text] without emoji or the symbols that lead it. */
+        /** Drops all emoji and any leading symbols. */
         private fun withoutLeadingSymbols(text: String): String {
             val clean = text.withoutPictographs()
             var index = 0
@@ -281,7 +343,7 @@ private class CaptionParser(caption: String) {
             return clean.substring(index).trim()
         }
 
-        /** Text without emoji or symbols, for names and headers. */
+        /** Strips emoji and symbols for names and headers. */
         fun plain(text: String): String =
             buildString { text.withoutPictographs().codePoints().forEach { if (!isSymbol(it)) appendCodePoint(it) } }
                 .replace(Regex("""\s+"""), " ")

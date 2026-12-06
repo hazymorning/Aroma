@@ -35,16 +35,12 @@ import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.layeredShadow
 import kotlinx.coroutines.delay
 
-/**
- * The app's snackbars: paper words on ink, the action in soft sage, floating on their shadow; a
- * swipe to either side puts them away. One rises the last few dp into place as it fades in and sinks
- * a little as it fades out; one that takes another's place fades in over it. Nothing grows.
- */
+/** Snackbars that swipe away to either side and fade in and out without resizing. */
 @Composable
 fun AromaSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
     val current = state.currentSnackbarData
     val accessibility = LocalAccessibilityManager.current
-    // Each message stays as long as it asks, or longer where TalkBack needs the time.
+    // Dismisses after the requested duration, extended to the user's accessibility timeout.
     LaunchedEffect(current) {
         if (current == null) return@LaunchedEffect
         delay(current.visuals.duration.millis(current.visuals.actionLabel != null, accessibility))
@@ -56,11 +52,11 @@ fun AromaSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
         transitionSpec = {
             val arrive = fadeIn(Motion.edge()) + slideInVertically(Motion.state()) { drift }
             val leave = fadeOut(Motion.edge()) + slideOutVertically(Motion.edge()) { drift / 2 }
-            // The room changes at once: each message keeps to the bottom while it comes or goes.
+            // Size snaps so each message stays anchored to the bottom while animating.
             arrive togetherWith leave using SizeTransform(clip = false) { _, _ -> snap() }
         },
         contentAlignment = Alignment.BottomCenter,
-        // Each message keeps room around it for its shadow, which is not cut off while it fades.
+        // Leaves room for the shadow so it is not clipped while fading.
         modifier =
             modifier
                 .offset(y = ShadowFall)
@@ -72,7 +68,7 @@ fun AromaSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
     }
 }
 
-/** How far a message's shadow reaches beyond its sides and its top, and how far it falls below it. */
+/** Shadow extent beyond the message's sides and top, and below it. */
 private val ShadowRoom = Space.s24
 private val ShadowFall = Space.s48
 
@@ -104,7 +100,7 @@ private fun Message(data: SnackbarData) {
     }
 }
 
-/** How long a message stays: as Material has it, and as long as TalkBack's user asked for where that is longer. */
+/** Material's durations, extended to the user's accessibility timeout where that is longer. */
 private fun SnackbarDuration.millis(hasAction: Boolean, accessibility: AccessibilityManager?): Long {
     val original =
         when (this) {

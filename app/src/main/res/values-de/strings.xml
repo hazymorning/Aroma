@@ -15,9 +15,10 @@
     <!-- Common actions -->
     <string name="action_back">Zurück</string>
     <string name="action_cancel">Abbrechen</string>
+    <string name="action_rename">Umbenennen</string>
+    <string name="action_add">Hinzufügen</string>
     <string name="action_close">Schließen</string>
     <string name="sheet_handle">Ziehpunkt</string>
-    <string name="action_continue">Weiter</string>
     <string name="action_decrease">Weniger</string>
     <string name="action_delete">Löschen</string>
     <string name="action_done">Fertig</string>
@@ -42,7 +43,7 @@
 
     <!-- Errors -->
     <string name="error_offline_title">Keine Verbindung</string>
-    <string name="error_offline_message">Aroma erreicht deinen Mealie-Server gerade nicht. Prüfe deine Verbindung und versuche es noch einmal.</string>
+    <string name="error_offline_message">Aroma erreicht den Server gerade nicht. Prüfe deine Verbindung und versuche es noch einmal.</string>
     <string name="error_host_title">Server nicht gefunden</string>
     <string name="error_host_message">Unter dieser Adresse ist nichts zu finden. Prüfe sie auf Tippfehler.</string>
     <string name="error_certificate_title">Verbindung nicht vertrauenswürdig</string>
@@ -59,18 +60,31 @@
     <string name="error_version_title">Mealie ist zu alt</string>
     <string name="error_version_message">Aroma braucht Mealie 2.0 oder neuer. Bitte aktualisiere deinen Server.</string>
     <string name="error_import_title">Der Import hat nicht geklappt</string>
-    <string name="error_import_message">Mealie hat auf dieser Seite kein Rezept gefunden.</string>
-    <string name="error_import_unreachable">Mealie konnte diese Seite nicht öffnen. Prüfe den Link oder versuche es später noch einmal.</string>
-    <string name="error_import_no_answer">Mealie hat zu lange nicht geantwortet. Wenn das Rezept doch noch ankommt, findest du es unter Rezepte.</string>
-    <string name="error_import_post_unreadable">Weder Aroma noch dein Mealie-Server konnten den Beitrag lesen. Vielleicht sieht man ihn nur, wenn man angemeldet ist. Kopiere den Text des Beitrags, füge ihn unter dem Link ein und versuche es noch einmal.</string>
-    <string name="error_import_ai_busy">Die KI von Mealie hat gerade nicht geantwortet. Versuche es gleich noch einmal.</string>
-    <string name="error_import_video">Mealie konnte das Video nicht laden. Vielleicht ist es privat oder gelöscht.</string>
-    <string name="error_import_ai_off">In Mealie ist dafür keine KI eingerichtet.</string>
-    <string name="error_import_failed">In Mealie ist dabei etwas schiefgelaufen. Versuche es noch einmal.</string>
+    <string name="error_import_message">Aroma hat hier kein Rezept gefunden.</string>
+    <string name="error_import_unreachable">Aroma konnte diese Seite nicht öffnen. Prüfe den Link oder versuche es später noch einmal.</string>
+    <string name="error_import_photos">Die KI hat auf den Fotos kein Rezept gefunden. Am besten klappt es mit scharfen Fotos der ganzen Seite.</string>
+    <string name="error_import_post_unreadable">Aroma konnte den Beitrag nicht lesen, vielleicht ist er nur mit Anmeldung sichtbar. Kopiere seinen Text unter den Link und versuche es noch einmal.</string>
+    <string name="error_import_video">Das Video ließ sich nicht laden. Vielleicht ist es privat oder gelöscht.</string>
+    <string name="error_import_no_answer">Mealie hat nicht rechtzeitig geantwortet. Versuche es noch einmal.</string>
+    <string name="error_photo_title">Foto lässt sich nicht öffnen</string>
+    <string name="error_photo_message">Diese Datei kann Aroma nicht als Foto öffnen. Nimm ein anderes.</string>
+    <string name="error_ai_title">Problem mit der KI</string>
+    <string name="error_ai_off">Es ist keine KI eingeschaltet. Richte eine unter Einstellungen → KI ein.</string>
+    <string name="error_ai_key">Der KI-Dienst hat den Schlüssel nicht angenommen. Prüfe ihn unter Einstellungen → KI.</string>
+    <string name="error_ai_limit">Dein Limit beim KI-Dienst ist erreicht. Versuche es später noch einmal oder prüfe dein Guthaben beim Anbieter.</string>
+    <string name="error_ai_busy">Der KI-Dienst ist gerade ausgelastet. Versuche es gleich noch einmal.</string>
+    <string name="error_ai_no_answer">Die KI hat zu lange für die Antwort gebraucht. Versuche es noch einmal.</string>
+    <string name="error_ai_refused">Die KI hat sich geweigert, das zu lesen.</string>
+    <string name="error_ai_request">Der KI-Dienst hat die Anfrage abgelehnt. Prüfe Adresse und Modell unter Einstellungen → KI und dein Guthaben beim Anbieter.</string>
+    <string name="error_ai_unreadable">Mit der Antwort der KI kann Aroma nichts anfangen. Versuche es noch einmal oder wähle ein anderes Modell.</string>
+    <string name="error_backup_title">Sicherung lässt sich nicht lesen</string>
+    <string name="error_backup_not_aroma">Diese Datei ist keine Sicherung von Aroma.</string>
+    <string name="error_backup_newer">Diese Sicherung stammt von einem neueren Aroma. Aktualisiere Aroma und versuche es dann noch einmal.</string>
+    <string name="error_backup_damaged">Die Sicherung ist beschädigt. Es wurde nichts geändert.</string>
+    <string name="error_file_title">Datei nicht verfügbar</string>
+    <string name="error_file_message">Aroma konnte die Datei nicht lesen oder schreiben. Prüfe, ob genug Platz frei ist, und versuche es dann noch einmal.</string>
     <string name="error_generic_title">Da ist etwas schiefgelaufen</string>
-    <string name="error_generic_message">Der Server hat mit einem Fehler geantwortet. Versuche es gleich noch einmal.</string>
-
-    <string name="offline_notice">Offline. Du siehst den zuletzt gespeicherten Stand.</string>
+    <string name="error_generic_message">Das hat nicht geklappt. Versuche es gleich noch einmal.</string>
 
     <!-- Home -->
     <!-- What Home greets with, by the time of day: one of them each day. -->
@@ -108,7 +122,6 @@
         <item>Noch Hunger?</item>
         <item>Lust auf eine Kleinigkeit?</item>
     </string-array>
-    <string name="home_open_profile">Profil und Einstellungen</string>
     <string name="home_today">Heute</string>
     <string name="home_today_breakfast">Heute Morgen</string>
     <string name="home_today_lunch">Heute Mittag</string>
@@ -125,6 +138,7 @@
     <string name="home_week_day_free">%1$s, %2$d.</string>
     <string name="home_shopping_list">Einkaufsliste</string>
     <string name="home_today_empty">Für heute ist noch nichts geplant</string>
+    <string name="home_first_recipe">Füg dein erstes Rezept hinzu: über einen Link, einen Text oder von Hand.</string>
     <string name="home_today_plan">Gericht einplanen</string>
     <string name="home_ideas">Ideen für heute</string>
     <string name="home_quick">Schnell gemacht</string>
@@ -192,17 +206,16 @@
     <string name="recipe_start_cooking">Jetzt kochen</string>
     <string name="recipe_add_to_plan">Zum Wochenplan hinzufügen</string>
     <string name="recipe_open_source">Original öffnen</string>
+    <string name="recipe_share_source">Quelle: %1$s</string>
     <string name="recipe_delete_title">Rezept löschen?</string>
-    <string name="recipe_delete_message">„%1$s“ wird für alle in deinem Haushalt aus Mealie entfernt.</string>
+    <string name="recipe_delete_message">„%1$s“ und sein Foto werden von diesem Handy gelöscht.</string>
     <string name="recipe_rework">Mit KI überarbeiten</string>
-    <string name="recipe_rework_hint">Die KI von Mealie liest das Rezept noch einmal, sortiert Zutaten, Schritte und Abschnitte und ordnet jedem Schritt seine Zutaten zu. Foto, Bewertung und Link bleiben erhalten.</string>
+    <string name="recipe_rework_hint">Die KI räumt Zutaten und Schritte auf, ordnet jedem Schritt seine Zutaten zu und schlägt Kategorien und Schlagwörter vor. Foto, Bewertung und Link bleiben erhalten. Du kannst alles rückgängig machen.</string>
     <string name="recipe_rework_start">Überarbeiten</string>
     <string name="recipe_rework_running">Rezept wird überarbeitet</string>
     <string name="recipe_rework_progress_hint">Das dauert meist eine halbe Minute. Du kannst Aroma ruhig verlassen.</string>
     <string name="recipe_reworked">Rezept überarbeitet</string>
     <string name="recipe_rework_failed">Das Überarbeiten hat nicht geklappt</string>
-    <string name="recipe_rework_failed_because">Das Überarbeiten hat nicht geklappt: %1$s</string>
-    <string name="recipe_rework_no_recipe">Die KI von Mealie hat kein Rezept geliefert</string>
     <string name="recipe_ingredients">Zutaten</string>
     <string name="recipe_steps">Zubereitung</string>
     <string name="recipe_notes">Notizen</string>
@@ -251,23 +264,6 @@
     <string name="recipe_action_shop">Einkaufen</string>
 
     <!-- Login -->
-    <string name="login_tagline">Deine Mealie-Rezepte, schön aufgeräumt.</string>
-    <string name="login_server_label">Serveradresse</string>
-    <string name="login_server_hint">Die Adresse, unter der du Mealie im Browser öffnest.</string>
-    <string name="login_server_found">Mealie %1$s gefunden</string>
-    <string name="login_unencrypted">Unverschlüsselte Verbindung (http). Im Heimnetz ist das in Ordnung, in öffentlichen Netzen nicht.</string>
-    <string name="login_change_server">Ändern</string>
-    <string name="login_username_label">E-Mail oder Benutzername</string>
-    <string name="login_password_label">Passwort</string>
-    <string name="login_token_label">API-Token</string>
-    <string name="login_token_hint">Erstelle es in deinem Mealie-Profil unter API-Tokens.</string>
-    <string name="login_sign_in">Anmelden</string>
-    <string name="login_use_token">Stattdessen mit API-Token anmelden</string>
-    <string name="login_use_password">Stattdessen mit Passwort anmelden</string>
-    <string name="login_password_disabled">Auf diesem Server ist die Anmeldung mit Passwort ausgeschaltet. Melde dich mit einem API-Token an.</string>
-    <string name="login_show_secret">Anzeigen</string>
-    <string name="login_hide_secret">Ausblenden</string>
-    <string name="login_http_hint">Wenn dein Server kein https nutzt, gib die Adresse mit http:// am Anfang ein.</string>
 
     <!-- Recipe library -->
     <string name="recipes_cookbooks">Kochbücher</string>
@@ -388,7 +384,7 @@
     <string name="shopping_rename_list">Liste umbenennen</string>
     <string name="shopping_delete_list">Liste löschen</string>
     <string name="shopping_delete_list_title">Liste löschen?</string>
-    <string name="shopping_delete_list_message">„%1$s“ wird mit allen Einträgen für deinen ganzen Haushalt gelöscht.</string>
+    <string name="shopping_delete_list_message">„%1$s“ wird mit allen Einträgen gelöscht.</string>
     <string name="shopping_edit_item">Artikel bearbeiten</string>
     <string name="shopping_item_deleted">Artikel entfernt</string>
     <string name="shopping_other">Sonstiges</string>
@@ -402,15 +398,28 @@
     <string name="shopping_add_from_plan">Zutaten aus dem Wochenplan hinzufügen</string>
     <string name="shopping_done_title">Alles erledigt</string>
     <string name="shopping_no_lists_title">Noch keine Einkaufsliste</string>
-    <string name="shopping_no_lists_message">Lege eine Liste an, um Artikel hinzuzufügen.</string>
-    <plurals name="shopping_pending">
-        <item quantity="one">%1$d Änderung wird übertragen, sobald du online bist.</item>
-        <item quantity="other">%1$d Änderungen werden übertragen, sobald du online bist.</item>
-    </plurals>
     <string name="shopping_check_all">Alles abhaken</string>
     <string name="shopping_put_back_all">Alles zurücklegen</string>
     <string name="shopping_order_aisles">Gänge sortieren</string>
     <string name="shopping_order_aisles_hint">Zieh sie in die Reihenfolge, in der du durch den Laden gehst.</string>
+    <string name="shopping_aisles">Gänge</string>
+    <string name="shopping_add_aisle">Neuer Gang</string>
+    <string name="shopping_rename_aisle">Gang umbenennen</string>
+    <string name="shopping_delete_aisle">Gang löschen</string>
+    <string name="shopping_delete_aisle_title">Gang löschen?</string>
+    <string name="shopping_delete_aisle_message">Was unter „%1$s“ steht, bleibt auf deinen Listen, nur ohne Gang.</string>
+    <string name="shopping_default_list">Einkaufsliste</string>
+    <string-array name="shopping_default_aisles">
+        <item>Obst und Gemüse</item>
+        <item>Brot und Backwaren</item>
+        <item>Milchprodukte und Eier</item>
+        <item>Fleisch und Fisch</item>
+        <item>Vorrat</item>
+        <item>Backen und Gewürze</item>
+        <item>Tiefkühl</item>
+        <item>Getränke</item>
+        <item>Haushalt</item>
+    </string-array>
     <string name="shopping_share">Liste teilen</string>
     <string name="shopping_aisle">Gang</string>
     <string name="shopping_aisle_hint">Wenn du den Artikel wieder hinzufügst, landet er gleich in diesem Gang.</string>
@@ -437,11 +446,18 @@
     <string name="cookbook_empty_title">Dieses Kochbuch ist leer</string>
     <string name="cookbooks_none">Noch keine Kochbücher</string>
     <string name="cookbook_holds_all">Enthält alle Rezepte</string>
-    <string name="cookbook_by_rule">Mealie füllt es automatisch</string>
-    <string name="cookbooks_offline">Kochbücher kannst du ändern, sobald Mealie wieder erreichbar ist.</string>
+    <string name="cookbook_by_rule">Mealie füllt es nach eigenen Regeln</string>
+    <string name="cookbook_new">Neues Kochbuch</string>
+    <string name="cookbook_edit">Kochbuch bearbeiten</string>
+    <string name="cookbook_delete">Kochbuch löschen</string>
+    <string name="cookbook_delete_title">Kochbuch löschen?</string>
+    <string name="cookbook_delete_message">Die Rezepte darin bleiben erhalten.</string>
+    <string name="cookbook_categories">Aus diesen Kategorien</string>
+    <string name="cookbook_tags">Mit diesen Schlagwörtern</string>
+    <string name="cookbook_rule_hint">Ohne Auswahl legt Aroma ein Schlagwort mit dem Namen des Kochbuchs an und gibt es jedem Rezept, das du hinzufügst.</string>
+    <string name="cookbook_rule_both">Wählst du beides, muss ein Rezept in einer der Kategorien sein und eines der Schlagwörter haben.</string>
 
     <!-- Timeline -->
-    <string name="timeline_made_this">%1$s hat das gekocht</string>
 
     <!-- Add and edit -->
     <string name="add_input_label">Link oder Rezepttext</string>
@@ -449,6 +465,7 @@
     <string name="add_paste_link">Kopierten Link einfügen</string>
     <string name="add_paste_text">Kopierten Text einfügen</string>
     <string name="add_import">Importieren</string>
+    <string name="add_cancel">Import abbrechen</string>
     <string name="add_ai_title">Mit KI auslesen</string>
     <string name="add_ai_translate">Ins Deutsche übersetzen</string>
     <string name="add_retry_with_ai">Schalte „Mit KI auslesen“ ein und versuche es noch einmal.</string>
@@ -456,39 +473,29 @@
     <string name="add_other_ways">Weitere Möglichkeiten</string>
     <string name="add_photos">Aus Fotos</string>
     <string name="add_photos_hint">Kochbuchseite oder Rezeptkarte</string>
+    <string name="add_photos_needs_ai">Dafür brauchst du eine KI. Richte sie in den Einstellungen ein.</string>
     <string name="add_photos_choose">Fotos hinzufügen</string>
     <string name="add_photos_take">Foto aufnehmen</string>
     <string name="add_photos_remove">Foto %1$d entfernen</string>
-    <string name="add_photos_unreadable">Dein Mealie-Server kann noch keine Fotos lesen. Dafür muss in Mealie ein KI-Anbieter für Bilder eingerichtet sein.</string>
+    <string name="add_photos_unreadable">Fotos kann nur eine KI lesen. Richte eine unter Einstellungen → KI ein.</string>
     <plurals name="add_photos_first">
-        <item quantity="one">Pro Import ist höchstens %1$d Foto möglich. Hier ist das erste.</item>
-        <item quantity="other">Pro Import sind höchstens %1$d Fotos möglich. Hier sind die ersten %1$d.</item>
+        <item quantity="one">Pro Import geht höchstens %1$d Foto. Aroma nimmt das erste.</item>
+        <item quantity="other">Pro Import gehen höchstens %1$d Fotos. Aroma nimmt die ersten %1$d.</item>
     </plurals>
-    <string name="add_photos_no_recipe">Mealie hat auf den Fotos kein Rezept gefunden. Am besten klappt es mit scharfen Fotos der ganzen Seite.</string>
-    <string name="add_progress_waiting">Mealie liest das Rezept</string>
-    <string name="add_progress_still_working">Mealie arbeitet noch</string>
     <string name="add_progress_reading_post">Beitrag wird gelesen</string>
     <string name="add_progress_saving">Rezept wird angelegt</string>
     <string name="add_progress_photo">Foto wird hinzugefügt</string>
     <string name="add_progress_reading_post_done">Beitrag gelesen</string>
+    <string name="add_progress_server">Wird an Mealie geschickt</string>
+    <string name="add_progress_server_done">An Mealie geschickt</string>
     <string name="add_progress_page">Seite wird geöffnet</string>
     <string name="add_progress_page_done">Seite geöffnet</string>
-    <string name="add_progress_video">Video wird geladen</string>
-    <string name="add_progress_video_done">Video geladen</string>
-    <string name="add_progress_listening">Video wird angehört</string>
-    <string name="add_progress_listening_done">Video angehört</string>
     <string name="add_progress_reading">Rezept wird gelesen</string>
     <string name="add_progress_reading_done">Rezept gelesen</string>
     <string name="add_progress_photos">Fotos werden gelesen</string>
     <string name="add_progress_photos_done">Fotos gelesen</string>
-    <string name="add_progress_composing">Rezept wird zusammengestellt</string>
-    <string name="add_progress_composing_done">Rezept zusammengestellt</string>
     <string name="add_progress_translating">Rezept wird übersetzt</string>
     <string name="add_progress_translating_done">Rezept übersetzt</string>
-    <string name="add_progress_linking">Zutaten werden den Schritten zugeordnet</string>
-    <string name="add_progress_linking_done">Zutaten den Schritten zugeordnet</string>
-    <string name="add_progress_filing">Rezept wird einsortiert</string>
-    <string name="add_progress_filing_done">Rezept einsortiert</string>
     <string name="add_progress_saving_done">Rezept angelegt</string>
     <string name="add_progress_photo_done">Foto hinzugefügt</string>
     <string name="add_progress_hint">Du kannst Aroma ruhig verlassen, der Import läuft weiter.</string>
@@ -496,10 +503,10 @@
     <string name="import_channel_description">Zeigt, wie weit ein Import ist und wann das Rezept fertig ist</string>
     <string name="import_running">Rezept wird importiert</string>
     <string name="import_added">Rezept hinzugefügt</string>
-    <string name="add_progress_ai_hint">Mit KI dauert das meist eine halbe Minute, bei Videos länger. Du kannst Aroma ruhig verlassen.</string>
+    <string name="add_progress_ai_hint">Mit KI dauert das meist eine halbe Minute. Du kannst Aroma ruhig verlassen.</string>
     <string name="add_untitled">Importiertes Rezept</string>
     <string name="add_manual">Selbst schreiben</string>
-    <string name="add_manual_hint">Beginne mit einem Namen</string>
+    <string name="add_manual_hint">Fang mit dem Namen an</string>
     <string name="add_create">Rezept anlegen</string>
     <string name="add_creating">Rezept wird angelegt …</string>
     <string name="editor_title">Rezept bearbeiten</string>
@@ -520,37 +527,39 @@
     <string name="editor_pick_photo">Foto auswählen</string>
     <string name="editor_change_photo">Foto ändern</string>
     <string name="organizers_meal">Art des Gerichts</string>
-    <string name="organizers_meal_hint">Mealie speichert sie als Kategorie. So weiß die Startseite, was zu welcher Tageszeit passt.</string>
+    <string name="organizers_meal_hint">Sie wird als Kategorie gespeichert. So weiß die Startseite, was zu welcher Tageszeit passt.</string>
     <string name="organizers_title">Kategorien und Schlagwörter</string>
     <string name="organizers_new_category">Neue Kategorie</string>
     <string name="organizers_new_tag">Neues Schlagwort</string>
     <string name="organizers_add">%1$s hinzufügen</string>
-    <string name="organizers_offline">Kategorien und Schlagwörter kannst du ändern, sobald Mealie wieder erreichbar ist.</string>
+    <string name="organizers_delete_message">„%1$s“ wird von allen Rezepten entfernt. Die Rezepte selbst bleiben erhalten.</string>
+    <string name="organizers_delete_tag_title">Schlagwort löschen?</string>
+    <string name="organizers_delete_category_title">Kategorie löschen?</string>
+    <string name="organizers_rename_tag">Schlagwort umbenennen</string>
+    <string name="organizers_rename_category">Kategorie umbenennen</string>
 
     <!-- Settings -->
     <string name="settings_title">Einstellungen</string>
-    <string name="settings_server_connected">Verbunden\u00A0· Mealie\u00A0%1$s</string>
-    <string name="settings_server_offline">Nicht verbunden\u00A0· Mealie\u00A0%1$s</string>
-    <string name="settings_appearance">Darstellung</string>
+    <string name="settings_name_add">Namen hinzufügen</string>
+    <string name="settings_name_title">Dein Name</string>
+    <string name="settings_name_placeholder">Vorname</string>
+    <string name="settings_name_hint">Damit begrüßt dich die Startseite. Dein Name bleibt auf diesem Handy.</string>
+    <string name="settings_no_recipes">Noch keine Rezepte</string>
+    <string name="settings_look">Aussehen und Sprache</string>
     <string name="settings_theme">Design</string>
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Hell</string>
     <string name="settings_theme_dark">Dunkel</string>
     <string name="settings_dynamic_color">Farben vom Hintergrundbild</string>
-    <string name="settings_dynamic_color_hint">Färbt Akzente passend zu deinem Hintergrundbild.</string>
     <string name="settings_home">Startseite</string>
-    <string name="settings_home_description">Was die Startseite zeigt</string>
-    <string name="settings_home_shown">%1$d von %2$d</string>
     <string name="settings_language">Sprache</string>
     <string name="settings_language_system">System</string>
     <string name="settings_language_german">Deutsch</string>
     <string name="settings_language_english">English</string>
     <string name="settings_recipes">Rezepte</string>
-    <string name="settings_cooking">Kochen</string>
+    <string name="settings_cooking">Kochmodus und Mengen</string>
     <string name="settings_keep_screen_on">Bildschirm anlassen</string>
-    <string name="settings_keep_screen_on_hint">Solange der Kochmodus geöffnet ist.</string>
     <string name="settings_next_step">Nächsten Schritt anzeigen</string>
-    <string name="settings_next_step_hint">Im Kochmodus unter jedem Schritt.</string>
     <string name="settings_ingredients_in_steps">Zutaten bei den Schritten</string>
     <string name="settings_ingredients_in_steps_hint">Im Kochmodus und auf der Rezeptseite.</string>
     <string name="ingredients_in_steps_none">Keine</string>
@@ -558,30 +567,144 @@
     <string name="ingredients_in_steps_all">Alle</string>
     <string name="settings_amounts_in_steps">Mengen in den Schritten</string>
     <string name="settings_amounts_in_steps_hint">Aus „Couscous\u00A0kochen“ wird „75\u00A0g Couscous kochen“.</string>
-    <string name="settings_offline_all">Alle Rezepte offline speichern</string>
-    <string name="settings_offline_all_hint">Lädt auch die Rezepte, die du noch nicht geöffnet hast.</string>
-    <string name="settings_offer_shopping">Nach dem Einplanen Zutaten anbieten</string>
-    <string name="settings_offer_shopping_hint">Damit du sie gleich auf die Einkaufsliste setzen kannst.</string>
-    <plurals name="settings_offline_count">
-        <item quantity="one">%1$d Rezept auf diesem Gerät</item>
-        <item quantity="other">%1$d Rezepte auf diesem Gerät</item>
-    </plurals>
+    <string name="settings_offer_shopping">Zutaten beim Planen anbieten</string>
     <string name="settings_about">Über Aroma</string>
-    <string name="settings_version">Version %1$s</string>
-    <string name="settings_updates_check">Tippe, um nach Updates zu suchen.</string>
+    <string name="settings_organizers">Kategorien und Schlagwörter</string>
+    <string name="settings_ai">KI</string>
+    <string name="settings_ai_off">Aus</string>
+    <string name="settings_your_data">Deine Daten</string>
+    <string name="settings_backup">Sicherung</string>
+    <string name="settings_backup_last">Zuletzt %s</string>
+    <string name="settings_backup_none">Noch keine Sicherung</string>
+    <string name="settings_backup_failed">Letzte Sicherung fehlgeschlagen</string>
+    <string name="settings_privacy">Datenschutz</string>
+    <string name="settings_privacy_status">Kein Konto, kein Tracking</string>
+    <string name="privacy_title">Datenschutz</string>
+    <string name="privacy_lead">Deine Rezepte, Pläne und Listen bleiben auf deinem Handy. Aroma kommt ohne Konto und ohne eigenen Server aus.</string>
+    <string name="privacy_out">Was ins Internet geht</string>
+    <string name="privacy_imports">Importe</string>
+    <string name="privacy_imports_text">Aroma lädt nur die Seite oder den Beitrag, den du importierst.</string>
+    <string name="privacy_ai_off">Ausgeschaltet. Es geht nichts an eine KI.</string>
+    <string name="privacy_ai_on">Was du mit KI ausliest oder überarbeitest, geht an %s – samt deinen Kategorien und Schlagwörtern.</string>
+    <string name="privacy_mealie_off">Nicht verbunden.</string>
+    <string name="privacy_mealie_on">Rezepte, Pläne und Listen werden mit %s abgeglichen.</string>
+    <string name="privacy_mealie_links">Rezepte, Pläne und Listen werden mit %s abgeglichen. Links, die Aroma selbst nicht lesen kann, schickt es an Mealie.</string>
+    <string name="privacy_updates_text">Schaut bei GitHub nach einer neuen Version.</string>
+    <string name="privacy_never">Was Aroma nie tut</string>
+    <string name="privacy_no_tracking">Kein Tracking</string>
+    <string name="privacy_no_tracking_text">Keine Werbung, keine Nutzungsstatistik und keine Absturzberichte an Dritte.</string>
+    <string name="privacy_kept">So schützt Aroma deine Daten</string>
+    <string name="privacy_keys">Schlüssel und Passwörter</string>
+    <string name="privacy_keys_text">Liegen verschlüsselt auf dem Handy und gehen nur an den Dienst, zu dem sie gehören.</string>
+    <string name="privacy_photos">Fotos</string>
+    <string name="privacy_photos_text">Werden ohne Standort und Kameradaten gespeichert.</string>
+    <string name="privacy_backups_text">Nur in den Ordner, den du auswählst. Schlüssel und Passwörter sind nie dabei.</string>
+    <string name="backup_title">Sicherung</string>
+    <string name="backup_manual">Von Hand</string>
+    <string name="backup_export">Jetzt sichern</string>
+    <string name="backup_exporting">Rezept %1$d von %2$d wird gesichert …</string>
+    <plurals name="backup_exported">
+        <item quantity="one">%d Rezept gesichert.</item>
+        <item quantity="other">%d Rezepte gesichert.</item>
+    </plurals>
+    <string name="backup_restore">Wiederherstellen</string>
+    <string name="backup_restoring">Wird wiederhergestellt …</string>
+    <string name="backup_restored">Sicherung wiederhergestellt.</string>
+    <string name="backup_auto">Automatisch</string>
+    <string name="backup_folder">Ordner</string>
+    <string name="backup_folder_choose">Wählen</string>
+    <string name="backup_folder_chosen">Gewählt</string>
+    <string name="backup_interval">Wie oft</string>
+    <string name="backup_interval_off">Aus</string>
+    <string name="backup_interval_daily">Täglich</string>
+    <string name="backup_interval_weekly">Wöchentlich</string>
+    <string name="backup_last">Letzte Sicherung</string>
+    <string name="backup_last_none">Noch keine</string>
+    <string name="backup_last_failed">Die letzte Sicherung ist fehlgeschlagen, weil der Ordner nicht erreichbar war. Wähle ihn noch einmal aus.</string>
+    <string name="backup_auto_hint">Aroma hebt die letzten fünf auf. Schlüssel und Passwörter sind nie dabei.</string>
+    <string name="backup_preview_title">Diese Sicherung wiederherstellen?</string>
+    <string name="backup_preview_made">Erstellt am %1$s mit Aroma %2$s:</string>
+    <plurals name="backup_preview_lists">
+        <item quantity="one">%d Einkaufsliste</item>
+        <item quantity="other">%d Einkaufslisten</item>
+    </plurals>
+    <plurals name="backup_preview_meals">
+        <item quantity="one">%d Mahlzeit im Plan</item>
+        <item quantity="other">%d Mahlzeiten im Plan</item>
+    </plurals>
+    <plurals name="backup_preview_cookbooks">
+        <item quantity="one">%d Kochbuch</item>
+        <item quantity="other">%d Kochbücher</item>
+    </plurals>
+    <plurals name="backup_preview_recipes">
+        <item quantity="one">%d Rezept</item>
+        <item quantity="other">%d Rezepte</item>
+    </plurals>
+    <string name="backup_merge">Zusammenführen</string>
+    <string name="backup_merge_hint">Behält alles auf dem Handy und ergänzt es um die Sicherung. Gibt es etwas doppelt, bleibt die neuere Fassung.</string>
+    <string name="backup_replace">Ersetzen</string>
+    <string name="backup_replace_hint">Löscht alles auf dem Handy und spielt die Sicherung samt Einstellungen ein.</string>
+    <string name="backup_channel">Sicherungen</string>
+    <string name="backup_channel_description">Meldet, wenn eine automatische Sicherung fehlschlägt</string>
+    <string name="backup_failed_title">Sicherung hat nicht geklappt</string>
+    <string name="backup_failed_message">Aroma konnte nicht in den Sicherungsordner schreiben. Tippe hier, um ihn neu auszuwählen.</string>
+    <string name="ai_title">KI</string>
+    <string name="ai_use">KI verwenden</string>
+    <string name="ai_connection">Verbindung</string>
+    <string name="ai_service">Dienst</string>
+    <string name="ai_service_mealie">Mealie</string>
+    <string name="ai_service_claude">Claude (Anthropic)</string>
+    <string name="ai_service_other">Andere Adresse</string>
+    <string name="ai_address">Adresse</string>
+    <string name="ai_address_missing">Fehlt</string>
+    <string name="ai_address_hint">Adresse einer OpenAI-kompatiblen Schnittstelle, meist mit /v1 am Ende.</string>
+    <string name="ai_address_invalid">Gib eine Adresse mit http:// oder https:// ein.</string>
+    <string name="ai_address_in_clear">Diese Adresse ist nicht verschlüsselt. Dein Schlüssel könnte unterwegs mitgelesen werden.</string>
+    <string name="ai_key">Schlüssel</string>
+    <string name="ai_key_label">API-Schlüssel</string>
+    <string name="ai_key_saved">Gespeichert</string>
+    <string name="ai_key_missing">Fehlt</string>
+    <string name="ai_key_optional">Optional</string>
+    <string name="ai_key_hint">Wird verschlüsselt auf dem Handy gespeichert und nur an %1$s geschickt.</string>
+    <string name="ai_key_replace_hint">Ein neuer Schlüssel ersetzt den gespeicherten.</string>
+    <string name="ai_key_show">Schlüssel anzeigen</string>
+    <string name="ai_key_hide">Schlüssel ausblenden</string>
+    <string name="ai_key_remove">Schlüssel entfernen</string>
+    <string name="ai_model">Modell</string>
+    <string name="ai_model_choose">Wählen</string>
+    <string name="ai_model_label">Name des Modells</string>
+    <string name="ai_model_loading">Modelle werden geladen …</string>
+    <string name="ai_model_none">Der Dienst liefert keine Modellliste. Gib den Modellnamen selbst ein.</string>
+    <string name="ai_model_type">Du kannst den Modellnamen auch selbst eingeben.</string>
+    <string name="ai_test">Verbindung testen</string>
+    <string name="ai_test_running">Wird geprüft …</string>
+    <string name="ai_test_works">Die Verbindung klappt und das Modell ist verfügbar.</string>
+    <string name="ai_test_no_model">Die Verbindung klappt. Wähle jetzt ein Modell.</string>
+    <string name="ai_test_model_missing">Die Verbindung klappt, aber der Dienst bietet dieses Modell nicht an.</string>
+    <string name="ai_privacy">An diesen Dienst geht nur, was die KI lesen soll. Dein Schlüssel bleibt verschlüsselt auf dem Handy.</string>
+    <string name="ai_mealie">KI in Mealie</string>
+    <string name="ai_mealie_disconnected">Nicht verbunden</string>
+    <string name="ai_mealie_none">Nicht eingerichtet</string>
+    <string name="ai_mealie_ready">Bereit</string>
+    <string name="ai_mealie_ready_no_photos">Ohne Fotos</string>
+    <string name="ai_privacy_mealie">An dein Mealie geht nur, was die KI lesen soll. Einen eigenen Schlüssel brauchst du nicht.</string>
+    <string name="ai_disclose_title">Was an die KI geht</string>
+    <string name="ai_disclose_message">An %1$s geht nur, was die KI lesen soll: die Seite oder dein Text, deine Fotos ohne Standort oder das Rezept, das du überarbeiten lässt. Dazu kommen deine Kategorien und Schlagwörter, damit die KI das Rezept einordnen kann. Alles andere bleibt auf deinem Handy.</string>
+    <string name="ai_disclose_message_mealie">An dein Mealie unter %1$s geht nur, was die KI lesen soll: der Link, dein Text, deine Fotos ohne Standort oder das Rezept, das du überarbeiten lässt. Mealie gibt es an die dort eingerichtete KI weiter.</string>
+    <string name="ai_disclose_continue">Weiter</string>
+    <string name="settings_delete_all">Alle Daten löschen</string>
+    <string name="settings_delete_all_title">Alle Daten löschen?</string>
+    <string name="settings_delete_all_message">Alle Rezepte, Fotos, Pläne und Einkaufslisten werden von diesem Handy gelöscht, ebenso dein Name und die KI samt Schlüssel. Mealie wird vorher getrennt und behält seine Daten. Deine Einstellungen für Aussehen und Kochen bleiben erhalten.</string>
+    <string name="settings_version">Version</string>
     <string name="settings_updates_checking">Suche nach Updates …</string>
     <string name="settings_updates_current">Du hast die neueste Version.</string>
     <string name="settings_updates_failed">GitHub ist nicht erreichbar. Versuche es gleich noch einmal.</string>
     <string name="settings_updates_available">Aroma %1$s ist da.</string>
     <string name="settings_updates_downloading">Aroma %1$s wird geladen … %2$d\u00A0%%</string>
     <string name="settings_updates_install">Installieren</string>
-    <string name="settings_updates_at_start">Beim Start nach Updates suchen</string>
-    <string name="settings_updates_at_start_hint">Fragt bei jedem Start einmal bei GitHub nach, nie im Hintergrund.</string>
+    <string name="settings_updates_at_start">Updates beim Start suchen</string>
     <string name="settings_licenses">Open-Source-Lizenzen</string>
-    <string name="settings_repository">Aroma auf GitHub</string>
-    <string name="settings_sign_out">Abmelden</string>
-    <string name="settings_sign_out_title">Abmelden?</string>
-    <string name="settings_sign_out_message">Gespeicherte Rezepte und noch nicht übertragene Änderungen an Einkaufslisten werden von diesem Gerät entfernt.</string>
+    <string name="settings_source">Quellcode</string>
 
     <!-- Updates -->
     <string name="update_found">Aroma %1$s ist da</string>
@@ -601,7 +724,7 @@
 
     <!-- Widgets -->
     <string name="widget_today_name">Heute</string>
-    <string name="widget_today_description">Die nächste Mahlzeit aus deinem Plan, dazu der Rest des Tages und die Tage danach.</string>
+    <string name="widget_today_description">Deine nächste Mahlzeit und was danach geplant ist.</string>
     <string name="widget_shopping_name">Einkaufsliste</string>
     <string name="widget_shopping_description">Hake Artikel direkt auf dem Startbildschirm ab, nach Gängen sortiert.</string>
     <string name="widget_meal_plan">Wochenplan</string>
@@ -612,13 +735,6 @@
     <string name="widget_tomorrow_empty">Für morgen ist nichts geplant</string>
     <string name="widget_day_empty">Nichts geplant</string>
     <string name="widget_plan_meal">Mahlzeit planen</string>
-    <string name="widget_signed_out">Nicht angemeldet</string>
-    <string name="widget_today_signed_out">Melde dich bei Aroma an, dann siehst du hier deinen Wochenplan.</string>
-    <string name="widget_shopping_signed_out">Melde dich bei Aroma an, dann siehst du hier deine Einkaufsliste.</string>
-    <string name="widget_sign_in">Anmelden</string>
-    <string name="widget_unreachable_title">Keine Verbindung</string>
-    <string name="widget_unreachable_message">Aroma erreicht deinen Mealie-Server gerade nicht.</string>
-    <string name="widget_retry">Erneut versuchen</string>
     <string name="widget_error">Aroma kann das gerade nicht anzeigen.</string>
     <string name="widget_no_lists_title">Noch keine Einkaufsliste</string>
     <string name="widget_no_lists_message">Lege in Aroma eine an.</string>
@@ -638,7 +754,6 @@
     </plurals>
     <string name="widget_config_title">Welche Liste?</string>
     <string name="widget_config_hint">Das Widget zeigt diese Liste. Du kannst Artikel direkt dort abhaken.</string>
-    <string name="widget_config_signed_out">Melde dich bei Aroma an, um eine deiner Listen zu wählen.</string>
     <string name="widget_config_follow">Die Liste, die in Aroma offen ist</string>
     <string name="widget_config_follow_hint">Wechselt mit, wenn du in der App die Liste wechselst.</string>
     <string name="widget_preview_lunch">Linsensuppe</string>
@@ -671,4 +786,58 @@
         <item quantity="one">%1$d\u00A0Gericht</item>
         <item quantity="other">%1$d\u00A0Gerichte</item>
     </plurals>
+    <plurals name="settings_home_sections">
+        <item quantity="one">%d Bereich</item>
+        <item quantity="other">%d Bereiche</item>
+    </plurals>
+    <plurals name="settings_recipes_here">
+        <item quantity="one">%d Rezept auf diesem Handy</item>
+        <item quantity="other">%d Rezepte auf diesem Handy</item>
+    </plurals>
+    <!-- The sync with Mealie: the timeline's line for a recipe cooked on the phone, and a version of a recipe kept beside it where both sides changed it, with the day. -->
+    <string name="sync_made_this">%1$s hat das gekocht</string>
+    <string name="sync_other_version">%1$s (andere Fassung, %2$s)</string>
+    <!-- Mealie: connecting Aroma with the user's own Mealie server, and how keeping in step goes. -->
+    <string name="settings_mealie">Mealie</string>
+    <string name="settings_mealie_connected">Verbunden</string>
+    <string name="settings_mealie_off">Nicht verbunden</string>
+    <string name="settings_mealie_syncing">Wird abgeglichen …</string>
+    <string name="settings_mealie_failed">Letzter Abgleich fehlgeschlagen</string>
+    <string name="settings_mealie_synced">Abgeglichen %s</string>
+    <string name="mealie_title">Mealie</string>
+    <string name="mealie_intro">Gleiche Rezepte, Wochenplan und Einkaufslisten mit deinem eigenen Mealie ab. Du brauchst Mealie 2.0 oder neuer.</string>
+    <string name="mealie_address">Adresse deines Mealie-Servers</string>
+    <string name="mealie_address_placeholder">mealie.home oder 192.168.1.5:9000</string>
+    <string name="mealie_in_clear_title">Nicht verschlüsselt</string>
+    <string name="mealie_in_clear">Dein Passwort und Aromas Zugang könnten unterwegs mitgelesen werden.</string>
+    <string name="mealie_find">Weiter</string>
+    <string name="mealie_server">Mealie %1$s</string>
+    <string name="mealie_change_server">Ändern</string>
+    <string name="mealie_username">E-Mail oder Benutzername</string>
+    <string name="mealie_password">Passwort</string>
+    <string name="mealie_token">API-Token</string>
+    <string name="mealie_token_hint">Du erstellst es in Mealie in deinem Profil unter „API-Tokens“.</string>
+    <string name="mealie_use_token">Stattdessen mit API-Token anmelden</string>
+    <string name="mealie_use_password">Stattdessen mit Passwort anmelden</string>
+    <string name="mealie_connect">Verbinden</string>
+    <string name="mealie_connect_note">Beim ersten Verbinden wird nichts doppelt angelegt. Dein Passwort wird nicht gespeichert.</string>
+    <string name="mealie_version">Mealie %1$s</string>
+    <string name="mealie_sync_group">Abgleich</string>
+    <string name="mealie_last_sync">Zuletzt abgeglichen</string>
+    <string name="mealie_never">Noch nicht</string>
+    <string name="mealie_running">Läuft …</string>
+    <string name="mealie_failed_unreachable">Mealie war nicht erreichbar. Aroma versucht es später automatisch noch einmal.</string>
+    <string name="mealie_failed_signed_out">Mealie lehnt die Anmeldung ab, vielleicht wurde das Token widerrufen. Trenne die Verbindung und verbinde dich neu.</string>
+    <string name="mealie_failed_server">Mealie hat einen Fehler gemeldet. Aroma versucht es später automatisch noch einmal.</string>
+    <string name="mealie_sync_now">Jetzt abgleichen</string>
+    <string name="mealie_stop">Anhalten</string>
+    <string name="mealie_photos_offline">Alle Fotos offline speichern</string>
+    <string name="mealie_read_links">Links über Mealie importieren</string>
+    <string name="mealie_disconnect">Trennen</string>
+    <string name="mealie_disconnect_title">Von Mealie trennen?</string>
+    <string name="mealie_disconnect_text">Aroma beendet den Abgleich mit %1$s und widerruft sein Token. In Mealie bleibt alles erhalten. Was soll mit den Mealie-Daten auf diesem Handy passieren?</string>
+    <string name="mealie_keep">Auf dem Handy behalten</string>
+    <string name="mealie_keep_hint">Rezepte, Plan und Listen bleiben auf dem Handy, ohne Verbindung zu Mealie.</string>
+    <string name="mealie_remove">Vom Handy entfernen</string>
+    <string name="mealie_remove_hint">Löscht alles vom Handy, was auch in Mealie liegt. Was nur auf dem Handy ist, bleibt.</string>
 </resources>

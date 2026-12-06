@@ -5,26 +5,17 @@ import android.os.Bundle
 import android.view.animation.PathInterpolator
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
-import app.aroma.data.session.SessionState
-import app.aroma.ui.SignInScope
+import app.aroma.ui.DataScope
 import app.aroma.ui.navigation.AromaNavHost
 import app.aroma.ui.navigation.LaunchRequest
-import app.aroma.ui.navigation.LoginDestination
 import app.aroma.ui.navigation.Shortcut
-import app.aroma.ui.navigation.Transitions
 import app.aroma.ui.theme.AromaActivityTheme
 import app.aroma.ui.theme.Motion
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,8 +29,9 @@ class MainActivity : AppCompatActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         val container = (application as AromaApplication).container
-        splash.setKeepOnScreenCondition { container.sessions.state.value == SessionState.Loading || container.appSettings.value == null }
-        // The splash fades into the first page, on the page's own paper. Its mark stays as it is and never grows.
+        // The first page shows the data, so wait for the 1.1 migration and the settings.
+        splash.setKeepOnScreenCondition { !container.isReady.value || container.appSettings.value == null }
+        // Fade into the first page without scaling the icon.
         splash.setOnExitAnimationListener { screen ->
             screen.view
                 .animate()
@@ -50,7 +42,7 @@ class MainActivity : AppCompatActivity() {
                 .start()
         }
         if (savedInstanceState == null) launch.value = LaunchRequest.from(intent)
-        // AppCompat has read the language chosen by now, also one chosen before Aroma kept it itself.
+        // AppCompat has loaded the locale by now, including one chosen before Aroma kept its own copy.
         lifecycleScope.launch { container.settings.keepLanguage() }
         Shortcut.publish(this)
         container.updates.checkAtStart {
@@ -58,43 +50,19 @@ class MainActivity : AppCompatActivity() {
                 .first()
                 .checkUpdatesAtStart
         }
-        // Only while the app is in view does Aroma keep asking a server out of reach whether it answers again.
-        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { container.connection.askWhileInView() } }
 
         setContent {
             val settings = container.appSettings.collectAsStateWithLifecycle().value ?: return@setContent
-            val session by container.sessions.state.collectAsStateWithLifecycle()
+            val ready by container.isReady.collectAsStateWithLifecycle()
+            val generation by container.dataGeneration.collectAsStateWithLifecycle()
             val pendingLaunch by launch.collectAsStateWithLifecycle()
             AromaActivityTheme(settings) {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    AnimatedContent(
-                        targetState = session,
-                        contentKey = {
-                            (it as? SessionState.SignedIn)?.session?.let { signedIn -> signedIn.serverUrl to signedIn.userId }
-                                ?: it
-                        },
-                        transitionSpec = {
-                            // Signing in fades from the login into the app, as a page changes. Signing out
-                            // leaves at once, so nothing of the account stays on screen.
-                            if (initialState == SessionState.SignedOut && targetState is SessionState.SignedIn) {
-                                Transitions.arrive togetherWith Transitions.leave
-                            } else {
-                                EnterTransition.None togetherWith fadeOut(snap())
-                            }
-                        },
-                        label = "session",
-                    ) { current ->
-                        when (current) {
-                            SessionState.Loading -> {}
-
-                            SessionState.SignedOut -> {
-                                LoginDestination()
-                            }
-
-                            is SessionState.SignedIn -> {
-                                SignInScope(current.session.serverUrl to current.session.userId) {
-                                    AromaNavHost(launch = pendingLaunch, onLaunchConsume = { launch.value = null })
-                                }
+                    if (ready) {
+                        // Recreate every page when all data is deleted so none of it stays on screen.
+                        key(generation) {
+                            DataScope(generation) {
+                                AromaNavHost(launch = pendingLaunch, onLaunchConsume = { launch.value = null })
                             }
                         }
                     }
@@ -109,7 +77,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private companion object {
-        /** Motion.Decelerate's second control point, for the splash's fade outside Compose. */
+        /** Matches Motion.Decelerate's x2 for the splash fade, which runs outside Compose. */
         const val DECELERATE_X2 = 0.2f
     }
 }

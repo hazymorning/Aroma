@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -77,23 +78,16 @@ import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.SubtitleGap
 import app.aroma.ui.theme.layeredShadow
 
-/**
- * The height of the collapsed head, below the status bar: its 40 dp circles keep 12 dp of air above
- * and below, so they never crowd the head's foot, where its shadow falls.
- */
+/** Below the status bar; leaves 12 dp around the 40 dp buttons so they stay clear of the shadow. */
 val TopBarHeight: Dp = 64.dp
 
-/**
- * Whether a page's large head has scrolled away: [LargeHeader] tells it, and the [TopBar] shows the
- * title once it has. At rest the large title stands where the collapsed head would; it slides up
- * beneath the status bar, and once it has gone there the collapsed head takes its place.
- */
+/** Collapsed once the [LargeHeader] title scrolls under the status bar, so [TopBar] shows it. */
 @Stable
 class HeaderState {
     var collapsed by mutableStateOf(false)
         internal set
 
-    /** Where the status bar ends, in pixels from the window's top. */
+    /** In pixels from the top of the window. */
     internal var statusBarBottom = 0f
 }
 
@@ -105,7 +99,7 @@ fun rememberHeaderState(): HeaderState {
     return state
 }
 
-/** Tells [state] when the title it is set on has scrolled away beneath the status bar. */
+/** Marks [state] collapsed once this title scrolls under the status bar. */
 fun Modifier.collapsesInto(state: HeaderState): Modifier =
     onGloballyPositioned { coordinates ->
         val gone = coordinates.boundsInRoot().bottom <= state.statusBarBottom
@@ -113,26 +107,20 @@ fun Modifier.collapsesInto(state: HeaderState): Modifier =
     }
 
 /**
- * The large head of a page: its title in display type, a [subtitle] line under it where there is
- * one, and up to two icon buttons on the right, centred on the title's first line. It stands 16 dp
- * below the status bar on the page's own paper; [navigation], a back button, stands above it on a
- * pushed page, in the row the collapsed head will have, 16 dp above the title. The content starts
- * 24 dp below it.
+ * Up to two [IconButtonPlace.Header] actions; [navigation] sits where the [TopBar] puts it. The title's lines
+ * are balanced, and [titleStyle] lets a long title be set smaller.
  */
 @Composable
 fun LargeHeader(
     title: String,
     modifier: Modifier = Modifier,
+    titleStyle: TextStyle = AromaTheme.type.display,
     state: HeaderState? = null,
     subtitle: (@Composable () -> Unit)? = null,
     navigation: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    val lineHeight =
-        with(LocalDensity.current) {
-            AromaTheme.type.display.lineHeight
-                .toDp()
-        }
+    val lineHeight = with(LocalDensity.current) { titleStyle.lineHeight.toDp() }
     Column(
         modifier
             .fillMaxWidth()
@@ -150,8 +138,7 @@ fun LargeHeader(
             Spacer(Modifier.height(HeaderTop))
         }
         Row(Modifier.padding(start = PageMargin, end = PageMargin - IconButtonReach)) {
-            // A title that changes in its place, as Home's greeting may once today's plan is known, fades
-            // out before the new one fades in.
+            // Fades out before fading in, e.g. when Home's greeting changes once today's plan loads.
             AnimatedContent(
                 targetState = title,
                 transitionSpec = {
@@ -163,13 +150,9 @@ fun LargeHeader(
                         .weight(1f)
                         .then(if (state != null) Modifier.collapsesInto(state) else Modifier),
             ) { text ->
-                Text(
-                    text = text,
-                    style = AromaTheme.type.display,
-                    modifier = Modifier.semantics { heading() },
-                )
+                BalancedText(text, titleStyle, Modifier.semantics { heading() })
             }
-            // The buttons centre on the title's first line, whatever it runs to.
+            // Centred on the title's first line, however many lines it wraps to.
             Row(
                 Modifier
                     .padding(start = Space.s8)
@@ -185,19 +168,14 @@ fun LargeHeader(
     }
 }
 
-/** The line under a page's title, in the subtitle role. */
 @Composable
 fun Subtitle(text: String, modifier: Modifier = Modifier) {
     Text(text, style = AromaTheme.type.subtitle, modifier = modifier)
 }
 
 /**
- * The collapsed head: 64 dp of bar paper under the status bar with the page's title in one line,
- * there once the large head has scrolled beneath it ([collapsed]), with its shadow once content lies
- * under it ([raised]). Its paper fades in with its title, so what lies under it fades out rather
- * than vanishing at once. Before that it is only the status bar's ground, the page's paper, with the
- * soft edge under it that content scrolls into ([scrolled], see [StatusBarEdge]). [navigation]
- * stands left of the title, [actions] on the right.
+ * Shown once the [LargeHeader] scrolls away ([collapsed]), with a shadow when [raised].
+ * Until then it draws only the status bar background and the [StatusBarEdge] fade.
  */
 @Composable
 fun TopBar(
@@ -210,7 +188,7 @@ fun TopBar(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = AromaTheme.colors
-    // Read while drawing only, so the head fades without composing again on every frame.
+    // Read only while drawing, so the fade causes no recomposition per frame.
     val shown = animateFloatAsState(if (collapsed) 1f else 0f, Motion.edge(), label = "topBar")
     val lifted = animateFloatAsState(if (collapsed && raised) 1f else 0f, Motion.edge(), label = "topBarShadow")
     val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
@@ -221,7 +199,6 @@ fun TopBar(
             .drawWithCache {
                 val edge = scrollEdge(colors.background, statusBar)
                 onDrawBehind {
-                    // The status bar's ground turns from the page's paper to the bar's as the head comes.
                     drawRect(lerp(colors.background, colors.bar, shown.value), size = Size(size.width, statusBar))
                     edge.draw(this, (1f - shown.value) * edge.share(scrolled()))
                 }
@@ -258,10 +235,8 @@ fun TopBar(
 }
 
 /**
- * The top of a page that scrolls beneath the status bar and has no head of its own there: the
- * page's paper behind the clock and the icons, and under it a soft edge into which the content
- * fades as it scrolls up ([scrolled], in pixels, read while drawing), instead of being cut by a
- * line. At rest the edge is not there, so it never lies over the page's own head.
+ * For pages without a [TopBar]: content fades out under the status bar instead of being cut.
+ * The fade grows with [scrolled] pixels, so at rest it never covers the page's header.
  */
 @Composable
 fun StatusBarEdge(scrolled: () -> Float, modifier: Modifier = Modifier) {
@@ -281,16 +256,16 @@ fun StatusBarEdge(scrolled: () -> Float, modifier: Modifier = Modifier) {
     )
 }
 
-/** How far [this] list has moved its content up beneath the top of the page, in pixels; past its first item, as far as can be. */
+/** Scroll offset in pixels, or infinity once past the first item. */
 fun LazyListState.scrolledBeneath(): Float {
     if (firstVisibleItemIndex > 0) return Float.POSITIVE_INFINITY
     return firstVisibleItemScrollOffset.toFloat()
 }
 
-/** The soft edge under the status bar, from the page's [paper] at [top] to nothing [Motion.ScrollEdge] lower. */
+/** Fade from [paper] at [top] to transparent over [Motion.ScrollEdge]. */
 private fun CacheDrawScope.scrollEdge(paper: Color, top: Float): ScrollEdgeFade {
     val height = Motion.ScrollEdge.toPx()
-    // A smooth step from full paper to none, so neither end of the edge shows as a line.
+    // Smoothstep alpha, so neither end of the fade shows as a line.
     val stops =
         Array(EDGE_STOPS + 1) { index ->
             val at = index / EDGE_STOPS.toFloat()
@@ -299,11 +274,10 @@ private fun CacheDrawScope.scrollEdge(paper: Color, top: Float): ScrollEdgeFade 
     return ScrollEdgeFade(Brush.verticalGradient(*stops, startY = top, endY = top + height), top, height)
 }
 
-/** How finely the edge's fade is set. */
 private const val EDGE_STOPS = 8
 
 private class ScrollEdgeFade(private val brush: Brush, private val top: Float, private val height: Float) {
-    /** How much of the edge shows once the content has moved [scrolled] pixels: all of it once it has moved the edge's height. */
+    /** Fade strength after [scrolled] pixels, full once content has moved the fade's height. */
     fun share(scrolled: Float): Float = (scrolled / height).coerceIn(0f, 1f)
 
     fun draw(scope: DrawScope, alpha: Float) {
@@ -311,11 +285,7 @@ private class ScrollEdgeFade(private val brush: Brush, private val top: Float, p
     }
 }
 
-/**
- * A pushed page: the back button, the large title and the [content] in one scrolling column no
- * wider than [ContentMaxWidth]; once the title has scrolled beneath the collapsed head, the head
- * takes it up.
- */
+/** Pushed page with a back button and a large title that collapses into the [TopBar] on scroll. */
 @Composable
 fun DetailPage(
     title: String,
@@ -331,7 +301,7 @@ fun DetailPage(
             Modifier
                 .fillMaxSize()
                 .imePadding()
-                // With a bar, the page ends above it: nothing can scroll out of reach beneath it.
+                // With a bottom bar, the page ends above it so no content stays hidden beneath.
                 .then(if (bottomBar != null) Modifier.padding(bottom = actionBarInset()) else Modifier)
                 .verticalScroll(scroll)
                 .then(if (bottomBar != null) Modifier else Modifier.navigationBarsPadding())
@@ -363,16 +333,12 @@ fun DetailPage(
     }
 }
 
-/** The back button of a pushed page. */
 @Composable
 fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
-    IconButton(R.drawable.ic_arrow_back, stringResource(R.string.action_back), onBack, modifier)
+    IconButton(R.drawable.ic_arrow_back, stringResource(R.string.action_back), onBack, modifier, place = IconButtonPlace.Header)
 }
 
-/**
- * A section's title in the section role, with an optional text action at its end, "Alle". Its
- * content follows 12 dp below; sections stand 40 dp apart.
- */
+/** Section heading with an optional trailing action such as "Alle". */
 @Composable
 fun SectionTitle(title: String, modifier: Modifier = Modifier, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
     Row(
@@ -392,7 +358,7 @@ fun SectionTitle(title: String, modifier: Modifier = Modifier, actionLabel: Stri
         )
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.width(Space.s16))
-            // The action's 48 dp target reaches above and below the title's line without making the row taller.
+            // The action's 48 dp target overhangs the title line without making the row taller.
             Box(Modifier.height(SectionActionHeight).wrapContentHeight(unbounded = true)) { TextAction(actionLabel, onAction) }
         }
     }
@@ -400,10 +366,7 @@ fun SectionTitle(title: String, modifier: Modifier = Modifier, actionLabel: Stri
 
 private val SectionActionHeight = 28.dp
 
-/**
- * Light status bar icons while [overPhoto], as the shaded top of a photo needs them, and the
- * theme's own once the photo has gone or the page leaves.
- */
+/** Light status bar icons over a photo's shaded top; the theme's icons return afterwards. */
 @Composable
 fun StatusBarOverPhoto(overPhoto: Boolean) {
     val view = LocalView.current

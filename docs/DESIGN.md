@@ -11,7 +11,7 @@ words in the system's serif and sans, as they allow no other fonts.
 The values live in `ui/theme` (`Color.kt`, `Type.kt`, `Tokens.kt`, `Shadows.kt`, `Theme.kt`), the
 pieces in `ui/components`, one of each. Screens under `feature/` are built from those two only, and
 `DesignRulesTest` keeps them to it: colours from the theme, text set with Aroma's `Text` in roles
-that hyphenate, controls, shapes and motion from Aroma instead of Material, no outlines, no dividers
+that hyphenate, controls, shapes and motion from Aroma instead of Material, no outlines but the monogram's, no dividers
 but the separator, no FABs, no capitals or letter spacing, text at least 4.5 : 1 and meaningful
 shapes at least 3 : 1 against their ground.
 
@@ -41,15 +41,16 @@ shapes at least 3 : 1 against their ground.
   Action bars have 16 dp all around their buttons. The collapsed head is 64 dp, so its circles keep
   12 dp of air above and below and never crowd its foot.
 - **Icons.** Aroma draws its own on a 24 dp grid, in 1.5 dp strokes with round ends, and a new one
-  is drawn the same way, so they stay one set. A chosen tab's icon has 2 dp strokes. An icon that
-  stands alone and takes a tap stands on a circle, so it reads as a button: 40 dp on the page, on
-  photos and in the heads, 48 in the bottom bars and 56 beside cook mode's taller buttons, always in
-  a 48 dp target. A field's button stands in the middle of the field's round end, as far from the
-  end as from the top and the foot, and a field of one line stays 48 dp as long as its line fits
-  in it. The heads keep 40, with 12 dp of air above and below in the 64 dp collapsed head,
-  and the back button keeps one size and place as the head collapses: over a recipe's photo, its
-  buttons stand in the row the collapsed head will have. Icons in a button with words, a row or a
-  line of meta have no circle of their own.
+  is drawn the same way, so they stay one set. A chosen tab's icon has 2 dp strokes. An icon button
+  on the page stands on a 40 dp circle, on photos too, 48 in the bottom bars and 56 beside cook
+  mode's taller buttons, always in a 48 dp target. In a page's head, large or collapsed, icon
+  buttons are bare 24 dp glyphs whose circle shows only while pressed, so every head looks alike
+  and stays quiet. Home's way to the settings is the user's initial in the serif inside a hairline
+  ring, the one outlined element in the app; without a name it holds a person. A field's button
+  stands in the middle of the field's round end, and a field of one line stays 48 dp as long as its
+  line fits in it. The back button keeps one size and place as the head collapses: over a recipe's
+  photo, its buttons stand in the row the collapsed head will have. Icons in a button with words, a
+  row or a line of meta have no circle of their own.
 - **Actions.** A screen has at most one primary button, in ink, for its main action. A screen
   without one, such as the plan or the shopping list, has none rather than one made up for it. What
   manages a thing rather than uses it waits a level down, in the ⋯ menu, a sheet or the editor, so

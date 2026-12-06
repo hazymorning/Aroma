@@ -4,7 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalView
 
-/** Keeps the screen awake while [enabled]; it may sleep again once the screen that asked has gone. */
+/** Keeps the screen awake while [enabled] and this stays in composition. */
 @Composable
 fun KeepScreenOn(enabled: Boolean) {
     val view = LocalView.current

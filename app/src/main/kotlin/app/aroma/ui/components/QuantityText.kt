@@ -9,18 +9,15 @@ import app.aroma.core.format.IngredientLine
 
 private val tabularStyle = SpanStyle(fontFeatureSettings = "tnum")
 
-/** What holds a number and its unit together on screen, "500 g": a narrow no-break space. */
+/** Joins a number to its unit, e.g. "500 g". */
 const val NARROW_NO_BREAK_SPACE = "\u202F"
 
-/**
- * "2 ½ EL": tabular figures, and fractions as the characters they are, which Aroma's fonts draw; a
- * whole number and its fraction are held together by a narrow space.
- */
+/** Tabular figures with Unicode fractions, which the app's fonts include, e.g. "2 ½". */
 fun AnnotatedString.Builder.appendQuantity(quantity: DisplayQuantity) {
     withStyle(tabularStyle) { append(quantity.toPlainText().replace(" ", NARROW_NO_BREAK_SPACE)) }
 }
 
-/** The amount and unit of [line] as the amounts' column and the steps set them: "250 g", "1–2 EL". */
+/** Amount and unit of [line], e.g. "250 g" or "1–2 EL". */
 fun styledMeasure(line: IngredientLine): AnnotatedString =
     buildAnnotatedString {
         line.amount?.let { appendQuantity(it) }

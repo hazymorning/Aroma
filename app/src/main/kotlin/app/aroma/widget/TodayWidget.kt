@@ -27,6 +27,7 @@ import androidx.glance.action.Action
 import androidx.glance.action.action
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
@@ -53,10 +54,8 @@ import androidx.glance.text.TextAlign
 import androidx.glance.unit.ColorProvider
 import app.aroma.AppContainer
 import app.aroma.R
-import app.aroma.core.model.ImageSize
 import app.aroma.core.model.MealPlanEntry
 import app.aroma.data.attempt
-import app.aroma.data.session.SessionState
 import app.aroma.ui.components.labelRes
 import app.aroma.ui.navigation.LaunchRequest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -70,26 +69,22 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.transformLatest
 import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-/** What the Today widget shows. */
 internal sealed interface TodayState {
     data object Loading : TodayState
 
-    data object SignedOut : TodayState
-
-    /** Nothing is cached yet and the server could not be reached. */
-    data object Unreachable : TodayState
-
-    /** [hero] is the next meal's photo; [thumbnails] are the photos of the listed meals' recipes, by recipe id. */
+    /** [hero] is the lead meal's photo; [thumbnails] are keyed by recipe id. */
     data class Ready(val plan: TodayPlan, val hero: Bitmap?, val thumbnails: Map<String, Bitmap>) : TodayState
 }
 
-/** The Today widget: the next meal on the plan, the rest of its day and, given the room, the week. */
+/** The next planned meal, the rest of its day and, given the room, the week. */
 class TodayWidget : GlanceAppWidget(errorUiLayout = R.layout.widget_error) {
     override val sizeMode = SizeMode.Responsive(TodayLayout.sizes)
     override val previewSizeMode = SizeMode.Responsive(TodayLayout.sizes)
@@ -102,19 +97,18 @@ class TodayWidget : GlanceAppWidget(errorUiLayout = R.layout.widget_error) {
         TodayRollover.schedule(context, clock)
         provideContent {
             val look by container.widgetLooks.collectAsState(firstLook)
-            var retries by remember { mutableIntStateOf(0) }
-            val state by remember(retries) { todayStates(context, container, clock) }.collectAsState(firstState)
-            WidgetTheme(look) { TodayContent(state, onRetry = { retries++ }) }
+            val state by remember { todayStates(context, container, clock) }.collectAsState(firstState)
+            WidgetTheme(look) { TodayContent(state) }
         }
     }
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
         val look = context.appContainer.widgetLooks.first()
-        provideContent { WidgetTheme(look) { TodayContent(previewToday(LocalContext.current), onRetry = {}) } }
+        provideContent { WidgetTheme(look) { TodayContent(previewToday(LocalContext.current)) } }
     }
 }
 
-class TodayWidgetReceiver : AromaWidgetReceiver() {
+class TodayWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = TodayWidget()
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -133,9 +127,8 @@ class TodayWidgetReceiver : AromaWidgetReceiver() {
 }
 
 /**
- * Renders the Today widgets again when what they lead with changes: as a meal is over and at
- * midnight, and when the clock or the time zone is changed. The alarm is inexact and waits for the
- * phone to wake, so it never wakes it.
+ * Redraws the Today widgets when a meal ends, at midnight and on clock or time zone changes.
+ * The alarm is inexact and non-waking, so it never wakes the phone.
  */
 internal object TodayRollover {
     private const val ROLL_OVER = "app.aroma.action.TODAY_ROLL_OVER"
@@ -158,34 +151,15 @@ internal object TodayRollover {
         )
 }
 
-/** The widget's state as the session, the cached plan and the time of day change. */
+/** Reads one day past [SHOWN_DAYS], for when the widget looks at tomorrow. */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun todayStates(context: Context, container: AppContainer, clock: Clock): Flow<TodayState> =
-    container.sessions.state.flatMapLatest { session ->
-        when (session) {
-            SessionState.Loading -> flowOf(TodayState.Loading)
-            SessionState.SignedOut -> flowOf(TodayState.SignedOut)
-            is SessionState.SignedIn -> plannedStates(context, container, clock)
-        }
-    }
-
-@OptIn(ExperimentalCoroutinesApi::class)
-private fun plannedStates(context: Context, container: AppContainer, clock: Clock): Flow<TodayState> =
-    combine(container.mealPlans.upcoming(), changesOfLead(clock)) { entries, now -> entries?.let { todayPlan(it, now) } }
+    changesOfLead(clock)
+        .flatMapLatest { now -> container.mealPlans.range(now.toLocalDate(), SHOWN_DAYS + 1L).map { todayPlan(it, now) } }
         .distinctUntilChanged()
-        .transformLatest { plan ->
-            if (plan != null) {
-                emit(context.withPhotos(plan))
-            } else {
-                // Nothing cached yet: fetch it once; the cached copy then comes through the plan above. While
-                // Mealie is out of reach, the widget says so at once, and fetches again once Mealie answers.
-                emit(TodayState.Loading)
-                attempt { container.connection.whileReachable { container.mealPlans.refreshUpcoming(LocalDate.now(clock)) } }
-                    .onFailure { emit(TodayState.Unreachable) }
-            }
-        }
+        .mapLatest { plan -> context.withPhotos(plan) }
 
-/** The time now, and again whenever the meal the widget leads with may change. */
+/** Emits now, then again at every [nextChange]. */
 private fun changesOfLead(clock: Clock): Flow<LocalDateTime> =
     flow {
         while (true) {
@@ -197,51 +171,29 @@ private fun changesOfLead(clock: Clock): Flow<LocalDateTime> =
 
 private suspend fun Context.withPhotos(plan: TodayPlan): TodayState.Ready =
     coroutineScope {
-        // The photo that fills the smaller widgets is the one the app's cards show, sharp at two by
-        // two; offline, Mealie's small one may be all there is.
         val hero =
             plan.next
                 ?.recipe
-                ?.image
-                ?.let { async { recipePhoto(it, HERO_SIZE, ImageSize.Medium) ?: recipePhoto(it, HERO_SIZE) } }
+                ?.photo
+                ?.let { async { recipePhoto(it, HERO_SIZE) } }
         val thumbnails =
             plan.days
                 .flatMap { it.meals }
                 .mapNotNull { it.recipe }
                 .distinctBy { it.id }
-                .mapNotNull { recipe -> recipe.image?.let { recipe.id to async { recipePhoto(it, THUMBNAIL_SIZE) } } }
+                .mapNotNull { recipe -> recipe.photo?.let { recipe.id to async { recipePhoto(it, THUMBNAIL_SIZE) } } }
         TodayState.Ready(plan, hero?.await(), thumbnails.mapNotNull { (id, photo) -> photo.await()?.let { id to it } }.toMap())
     }
 
 @Composable
-internal fun TodayContent(state: TodayState, onRetry: () -> Unit) {
+internal fun TodayContent(state: TodayState) {
     val context = LocalContext.current
     val openPlan = actionStartActivity(LaunchRequest.MealPlan.intent(context))
     val layout = TodayLayout.at(LocalSize.current)
     when (state) {
         TodayState.Loading -> {
-            // One cell shows a photo only, so it waits as a photo does, on the photo's soft stand-in.
+            // A tile shows only a photo, so it loads on the photo placeholder instead of text lines.
             if (layout == TodayLayout.Tile) WidgetSurface(color = WidgetColors.card) {} else WidgetSurface { LoadingOutline() }
-        }
-
-        TodayState.SignedOut -> {
-            TodayMessage(
-                icon = R.drawable.ic_plan,
-                title = context.getString(R.string.widget_signed_out),
-                onClick = openPlan,
-                body = context.getString(R.string.widget_today_signed_out),
-                button = context.getString(R.string.widget_sign_in),
-            )
-        }
-
-        TodayState.Unreachable -> {
-            TodayMessage(
-                icon = R.drawable.ic_cloud_off,
-                title = context.getString(R.string.widget_unreachable_title),
-                onClick = action(block = onRetry),
-                body = context.getString(R.string.widget_unreachable_message),
-                button = context.getString(R.string.widget_retry),
-            )
         }
 
         is TodayState.Ready -> {
@@ -259,10 +211,6 @@ internal fun TodayContent(state: TodayState, onRetry: () -> Unit) {
     }
 }
 
-/**
- * One cell: the next meal's photo filling the widget, or the glyph of a recipe without one or of a
- * note on the photo's soft stand-in. It opens the meal, and a screen reader names it.
- */
 @Composable
 private fun Tile(lead: MealPlanEntry, photo: Bitmap?) {
     val modifier = GlanceModifier.clickable(open(lead)).semantics { contentDescription = lead.name }
@@ -275,10 +223,7 @@ private fun Tile(lead: MealPlanEntry, photo: Bitmap?) {
     }
 }
 
-/**
- * About two by one: the next meal's words on its photo, which is darkened behind them so they read
- * on any photo, a white plate on a white table too; without a photo, on the paper.
- */
+/** The scrim keeps the words legible on any photo, even a white plate on a white table. */
 @Composable
 private fun Banner(state: TodayState.Ready, lead: MealPlanEntry) {
     val photo = state.hero
@@ -291,10 +236,7 @@ private fun Banner(state: TodayState.Ready, lead: MealPlanEntry) {
     }
 }
 
-/**
- * A banner's words, at its start and halfway down. A row in landscape has room for one line of the
- * name, one in portrait for three.
- */
+/** A landscape row fits one line of the name, a portrait row three. */
 @Composable
 private fun BannerCaption(label: String, name: String, onPhoto: Boolean = false) {
     Caption(
@@ -307,7 +249,6 @@ private fun BannerCaption(label: String, name: String, onPhoto: Boolean = false)
     )
 }
 
-/** A long row in landscape: the next meal's thumbnail beside its words. */
 @Composable
 private fun Line(state: TodayState.Ready, lead: MealPlanEntry) {
     WidgetSurface(GlanceModifier.clickable(open(lead))) {
@@ -319,11 +260,7 @@ private fun Line(state: TodayState.Ready, lead: MealPlanEntry) {
     }
 }
 
-/**
- * About two by two: the next meal's photo filling the widget, its words at the foot on a scrim that
- * fades in above them and is dark enough behind them that they read on any photo. Without a photo,
- * the photo's soft stand-in over the words, as the app's cards show a recipe without one.
- */
+/** The scrim fades in above the caption and is solid behind it, so the words read on any photo. */
 @Composable
 private fun Cover(state: TodayState.Ready, lead: MealPlanEntry) {
     val photo = state.hero
@@ -349,7 +286,7 @@ private fun Cover(state: TodayState.Ready, lead: MealPlanEntry) {
     }
 }
 
-/** The soft stand-in for a photo with [glyph] on it, over [words], as the app's cards show a recipe without a photo. */
+/** Photo placeholder over [words], as the app's cards show a recipe without a photo. */
 @Composable
 private fun StandInOverWords(
     @DrawableRes glyph: Int,
@@ -362,10 +299,7 @@ private fun StandInOverWords(
     }
 }
 
-/**
- * What a meal is, or when, over its name, in the light words for a photo when [onPhoto]. A label
- * such as "Tomorrow · Breakfast" outgrows two cells' width, so where there is height it may wrap.
- */
+/** Labels like "Tomorrow · Breakfast" outgrow two cells, so [labelLines] lets them wrap. */
 @Composable
 private fun Caption(
     label: String,
@@ -390,52 +324,14 @@ private fun Caption(
     }
 }
 
-/** A colour for words on a photo, from widget_colors.xml: the same in light and dark, as the photo is. */
+/** Same in light and dark, as the photo behind does not change with the theme. */
 @Composable
 @ReadOnlyComposable
 private fun photoColor(
     @ColorRes id: Int,
 ): ColorProvider = ColorProvider(Color(LocalContext.current.getColor(id)))
 
-/**
- * What the widget says in place of its content, as every widget says it; but about two cells wide,
- * where neither a glyph beside the words nor a button has room, the glyph stands over the title and
- * the whole widget takes the tap. From two cells high the body says what the tap does.
- */
-@Composable
-private fun TodayMessage(
-    @DrawableRes icon: Int,
-    title: String,
-    onClick: Action,
-    body: String,
-    button: String,
-) {
-    val size = LocalSize.current
-    if (size.width < WidgetSizes.Narrow || size.width >= WidgetSizes.Wide || size.height < TodayLayout.PortraitRow) {
-        WidgetMessage(icon, title, onClick, body, button)
-    } else {
-        WidgetSurface(GlanceModifier.clickable(onClick)) {
-            Column(
-                GlanceModifier.fillMaxSize().padding(horizontal = WidgetPadding, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Glyph(icon, WidgetColors.onSurfaceVariant)
-                Spacer(GlanceModifier.height(8.dp))
-                Text(title, style = WidgetType.name.copy(textAlign = TextAlign.Center), maxLines = 2)
-                if (TodayLayout.at(size) != TodayLayout.Banner) {
-                    Spacer(GlanceModifier.height(4.dp))
-                    Text(body, style = WidgetType.small.copy(textAlign = TextAlign.Center), maxLines = 5)
-                }
-            }
-        }
-    }
-}
-
-/**
- * The next meal's photo beside the meals of its day from it on, so the next one is never scrolled
- * away; its label says when the day is tomorrow.
- */
+/** Lists the day from the lead meal on, so the lead is never scrolled away. */
 @Composable
 private fun HeroAndDay(state: TodayState.Ready, lead: MealPlanEntry) {
     val meals =
@@ -443,7 +339,7 @@ private fun HeroAndDay(state: TodayState.Ready, lead: MealPlanEntry) {
             .dropWhile { it != lead }
     WidgetSurface {
         Row(GlanceModifier.fillMaxSize().padding(WidgetPadding)) {
-            // The photo opens the meal as its row does, so a screen reader names the meal here too.
+            // Clickable like the meal's row, so it needs the meal's name for screen readers too.
             val tile =
                 GlanceModifier
                     .width(HERO_TILE_WIDTH)
@@ -459,7 +355,6 @@ private fun HeroAndDay(state: TodayState.Ready, lead: MealPlanEntry) {
     }
 }
 
-/** The plan's name over the days from the one the widget looks at on, the next meal on the sage wash. */
 @Composable
 private fun Week(state: TodayState.Ready, openPlan: Action) {
     val context = LocalContext.current
@@ -484,11 +379,7 @@ private fun Week(state: TodayState.Ready, openPlan: Action) {
     }
 }
 
-/**
- * A day with nothing planned, which the smaller widgets say in place of the next meal. About two
- * cells wide, where a message and its button have no room, they say it as they name a meal: the
- * day over "Nothing planned", which opens the plan.
- */
+/** Banner and cover have no room for a message with a button, so they caption the day like a meal. */
 @Composable
 private fun EmptyDay(plan: TodayPlan, layout: TodayLayout, openPlan: Action) {
     val context = LocalContext.current
@@ -513,7 +404,6 @@ private fun EmptyDay(plan: TodayPlan, layout: TodayLayout, openPlan: Action) {
     }
 }
 
-/** A day's name in sage, as the app names a group of rows. */
 @Composable
 private fun DayLabel(name: String) {
     Text(
@@ -524,10 +414,7 @@ private fun DayLabel(name: String) {
     )
 }
 
-/**
- * A planned meal: its photo when there is room, its kind, or [label] in its place, and its name;
- * [washed] sets it on the sage wash.
- */
+/** [label] replaces the meal type; [washed] highlights the row with the sage wash. */
 @Composable
 private fun MealRow(
     meal: MealPlanEntry,
@@ -566,7 +453,7 @@ private fun MealRow(
     }
 }
 
-/** A day with nothing planned, which opens the plan; the day the widget looks at offers to plan a meal, as a link. */
+/** Only the [lead] day offers the link to plan a meal. */
 @Composable
 private fun NothingPlanned(lead: Boolean, openPlan: Action) {
     val context = LocalContext.current
@@ -594,13 +481,12 @@ private fun NothingPlanned(lead: Boolean, openPlan: Action) {
     }
 }
 
-/** A meal's photo with the app's card corners, or the glyph of a recipe without one or of a note on a soft fill. */
 @Composable
 private fun PhotoTile(meal: MealPlanEntry, photo: Bitmap?, modifier: GlanceModifier = GlanceModifier) {
     if (photo != null) Photo(photo, modifier.cornerRadius(CardCorner)) else StandIn(meal.glyph, modifier)
 }
 
-/** The soft fill with the app's card corners that stands in for a photo, with [glyph] on it. */
+/** Placeholder for a missing photo. */
 @Composable
 private fun StandIn(
     @DrawableRes glyph: Int,
@@ -609,7 +495,6 @@ private fun StandIn(
     Box(modifier.fill(WidgetColors.card), contentAlignment = Alignment.Center) { Glyph(glyph, WidgetColors.onSurfaceVariant) }
 }
 
-/** A meal's thumbnail beside its words, or the glyph of a recipe without a photo or of a note. */
 @Composable
 private fun Thumbnail(meal: MealPlanEntry, photo: Bitmap?) {
     if (photo != null) {
@@ -626,7 +511,7 @@ private fun Thumbnail(meal: MealPlanEntry, photo: Bitmap?) {
 @ReadOnlyComposable
 private fun open(meal: MealPlanEntry): Action {
     val context = LocalContext.current
-    val intent = meal.recipe?.let { LaunchRequest.Recipe(it.slug).intent(context) } ?: LaunchRequest.MealPlan.intent(context)
+    val intent = meal.recipe?.let { LaunchRequest.Recipe(it.id).intent(context) } ?: LaunchRequest.MealPlan.intent(context)
     return actionStartActivity(intent)
 }
 
@@ -656,13 +541,13 @@ private val MealPlanEntry.name: String get() = recipe?.name ?: title.ifBlank { n
 @get:DrawableRes
 private val MealPlanEntry.glyph: Int get() = if (recipe != null) R.drawable.ic_plate else R.drawable.ic_notes
 
-/** About as large as the next meal's photo shows: filling a widget two cells by two, or beside the day. */
+/** Sharp enough for a 2x2 cover and for the photo beside the day. */
 private val HERO_SIZE = 200.dp
 private val HERO_TILE_WIDTH = 112.dp
 private val THUMBNAIL_SIZE = 48.dp
 
-/** How far the scrim fades in above the words on a photo. */
+/** Height of the scrim's fade above the caption. */
 private val SCRIM_FADE = 48.dp
 
-/** How far a meal's words stand inside its row, so the sage wash has room around them. */
+/** Room around the words for the sage wash. */
 private val MEAL_INSET = 8.dp

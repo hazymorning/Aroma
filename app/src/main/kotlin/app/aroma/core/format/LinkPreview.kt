@@ -1,9 +1,6 @@
 package app.aroma.core.format
 
-/**
- * What a page tells link previews about itself, the way messengers show a shared link: its
- * `og:` meta tags, or the `twitter:` ones where those are missing.
- */
+/** A page's link preview from its `og:` meta tags, falling back to `twitter:` ones. */
 data class LinkPreview(val title: String, val description: String, val image: String?) {
     companion object {
         // A quoted value may hold a ">", so the tag ends at the first one outside quotes.
@@ -36,7 +33,7 @@ data class LinkPreview(val title: String, val description: String, val image: St
             )
         }
 
-        /** Resolves character references, keeping line breaks: a caption's lines carry its structure. */
+        /** Decodes HTML entities but keeps line breaks, since a caption's lines carry its structure. */
         internal fun decode(text: String): String =
             Entity.replace(text) { match ->
                 val name = match.groupValues[1]

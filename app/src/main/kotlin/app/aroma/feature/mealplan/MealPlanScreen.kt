@@ -71,17 +71,14 @@ import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.core.model.MealPlanEntry
 import app.aroma.core.model.MealType
-import app.aroma.data.AromaError
 import app.aroma.feature.recipe.PlanSheet
 import app.aroma.ui.components.AromaAlertDialog
 import app.aroma.ui.components.AromaBottomSheet
-import app.aroma.ui.components.AromaPullToRefreshBox
-import app.aroma.ui.components.ErrorState
 import app.aroma.ui.components.IconButton
+import app.aroma.ui.components.IconButtonPlace
 import app.aroma.ui.components.IconButtonReach
 import app.aroma.ui.components.LargeHeader
 import app.aroma.ui.components.LocalBottomBarInset
-import app.aroma.ui.components.OfflineNotice
 import app.aroma.ui.components.PressTint
 import app.aroma.ui.components.RecipeRow
 import app.aroma.ui.components.SEPARATOR
@@ -128,25 +125,19 @@ import kotlin.math.abs
 
 data class MealPlanDay(val date: LocalDate, val entries: List<MealPlanEntry>)
 
-/**
- * The plan of one calendar week, Monday to Sunday, from [weekStart]. [weekItems] counts the
- * ingredients of the week's recipes once they are known.
- */
+/** One Monday-to-Sunday week; [weekItems] is the ingredient count, null until known. */
 data class MealPlanUiState(
     val today: LocalDate = LocalDate.now(),
     val weekStart: LocalDate = today,
     val days: List<MealPlanDay> = emptyList(),
     val weekItems: Int? = null,
     val isLoading: Boolean = true,
-    val isRefreshing: Boolean = false,
-    val isOffline: Boolean = false,
-    val error: AromaError? = null,
 ) {
     val weekEnd: LocalDate get() = weekStart.plusDays(6)
 
     val showsToday: Boolean get() = today in weekStart..weekEnd
 
-    /** The recipes planned in the week, each once. */
+    /** Distinct recipes planned in the week. */
     val weekRecipes: Int get() = days.flatMap { day -> day.entries.mapNotNull { it.recipe?.id } }.distinct().size
 }
 
@@ -160,14 +151,11 @@ data class MealPlanActions(
     val onShopEntry: (MealPlanEntry) -> Unit = {},
     val onShopWeek: () -> Unit = {},
     val onMoveEntry: (MealPlanEntry, LocalDate, MealType) -> Unit = { _, _, _ -> },
-    val onRefresh: () -> Unit = {},
 )
 
 /**
- * The plan as an agenda of the calendar week: a day per row, its short name and figure on the left,
- * its meals as recipe rows on the right, and today on a soft surface that reaches past the column.
- * A swipe or the switcher in the head turns the week. Days past fold into one line. [focus] is a
- * day the page should bring into view, for which [onFocusConsume] is told once it has.
+ * Week agenda, turned by swipe or the header arrows; past days fold into one line.
+ * [onFocusConsume] fires once [focus] is in view.
  */
 @Composable
 fun MealPlanScreen(
@@ -177,13 +165,11 @@ fun MealPlanScreen(
     focus: LocalDate? = null,
     onFocusConsume: () -> Unit = {},
 ) {
-    // By id, so the sheets survive rotation and close by themselves once their entry is gone.
-    var sheetEntryId by rememberSaveable { mutableStateOf<Int?>(null) }
-    var movingEntryId by rememberSaveable { mutableStateOf<Int?>(null) }
+    // By id, so the sheets survive rotation and close once their entry is gone.
+    var sheetEntryId by rememberSaveable { mutableStateOf<String?>(null) }
+    var movingEntryId by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmShopping by rememberSaveable { mutableStateOf(false) }
-    // A swipe across the page turns the week: to the left the next, to the right the one before. The
-    // week under the finger follows it, held back, with a tick once letting go would turn it; let go
-    // short of that, it springs back. The week it turns from leaves from where the finger left it.
+    // The week follows the finger damped, ticks at the threshold and springs back if released short of it.
     val swipeDistance = with(LocalDensity.current) { SwipeDistance.toPx() }
     val previousWeek by rememberUpdatedState(actions.onPreviousWeek)
     val nextWeek by rememberUpdatedState(actions.onNextWeek)
@@ -191,9 +177,7 @@ fun MealPlanScreen(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val pull = remember { WeekPull() }
-    AromaPullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = actions.onRefresh, modifier = modifier.fillMaxSize()) {
-        // Another week drifts in a little from the side it comes from.
-        // With the system's animations off, the weeks only cross-fade.
+    Box(modifier.fillMaxSize()) {
         val quiet = reducedMotion()
         AnimatedContent(
             targetState = state,
@@ -298,22 +282,19 @@ fun MealPlanScreen(
     }
 }
 
-/** How far another week drifts in: a twelfth of the page, enough to show which way the week turned. */
+/** Drift as a fraction of the width (1/12), enough to show which way the week turned. */
 private const val WEEK_SLIDE = 12
 
-/** How far a finger goes across the page before the week turns. */
+/** Swipe distance that turns the week. */
 private val SwipeDistance = 64.dp
 
-/**
- * How far the week under a finger has followed it, held back to [Motion.SWIPE_PULL] of the way and
- * never further than the distance that turns it. Only the [week] the swipe began on moves.
- */
+/** Offset of the week a swipe began on, damped by [Motion.SWIPE_PULL] and capped at the turn distance. */
 @Stable
 private class WeekPull {
     private var week by mutableStateOf<LocalDate?>(null)
     private var offset by mutableFloatStateOf(0f)
 
-    /** What moves it back to rest after a finger let go, cut short by the next touch. */
+    /** The release animation, cancelled by the next touch. */
     var settling: Job? = null
 
     fun offsetOf(shown: LocalDate): Float = if (shown == week) offset else 0f
@@ -328,10 +309,9 @@ private class WeekPull {
         offset = (dragged * Motion.SWIPE_PULL).coerceIn(-most, most)
     }
 
-    /** Back to rest, at the pace a finger lets go at. */
     suspend fun springBack() = animate(offset, 0f, animationSpec = Motion.LetGo) { value, _ -> offset = value }
 
-    /** The week turned: the one left keeps its place as it fades, and is at rest by the time it could show again. */
+    /** The old week keeps its offset while it fades out and is reset after the page transition. */
     suspend fun leave() {
         delay(Motion.PAGE.toLong())
         offset = 0f
@@ -352,7 +332,6 @@ private fun WeekPage(
     val listState = rememberLazyListState()
     ScrollToTopOnReselect(listState)
     var pastOpen by rememberSaveable(state.weekStart) { mutableStateOf(false) }
-    // Past days fold into one line from two on, in the week that is under way.
     val past = if (state.showsToday) state.days.filter { it.date < state.today } else emptyList()
     val folded = past.size >= FOLD_FROM && !pastOpen
     val shown = if (folded) state.days - past.toSet() else state.days
@@ -364,7 +343,7 @@ private fun WeekPage(
         shownIndex(state, day, folded = day >= state.today && folded)?.let { listState.animateScrollToItem(it) }
         focused()
     }
-    // The status bar's edge belongs to the week, so it moves with it as the week turns.
+    // Inside the week page, so the status bar edge moves with the week.
     Box(Modifier.fillMaxSize()) {
         WeekList(state, listState, actions, past, folded, shown, onOpenPast = { pastOpen = true }, onMore, onShopWeek, pulled)
         StatusBarEdge(scrolled = listState::scrolledBeneath)
@@ -397,12 +376,6 @@ private fun WeekList(
         when {
             state.isLoading -> {
                 item(key = "loading") { Loading(Modifier.skeletonRow(this).measure()) }
-            }
-
-            state.error != null && state.days.all { it.entries.isEmpty() } -> {
-                item(key = "error") {
-                    ErrorState(state.error, onRetry = actions.onRefresh, modifier = Modifier.animateOpenRow(this).measure())
-                }
             }
 
             else -> {
@@ -438,13 +411,10 @@ private fun WeekList(
     }
 }
 
-/** From how many past days on they fold into one line. */
+/** Fewer past days than this stay unfolded. */
 private const val FOLD_FROM = 2
 
-/**
- * Where [day] starts in the list: after the head and, where the past is folded, its line, and after
- * the rows of the days before it, one per meal and one for a day with none.
- */
+/** Must mirror [WeekList]'s items: the header, the folded past, then a row per meal or empty day. */
 private fun shownIndex(state: MealPlanUiState, day: LocalDate, folded: Boolean): Int? {
     if (state.days.none { it.date == day }) return null
     val shown = if (folded) state.days.filter { it.date >= state.today } else state.days
@@ -452,13 +422,10 @@ private fun shownIndex(state: MealPlanUiState, day: LocalDate, folded: Boolean):
     return 1 + (if (folded) 1 else 0) + before
 }
 
-/** The page keeps a reading measure on wide screens. */
+/** Keeps a readable width on wide screens. */
 private fun Modifier.measure(): Modifier = widthIn(max = ContentMaxWidth).fillMaxWidth()
 
-/**
- * "Wochenplan" with the week it shows under it, "23.–29. November · KW 48", and a link back to the
- * week under way where another is shown. The switcher turns the week.
- */
+/** Subtitle like "23.–29. November · KW 48", with a link back when another week is shown. */
 @Composable
 private fun Header(state: MealPlanUiState, actions: MealPlanActions, modifier: Modifier = Modifier) {
     val locale = currentLocale()
@@ -470,60 +437,22 @@ private fun Header(state: MealPlanUiState, actions: MealPlanActions, modifier: M
             subtitle = {
                 Column {
                     Subtitle(range + SEPARATOR + week)
-                    // Away from the week under way, the way back stands on a line of its own.
                     if (!state.showsToday) TextAction(stringResource(R.string.plan_this_week), actions.onToday)
                 }
             },
         ) { WeekSwitcher(actions.onPreviousWeek, actions.onNextWeek) }
-        if (state.isOffline) OfflineNotice(Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s12))
     }
 }
 
-/** ‹ and › on one 40 dp pill of the page's tonal fill, each with a 48 dp target. */
 @Composable
 private fun WeekSwitcher(onPrevious: () -> Unit, onNext: () -> Unit) {
-    Box(contentAlignment = Alignment.Center) {
-        Box(
-            Modifier
-                .padding(horizontal = SwitcherInset)
-                .size(SwitcherWidth, SwitcherHeight)
-                .background(AromaTheme.tonalFill, CircleShape),
-        )
-        Row {
-            SwitcherTarget(R.drawable.ic_chevron_left, stringResource(R.string.plan_previous_week), onPrevious)
-            SwitcherTarget(R.drawable.ic_chevron_right, stringResource(R.string.plan_next_week), onNext)
-        }
+    Row {
+        IconButton(R.drawable.ic_chevron_left, stringResource(R.string.plan_previous_week), onPrevious, place = IconButtonPlace.Header)
+        IconButton(R.drawable.ic_chevron_right, stringResource(R.string.plan_next_week), onNext, place = IconButtonPlace.Header)
     }
 }
 
-@Composable
-private fun SwitcherTarget(
-    @DrawableRes icon: Int,
-    label: String,
-    onClick: () -> Unit,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        Modifier
-            .size(TouchTarget)
-            .clip(CircleShape)
-            .clickable(interactionSource = interaction, indication = PressTint, role = Role.Button, onClick = onClick)
-            .semantics { this.contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(painterResource(icon), contentDescription = null, tint = AromaTheme.colors.ink, modifier = Modifier.size(Glyph.control))
-    }
-}
-
-/** The pill behind the two targets: as tall as a stepper, reaching 4 dp past each glyph's target on the inner side only. */
-private val SwitcherHeight = 40.dp
-private val SwitcherWidth = 88.dp
-private val SwitcherInset = 4.dp
-
-/**
- * The calendar weeks the shown days fall into, "KW 48" or "KW 48–49". ISO weeks, as German
- * calendars print them, and because a bare language setting like "de" has no region to count by.
- */
+/** ISO weeks, as German calendars print them and since a bare "de" locale has no region to count by. */
 @Composable
 private fun weekNumbers(start: LocalDate, end: LocalDate): String {
     val first = start.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
@@ -548,12 +477,8 @@ internal fun formatRange(start: LocalDate, end: LocalDate, locale: Locale): Stri
 }
 
 /**
- * The days, 24 dp apart: a day's meals stand closer together than the days do. A day's first line
- * stays put with its name and date, and what it holds, its first meal or the slot to plan one, fades
- * through to what takes its place. Each further meal is a row of the list of its own, so a meal
- * planned fades in where it lands as the days below glide aside, and one removed fades as they glide
- * back. A meal moved to another day fades out where it was and in where it went, rather than sliding
- * across the days between.
+ * Each further meal is its own list item, so adds and removals animate in place.
+ * Keys include the date, so a moved meal fades between days instead of sliding across them.
  */
 private fun LazyListScope.agenda(days: List<MealPlanDay>, today: LocalDate, actions: MealPlanActions, onMore: (MealPlanEntry) -> Unit) {
     days.forEachIndexed { index, day ->
@@ -588,13 +513,7 @@ private fun LazyListScope.agenda(days: List<MealPlanDay>, today: LocalDate, acti
     }
 }
 
-/**
- * A day's first line: its short name over its date on the page margin, and beside it its first meal,
- * as tall as the meal's picture, so every day keeps the same rhythm and its date stands level with
- * the middle of the row. A day with nothing planned shows a slot to plan a dish in, where a meal's
- * picture would be; a planned one has a plus for one more, its circle ending on the margin like the
- * week switcher's. A day gone by fades and offers nothing more to plan.
- */
+/** The day mark beside the first meal or a plan slot; past days are dimmed and offer no planning. */
 @Composable
 private fun DayLine(
     day: MealPlanDay,
@@ -610,7 +529,7 @@ private fun DayLine(
     Row(modifier.padding(start = PageMargin), verticalAlignment = Alignment.CenterVertically) {
         DayMark(day.date, day.date == today, past, locale, Modifier.width(markWidth))
         Spacer(Modifier.width(MarkGap))
-        // The meal with its plus, or the slot, changes as one, so the line keeps its measure as they fade.
+        // Animated as one unit, so the line keeps its width during the fade.
         AnimatedContent(
             targetState = day.entries.firstOrNull(),
             contentKey = { it?.id },
@@ -654,7 +573,7 @@ private fun DayLine(
     }
 }
 
-/** A day's further meal, under the first, in the column the meals stand in. */
+/** A further meal, indented to the meal column. */
 @Composable
 private fun MealLine(
     entry: MealPlanEntry,
@@ -674,11 +593,7 @@ private fun MealLine(
     }
 }
 
-/**
- * A day's short name over its date, both on the page margin. Today says "Heute" in sage over its
- * date in full ink; the days to come stand in second ink, the days gone by in tertiary. Every day
- * stands alike in size and place, so the column keeps its line.
- */
+/** Same size for every day so the column stays aligned; colour alone marks today and past days. */
 @Composable
 private fun DayMark(
     date: LocalDate,
@@ -712,7 +627,7 @@ private fun DayMark(
     }
 }
 
-/** Where a day still has room: a slot the size of a meal's picture with a plus, and "Gericht planen" where a name would stand. */
+/** Sized like a meal's picture, so an empty day keeps the same row height. */
 @Composable
 private fun PlanSlot(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = AromaTheme.colors
@@ -744,7 +659,6 @@ private fun PlanSlot(label: String, onClick: () -> Unit, modifier: Modifier = Mo
     }
 }
 
-/** A day gone by with nothing planned: a quiet note where a name would stand, and no slot. */
 @Composable
 private fun NothingPlanned(modifier: Modifier = Modifier) {
     Row(modifier.heightIn(min = SlotSize), verticalAlignment = Alignment.CenterVertically) {
@@ -753,24 +667,20 @@ private fun NothingPlanned(modifier: Modifier = Modifier) {
     }
 }
 
-/** The column a day's name and date stand in, and the room between it and the meals. */
+/** The day mark's column and its gap to the meals. */
 private val DayColumn = 44.dp
 private val MarkGap = Space.s12
 
-/** A meal's picture and an empty day's slot: one size, so every day's first row is as tall as every other. */
+/** Shared by meal pictures and plan slots, so every day's first row has the same height. */
 private val SlotSize = Space.s64
 
-/** Between a picture or slot and the words beside it, as in every recipe row. */
+/** As in recipe rows. */
 private val SlotTextGap = Space.s16
 
-/** Between two days, and between the meals of one day. */
 private val DayGap = Space.s24
 private val MealGap = Space.s12
 
-/**
- * A planned meal as a recipe row, "Abendessen · 45 Min." under its name. A tap opens the recipe, a
- * long press the meal's sheet; screen readers get the sheet's actions on the row itself.
- */
+/** Long press opens the entry sheet; screen readers get its actions on the row itself. */
 @Composable
 private fun EntryRow(entry: MealPlanEntry, past: Boolean, actions: MealPlanActions, onMore: (MealPlanEntry) -> Unit) {
     val recipe = entry.recipe
@@ -779,7 +689,7 @@ private fun EntryRow(entry: MealPlanEntry, past: Boolean, actions: MealPlanActio
     val time = recipe?.let { recipeTime(it) }
     RecipeRow(
         title = recipe?.name ?: entry.title,
-        image = recipe?.image,
+        image = recipe?.photo,
         onClick = { if (recipe != null) actions.onOpenEntry(entry) else onMore(entry) },
         onLongClick = { onMore(entry) },
         meta = listOfNotNull(mealTypeLabel(entry.type), time ?: entry.note.takeIf { it.isNotBlank() }),
@@ -805,7 +715,7 @@ private fun EntryRow(entry: MealPlanEntry, past: Boolean, actions: MealPlanActio
     )
 }
 
-/** Days gone by in the week under way, folded into one line, "Mo–Mi · 2 Gerichte"; a tap opens them. */
+/** Folded past days, e.g. "Mo–Mi · 2 Gerichte"; a tap unfolds them. */
 @Composable
 private fun PastDays(days: List<MealPlanDay>, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val locale = currentLocale()
@@ -831,10 +741,7 @@ private fun PastDays(days: List<MealPlanDay>, onOpen: () -> Unit, modifier: Modi
     }
 }
 
-/**
- * What the week's recipes need, to put on the shopping list in one go: "Zutaten der Woche" over
- * "3 Gerichte · 14 Artikel", with the button beside them where both fit on their lines, else under them.
- */
+/** The button sits beside the text where both fit on their lines, else below it. */
 @Composable
 private fun WeekIngredients(recipes: Int, items: Int?, onShop: () -> Unit, modifier: Modifier = Modifier) {
     val meta =
@@ -878,7 +785,6 @@ private fun WeekIngredients(recipes: Int, items: Int?, onShop: () -> Unit, modif
     }
 }
 
-/** What a long press offers: the shopping list for recipes, moving the meal and removing it from the plan. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EntrySheet(
@@ -919,7 +825,6 @@ private fun EntrySheet(
     }
 }
 
-/** The week's outline while it loads: days with a meal each, in the grid the days take. */
 @Composable
 private fun Loading(modifier: Modifier = Modifier) {
     Column(modifier.padding(horizontal = PageMargin), verticalArrangement = Arrangement.spacedBy(DayGap)) {
@@ -945,12 +850,5 @@ private const val LOADING_DAYS = 4
 private const val NAME_SHARE = 0.7f
 private const val META_SHARE = 0.4f
 
-private fun MealPlanUiState.entry(id: Int?): MealPlanEntry? =
-    id?.let {
-        days.firstNotNullOfOrNull { day ->
-            day.entries.firstOrNull {
-                it.id ==
-                    id
-            }
-        }
-    }
+private fun MealPlanUiState.entry(id: String?): MealPlanEntry? =
+    id?.let { days.firstNotNullOfOrNull { day -> day.entries.firstOrNull { it.id == id } } }

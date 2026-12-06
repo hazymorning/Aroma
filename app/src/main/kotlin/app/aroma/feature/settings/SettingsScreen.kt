@@ -1,21 +1,23 @@
 package app.aroma.feature.settings
 
-import androidx.compose.foundation.background
+import android.text.format.DateUtils
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -25,35 +27,43 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.core.format.MeasureSystem
-import app.aroma.core.model.ServerInfo
-import app.aroma.core.model.User
+import app.aroma.data.ai.AiSettingsState
+import app.aroma.data.ai.AiSetup
+import app.aroma.data.backup.AutoBackupState
 import app.aroma.data.settings.AppLanguage
 import app.aroma.data.settings.HomeSection
 import app.aroma.data.settings.IngredientsInSteps
 import app.aroma.data.settings.ThemeMode
+import app.aroma.data.sync.SyncStatus
 import app.aroma.data.update.UpdateState
 import app.aroma.ui.components.AromaAlertDialog
 import app.aroma.ui.components.AromaBottomSheet
-import app.aroma.ui.components.Avatar
+import app.aroma.ui.components.AromaSignature
 import app.aroma.ui.components.ChoiceRow
 import app.aroma.ui.components.ChoiceSheet
 import app.aroma.ui.components.DetailPage
 import app.aroma.ui.components.GroupHead
-import app.aroma.ui.components.ProfileAvatarSize
+import app.aroma.ui.components.IconCircle
+import app.aroma.ui.components.IconCircleMark
+import app.aroma.ui.components.LabeledTextField
+import app.aroma.ui.components.Monogram
 import app.aroma.ui.components.SecondaryButton
 import app.aroma.ui.components.Separator
 import app.aroma.ui.components.SettingsRow
@@ -63,15 +73,15 @@ import app.aroma.ui.components.TonalBox
 import app.aroma.ui.components.rememberFullSheetState
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.BoxPadding
+import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.PageMargin
-import app.aroma.ui.theme.RowHeight
 import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.Space
+import java.time.Instant
 
 data class SettingsUiState(
-    val user: User? = null,
-    val server: ServerInfo? = null,
-    val connected: Boolean = true,
+    val name: String? = null,
+    val recipeCount: Int = 0,
     val themeMode: ThemeMode = ThemeMode.System,
     val dynamicColor: Boolean = false,
     val dynamicColorAvailable: Boolean = false,
@@ -82,16 +92,18 @@ data class SettingsUiState(
     val ingredientsInSteps: IngredientsInSteps = IngredientsInSteps.Used,
     val amountsInSteps: Boolean = false,
     val measures: MeasureSystem = MeasureSystem.AsWritten,
-    val offlineRecipes: Boolean = false,
-    val offlineCount: Int = 0,
     val offerShopping: Boolean = true,
     val version: String = "",
     val update: UpdateState = UpdateState.Unknown,
     val checkUpdatesAtStart: Boolean = false,
+    val ai: AiSettingsState = AiSettingsState(AiSetup(), on = false, hasKey = false, disclosed = false),
+    val backup: AutoBackupState = AutoBackupState(),
+    val sync: SyncStatus = SyncStatus(),
 )
 
 data class SettingsActions(
     val onBack: () -> Unit = {},
+    val onNameChange: (String) -> Unit = {},
     val onThemeModeChange: (ThemeMode) -> Unit = {},
     val onDynamicColorChange: (Boolean) -> Unit = {},
     val onHomeSectionChange: (HomeSection, Boolean) -> Unit = { _, _ -> },
@@ -101,52 +113,97 @@ data class SettingsActions(
     val onIngredientsInStepsChange: (IngredientsInSteps) -> Unit = {},
     val onAmountsInStepsChange: (Boolean) -> Unit = {},
     val onMeasuresChange: (MeasureSystem) -> Unit = {},
-    val onOfflineRecipesChange: (Boolean) -> Unit = {},
     val onOfferShoppingChange: (Boolean) -> Unit = {},
+    val onOpenOrganizers: () -> Unit = {},
+    val onOpenAi: () -> Unit = {},
+    val onOpenBackup: () -> Unit = {},
+    val onOpenMealie: () -> Unit = {},
+    val onOpenPrivacy: () -> Unit = {},
     val onCheckForUpdates: () -> Unit = {},
     val onInstallUpdate: (UpdateState.Available) -> Unit = {},
     val onCheckUpdatesAtStartChange: (Boolean) -> Unit = {},
     val onOpenLicenses: () -> Unit = {},
     val onOpenUrl: (String) -> Unit = {},
-    val onSignOut: () -> Unit = {},
+    val onDeleteAll: () -> Unit = {},
 )
 
-/** Where Aroma is made, which its signature opens. */
 private const val AROMA_REPOSITORY = "https://github.com/hazymorning/Aroma"
 
-/** A sheet the settings open: the values of one setting, what Home shows, or everything for cooking. */
 private enum class SettingsSheet { Theme, HomeSections, Language, Cooking }
 
+/** Groups run in order of importance; deleting all data stands apart at the end. */
 @Composable
 fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: Modifier = Modifier) {
-    var confirmSignOut by rememberSaveable { mutableStateOf(false) }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var naming by rememberSaveable { mutableStateOf(false) }
     var sheet by rememberSaveable { mutableStateOf<SettingsSheet?>(null) }
     DetailPage(title = stringResource(R.string.settings_title), onBack = actions.onBack, modifier = modifier) {
         Column(Modifier.padding(horizontal = PageMargin)) {
-            Account(state.user, state.server, state.connected, onSignOut = { confirmSignOut = true })
-            Group(stringResource(R.string.settings_appearance)) {
+            Profile(state.name, state.recipeCount, onClick = { naming = true })
+            Group(stringResource(R.string.settings_your_data)) {
+                StatusRow(
+                    icon = R.drawable.ic_archive,
+                    title = stringResource(R.string.settings_backup),
+                    status = backupStatus(state.backup),
+                    warning = state.backup.failed,
+                    onClick = actions.onOpenBackup,
+                )
+                Separator(start = StatusTextEdge)
+                StatusRow(
+                    icon = R.drawable.ic_sync,
+                    title = stringResource(R.string.settings_mealie),
+                    status = syncStatus(state.sync),
+                    warning = state.sync.account != null && state.sync.failure != null,
+                    onClick = actions.onOpenMealie,
+                )
+                Separator(start = StatusTextEdge)
+                StatusRow(
+                    icon = R.drawable.ic_shield,
+                    title = stringResource(R.string.settings_privacy),
+                    status = stringResource(R.string.settings_privacy_status),
+                    warning = false,
+                    onClick = actions.onOpenPrivacy,
+                )
+            }
+            Group(stringResource(R.string.settings_recipes)) {
+                SettingsRow(
+                    title = stringResource(R.string.settings_ai),
+                    icon = R.drawable.ic_sparkle,
+                    value = state.ai.summary(),
+                    onClick = actions.onOpenAi,
+                )
+                Separator(start = SettingsTextEdge)
+                SettingsRow(
+                    title = stringResource(R.string.settings_cooking),
+                    icon = R.drawable.ic_cooking,
+                    onClick = { sheet = SettingsSheet.Cooking },
+                )
+                Separator(start = SettingsTextEdge)
+                SettingsRow(
+                    title = stringResource(R.string.settings_organizers),
+                    icon = R.drawable.ic_tag,
+                    onClick = actions.onOpenOrganizers,
+                )
+                Separator(start = SettingsTextEdge)
+                SwitchRow(
+                    title = stringResource(R.string.settings_offer_shopping),
+                    icon = R.drawable.ic_basket_add,
+                    checked = state.offerShopping,
+                    onCheckedChange = actions.onOfferShoppingChange,
+                )
+            }
+            Group(stringResource(R.string.settings_look)) {
                 SettingsRow(
                     title = stringResource(R.string.settings_theme),
                     icon = R.drawable.ic_contrast,
                     value = stringResource(state.themeMode.labelRes()),
                     onClick = { sheet = SettingsSheet.Theme },
                 )
-                if (state.dynamicColorAvailable) {
-                    Separator(start = SettingsTextEdge)
-                    SwitchRow(
-                        title = stringResource(R.string.settings_dynamic_color),
-                        icon = R.drawable.ic_drop,
-                        description = stringResource(R.string.settings_dynamic_color_hint),
-                        checked = state.dynamicColor,
-                        onCheckedChange = actions.onDynamicColorChange,
-                    )
-                }
                 Separator(start = SettingsTextEdge)
                 SettingsRow(
                     title = stringResource(R.string.settings_home),
                     icon = R.drawable.ic_home,
-                    description = stringResource(R.string.settings_home_description),
-                    value = stringResource(R.string.settings_home_shown, state.homeSections.size, HomeSection.entries.size),
+                    value = pluralStringResource(R.plurals.settings_home_sections, state.homeSections.size, state.homeSections.size),
                     onClick = { sheet = SettingsSheet.HomeSections },
                 )
                 Separator(start = SettingsTextEdge)
@@ -157,43 +214,23 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
                     onClick = { sheet = SettingsSheet.Language },
                 )
             }
-            Group(stringResource(R.string.settings_recipes)) {
-                SettingsRow(
-                    title = stringResource(R.string.settings_cooking),
-                    icon = R.drawable.ic_cooking,
-                    onClick = { sheet = SettingsSheet.Cooking },
-                )
-                Separator(start = SettingsTextEdge)
-                SwitchRow(
-                    title = stringResource(R.string.settings_offline_all),
-                    icon = R.drawable.ic_download,
-                    description =
-                        if (state.offlineCount > 0) {
-                            pluralStringResource(R.plurals.settings_offline_count, state.offlineCount, state.offlineCount)
-                        } else {
-                            stringResource(R.string.settings_offline_all_hint)
-                        },
-                    checked = state.offlineRecipes,
-                    onCheckedChange = actions.onOfflineRecipesChange,
-                )
-                Separator(start = SettingsTextEdge)
-                SwitchRow(
-                    title = stringResource(R.string.settings_offer_shopping),
-                    icon = R.drawable.ic_basket_add,
-                    description = stringResource(R.string.settings_offer_shopping_hint),
-                    checked = state.offerShopping,
-                    onCheckedChange = actions.onOfferShoppingChange,
-                )
-            }
             Group(stringResource(R.string.settings_about)) {
                 UpdateRow(state.version, state.update, actions.onCheckForUpdates, actions.onInstallUpdate)
                 Separator(start = SettingsTextEdge)
                 SwitchRow(
                     title = stringResource(R.string.settings_updates_at_start),
-                    icon = R.drawable.ic_refresh,
-                    description = stringResource(R.string.settings_updates_at_start_hint),
+                    icon = R.drawable.ic_update,
                     checked = state.checkUpdatesAtStart,
                     onCheckedChange = actions.onCheckUpdatesAtStartChange,
+                )
+                Separator(start = SettingsTextEdge)
+                SettingsRow(
+                    title = stringResource(R.string.settings_source),
+                    icon = R.drawable.ic_code,
+                    value = stringResource(R.string.settings_source_place),
+                    onClick = { actions.onOpenUrl(AROMA_REPOSITORY) },
+                    chevron = false,
+                    trailing = { OutsideMark() },
                 )
                 Separator(start = SettingsTextEdge)
                 SettingsRow(
@@ -202,25 +239,29 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
                     onClick = actions.onOpenLicenses,
                 )
             }
-            Signature(
+            TonalBox(contentPadding = PaddingValues(), modifier = Modifier.padding(top = SectionGap)) {
+                SettingsRow(
+                    title = stringResource(R.string.settings_delete_all),
+                    icon = R.drawable.ic_delete,
+                    onClick = { confirmDelete = true },
+                    chevron = false,
+                    titleColor = AromaTheme.colors.error,
+                )
+            }
+            AromaSignature(
+                emblemSize = emblemSize(),
                 onClick = { actions.onOpenUrl(AROMA_REPOSITORY) },
+                onClickLabel = stringResource(R.string.settings_source),
                 modifier =
                     Modifier
                         .align(Alignment.CenterHorizontally)
-                        .padding(top = SignatureGap - SignatureReach, bottom = SignatureEnd),
+                        .padding(top = SignatureGap, bottom = SignatureEnd),
             )
         }
     }
     when (sheet) {
         SettingsSheet.Theme -> {
-            ChoiceSheet(
-                title = stringResource(R.string.settings_theme),
-                options = ThemeMode.entries,
-                selected = state.themeMode,
-                optionLabel = { stringResource(it.labelRes()) },
-                onSelect = actions.onThemeModeChange,
-                onDismiss = { sheet = null },
-            )
+            ThemeSheet(state, actions) { sheet = null }
         }
 
         SettingsSheet.HomeSections -> {
@@ -244,15 +285,25 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
 
         null -> {}
     }
-    if (confirmSignOut) {
-        AromaAlertDialog(
-            onDismissRequest = { confirmSignOut = false },
-            title = stringResource(R.string.settings_sign_out_title),
-            text = stringResource(R.string.settings_sign_out_message),
-            confirmLabel = stringResource(R.string.settings_sign_out),
+    if (naming) {
+        NameDialog(
+            name = state.name.orEmpty(),
             onConfirm = {
-                confirmSignOut = false
-                actions.onSignOut()
+                naming = false
+                actions.onNameChange(it)
+            },
+            onDismiss = { naming = false },
+        )
+    }
+    if (confirmDelete) {
+        AromaAlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = stringResource(R.string.settings_delete_all_title),
+            text = stringResource(R.string.settings_delete_all_message),
+            confirmLabel = stringResource(R.string.action_delete),
+            onConfirm = {
+                confirmDelete = false
+                actions.onDeleteAll()
             },
             dismissLabel = stringResource(R.string.action_cancel),
             destructive = true,
@@ -260,161 +311,186 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
     }
 }
 
-/**
- * The account, in one box: who is signed in, where, whether the server answers, and the way out.
- * The person's initial stands on a 56 dp circle; the words of every row start on one edge after it.
- */
 @Composable
-private fun Account(
-    user: User?,
-    server: ServerInfo?,
-    connected: Boolean,
-    onSignOut: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    // Without a person to show, nothing stands in the circle's column, and the words take its place.
-    val circle = user != null
-    val edge = if (circle) AccountTextEdge else BoxPadding
-    TonalBox(modifier, contentPadding = PaddingValues()) {
-        user?.let { person ->
-            val name = person.fullName.ifBlank { person.username }
-            // The circle keeps the box's padding all around, as the box's own content would.
-            AccountRow(
-                circle = true,
-                leading = { Avatar(name, ProfileAvatarSize) },
-                modifier =
-                    Modifier
-                        .padding(vertical = BoxPadding - Space.s12)
-                        .semantics(mergeDescendants = true) {},
+private fun Profile(name: String?, recipes: Int, onClick: () -> Unit) {
+    val colors = AromaTheme.colors
+    TonalBox(onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Monogram(name, ProfileMonogram, style = AromaTheme.type.monogramLarge)
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(start = Space.s16),
             ) {
-                // A long name or address takes a second line rather than losing its end.
-                Text(name, style = AromaTheme.type.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (person.email.isNotBlank()) {
-                    Text(person.email, style = AromaTheme.type.meta, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            Separator(start = edge)
-        }
-        server?.let {
-            AccountRow(circle = circle, modifier = Modifier.semantics(mergeDescendants = true) {}) {
                 Text(
-                    text = it.url.removePrefix("https://").removePrefix("http://"),
-                    style = AromaTheme.type.body,
-                    maxLines = 2,
+                    text = name ?: stringResource(R.string.settings_name_add),
+                    style = AromaTheme.type.section,
+                    color = if (name == null) colors.accent else colors.ink,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                ServerStatus(it.version, connected)
+                Text(
+                    text =
+                        if (recipes == 0) {
+                            stringResource(R.string.settings_no_recipes)
+                        } else {
+                            pluralStringResource(R.plurals.settings_recipes_here, recipes, recipes)
+                        },
+                    style = AromaTheme.type.meta,
+                    modifier = Modifier.padding(top = Space.s4),
+                )
             }
-            Separator(start = edge)
-        }
-        AccountRow(circle = circle, modifier = Modifier.clickable(role = Role.Button, onClick = onSignOut)) {
-            Text(stringResource(R.string.settings_sign_out), style = AromaTheme.type.body, color = AromaTheme.colors.error)
+            Icon(
+                painterResource(R.drawable.ic_edit),
+                contentDescription = stringResource(R.string.settings_name_title),
+                tint = colors.inkSecondary,
+                modifier = Modifier.size(Glyph.control),
+            )
         }
     }
 }
 
-/** Whether the server answers, and its version: after a sage dot while it does, a dot in third ink while it does not. */
+/** Name for Home's greeting; saving an empty one clears it. */
 @Composable
-private fun ServerStatus(version: String, connected: Boolean) {
-    val colors = AromaTheme.colors
-    val style = AromaTheme.type.bodySmall
-    val line = with(LocalDensity.current) { style.lineHeight.toDp() }
-    Row {
-        // The dot stands on the middle of the first line, however large the text is.
-        Box(
-            Modifier
-                .padding(top = (line - StatusDot) / 2)
-                .size(StatusDot)
-                .background(if (connected) colors.accent else colors.inkTertiary, CircleShape),
-        )
-        Spacer(Modifier.width(Space.s8))
-        Text(
-            text = stringResource(if (connected) R.string.settings_server_connected else R.string.settings_server_offline, version),
-            style = style,
-        )
-    }
+private fun NameDialog(name: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by rememberSaveable { mutableStateOf(name) }
+    AromaAlertDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.settings_name_title),
+        confirmLabel = stringResource(R.string.action_save),
+        onConfirm = { onConfirm(text) },
+        dismissLabel = stringResource(R.string.action_cancel),
+        content = {
+            LabeledTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = null,
+                placeholder = stringResource(R.string.settings_name_placeholder),
+                supportingText = stringResource(R.string.settings_name_hint),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onConfirm(text) }),
+            )
+        },
+    )
 }
 
-/** A row of the account's box: the words after the [circle]'s column, where there is one, and [leading] in it. */
+/** Status of a data safeguard such as backup or sync, in red when it needs attention. */
 @Composable
-private fun AccountRow(
-    circle: Boolean,
-    modifier: Modifier = Modifier,
-    leading: (@Composable () -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit,
+private fun StatusRow(
+    @DrawableRes icon: Int,
+    title: String,
+    status: String,
+    warning: Boolean,
+    onClick: () -> Unit,
 ) {
+    val colors = AromaTheme.colors
     Row(
-        modifier
+        Modifier
             .fillMaxWidth()
-            .heightIn(min = RowHeight.oneLine)
+            .heightIn(min = StatusRowHeight)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = BoxPadding, vertical = Space.s12),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (circle) {
-            Box(Modifier.width(ProfileAvatarSize), contentAlignment = Alignment.Center) { leading?.invoke() }
-            Spacer(Modifier.width(Space.s16))
+        IconCircleMark(icon)
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(start = StatusGap),
+        ) {
+            Text(title, style = AromaTheme.type.body)
+            Text(
+                status,
+                style = AromaTheme.type.meta,
+                color = if (warning) colors.error else colors.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        Column(Modifier.weight(1f), content = content)
+        Icon(
+            painterResource(R.drawable.ic_chevron_right),
+            contentDescription = null,
+            tint = colors.inkSecondary,
+            modifier = Modifier.size(Glyph.control),
+        )
     }
 }
 
-/** Where the words of the account's rows start, after the circle: its separators start there. */
-private val AccountTextEdge = BoxPadding + ProfileAvatarSize + Space.s16
-
-/** The dot that says whether the server answers. */
-private val StatusDot = 8.dp
-
-/**
- * Aroma's mark over its name, quiet and small in the middle, where the page ends. A tap opens the
- * place Aroma is made, on GitHub.
- */
 @Composable
-private fun Signature(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val tint = AromaTheme.colors.inkTertiary
-    val label = stringResource(R.string.settings_repository)
-    Column(
-        modifier
-            .clip(AromaTheme.shapes.box)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label }
-            .padding(horizontal = Space.s24, vertical = SignatureReach),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(
-            painterResource(R.drawable.aroma_mark_reduced),
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(SignatureMark),
-        )
-        Spacer(Modifier.height(Space.s12))
-        Icon(
-            painterResource(R.drawable.aroma_wordmark),
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.height(SignatureName),
-        )
+private fun backupStatus(backup: AutoBackupState): String =
+    when {
+        backup.failed -> stringResource(R.string.settings_backup_failed)
+        backup.lastBackup != null -> stringResource(R.string.settings_backup_last, dateTime(backup.lastBackup))
+        else -> stringResource(R.string.settings_backup_none)
     }
+
+@Composable
+private fun syncStatus(sync: SyncStatus): String =
+    when {
+        sync.account == null -> stringResource(R.string.settings_mealie_off)
+        sync.running -> stringResource(R.string.settings_mealie_syncing)
+        sync.failure != null -> stringResource(R.string.settings_mealie_failed)
+        sync.lastSynced != null -> stringResource(R.string.settings_mealie_synced, dateTime(sync.lastSynced))
+        else -> stringResource(R.string.settings_mealie_connected)
+    }
+
+@Composable
+private fun dateTime(at: Instant): String =
+    DateUtils.formatDateTime(
+        LocalContext.current,
+        at.toEpochMilli(),
+        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
+    )
+
+/** Marks a row that opens a page in the browser. */
+@Composable
+private fun OutsideMark() {
+    Icon(
+        painterResource(R.drawable.ic_arrow_up_right),
+        contentDescription = null,
+        tint = AromaTheme.colors.inkSecondary,
+        modifier = Modifier.size(Glyph.control),
+    )
 }
 
-/**
- * Room above the signature, so it closes the page rather than joins its last box, and more below
- * it, so the page ends in air and not on the screen's edge; how far its tap reaches around it; its
- * mark and its name.
- */
-private val SignatureGap = Space.s64
-private val SignatureEnd = Space.s64
-private val SignatureReach = Space.s16
-private val SignatureMark = 40.dp
-private val SignatureName = 20.dp
-
-/** A group of settings: its head, then the box that holds its rows. */
 @Composable
 private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
     GroupHead(title, Modifier.padding(top = SectionGap, bottom = Space.s12))
     TonalBox(contentPadding = PaddingValues(), content = content)
 }
 
-/** What Home shows, each part ticked on or off; the sheet stays open until it is put away. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ThemeSheet(state: SettingsUiState, actions: SettingsActions, onDismiss: () -> Unit) {
+    AromaBottomSheet(onDismissRequest = onDismiss, title = stringResource(R.string.settings_theme), sheetState = rememberFullSheetState()) {
+        Column(Modifier.padding(bottom = Space.s16)) {
+            Column(Modifier.selectableGroup()) {
+                ThemeMode.entries.forEach { mode ->
+                    ChoiceRow(
+                        label = stringResource(mode.labelRes()),
+                        chosen = mode == state.themeMode,
+                        modifier =
+                            Modifier.selectable(
+                                selected = mode == state.themeMode,
+                                role = Role.RadioButton,
+                            ) { actions.onThemeModeChange(mode) },
+                    )
+                }
+            }
+            if (state.dynamicColorAvailable) {
+                Separator(Modifier.padding(vertical = Space.s8))
+                SwitchRow(
+                    title = stringResource(R.string.settings_dynamic_color),
+                    checked = state.dynamicColor,
+                    onCheckedChange = actions.onDynamicColorChange,
+                    onSheet = true,
+                )
+            }
+        }
+    }
+}
+
+/** Stays open while toggling so several sections can be changed at once. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeSectionsSheet(shown: Set<HomeSection>, onToggle: (HomeSection, Boolean) -> Unit, onDismiss: () -> Unit) {
@@ -443,16 +519,13 @@ private fun HomeSection.labelRes(): Int =
         HomeSection.Newest -> R.string.home_newest
     }
 
-/**
- * The version and where its updates stand. Tapping the row looks for a newer one; once one is
- * found, its button downloads it and opens Android's installer.
- */
+/** Tapping checks for updates; a found update gets a button that downloads and installs it. */
 @Composable
 private fun UpdateRow(version: String, update: UpdateState, onCheck: () -> Unit, onInstall: (UpdateState.Available) -> Unit) {
     val status =
         when (update) {
             UpdateState.Unknown -> {
-                stringResource(R.string.settings_updates_check)
+                null
             }
 
             UpdateState.Checking -> {
@@ -472,34 +545,22 @@ private fun UpdateRow(version: String, update: UpdateState, onCheck: () -> Unit,
             }
 
             is UpdateState.Downloading -> {
-                stringResource(
-                    R.string.settings_updates_downloading,
-                    update.update.version,
-                    (
-                        update.progress *
-                            100
-                    ).toInt(),
-                )
+                val percent = (update.progress * 100).toInt()
+                stringResource(R.string.settings_updates_downloading, update.update.version, percent)
             }
         }
     val canCheck = update == UpdateState.Unknown || update == UpdateState.Current || update == UpdateState.Failed
     SettingsRow(
-        title = stringResource(R.string.settings_version, version),
+        title = stringResource(R.string.settings_version),
         icon = R.drawable.ic_info,
+        value = version.takeIf { update !is UpdateState.Available },
         description = status,
         onClick = onCheck.takeIf { canCheck },
         chevron = false,
         modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         trailing =
-            when (update) {
-                // Checking and downloading say so in the row's second line; a spinner is only ever a button's.
-                is UpdateState.Available -> {
-                    { SecondaryButton(stringResource(R.string.settings_updates_install), onClick = { onInstall(update) }, compact = true) }
-                }
-
-                else -> {
-                    null
-                }
+            (update as? UpdateState.Available)?.let { available ->
+                { SecondaryButton(stringResource(R.string.settings_updates_install), onClick = { onInstall(available) }, compact = true) }
             },
     )
 }
@@ -517,3 +578,29 @@ private fun AppLanguage.labelRes() =
         AppLanguage.German -> R.string.settings_language_german
         AppLanguage.English -> R.string.settings_language_english
     }
+
+/** Larger than Home's monogram. */
+private val ProfileMonogram = 56.dp
+
+/** Fits two lines of text beside the icon circle. */
+private val StatusRowHeight = 72.dp
+private val StatusGap = Space.s16
+private val StatusTextEdge = BoxPadding + IconCircle + StatusGap
+
+/** Sets the signature apart from the last box, with room below to end the page. */
+private val SignatureGap = Space.s48
+private val SignatureEnd = Space.s64
+
+/** The emblem takes this share of the screen's width, up to the size it was drawn at. */
+@Composable
+private fun emblemSize(): Dp {
+    val window =
+        with(LocalDensity.current) {
+            LocalWindowInfo.current.containerSize.width
+                .toDp()
+        }
+    return (window * EMBLEM_SHARE).coerceAtMost(EmblemMax)
+}
+
+private const val EMBLEM_SHARE = 0.4f
+private val EmblemMax = 300.dp

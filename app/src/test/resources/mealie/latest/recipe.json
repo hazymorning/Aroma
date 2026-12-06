@@ -1,0 +1,113 @@
+{
+  "id": "068d3d5f-24f4-4046-89f1-9ae3f6e90d08",
+  "userId": "75906e69-b8ab-4aec-a154-a4ff1c10ddc3",
+  "householdId": "44afb6f7-83aa-4c55-be05-bf77f2cd65c8",
+  "groupId": "7c07bb3d-e7bb-428b-bbd4-66a875a8e25b",
+  "name": "Fixture 263311",
+  "slug": "fixture-263311",
+  "image": null,
+  "recipeServings": 4.0,
+  "recipeYieldQuantity": 0.0,
+  "recipeYield": "4 Portionen",
+  "totalTime": null,
+  "prepTime": "20 Min.",
+  "performTime": null,
+  "totalTimeSeconds": null,
+  "prepTimeSeconds": 1200,
+  "performTimeSeconds": null,
+  "description": "Wie bei Oma.",
+  "recipeCategory": [
+    {
+      "id": "9b893e0b-3328-4b0a-9241-5893b79db679",
+      "groupId": "7c07bb3d-e7bb-428b-bbd4-66a875a8e25b",
+      "name": "Fixture Kat 8c55",
+      "slug": "fixture-kat-8c55",
+      "recipeCount": 0
+    }
+  ],
+  "tags": [
+    {
+      "id": "13387129-d718-448c-8afd-513ca0ed20b6",
+      "groupId": "7c07bb3d-e7bb-428b-bbd4-66a875a8e25b",
+      "name": "Fixture Tag ef22",
+      "slug": "fixture-tag-ef22",
+      "recipeCount": 0
+    }
+  ],
+  "tools": [
+    {
+      "id": "97342064-b099-4a66-afc3-6c0b88dbdb57",
+      "groupId": "7c07bb3d-e7bb-428b-bbd4-66a875a8e25b",
+      "name": "Fixture Topf 1cd8",
+      "slug": "fixture-topf-1cd8",
+      "recipeCount": 0,
+      "householdsWithTool": []
+    }
+  ],
+  "rating": null,
+  "orgURL": "https://example.com/suppe",
+  "dateAdded": "2026-12-05",
+  "dateUpdated": "2026-12-05T02:11:06.761883Z",
+  "createdAt": "2026-12-05T02:11:06.684557Z",
+  "updatedAt": "2026-12-05T02:11:06.763428Z",
+  "recipeIngredient": [
+    {
+      "quantity": 0.0,
+      "unit": null,
+      "food": null,
+      "referencedRecipe": null,
+      "note": "200 g Linsen",
+      "display": "200 g Linsen",
+      "title": "Suppe",
+      "originalText": "200 g Linsen",
+      "substitutions": [],
+      "referenceId": "f431f708-a8cc-4bc5-a0ed-99fc577b116c"
+    }
+  ],
+  "recipeInstructions": [
+    {
+      "id": "64c07ec9-fbcc-4607-acfe-4f66de981c32",
+      "title": "",
+      "summary": null,
+      "text": "Linsen kochen.",
+      "ingredientReferences": [
+        {
+          "referenceId": "f431f708-a8cc-4bc5-a0ed-99fc577b116c"
+        }
+      ],
+      "noteReferences": [],
+      "durationSeconds": null
+    }
+  ],
+  "nutrition": {
+    "calories": "320 kcal",
+    "carbohydrateContent": null,
+    "cholesterolContent": null,
+    "fatContent": null,
+    "fiberContent": null,
+    "proteinContent": null,
+    "saturatedFatContent": null,
+    "sodiumContent": null,
+    "sugarContent": null,
+    "transFatContent": null,
+    "unsaturatedFatContent": null
+  },
+  "settings": {
+    "public": false,
+    "showNutrition": false,
+    "showAssets": false,
+    "landscapeView": false,
+    "disableComments": false,
+    "locked": false
+  },
+  "assets": [],
+  "notes": [
+    {
+      "title": "Tipp",
+      "text": "Mit Speck.",
+      "referenceId": "075e260c-9b38-45ee-bec0-711322a581b9"
+    }
+  ],
+  "extras": {},
+  "comments": []
+}

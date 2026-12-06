@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.2.0 – 2026-12-06
+
+Aroma now works on its own, and Mealie becomes optional.
+
+**New**
+- Everything works offline, without an account
+- Import recipes from websites, texts and social media posts
+- Optional AI with your own key, also for photos of recipes
+- Backups by hand or on a schedule
+- Two-way sync with Mealie, if you use it
+- Your own cookbooks
+- Share recipes as text
+- Privacy overview in the settings
+
+**Better**
+- New logo and app icon
+- Updating from 1.1 keeps all your data and your Mealie connection
+- A few design improvements, especially on Home and in the settings
+
 ## 1.1.0 – 2026-11-29
 
 **New**

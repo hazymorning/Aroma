@@ -8,12 +8,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.util.Locale
 
-/** A tap on a word of a step ticks off the one ingredient it names, and never a guessed one. */
+/** Tapping a word in a step ticks off the ingredient it names, never a guess. */
 class StepMentionsTest {
-    private fun line(text: String, reference: String? = null) = Ingredient(reference, null, 0.0, null, null, text, text, null)
+    private fun line(text: String, reference: String? = null) = Ingredient(id = reference ?: text, note = text)
 
     private fun recipe(ingredients: List<Ingredient>, step: String, references: List<String> = emptyList()) =
-        sampleRecipe(ingredients = ingredients, steps = listOf(Step(null, null, step, references, null)))
+        sampleRecipe(ingredients = ingredients, steps = listOf(Step(id = "step", text = step, ingredientIds = references)))
 
     private fun Recipe.words(): List<Pair<String, Int>> =
         stepMentions(

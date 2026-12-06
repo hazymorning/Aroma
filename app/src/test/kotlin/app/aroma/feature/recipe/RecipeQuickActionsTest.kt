@@ -25,8 +25,8 @@ class RecipeQuickActionsTest {
     private val recipe =
         sampleRecipe(
             name = "Fluffy pancakes",
-            ingredients = listOf(Ingredient(null, null, 2.0, null, IngredientFood(null, "egg", "eggs"), "", "", null)),
-            steps = listOf(Step(null, null, "Whisk the eggs.", emptyList(), null)),
+            ingredients = listOf(Ingredient(id = "egg", quantity = 2.0, food = IngredientFood("egg", "eggs"))),
+            steps = listOf(Step(id = "whisk", text = "Whisk the eggs.")),
         )
 
     @Test

@@ -22,14 +22,11 @@ import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Space
 import java.time.LocalDate
 
-/** Which sheet a long press on a recipe card has open. */
 enum class RecipeMenuSheet { Actions, Plan, Shop, Cookbooks }
 
 /**
- * The recipe a long press was made on, and the sheet it has open. The recipe stays after the
- * sheets close, so word of what was done still arrives. Once the recipe is planned, the day it is
- * [planned] for, while a sheet offers its ingredients for the shopping list; [planning] while the
- * plan is on its way.
+ * Long-press menu state; [recipe] stays set after the sheets close so the outcome message can still use it.
+ * [planned] is the day just planned while the shop sheet offers its ingredients, and [planning] is set while saving.
  */
 @Stable
 class RecipeMenuState {
@@ -45,7 +42,7 @@ class RecipeMenuState {
         sheet = RecipeMenuSheet.Actions
     }
 
-    /** Offers the ingredients of [recipe], just planned elsewhere for [day], as Home and the meal plan do. */
+    /** Offers the ingredients of a [recipe] planned outside the menu for [day], e.g. on Home or the meal plan. */
     fun offer(recipe: RecipeSummary, day: LocalDate) {
         this.recipe = recipe
         planned = day
@@ -59,7 +56,7 @@ class RecipeMenuState {
     }
 }
 
-/** What a long press on a recipe offers, the most used first. */
+/** Actions ordered by how often they are used. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecipeActionsSheet(

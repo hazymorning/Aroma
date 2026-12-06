@@ -1,0 +1,25 @@
+{
+  "name": "Fixture Buch 3e91",
+  "description": "",
+  "slug": "fixture-buch-3e91",
+  "position": 1,
+  "public": false,
+  "queryFilterString": "recipe_category.id IN [\"ca1eeea3-983e-47dc-b9f5-d3392746b992\"]",
+  "groupId": "5bac6569-20c4-4696-a04f-c7d6fbf870da",
+  "householdId": "d812dbe4-773f-4d2a-9ce3-36f23fc6e27d",
+  "id": "44f0820c-0458-4ac4-bffa-6ddcaf94d4c8",
+  "queryFilter": {
+    "parts": [
+      {
+        "leftParenthesis": null,
+        "rightParenthesis": null,
+        "logicalOperator": null,
+        "attributeName": "recipe_category.id",
+        "relationalOperator": "IN",
+        "value": [
+          "ca1eeea3-983e-47dc-b9f5-d3392746b992"
+        ]
+      }
+    ]
+  }
+}

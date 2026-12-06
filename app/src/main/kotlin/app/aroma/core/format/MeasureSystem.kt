@@ -1,7 +1,4 @@
 package app.aroma.core.format
 
-/**
- * How amounts are shown: as the recipe writes them, or converted on the phone to grams and
- * millilitres or to cups, ounces and pounds. Converting only changes what is displayed.
- */
+/** How amounts display; converting never changes the stored recipe. */
 enum class MeasureSystem { AsWritten, Metric, US }

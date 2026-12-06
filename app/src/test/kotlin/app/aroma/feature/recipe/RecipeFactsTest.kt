@@ -45,5 +45,5 @@ class RecipeFactsTest {
     }
 
     private fun recipe(name: String, categories: List<String> = emptyList()) =
-        sampleRecipe(name, categories = categories.map { Organizer(it, it, it) })
+        sampleRecipe(name, categories = categories.map { Organizer(it, it) })
 }

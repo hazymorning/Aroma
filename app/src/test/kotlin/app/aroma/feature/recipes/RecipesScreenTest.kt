@@ -1,14 +1,15 @@
 package app.aroma.feature.recipes
 
+import app.aroma.core.model.FilingChoice
 import app.aroma.core.model.Meal
 import app.aroma.core.model.OrganizerKind
 import app.aroma.core.model.RecipeSort
 import app.aroma.core.model.RecipeSummary
 import app.aroma.testing.ScreenTest
 import app.aroma.testing.TestApp
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -22,33 +23,47 @@ class RecipesScreenTest {
     @get:Rule
     val screen = ScreenTest()
 
-    private val mealie get() = screen.mealie
-
     @Test
-    fun `quick recipes from pages that overlap show each recipe once, to the end of the list`() {
-        // More recipes than the phone reads at once; every fifth is quick, and so are some where pages meet.
-        val quick = (0 until RECIPES).filter { it % 5 == 0 } + listOf(131, 33, 32)
-        repeat(RECIPES) { number -> mealie.addRecipe("Rezept $number", totalTime = if (number in quick) "PT20M" else "PT1H") }
-        mealie.pageOverlap = 2
+    fun `quick recipes show at once, each recipe once`() {
+        val quick = (0 until RECIPES).filter { it % 5 == 0 }
+        repeat(RECIPES) { number -> screen.addRecipe("Rezept $number", totalTime = if (number in quick) "20 min" else "1 h") }
         val library = screen.recipes()
-        screen.awaitState(library.state) { it.recipes.isNotEmpty() }
+        screen.awaitState(library.state) { it.recipes.size == RECIPES }
 
         library.toggleQuick()
-        var shown = screen.awaitState(library.state) { state -> state.recipes.all { it.number() in quick } }
-        assertEachOnce(shown)
-        while (shown.canLoadMore) {
-            library.loadMore()
-            val before = shown.recipes.size
-            shown = screen.awaitState(library.state) { !it.isLoadingMore && it.recipes.size > before }
-            assertEachOnce(shown)
-        }
+        val shown = screen.awaitState(library.state) { state -> state.recipes.all { it.number() in quick } }
 
-        assertEquals(quick.size, shown.recipes.size)
+        assertEachOnce(shown)
+        assertEquals(quick.sorted(), shown.recipes.map { it.number() }.sorted())
+    }
+
+    @Test
+    fun `a search finds a recipe by any part of its name, by its ingredients and by what it is filed under`() {
+        screen.addRecipe("Linsensuppe", ingredients = listOf("200 g rote Linsen"), categories = listOf("Suppen"))
+        screen.addRecipe("Gnocchi mit Salbeibutter", ingredients = listOf("500 g Gnocchi", "50 g Butter"), tags = listOf("Schnell"))
+        val library = screen.recipes()
+        screen.awaitState(library.state) { it.recipes.size == 2 }
+
+        library.assertFinds("suppe", "Linsensuppe")
+        library.assertFinds("salbei", "Gnocchi mit Salbeibutter")
+        library.assertFinds("butter", "Gnocchi mit Salbeibutter")
+        library.assertFinds("Suppen", "Linsensuppe")
+        library.assertFinds("schnell", "Gnocchi mit Salbeibutter")
+        library.assertFinds("Kuchen")
+    }
+
+    /** Searches for [query] and asserts [names] are found in that order. */
+    private fun RecipesViewModel.assertFinds(query: String, vararg names: String) {
+        onQueryChange(query)
+        screen.advanceBy(SETTLE_MILLIS)
+        val expected = names.toList()
+        runCatching { screen.until { state.value.recipes.map { it.name } == expected } }
+            .onFailure { assertEquals(query, expected, state.value.recipes.map { it.name }) }
     }
 
     @Test
     fun `every filter and order lights the filter's dot, the kind of dish too`() {
-        mealie.addRecipe("Linsensuppe", categories = listOf("Abendessen", "Suppen"), tags = listOf("Vegan"))
+        screen.addRecipe("Linsensuppe", categories = listOf("Abendessen", "Suppen"), tags = listOf("Vegan"))
         val library = screen.recipes()
         val loaded = screen.awaitState(library.state) { it.categories.isNotEmpty() && it.tags.isNotEmpty() }
         assertFalse(loaded.filter.hasFiltersOrSort)
@@ -73,7 +88,7 @@ class RecipesScreenTest {
 
     @Test
     fun `the filter offers the categories that are no kind of dish, which have a choice of their own`() {
-        mealie.addRecipe("Linsensuppe", categories = listOf("Abendessen", "Suppen"))
+        screen.addRecipe("Linsensuppe", categories = listOf("Abendessen", "Suppen"))
         val library = screen.recipes()
         val loaded = screen.awaitState(library.state) { it.categories.size == 2 }
 
@@ -82,11 +97,12 @@ class RecipesScreenTest {
 
     @Test
     fun `the cookbooks lead the library while nothing is searched or narrowed`() {
-        val soup = mealie.addRecipe("Linsensuppe", totalTime = "PT20M")
-        mealie.addCookbook("Suppen", soup)
+        val soup = screen.addRecipe("Linsensuppe", totalTime = "20 min", categories = listOf("Suppen"))
+        runBlocking { screen.container.cookbooks.create("Suppen", "", FilingChoice(categoryIds = soup.categories.map { it.id })) }
         val library = screen.recipes()
-        screen.awaitState(library.state) { it.cookbooks.isNotEmpty() && it.recipes.isNotEmpty() }
-        assertTrue(library.state.value.showsCookbooks)
+        val shown = screen.awaitState(library.state) { it.cookbooks.isNotEmpty() && it.recipes.isNotEmpty() }
+        assertTrue(shown.showsCookbooks)
+        assertEquals(1, shown.cookbooks.single().recipeCount)
 
         library.toggleQuick()
         assertFalse("narrowed", library.state.value.showsCookbooks)
@@ -98,36 +114,34 @@ class RecipesScreenTest {
     }
 
     @Test
-    fun `resetting the filters starts over with the newest first, in one load`() {
-        mealie.addRecipe("Linsensuppe", totalTime = "PT20M")
+    fun `resetting the filters starts over with the newest first`() {
+        screen.addRecipe("Linsensuppe", totalTime = "20 min")
+        screen.addRecipe("Apfelkuchen", totalTime = "1 h")
         val library = screen.recipes()
-        screen.awaitState(library.state) { it.recipes.isNotEmpty() }
+        screen.awaitState(library.state) { it.recipes.size == 2 }
         library.toggleQuick()
-        library.toggleLongAgo()
         library.setSort(RecipeSort.Name)
-        screen.until { loads().lastOrNull()?.queryParameter("orderBy") == "name" && screen.networkIdle }
-        val before = loads().size
+        screen.awaitState(library.state) { it.recipes.size == 1 }
 
         library.resetFilters()
-        val reset = screen.awaitState(library.state) { it.recipes.isNotEmpty() && loads().size > before && screen.networkIdle }
+        val reset = screen.awaitState(library.state) { it.recipes.size == 2 }
 
         assertEquals(RecipeFilter(), reset.filter)
-        val load = loads().drop(before).single()
-        assertEquals("created_at" to "desc", load.queryParameter("orderBy") to load.queryParameter("orderDirection"))
-        assertNull(load.queryParameter("queryFilter"))
+        assertEquals(listOf("Apfelkuchen", "Linsensuppe"), reset.recipes.map { it.name })
     }
 
-    /** A recipe twice in the grid is the same key twice, which ends the app. */
+    /** Duplicate ids would be duplicate lazy grid keys, which crash the app. */
     private fun assertEachOnce(state: RecipesUiState) {
         val ids = state.recipes.map { it.id }
         assertEquals(ids.distinct(), ids)
     }
 
-    private fun loads() = mealie.requests("GET", "/api/recipes").map { it.url }
-
     private fun RecipeSummary.number() = name.substringAfter(' ').toInt()
 
     private companion object {
         const val RECIPES = 230
+
+        /** Longer than the search debounce. */
+        const val SETTLE_MILLIS = 300L
     }
 }

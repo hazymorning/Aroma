@@ -7,9 +7,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
 /**
- * Aroma's colours: a cookbook in two-colour print. Paper for the page and the tones on it, ink for
- * text, icons and the one main action, sage for amounts, links, progress and what is chosen. All
- * other colour comes from the photos; red speaks of errors and nothing else.
+ * Two-colour palette: paper and ink, plus sage for amounts, links, progress and selection.
+ * Any other colour comes from photos; red is reserved for errors.
  */
 @Immutable
 data class AromaColors(
@@ -19,36 +18,32 @@ data class AromaColors(
     val surface: Color,
     /** Tonal fills inside a box. */
     val surfaceInBox: Color,
-    /** A pressed fill, skeletons, open segments of progress, a switch that is off. */
+    /** Pressed fills, skeletons, empty progress segments and off switches. */
     val surfacePressed: Color,
-    /** What floats: the navigation bar, action bars, the collapsed head, sheets, dialogs, menus. */
+    /** Floating surfaces: bars, the collapsed header, sheets, dialogs and menus. */
     val bar: Color,
     /** Text, the primary button, icons in icon buttons. */
     val ink: Color,
-    /** Second lines, meta, icons in rows. */
+    /** Secondary lines, meta and row icons. */
     val inkSecondary: Color,
-    /** What is past or turned off, and nothing that matters. */
+    /** Past or disabled content, never anything important. */
     val inkTertiary: Color,
     /** Amounts, text actions, italic accents, progress, the bookmark ribbon. */
     val accent: Color,
-    /** What is chosen: the navigation's pill, the chosen segment. Ink on it, never second ink. */
+    /** Selection fills such as the nav pill; content on it uses ink, never secondary ink. */
     val accentSoft: Color,
     /** Text and icons on [ink] and on [accent]. */
     val onInk: Color,
-    /** The one line there is: between the rows of a grouped list in a box, inset to their text. */
+    /** The only divider: between rows of a grouped list in a box, inset to their text. */
     val separator: Color,
-    /** The colour of every shadow. */
     val shadow: Color,
     /** The shade at the top of a photo. */
     val scrim: Color,
-    /** Errors, and removing something for good. */
+    /** Errors and permanent deletion. */
     val error: Color,
     val isDark: Boolean,
 ) {
-    /**
-     * The tonal fill of a control on a bar or a sheet. In the light the bar is the page's paper, so
-     * the fill is the page's; in the dark the bar is a step lighter, so the fill is the box's.
-     */
+    /** Control fill on bars and sheets; dark bars are a step lighter, so they take the in-box fill. */
     val surfaceOnBar: Color get() = if (isDark) surfaceInBox else surface
 }
 
@@ -64,7 +59,7 @@ val LightColors =
         bar = Color(0xFFFBF9F7),
         ink = LightInk,
         inkSecondary = Color(0xFF6B675F),
-        // Dark enough that an open tick's ring and a switch turned off stand 3:1 against their ground.
+        // Dark enough for 3:1 contrast of open check rings and off switches.
         inkTertiary = Color(0xFF837E76),
         accent = Color(0xFF536258),
         accentSoft = Color(0xFFD6E1D7),
@@ -85,7 +80,7 @@ val DarkColors =
         bar = Color(0xFF221F1B),
         ink = DarkInk,
         inkSecondary = Color(0xFFA8A298),
-        // Light enough that a switch turned off stands 3:1 on its track.
+        // Light enough for 3:1 contrast of an off switch on its track.
         inkTertiary = Color(0xFF837D76),
         accent = Color(0xFFBACBBE),
         accentSoft = Color(0xFF3A4A3F),
@@ -97,14 +92,11 @@ val DarkColors =
         isDark = true,
     )
 
-/** With "Colours from your wallpaper", the wallpaper colours sage alone; paper and ink stay. */
+/** "Colours from your wallpaper" replaces only the accents; paper and ink stay. */
 fun AromaColors.withWallpaperAccent(scheme: ColorScheme): AromaColors =
     copy(accent = scheme.primary, accentSoft = scheme.secondaryContainer)
 
-/**
- * Material's roles, mapped onto Aroma's, for the few parts Aroma takes from Material: so none of them
- * falls back on a mint container or a tonal tint.
- */
+/** Maps every Material role, so borrowed Material components never fall back to default tints. */
 internal fun AromaColors.toMaterial(): ColorScheme {
     val scheme = if (isDark) darkColorScheme() else lightColorScheme()
     return scheme.copy(
@@ -146,3 +138,32 @@ internal fun AromaColors.toMaterial(): ColorScheme {
         surfaceContainerHighest = surfacePressed,
     )
 }
+
+/**
+ * The settings emblem's tones, kept whatever the accent: its rosette in one quiet tone, and the mark in the
+ * terracotta of the app icon, light at the upper left and shaded at the lower right.
+ */
+@Immutable
+data class EmblemColors(
+    val ornament: Color,
+    val line: Color,
+    val disc: List<Color>,
+    /** Shows through the mark's steam; empty where the page itself should. */
+    val steam: List<Color>,
+)
+
+val LightEmblem =
+    EmblemColors(
+        ornament = Color(0xFFE6E1D8),
+        line = Color(0xFFD6CEC1),
+        disc = listOf(Color(0xFFDE9C84), Color(0xFFC97E66)),
+        steam = emptyList(),
+    )
+
+val DarkEmblem =
+    EmblemColors(
+        ornament = Color(0xFF2A2621),
+        line = Color(0xFF3E3830),
+        disc = listOf(Color(0xFFC97E66), Color(0xFFB56B53)),
+        steam = listOf(Color(0xFFE6DFD1), Color(0xFFD6CDBC)),
+    )

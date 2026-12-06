@@ -2,10 +2,7 @@ package app.aroma.core.format
 
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/**
- * Links shared from apps carry parameters that identify who shared them with whom. They mean
- * nothing to the recipe, and Mealie would keep them for good as the recipe's source.
- */
+/** Strips tracking parameters, which identify who shared a link and would stay in the recipe's source for good. */
 object SharedLink {
     private val Tracking = setOf("igsh", "igshid", "fbclid", "gclid", "si", "mibextid", "share_id", "mc_cid", "mc_eid", "ref_src")
 

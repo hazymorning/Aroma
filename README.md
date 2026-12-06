@@ -6,7 +6,11 @@
 <br>
 <br>
 
-Aroma is a free and open-source Android app for Mealie, designed to feel like a cookbook. It's available in English and German.
+Aroma is an Android recipe manager with Mealie support, made for daily cooking. It is free and open source, and always will be.
+
+The idea is an app the whole household enjoys using, which is why usability gets special attention. It comes with recipe import, meal plans, a shopping list and more. Everything works offline and all data stays on the device, so no server is needed.
+
+Connecting a Mealie server is optional, as is using AI for better recipe import.
 
 <a href="https://github.com/hazymorning/Aroma/releases/latest/download/aroma.apk"><img src="docs/assets/download.png" width="260" alt="Download for Android"></a>
 
@@ -31,9 +35,14 @@ Aroma is a free and open-source Android app for Mealie, designed to feel like a 
 - Timers start from a step and ring even when the screen is off
 - Shopping mode keeps every row in place while you tick things off
 - Amounts in metric or US units, however the recipe was written
-- Recipes from social media posts through the share menu
+- Recipes from web pages, texts and social media posts through the share menu, read on the phone
+- AI if you want it, with your own key at a service of your choice or with your Mealie's AI, also for photos of recipes
+- Recipes shared as text that reads well anywhere and comes back whole when shared to Aroma
+- Backups by hand or on a schedule, in the Nextcloud Cookbook format that Mealie can import
+- Two-way sync with your own Mealie server, if you like
 - Widgets for the meal plan and the shopping list
-- Recipes, the meal plan and the shopping list also work offline
+- Everything works offline and without an account
+- In English and German
 
 </details>
 <details>
@@ -41,7 +50,7 @@ Aroma is a free and open-source Android app for Mealie, designed to feel like a 
 
 <br>
 
-Android 8.0 or newer and Mealie 2.0 or newer. AI imports need Mealie 3.23 or newer and a configured AI provider.
+Android 8.0 or newer. Mealie is optional: syncing needs Mealie 2.0 or newer, and Mealie's AI needs Mealie 3.23 or newer with an AI provider set up there.
 
 </details>
 <details>
@@ -49,7 +58,7 @@ Android 8.0 or newer and Mealie 2.0 or newer. AI imports need Mealie 3.23 or new
 
 <br>
 
-Download the APK from the [latest release](https://github.com/hazymorning/Aroma/releases/latest) and install it. Then sign in with your Mealie address and your account or an API token. Updates can be installed from the settings.
+Download the APK from the [latest release](https://github.com/hazymorning/Aroma/releases/latest) and install it. Aroma works right away; to keep your recipes in step with Mealie, connect it in the settings with your account or an API token. Updates can be installed from the settings.
 
 </details>
 <details>
@@ -57,7 +66,7 @@ Download the APK from the [latest release](https://github.com/hazymorning/Aroma/
 
 <br>
 
-Aroma connects only to the configured Mealie server. There are two exceptions: importing a social media post reads its preview from the platform, and the update check asks GitHub for the latest release, when started manually or, if switched on, at app start. No analytics, no ads, no tracking.
+Your recipes stay on your phone. Aroma goes online only where you ask it to: to the pages and posts you import, to the AI service you set up, to your Mealie server if you connect one, and to GitHub for the update check, when started manually or, if switched on, at app start. Before the first request to an AI, Aroma tells you what goes there, and Privacy in the settings shows it all for the way you have Aroma set up. No account, no analytics, no ads, no tracking.
 
 </details>
 <details>
@@ -65,7 +74,7 @@ Aroma connects only to the configured Mealie server. There are two exceptions: i
 
 <br>
 
-Your password is only used for signing in. Aroma keeps the login encrypted on the phone and only sends it to your Mealie server. Signing out removes your data from the phone, and only official Aroma updates can be installed.
+Your Mealie password is only used for connecting. Tokens and AI keys are kept encrypted on the phone, only sent to the server they belong to, and never part of a backup or a move to a new phone. Only official Aroma updates can be installed.
 
 </details>
 <details>

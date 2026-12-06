@@ -22,7 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
-/** Photos are scaled down on the phone, turned upright and written as JPEG before they are sent. */
+/** Photos are downscaled, rotated upright and re-encoded as JPEG before upload. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PickedPhotoTest {
@@ -34,7 +34,7 @@ class PickedPhotoTest {
     @Test
     fun `a photo the camera took turned comes out upright`() =
         runBlocking {
-            // Saved as the sensor saw it: red on the left; the camera was held so that the left is the top.
+            // Stored as the sensor saw it, red on the left; EXIF says the left side is up.
             val prepared = prepare(photo(600, 300, orientation = ExifInterface.ORIENTATION_ROTATE_90))
 
             assertEquals(300, prepared.width)
@@ -56,7 +56,7 @@ class PickedPhotoTest {
     @Test
     fun `a large photo is scaled down to 2048 pixels on its longest side, as the editor uploads it`() =
         runBlocking {
-            // Long enough to be read at half its size first, and narrow enough to be quick to make.
+            // Large enough to be decoded at half size, narrow enough to generate quickly.
             val picked = readPickedPhoto(context, Uri.fromFile(photo(4400, 1100, orientation = ExifInterface.ORIENTATION_ROTATE_270)))!!
 
             val decoded = BitmapFactory.decodeByteArray(picked.bytes, 0, picked.bytes.size)
@@ -82,7 +82,7 @@ class PickedPhotoTest {
         return BitmapFactory.decodeFile(target.path)
     }
 
-    /** A JPEG red in its left half and blue in its right half, with the camera's [orientation] noted in it. */
+    /** A JPEG, red on the left and blue on the right, with the EXIF [orientation]. */
     private fun photo(width: Int, height: Int, orientation: Int = ExifInterface.ORIENTATION_NORMAL): File {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         Canvas(bitmap).apply {

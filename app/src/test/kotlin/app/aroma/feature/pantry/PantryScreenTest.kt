@@ -22,27 +22,25 @@ class PantryScreenTest {
     @get:Rule
     val screen = ScreenTest()
 
-    private val mealie get() = screen.mealie
-
     private fun addRecipes() {
-        mealie.addRecipe(
+        screen.addRecipe(
             "Frittata",
             categories = listOf("Abendessen"),
             ingredients = listOf("4 Eier", "1 Zucchini", "100 g Feta", "Salz und Pfeffer"),
         )
-        mealie.addRecipe("Puffer", categories = listOf("Abendessen"), ingredients = listOf("2 Zucchini", "1 Ei", "3 EL Mehl", "2 EL Öl"))
-        mealie.addRecipe(
+        screen.addRecipe("Puffer", categories = listOf("Abendessen"), ingredients = listOf("2 Zucchini", "1 Ei", "3 EL Mehl", "2 EL Öl"))
+        screen.addRecipe(
             "Zucchinikuchen",
             categories = listOf("Nachtisch"),
             ingredients = listOf("2 Zucchini", "3 Eier", "200 g Zucker", "250 g Mehl"),
         )
-        mealie.addRecipe("Linsensuppe", ingredients = listOf("200 g rote Linsen", "1 Zwiebel"))
+        screen.addRecipe("Linsensuppe", ingredients = listOf("200 g rote Linsen", "1 Zwiebel"))
     }
 
-    /** The page once it has read every recipe. */
+    /** Opens the pantry and waits until it has read every recipe. */
     private fun opened(): PantryViewModel {
         val pantry = screen.pantry()
-        screen.awaitState(pantry.state) { it.isLoaded && it.total != null && !it.isReading }
+        screen.awaitState(pantry.state) { it.isLoaded && it.total > 0 && !it.isReading }
         return pantry
     }
 
@@ -52,7 +50,7 @@ class PantryScreenTest {
     fun `tapping what is at hand shows what goes with it, the best first`() {
         addRecipes()
         val pantry = opened()
-        // Both in three recipes: of two as often used, the first by name comes first.
+        // Both are in three recipes, so ties sort by name.
         val offered =
             pantry.state.value.words
                 .map { it.name }
@@ -67,7 +65,7 @@ class PantryScreenTest {
         assertEquals(listOf(Fit.Ready, Fit.Almost, Fit.Almost), state.matches.map { it.fit })
         assertEquals(listOf("Mehl"), state.matches[1].missing)
         assertEquals(listOf("Zucchini", "Eier", "Feta"), state.have)
-        // A word tapped stays where it stood, chosen now.
+        // Tapped words stay in place, now chosen.
         assertEquals(offered, state.words.map { it.name })
         assertEquals(setOf("Zucchini", "Eier", "Feta"), state.words.filter { it.chosen }.mapTo(mutableSetOf()) { it.name })
     }
@@ -77,7 +75,7 @@ class PantryScreenTest {
         addRecipes()
         val pantry = opened()
 
-        // Typed fast, letter by letter: what shows is always what was typed last, never an earlier state of it.
+        // Fast typing must never show results for an earlier query.
         listOf("z", "zu", "zuc").forEach(pantry::onQueryChange)
         assertEquals("zuc", pantry.state.value.query)
         val typed = screen.awaitState(pantry.state) { state -> state.words.map { it.name } == listOf("Zucchini", "Zucker") }
@@ -92,7 +90,7 @@ class PantryScreenTest {
         pantry.add()
         assertEquals(listOf("Zucchini", "Feta", "Mehl"), screen.awaitState(pantry.state) { it.have.size == 3 }.have)
 
-        // A word offered for what is typed, tapped, is what it was typed for.
+        // Tapping a suggestion for the typed query adds it and clears the query.
         pantry.onQueryChange("zuc")
         screen.awaitState(pantry.state) { state -> state.words.map { it.name } == listOf("Zucker") }
         pantry.toggle("Zucker")
@@ -107,10 +105,9 @@ class PantryScreenTest {
         val offered =
             pantry.state.value.words
                 .map { it.name }
-        // Three recipes more with onions would make them the most used, were the words worked out anew.
-        repeat(3) { mealie.addRecipe("Zwiebelkuchen $it", ingredients = listOf("4 Zwiebeln", "200 g Speck")) }
-        pantry.refresh()
-        screen.awaitState(pantry.state) { it.recipes == 7 && !it.isRefreshing }
+        // Three more onion recipes would make onions the most used if the words were recomputed.
+        repeat(3) { screen.addRecipe("Zwiebelkuchen $it", ingredients = listOf("4 Zwiebeln", "200 g Speck")) }
+        screen.awaitState(pantry.state) { it.recipes == 7 && !it.isReading }
 
         assertEquals(
             offered,

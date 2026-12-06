@@ -31,7 +31,7 @@ class StepLinksTest {
         assertEquals(
             listOf(
                 listOf(0, 8),
-                // "Some of the herbs" names no ingredient of its own; dill and cilantro come in step 5.
+                // "Some of the herbs" names no ingredient itself; dill and cilantro come in step 5.
                 listOf(1, 2, 3, 8),
                 // "Paper" is not "pepper".
                 listOf(0, 7),

@@ -89,7 +89,7 @@ import app.aroma.core.format.StepAmount
 import app.aroma.core.format.StepMention
 import app.aroma.core.format.StyledText
 import app.aroma.core.format.ingredientsByStep
-import app.aroma.core.model.ImageSize
+import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.Step
 import app.aroma.data.AromaError
@@ -141,7 +141,7 @@ import app.aroma.ui.theme.TouchTarget
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
-/** A timer as cook mode shows it; [totalSeconds] is how long it was set for. */
+/** [totalSeconds] is the original duration. */
 data class CookTimerUi(
     val id: Long,
     val label: String,
@@ -151,7 +151,7 @@ data class CookTimerUi(
 ) {
     val isFinished: Boolean get() = remainingSeconds <= 0
 
-    /** How much of the timer is left, from 1 as it starts to 0 once it has run out. */
+    /** Fraction remaining, from 1 at start to 0. */
     val left: Float get() = if (totalSeconds > 0) (remainingSeconds.toFloat() / totalSeconds).coerceIn(0f, 1f) else 0f
 }
 
@@ -159,7 +159,7 @@ data class CookUiState(
     val recipe: Recipe? = null,
     val scale: Double = 1.0,
     val timers: List<CookTimerUi> = emptyList(),
-    /** The user's own rating, which the stars at the end show and take back; not the recipe's average. */
+    /** The user's own rating, not the recipe's average. */
     val userRating: Double? = null,
     val ratedHere: Boolean = false,
     val markedCooked: Boolean = false,
@@ -167,7 +167,6 @@ data class CookUiState(
     val exactAlarmHint: Boolean = false,
     val ingredientsInSteps: IngredientsInSteps = IngredientsInSteps.Used,
     val amountsInSteps: Boolean = false,
-    /** Whether the next step stands under the current one, as the settings choose. */
     val showNextStep: Boolean = true,
     val measures: MeasureSystem = MeasureSystem.AsWritten,
     val checkedIngredients: Set<Int> = emptySet(),
@@ -186,29 +185,20 @@ data class CookActions(
     val onMarkCooked: () -> Unit = {},
     val onFinished: () -> Unit = {},
     val onAllowExactAlarms: () -> Unit = {},
-    val onRetry: () -> Unit = {},
 )
 
-/** The step bar's segments, and the line under a duration in a step. */
+/** Step bar segment height, and a duration link's underline. */
 private val ProgressHeight = 3.dp
 private val LinkUnderline = 1.dp
 
-/** The stars at the end of cooking, large enough to hit with a thumb. */
+/** Large enough to hit with a thumb. */
 private val DoneStarSize = 32.dp
 
-/** The recipe's photo on the page that ends cooking. */
 private val DonePhotoSize = 112.dp
 
-/** How many lines of the next step show under "Next". */
 private const val NEXT_LINES = 2
 
-/**
- * Cook mode: one step at a time in large type, read at arm's length. A fine bar of segments says
- * how far the cooking has come, the step's number stands large, its text under it, then what the
- * step uses, to tick off, and the start of the step that follows. Back and next sit in a bar at the
- * foot, as large as targets hit from across the counter; a swipe turns the step too, with a tick.
- * A timer started from a step is confirmed with a tap of the phone.
- */
+/** One step per page in large type, readable at arm's length, followed by a done page. */
 @Composable
 fun CookScreen(state: CookUiState, actions: CookActions, modifier: Modifier = Modifier, initialPage: Int = 0) {
     val steps = state.recipe?.steps.orEmpty()
@@ -217,7 +207,7 @@ fun CookScreen(state: CookUiState, actions: CookActions, modifier: Modifier = Mo
     LaunchedEffect(pager.settledPage, steps.size) {
         if (steps.isNotEmpty() && pager.settledPage == steps.size) actions.onFinished()
     }
-    // Every step reached gives a tick, swiped to or tapped to.
+    // Haptic tick on every page change, swiped or tapped; drop(1) skips the initial page.
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.drop(1).collect { haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) }
     }
@@ -228,7 +218,7 @@ fun CookScreen(state: CookUiState, actions: CookActions, modifier: Modifier = Mo
     var showIngredients by rememberSaveable { mutableStateOf(false) }
     val locale = currentLocale()
     val rows = rememberIngredientRows(state.recipe, state.scale, state.measures)
-    // Ingredients are ticked off by their place in the recipe, wherever they show.
+    // Checked state is keyed by recipe position so it matches wherever an ingredient shows.
     val byStep = remember(state.recipe, locale) { state.recipe?.ingredientsByStep(locale).orEmpty() }
     val texts = rememberStepTexts(state.recipe, state.scale, state.measures, state.amountsInSteps)
     Column(
@@ -252,7 +242,7 @@ fun CookScreen(state: CookUiState, actions: CookActions, modifier: Modifier = Mo
             )
             when {
                 state.error != null -> {
-                    ErrorState(state.error, onRetry = actions.onRetry)
+                    ErrorState(state.error)
                 }
 
                 state.isLoading -> {
@@ -261,7 +251,7 @@ fun CookScreen(state: CookUiState, actions: CookActions, modifier: Modifier = Mo
 
                 else -> {
                     StepProgress(pager, steps.size)
-                    // Without a step that names an ingredient, every box would only ever say there is none.
+                    // Skip the boxes when no step names an ingredient, since each would be empty.
                     val showsIngredients =
                         rows.isNotEmpty() &&
                             when (state.ingredientsInSteps) {
@@ -316,7 +306,7 @@ fun CookScreen(state: CookUiState, actions: CookActions, modifier: Modifier = Mo
     }
 }
 
-/** Close on the left and "Ingredients" on the right, nothing between: the step is what matters. */
+/** Deliberately bare, so the step stays the focus. */
 @Composable
 private fun TopBar(hasIngredients: Boolean, onClose: () -> Unit, onIngredients: () -> Unit) {
     Row(
@@ -335,10 +325,7 @@ private fun TopBar(hasIngredients: Boolean, onClose: () -> Unit, onIngredients: 
     }
 }
 
-/**
- * One segment per step, fully round: the steps done and the one on screen in sage, the rest open.
- * The next segment fills as the page turns to its step, in step with the finger or the button.
- */
+/** One segment per step; the next segment fills continuously as the pager moves toward it. */
 @Composable
 private fun StepProgress(pager: PagerState, steps: Int) {
     val colors = AromaTheme.colors
@@ -358,7 +345,7 @@ private fun StepProgress(pager: PagerState, steps: Int) {
                     .clip(CircleShape)
                     .background(colors.surfacePressed)
                     .drawBehind {
-                        // Read where the pages stand while drawing, so turning a page composes nothing anew.
+                        // Read the pager position in the draw phase to avoid recomposing on every scroll frame.
                         val position = pager.currentPage + pager.currentPageOffsetFraction
                         val fill = (position - index + 1f).coerceIn(0f, 1f)
                         if (fill > 0f) drawRect(colors.accent, size = size.copy(width = size.width * fill))
@@ -396,7 +383,6 @@ private fun StepPage(
             .verticalScroll(rememberScrollState())
             .padding(start = PageMargin, end = PageMargin, top = Space.s24, bottom = Space.s24),
     ) {
-        // "3 von 6": the number large, the count small, on one baseline.
         Row(Modifier.semantics(mergeDescendants = true) { contentDescription = stepLabel }) {
             Text((index + 1).toString(), style = AromaTheme.type.numeralLarge, modifier = Modifier.alignByBaseline())
             Spacer(Modifier.width(Space.s8))
@@ -438,10 +424,6 @@ private fun StepPage(
     }
 }
 
-/**
- * What the step uses, on a box as tall as its lines: how many of them are ticked off, then the lines
- * to tick off, as the recipe's list ticks them off.
- */
 @Composable
 private fun StepIngredientsBox(ingredients: StepIngredients, checked: Set<Int>, onToggle: (Int) -> Unit, modifier: Modifier = Modifier) {
     val count = ingredients.rows.size
@@ -461,7 +443,6 @@ private fun StepIngredientsBox(ingredients: StepIngredients, checked: Set<Int>, 
     }
 }
 
-/** The step after this one: "Next", then its first two lines in second ink. */
 @Composable
 private fun NextStep(next: Step, modifier: Modifier = Modifier) {
     Column(modifier) {
@@ -477,10 +458,7 @@ private fun NextStep(next: Step, modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * The step in large type. Durations stay sage links in the step's own weight; their underline is
- * drawn by hand, because a text decoration would be as heavy as the type itself.
- */
+/** Link underlines are drawn by hand, since a text decoration would be as heavy as the large type. */
 @Composable
 private fun StepText(text: AnnotatedString) {
     val linkColor = AromaTheme.colors.accent
@@ -490,7 +468,7 @@ private fun StepText(text: AnnotatedString) {
             text
                 .mapAnnotations { range ->
                     when (val link = range.item) {
-                        // An ingredient's word keeps its own look: ink, faded once ticked off.
+                        // Ingredient links keep their own style, which fades once ticked off.
                         is LinkAnnotation.Clickable if link.tag == INGREDIENT_TAG -> range
 
                         is LinkAnnotation.Clickable -> AnnotatedString.Range(link.copy(styles = quiet), range.start, range.end)
@@ -528,7 +506,7 @@ private fun DrawScope.drawUnderlines(layout: TextLayoutResult, links: List<Annot
     }
 }
 
-/** The one centred page of the app, set a little above the middle, where the eye rests. */
+/** The app's only centred page, set slightly above the middle where the eye rests. */
 @Composable
 private fun DonePage(state: CookUiState, actions: CookActions) {
     Column(
@@ -540,8 +518,8 @@ private fun DonePage(state: CookUiState, actions: CookActions) {
     ) {
         Spacer(Modifier.weight(1f))
         RecipeImage(
-            image = state.recipe?.image,
-            size = ImageSize.Medium,
+            image = state.recipe?.photo,
+            size = PhotoSize.Small,
             shape = AromaTheme.shapes.cardImage,
             modifier = Modifier.size(DonePhotoSize),
         )
@@ -554,7 +532,7 @@ private fun DonePage(state: CookUiState, actions: CookActions) {
             color = AromaTheme.colors.inkSecondary,
             textAlign = TextAlign.Center,
         )
-        // The stars' touch targets reach beyond the glyphs; the gaps are measured to the glyphs.
+        // Gaps are measured to the star glyphs, not their larger touch targets.
         Spacer(Modifier.height(Space.s16 - ratingTouchInset(DoneStarSize)))
         RatingStars(state.userRating, starSize = DoneStarSize, onRate = actions.onRate, clearable = true)
         Spacer(Modifier.height(Space.s32 - ratingTouchInset(DoneStarSize)))
@@ -606,16 +584,12 @@ private fun MarkCooked(marked: Boolean, failed: Boolean, onMark: () -> Unit) {
     }
 }
 
-/**
- * Running timers on a box above the step bar, one row each; they stay while the steps turn. The box
- * rises from the bar as the first timer starts and sinks back as the last one goes, and each row
- * opens its room as it fades in and fades before it closes.
- */
+/** Lives outside the pager so timers stay visible while the steps change. */
 @Composable
 private fun Timers(timers: List<CookTimerUi>, actions: CookActions) {
     AnimatedVisibility(visible = timers.isNotEmpty(), enter = RoomOpens, exit = RoomCloses) {
         TonalBox(Modifier.padding(start = PageMargin, end = PageMargin, bottom = EndSpace), contentPadding = PaddingValues()) {
-            // By where each stood last, so a row on its way out keeps the line it had.
+            // Indexes travel with the rows, so a row animating out keeps its separator.
             RowsInMotion(timers.withIndex().toList(), key = { it.value.id }) { (index, timer) ->
                 Column {
                     if (index > 0) Separator(start = BoxPadding + Glyph.control + Space.s12)
@@ -664,7 +638,7 @@ private fun TimerRow(timer: CookTimerUi, onToggle: () -> Unit, onDismiss: () -> 
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            // The figures change in place each second; "Fertig" takes their place once they have faded.
+            // Keyed on finished, so the seconds update in place and only "Fertig" fades in.
             AnimatedContent(
                 targetState = finished,
                 transitionSpec = {
@@ -682,7 +656,7 @@ private fun TimerRow(timer: CookTimerUi, onToggle: () -> Unit, onDismiss: () -> 
             }
         }
         Spacer(Modifier.width(Space.s8))
-        // Once the timer has run out there is nothing left to pause: the button fades and the words glide over.
+        // A finished timer has nothing to pause, so the button collapses.
         AnimatedVisibility(
             visible = !finished,
             enter = fadeIn(Motion.state()) + expandHorizontally(Motion.state()),
@@ -698,15 +672,11 @@ private fun TimerRow(timer: CookTimerUi, onToggle: () -> Unit, onDismiss: () -> 
     }
 }
 
-/**
- * How much of a timer is left, where its glyph would stand: a sage arc on a fine ring that runs
- * down with the clock, evenly between the seconds rather than in ticks. Paused, it rests in second
- * ink; run out, the ring stands whole in sage and breathes with the words.
- */
+/** Remaining-time ring that sweeps smoothly between seconds; a finished timer shows a full, pulsing ring. */
 @Composable
 private fun TimerDial(timer: CookTimerUi, breath: () -> Float, modifier: Modifier = Modifier) {
     val colors = AromaTheme.colors
-    // A second's sweep each second while it runs: the clock does not slow down as it ends.
+    // Linear one-second tweens keep the sweep steady instead of easing into each second.
     val left by animateFloatAsState(
         if (timer.isFinished) 1f else timer.left,
         if (timer.isRunning) tween(SECOND, easing = LinearEasing) else Motion.state(),
@@ -747,15 +717,13 @@ private fun TimerDial(timer: CookTimerUi, breath: () -> Float, modifier: Modifie
     )
 }
 
-/** The dial's ring, and the turns its arc is drawn in. */
 private val DialStroke = 2.dp
 private const val FULL_TURN = 360f
 private const val QUARTER_TURN = 90f
 
-/** How long the dial's arc takes to run on to the next second. */
 private const val SECOND = 1000
 
-/** A finished timer breathes slowly, so it catches the eye from across the kitchen. */
+/** Slow pulse so a finished timer catches the eye from across the kitchen. */
 @Composable
 private fun finishedPulse(): State<Float> =
     rememberInfiniteTransition(label = "timerDone").animateFloat(
@@ -777,10 +745,7 @@ private fun ExactAlarmHint(onAllow: () -> Unit) {
     )
 }
 
-/**
- * The bar at the foot: back as a round button and next as the main one, both 56 dp tall for the
- * kitchen. On the last step next says "Done"; on the page after, "Close".
- */
+/** Tall 56 dp targets for kitchen use; the main button reads "Done" on the last step and "Close" after. */
 @Composable
 private fun BottomActions(pager: PagerState, steps: Int, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -810,7 +775,7 @@ private fun BottomActions(pager: PagerState, steps: Int, onClose: () -> Unit) {
     }
 }
 
-/** All ingredients, ticked off as in the steps, and the choice to show them under every step. */
+/** Shares checked state with the steps, and sets how ingredients show under each step. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun IngredientsSheet(

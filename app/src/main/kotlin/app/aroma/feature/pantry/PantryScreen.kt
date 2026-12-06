@@ -61,17 +61,13 @@ import app.aroma.core.model.Meal
 import app.aroma.core.model.PantryMatch
 import app.aroma.core.model.RecipeSummary
 import app.aroma.core.model.Staple
-import app.aroma.data.AromaError
 import app.aroma.ui.components.AromaBottomSheet
-import app.aroma.ui.components.AromaPullToRefreshBox
 import app.aroma.ui.components.BackButton
 import app.aroma.ui.components.EmptyState
-import app.aroma.ui.components.ErrorState
 import app.aroma.ui.components.GroupHead
 import app.aroma.ui.components.HeaderState
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.LargeHeader
-import app.aroma.ui.components.OfflineNotice
 import app.aroma.ui.components.PillField
 import app.aroma.ui.components.RecipeRow
 import app.aroma.ui.components.RollingText
@@ -106,16 +102,12 @@ import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.ThumbnailSize
 import app.aroma.ui.theme.TouchTarget
 
-/** A food to tap, [name], and whether the user said they have it. */
+/** A tappable food; [chosen] means the user has it at hand. */
 data class OfferedFood(val name: String, val chosen: Boolean)
 
 /**
- * What the user has at hand, [have], in the order they said it, and the recipes it goes into, [matches], the
- * best first. [words] are the foods to tap: before anything is typed, the most used of the recipes, in places
- * they keep, and what was typed besides; while something is typed, [query], those that fit it. While the
- * recipes are read for the first time, what is most used is not known yet: the page is [isGathering] them.
- * [meals] are the kinds of dish the household files recipes under, [meal] the one chosen. The index of the
- * recipes has [read] of [total] while it fills; [recipes] is how many it holds.
+ * [words] holds the most used foods plus typed extras, or the matches for [query] while typing.
+ * [isGathering] lasts until the most used foods are known; [read] and [total] track indexing.
  */
 data class PantryUiState(
     val have: List<String> = emptyList(),
@@ -128,13 +120,10 @@ data class PantryUiState(
     val staples: Set<Staple> = Staple.DEFAULT,
     val recipes: Int = 0,
     val read: Int = 0,
-    val total: Int? = null,
+    val total: Int = 0,
     val isLoaded: Boolean = false,
-    val isRefreshing: Boolean = false,
-    val isOffline: Boolean = false,
-    val error: AromaError? = null,
 ) {
-    val isReading: Boolean get() = total != null && read < total
+    val isReading: Boolean get() = read < total
 }
 
 data class PantryActions(
@@ -148,14 +137,9 @@ data class PantryActions(
     val onRecipeMenu: (RecipeSummary) -> Unit = {},
     val onToggleStaple: (Staple) -> Unit = {},
     val onResetStaples: () -> Unit = {},
-    val onRefresh: () -> Unit = {},
 )
 
-/**
- * What can I cook: a field and the foods of the user's recipes as words to tap, what always counts as there,
- * the kind of dish, and under it the recipes in three groups, all there, almost all there and the rest, each
- * saying what it still needs. Every tap orders them anew where they stand. The staples wait a level down.
- */
+/** Recipes grouped by how much of them is at hand, re-sorted on every tap. */
 @Composable
 fun PantryScreen(state: PantryUiState, actions: PantryActions, modifier: Modifier = Modifier) {
     var choosingStaples by rememberSaveable { mutableStateOf(false) }
@@ -163,27 +147,27 @@ fun PantryScreen(state: PantryUiState, actions: PantryActions, modifier: Modifie
     val header = rememberHeaderState()
     val navigationInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(modifier.fillMaxSize()) {
-        AromaPullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = actions.onRefresh, modifier = Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
             LazyColumn(
                 state = list,
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        // While typing, the page ends above the keyboard, so all of it can still be brought into view.
+                        // Stop above the keyboard so the whole list stays reachable while typing.
                         .windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars)),
                 contentPadding = PaddingValues(bottom = EndSpace + navigationInset),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 item(key = "header") { Header(state, actions, header, Modifier.measure()) }
                 item(key = "words") { Words(state, actions, onChooseStaples = { choosingStaples = true }, Modifier.measure()) }
-                // From the first moment, also before anything is chosen: the words to tap come as the recipes do.
+                // Shown even before anything is chosen, since the words come from the recipes being read.
                 if (state.isReading) {
-                    item(key = "reading") { Reading(state.read, state.total ?: 0, Modifier.animateOpenRow(this).measure()) }
+                    item(key = "reading") { Reading(state.read, state.total, Modifier.animateOpenRow(this).measure()) }
                 }
                 if (state.have.isNotEmpty() && state.meals.isNotEmpty()) {
                     item(key = "meals") { Meals(state, actions, Modifier.animateOpenRow(this).measure()) }
                 }
-                if (state.have.isNotEmpty()) results(state, actions) else status(state, actions)
+                if (state.have.isNotEmpty()) results(state, actions) else status(state)
             }
         }
         TopBar(
@@ -197,13 +181,10 @@ fun PantryScreen(state: PantryUiState, actions: PantryActions, modifier: Modifie
     if (choosingStaples) StaplesSheet(state.staples, actions, onDismiss = { choosingStaples = false })
 }
 
-/** The page keeps a reading measure on wide screens. */
+/** Caps line length on wide screens. */
 private fun Modifier.measure(): Modifier = widthIn(max = ContentMaxWidth).fillMaxWidth()
 
-/**
- * The title, and under it how to begin, or how many recipes go with what is at hand, "14 Rezepte · Abendessen",
- * which TalkBack says as it changes; then the field to add a food, 16 dp under the head.
- */
+/** The subtitle is a polite live region so TalkBack announces the changing match count. */
 @Composable
 private fun Header(state: PantryUiState, actions: PantryActions, header: HeaderState, modifier: Modifier = Modifier) {
     val subtitle =
@@ -240,18 +221,10 @@ private fun Header(state: PantryUiState, actions: PantryActions, header: HeaderS
                     null
                 },
         )
-        if (state.isOffline) OfflineNotice(Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s12))
     }
 }
 
-/**
- * The foods as words to tap, a tap taking one or giving it back where it stands, with a tick the phone gives.
- * While the recipes are read for the first time, pills in the shape of words stand in their place, so the words
- * do not change places as recipes come in; they come once, all at once. What was typed besides comes in at the
- * front as the others make room. While something is typed, the words that fit it take the place of the others.
- * While something is chosen, "Leeren" stands at the end of the group's head. Under the words, what always
- * counts as there, with the way to change it.
- */
+/** Skeletons stand in during the first read so the words appear together rather than shuffling in. */
 @Composable
 private fun Words(state: PantryUiState, actions: PantryActions, onChooseStaples: () -> Unit, modifier: Modifier = Modifier) {
     val typing = state.query.isNotBlank()
@@ -268,7 +241,7 @@ private fun Words(state: PantryUiState, actions: PantryActions, onChooseStaples:
                 state.isGathering -> Cloud.Gathering
                 else -> Cloud.Offered
             }
-        // Each kind of cloud fades into the next; within one, the words change where they stand.
+        // Crossfade only between cloud kinds; within one, words update in place.
         AnimatedContent(
             targetState = shown to state.words,
             contentKey = { it.first },
@@ -281,10 +254,10 @@ private fun Words(state: PantryUiState, actions: PantryActions, onChooseStaples:
     }
 }
 
-/** What the words show: the ones offered, pills standing in for them while they are gathered, or those that fit what is typed. */
+/** [Gathering] shows skeleton pills until the offered words are known. */
 private enum class Cloud { Offered, Gathering, Typed }
 
-/** The words of one [cloud]; only the offered ones make room for a word that comes, the typed ones simply change. */
+/** Only offered words animate to make room for new ones; typed results just change. */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun WordCloud(cloud: Cloud, words: List<OfferedFood>, onToggle: (String) -> Unit, modifier: Modifier = Modifier) {
@@ -318,7 +291,7 @@ private fun WordCloud(cloud: Cloud, words: List<OfferedFood>, onToggle: (String)
     }
 }
 
-/** A pill in the shape of a word, in a word's target. */
+/** Uses a word's touch-target height so rows keep their size when the words arrive. */
 @Composable
 private fun WordSkeleton(width: Dp) {
     Box(Modifier.height(TouchTarget), contentAlignment = Alignment.Center) {
@@ -326,13 +299,13 @@ private fun WordSkeleton(width: Dp) {
     }
 }
 
-/** The widths of the pills standing in for words while they are gathered, three lines' worth. */
+/** Placeholder pill widths, about three lines' worth. */
 private val GatheringWords = listOf(96.dp, 64.dp, 104.dp, 80.dp, 72.dp, 112.dp, 88.dp, 60.dp, 100.dp, 76.dp)
 
-/** As tall as a word's pill. */
+/** Matches the visible height of a word pill. */
 private val WordHeight = 36.dp
 
-/** "Salz, Pfeffer, Öl, Wasser und Gewürze hast du immer da.", and the way to change it at its end. */
+/** The staples as one sentence, with the change action inline at its end. */
 @Composable
 private fun Staples(staples: Set<Staple>, onChange: () -> Unit, modifier: Modifier = Modifier) {
     val locale = currentLocale()
@@ -356,18 +329,17 @@ private fun Staples(staples: Set<Staple>, onChange: () -> Unit, modifier: Modifi
         } else {
             pluralStringResource(R.plurals.pantry_staples, names.size, listed)
         }
-    // The action keeps to the end of the sentence's last line, or starts a line of its own on the margin.
+    // FlowRow lets the action follow the sentence or wrap onto its own line.
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(Space.s4), verticalArrangement = Arrangement.Center) {
         Text(sentence.replaceFirstChar { it.titlecase(locale) }, style = AromaTheme.type.meta)
         TextAction(stringResource(R.string.pantry_staples_change), onChange, inline = true)
     }
 }
 
-/** Up to this many staples go by name; more are named this many and counted. */
+/** Up to [MOST_NAMED] staples are named; beyond that, [NAMED] are named and the rest counted. */
 private const val MOST_NAMED = 5
 private const val NAMED = 3
 
-/** The kinds of dish to narrow by, all of them first, flush with the field and the words. */
 @Composable
 private fun Meals(state: PantryUiState, actions: PantryActions, modifier: Modifier = Modifier) {
     val options = listOf(stringResource(R.string.recipes_all_kinds)) + state.meals.map { mealLabel(it) }
@@ -379,36 +351,21 @@ private fun Meals(state: PantryUiState, actions: PantryActions, modifier: Modifi
     )
 }
 
-/**
- * The recipes in their groups, 24 dp under what chooses them; while the recipes are read, rows in the
- * shape of what comes stand where nothing shows yet.
- */
+/** Shows skeleton rows while recipes are still being read and nothing matches yet. */
 private fun LazyListScope.results(state: PantryUiState, actions: PantryActions) {
     when {
         !state.isLoaded -> loading()
-        state.error != null && state.recipes == 0 -> status(state, actions)
-        state.recipes == 0 && !state.isReading -> status(state, actions)
+        state.recipes == 0 && !state.isReading -> status(state)
         state.matches.isEmpty() -> if (state.isReading) loading() else nothing(state, actions)
         else -> groups(state, actions)
     }
 }
 
-/**
- * What stands in for the recipes where there are none to go by: Mealie could not be asked and the phone has
- * none, or the collection has none yet. Out of reach, the quiet line in the head says so already.
- */
-private fun LazyListScope.status(state: PantryUiState, actions: PantryActions) {
-    when {
-        state.error != null && state.recipes == 0 -> {
-            item(key = "error") {
-                ErrorState(state.error, onRetry = actions.onRefresh, modifier = Modifier.animateOpenRow(this).padding(top = HeaderGap))
-            }
-        }
-
-        state.isLoaded && state.recipes == 0 && !state.isReading && !state.isOffline -> {
-            item(key = "empty") {
-                EmptyState(stringResource(R.string.recipes_empty_title), Modifier.animateOpenRow(this).padding(top = HeaderGap))
-            }
+/** Empty state for a collection without recipes. */
+private fun LazyListScope.status(state: PantryUiState) {
+    if (state.isLoaded && state.recipes == 0 && !state.isReading) {
+        item(key = "empty") {
+            EmptyState(stringResource(R.string.recipes_empty_title), Modifier.animateOpenRow(this).padding(top = HeaderGap))
         }
     }
 }
@@ -444,7 +401,7 @@ private fun LazyListScope.groups(state: PantryUiState, actions: PantryActions) {
 
 private val Groups = listOf(Fit.Ready to R.string.pantry_ready, Fit.Almost to R.string.pantry_almost, Fit.Partly to R.string.pantry_partly)
 
-/** A recipe as a row: what is all there shows its time, what is not says what it still needs. */
+/** Complete matches show the usual meta; the others list what is missing instead. */
 @Composable
 private fun Match(match: PantryMatch, actions: PantryActions, modifier: Modifier = Modifier) {
     val recipe = match.recipe
@@ -458,7 +415,7 @@ private fun Match(match: PantryMatch, actions: PantryActions, modifier: Modifier
     } else {
         RecipeRow(
             title = recipe.name,
-            image = recipe.image,
+            image = recipe.photo,
             onClick = { actions.onOpenRecipe(recipe) },
             onLongClick = { actions.onRecipeMenu(recipe) },
             meta = listOf(pluralStringResource(R.plurals.pantry_missing, match.missing.size, spokenList(match.missing))),
@@ -467,7 +424,7 @@ private fun Match(match: PantryMatch, actions: PantryActions, modifier: Modifier
     }
 }
 
-/** Nothing goes with what is at hand: in the kind of dish chosen, which can be let go of, or at all. */
+/** With a meal filter, offers to drop it; otherwise offers to clear the pantry. */
 private fun LazyListScope.nothing(state: PantryUiState, actions: PantryActions) {
     item(key = "nothing") {
         val modifier = Modifier.animateOpenRow(this).padding(top = HeaderGap)
@@ -489,7 +446,6 @@ private fun LazyListScope.nothing(state: PantryUiState, actions: PantryActions) 
     }
 }
 
-/** "Aroma liest deine Rezepte · 120 von 340": the figures roll as the recipes come in. */
 @Composable
 private fun Reading(read: Int, total: Int, modifier: Modifier = Modifier) {
     RollingText(
@@ -499,7 +455,7 @@ private fun Reading(read: Int, total: Int, modifier: Modifier = Modifier) {
     )
 }
 
-/** Rows in the shape of what is coming: a photo and two lines. */
+/** Skeleton rows shaped like recipe rows. */
 private fun LazyListScope.loading() {
     items(LOADING_ROWS) { index ->
         Row(
@@ -522,10 +478,7 @@ private const val LOADING_ROWS = 3
 private const val TITLE_SHARE = 0.7f
 private const val META_SHARE = 0.4f
 
-/**
- * What always counts as there, a level down: the staples as words to tap, every one in sight, each change at
- * once on the page behind. "Zurücksetzen" stands at the end of the title while the choice is not the first one.
- */
+/** Changes apply at once to the page behind; reset shows only for non-default staples. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StaplesSheet(staples: Set<Staple>, actions: PantryActions, onDismiss: () -> Unit) {

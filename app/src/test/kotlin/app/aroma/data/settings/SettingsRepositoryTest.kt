@@ -38,7 +38,7 @@ class SettingsRepositoryTest {
 
     @Test
     fun `a section added since someone chose what Home shows shows for them too`() {
-        // As Aroma 1.0 kept the choice: the sections shown.
+        // Aroma 1.0 stored the shown sections.
         runBlocking { store.edit { it[stringSetPreferencesKey("home_sections")] = setOf("Today", "Week", "Ideas") } }
         assertEquals(setOf(Today, Week, Pantry, Ideas), now().homeSections)
 
@@ -64,13 +64,28 @@ class SettingsRepositoryTest {
     }
 
     @Test
-    fun `the staples start as salt, pepper, oil, water and spices, and signing out keeps a change`() {
+    fun `a name is kept on one line, an empty one is forgotten, and deleting all data forgets it`() {
+        runBlocking { settings.setName("  Mara\n Berger ") }
+        assertEquals("Mara Berger", now().name)
+
+        runBlocking { settings.setName("   ") }
+        assertEquals(null, now().name)
+
+        runBlocking {
+            settings.setName("Mara")
+            settings.forgetData()
+        }
+        assertEquals(null, now().name)
+    }
+
+    @Test
+    fun `the staples start as salt, pepper, oil, water and spices, and deleting all data keeps a change`() {
         assertEquals(setOf(Staple.Salt, Staple.Pepper, Staple.Oil, Staple.Water, Staple.Spices), now().staples)
         val today = LocalDate.of(2026, 11, 23)
         runBlocking {
             settings.setStaples(Staple.DEFAULT + Staple.Flour)
             settings.setPantry(listOf("Zucchini"), today)
-            settings.forgetAccount()
+            settings.forgetData()
         }
 
         assertEquals(Staple.DEFAULT + Staple.Flour, now().staples)

@@ -1,0 +1,73 @@
+{
+  "id": "967382ca-efb4-4357-8e03-cd2459df3484",
+  "userId": "47c79eee-b83c-4336-aed8-7f7293adcd53",
+  "householdId": "d812dbe4-773f-4d2a-9ce3-36f23fc6e27d",
+  "groupId": "5bac6569-20c4-4696-a04f-c7d6fbf870da",
+  "name": "Fixture a972a5",
+  "slug": "fixture-a972a5",
+  "image": null,
+  "recipeYield": null,
+  "totalTime": null,
+  "prepTime": null,
+  "cookTime": null,
+  "performTime": null,
+  "description": "",
+  "recipeCategory": [],
+  "tags": [],
+  "tools": [],
+  "rating": null,
+  "orgURL": null,
+  "dateAdded": "2026-12-05",
+  "dateUpdated": "2026-12-05T02:11:05.910487Z",
+  "createdAt": "2026-12-05T02:11:05.911586Z",
+  "updatedAt": "2026-12-05T02:11:05.911587Z",
+  "lastMade": null,
+  "recipeIngredient": [
+    {
+      "quantity": 1.0,
+      "unit": null,
+      "food": null,
+      "note": "1 Cup Flour",
+      "isFood": false,
+      "disableAmount": true,
+      "display": "1 Cup Flour",
+      "title": null,
+      "originalText": null,
+      "referenceId": "5171f762-c0cd-4568-9197-1f59dc64ac01"
+    }
+  ],
+  "recipeInstructions": [
+    {
+      "id": "70725854-1ff4-4c0b-acc4-fdbc5893ed54",
+      "title": "",
+      "text": "Recipe steps as well as other fields in the recipe page support markdown syntax.\n\n**Add a link**\n\n[My Link](https://demo.mealie.io)\n",
+      "ingredientReferences": []
+    }
+  ],
+  "nutrition": {
+    "calories": null,
+    "carbohydrateContent": null,
+    "cholesterolContent": null,
+    "fatContent": null,
+    "fiberContent": null,
+    "proteinContent": null,
+    "saturatedFatContent": null,
+    "sodiumContent": null,
+    "sugarContent": null,
+    "transFatContent": null,
+    "unsaturatedFatContent": null
+  },
+  "settings": {
+    "public": false,
+    "showNutrition": false,
+    "showAssets": false,
+    "landscapeView": false,
+    "disableComments": false,
+    "disableAmount": true,
+    "locked": false
+  },
+  "assets": [],
+  "notes": [],
+  "extras": {},
+  "comments": []
+}

@@ -6,7 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.time.LocalDate
 
-/** A day the plan should open at, set where the plan is opened from, such as the start page's week, and cleared once it shows. */
+/** Day for the plan to show when opened from elsewhere, such as Home's week; cleared once shown. */
 @Stable
 class PlanFocus {
     var day by mutableStateOf<LocalDate?>(null)

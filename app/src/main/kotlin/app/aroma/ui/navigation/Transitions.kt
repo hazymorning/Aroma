@@ -20,39 +20,33 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import app.aroma.ui.theme.Motion
 
 /**
- * Quiet, quick screen changes: the old screen fades out in 90 ms, the new one fades in over it and
- * drifts the last few dp into place, 220 ms in all. Nothing scales, nothing grows, and nothing
- * travels from one screen to the next. Switching tabs only fades, because tabs sit side by side
- * rather than in depth. With the system's animations off, pages only cross-fade, under the back
- * gesture too.
+ * Fade-through with a slight drift; tab switches only fade, since tabs are siblings rather than depth.
+ * With system animations off, pages only cross-fade, also under the back gesture.
  */
 internal object Transitions {
-    /** A whole screen change. */
     private const val DURATION = Motion.PAGE
 
-    /** How long the old screen takes to fade, and when the new one starts to show. */
+    /** The old screen's fade-out and the new one's start delay, in ms. */
     private const val LEAVE = 90
     private const val ARRIVE_DELAY = 60
 
-    /** A drift of a few dp, enough to tell forward from back. */
+    /** Just enough to tell forward from back. */
     private fun drift(fullWidth: Int) = fullWidth / 24
 
     private val drifting = tween<IntOffset>(DURATION, easing = Motion.Decelerate)
 
-    /** The old screen's fade, and what leaves with it. */
     val leave: ExitTransition = fadeOut(leaving())
 
-    /** The new screen's fade, and what arrives with it. */
     val arrive: EnterTransition = fadeIn(arriving())
 
     private fun <T> leaving(): FiniteAnimationSpec<T> = tween(LEAVE, easing = LinearEasing)
 
     private fun <T> arriving(): FiniteAnimationSpec<T> = tween(DURATION - ARRIVE_DELAY, delayMillis = ARRIVE_DELAY, easing = LinearEasing)
 
-    /** What the back gesture drives: the whole change at the finger's pace, linear so the page stays under the finger. */
+    /** Linear, so the page stays under the finger during the back gesture. */
     private fun <T> underFinger(): FiniteAnimationSpec<T> = tween(DURATION, easing = LinearEasing)
 
-    /** Pages that only cross-fade, without moving. */
+    /** Cross-fade only, for reduced motion. */
     val fadeIn: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = { fadeIn(tween(Motion.EDGE)) }
 
     val fadeOut: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = { fadeOut(tween(Motion.EDGE)) }
@@ -74,10 +68,8 @@ internal object Transitions {
     }
 
     /**
-     * The back gesture plays the same motion, driven by the finger: the page drifts the way the
-     * finger moves, to the right from the left edge and to the left from the right one, and the
-     * page under it comes from the other side. Linear curves keep the page exactly under the
-     * finger; the library's default would shrink the page instead.
+     * The pop drift, driven by the finger and following its direction from either edge.
+     * Replaces the library default, which would shrink the page.
      */
     val predictivePopEnter: AnimatedContentTransitionScope<NavBackStackEntry>.(Int) -> EnterTransition = { edge ->
         slideInHorizontally(underFinger()) { -drift(it) * withFinger(edge) } + fadeIn(underFinger())
@@ -87,18 +79,15 @@ internal object Transitions {
         slideOutHorizontally(underFinger()) { drift(it) * withFinger(edge) } + fadeOut(underFinger())
     }
 
-    /** The back gesture with the system's animations off: the pages only cross-fade as the finger goes. */
+    /** Back gesture with reduced motion: cross-fade only. */
     val predictiveFadeIn: AnimatedContentTransitionScope<NavBackStackEntry>.(Int) -> EnterTransition = { fadeIn(underFinger()) }
 
     val predictiveFadeOut: AnimatedContentTransitionScope<NavBackStackEntry>.(Int) -> ExitTransition = { fadeOut(underFinger()) }
 
-    /** 1 where the finger moves to the right, from the left edge or from no edge at all; -1 from the right edge. */
+    /** -1 for a swipe from the right edge, else 1. */
     private fun withFinger(edge: Int): Int = if (edge == BackEventCompat.EDGE_RIGHT) -1 else 1
 
-    /**
-     * The tab bar's share of a tab page's own fade, for [page]'s transition: in step with the page
-     * as it arrives and as it leaves, also where the back gesture drives it.
-     */
+    /** Keeps the tab bar's fade in step with [page]'s, also under the back gesture. */
     fun barFade(page: Transition.Segment<EnterExitState>): FiniteAnimationSpec<Float> =
         if (page.targetState == EnterExitState.Visible) arriving() else leaving()
 
@@ -106,5 +95,4 @@ internal object Transitions {
         initialState.destination.isTab() && targetState.destination.isTab()
 }
 
-/** True for the four destinations reachable from the bottom bar. */
 internal fun NavDestination.isTab(): Boolean = Tab.entries.any { hasRoute(it.route::class) }

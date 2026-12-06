@@ -9,24 +9,23 @@ import app.aroma.core.model.RecipeSummary
 import app.aroma.core.model.ShoppingListInfo
 import app.aroma.data.AromaError
 import app.aroma.data.attempt
-import app.aroma.data.network.ServerConnection
 import app.aroma.data.repository.MealPlanRepository
 import app.aroma.data.repository.RecipeRepository
 import app.aroma.data.repository.ShoppingRepository
 import app.aroma.data.settings.SettingsRepository
 import app.aroma.data.toAromaError
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -40,30 +39,32 @@ data class PlanSearchState(val query: String = "", val results: List<RecipeSumma
 sealed interface MealPlanEvent {
     data class AddedToList(val listName: String) : MealPlanEvent
 
-    /** [recipe] is planned for [date], and its ingredients are to be offered for the shopping list. */
+    /** Asks to offer the ingredients of the recipe just planned. */
     data class Planned(val date: LocalDate, val recipe: RecipeSummary) : MealPlanEvent
 
     /** [count] recipes of the week went onto [listName]. */
     data class WeekAddedToList(val count: Int, val listName: String) : MealPlanEvent
 
-    /** [entry] is gone from the server; [MealPlanViewModel.restore] plans it again. */
+    /** Undo with [MealPlanViewModel.restore]. */
     data class Removed(val entry: MealPlanEntry) : MealPlanEvent
 
     data class Failed(val error: AromaError) : MealPlanEvent
 }
 
-/** Shows a calendar week, Monday to Sunday, as a paper diary does; it opens on the week under way. */
+/** One Monday-to-Sunday week at a time, starting with the current one. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class MealPlanViewModel(
     private val mealPlans: MealPlanRepository,
     private val recipes: RecipeRepository,
     private val shopping: ShoppingRepository,
     private val settings: SettingsRepository,
-    private val connection: ServerConnection,
     private val clock: Clock = Clock.systemDefaultZone(),
 ) : ViewModel() {
     private val today get() = LocalDate.now(clock)
 
-    private val mutableState = MutableStateFlow(MealPlanUiState(today = today, weekStart = mondayOf(today)))
+    private val weekStart = MutableStateFlow(mondayOf(today))
+
+    private val mutableState = MutableStateFlow(MealPlanUiState(today = today, weekStart = weekStart.value))
     val state: StateFlow<MealPlanUiState> = mutableState.asStateFlow()
 
     private val mutableSearch = MutableStateFlow(PlanSearchState())
@@ -73,215 +74,139 @@ class MealPlanViewModel(
     val events: Flow<MealPlanEvent> = outbox.receiveAsFlow()
 
     private val searchQuery = MutableStateFlow("")
-    private var loadJob: Job? = null
-    private var itemsJob: Job? = null
-
-    /**
-     * Entries removed here. The plan is read again once the server confirms a removal, and the copy
-     * kept on the phone, which still has the entry, answers first; without this the meal would come
-     * back for a moment and leave a second time.
-     */
-    private val removed = mutableSetOf<Int>()
 
     init {
-        load(refreshing = false)
-        observeSearch()
         viewModelScope.launch {
-            // Mealie answers again: load anew. Out of reach: what shows is the phone's copy.
-            connection.isReachable.drop(1).collect { reachable ->
-                if (reachable) load(refreshing = false) else mutableState.update { it.copy(isOffline = true) }
-            }
+            weekStart
+                .flatMapLatest { start ->
+                    mealPlans.range(start, DAYS_OF_WEEK).map { entries -> week(start, entries) }
+                }.collect { week ->
+                    mutableState.update {
+                        it.copy(
+                            weekStart = week.start,
+                            today = today,
+                            days = week.days,
+                            isLoading = false,
+                            weekItems = week.items,
+                        )
+                    }
+                }
         }
+        observeSearch()
     }
 
-    fun previousWeek() = showWeek(state.value.weekStart.minusDays(7))
+    private data class Week(val start: LocalDate, val days: List<MealPlanDay>, val items: Int?)
 
-    fun nextWeek() = showWeek(state.value.weekStart.plusDays(7))
+    /** Also counts the ingredients of the week's recipes, or null without any. */
+    private suspend fun week(start: LocalDate, entries: List<MealPlanEntry>): Week {
+        val byDay = entries.groupBy { it.date }
+        val days = (0L until DAYS_OF_WEEK).map { start.plusDays(it) }.map { MealPlanDay(it, byDay[it].orEmpty()) }
+        val planned = entries.mapNotNull { it.recipe?.id }.distinct()
+        return Week(start, days, if (planned.isEmpty()) null else recipes.ingredientCount(planned))
+    }
+
+    fun previousWeek() = showWeek(state.value.weekStart.minusDays(DAYS_OF_WEEK))
+
+    fun nextWeek() = showWeek(state.value.weekStart.plusDays(DAYS_OF_WEEK))
 
     fun thisWeek() = showWeek(mondayOf(today))
 
-    /** The week [date] falls into, unless it shows already. */
+    /** Skips the reload when that week already shows. */
     fun showWeekOf(date: LocalDate) {
         val start = mondayOf(date)
         if (start != state.value.weekStart) showWeek(start)
     }
 
-    fun refresh() = load(refreshing = true)
-
     private fun showWeek(start: LocalDate) {
-        mutableState.update {
-            it.copy(
-                weekStart = start,
-                today = today,
-                isLoading = true,
-                days = emptyList(),
-                weekItems = null,
-                error = null,
-            )
-        }
-        load(refreshing = false)
-    }
-
-    private fun load(refreshing: Boolean) {
-        loadJob?.cancel()
-        val start = state.value.weekStart
-        mutableState.update { it.copy(isRefreshing = refreshing) }
-        loadJob =
-            viewModelScope.launch {
-                mealPlans
-                    .range(start, 7)
-                    .catch { error ->
-                        mutableState.update { it.copy(isLoading = false, isRefreshing = false, error = error.toAromaError()) }
-                    }.collect { loadable ->
-                        val byDay = loadable.data.filterNot { it.id in removed }.groupBy { it.date }
-                        val week = (0L until 7L).map { start.plusDays(it) }.map { MealPlanDay(it, byDay[it].orEmpty()) }
-                        mutableState.update {
-                            it.copy(
-                                days = week,
-                                isLoading = false,
-                                isRefreshing = loadable.isRefreshing && refreshing,
-                                isOffline = loadable.isOffline,
-                                error = loadable.error,
-                            )
-                        }
-                        countItems(week)
-                    }
-            }
-    }
-
-    /**
-     * How many ingredients the week's recipes need, from each recipe's copy on the phone or from
-     * Mealie; shown only once every recipe has answered.
-     */
-    private fun countItems(week: List<MealPlanDay>) {
-        val slugs = week.flatMap { day -> day.entries.mapNotNull { it.recipe?.slug } }.distinct()
-        itemsJob?.cancel()
-        if (slugs.isEmpty()) {
-            mutableState.update { it.copy(weekItems = null) }
-            return
-        }
-        itemsJob =
-            viewModelScope.launch {
-                val counts =
-                    slugs.map { slug ->
-                        attempt {
-                            recipes
-                                .recipe(slug)
-                                .first()
-                                .data.ingredients.size
-                        }.getOrNull()
-                    }
-                mutableState.update {
-                    it.copy(
-                        weekItems =
-                            counts.takeIf { all -> all.none { count -> count == null } }?.sumOf { count ->
-                                count
-                                    ?: 0
-                            },
-                    )
-                }
-            }
+        mutableState.update { it.copy(weekStart = start, today = today, isLoading = true, days = emptyList(), weekItems = null) }
+        weekStart.value = start
     }
 
     fun delete(entry: MealPlanEntry) =
         viewModelScope.launch {
-            val before = state.value.days
-            removed += entry.id
-            mutableState.update { state -> state.copy(days = state.days.map { day -> day.copy(entries = day.entries - entry) }) }
             attempt { mealPlans.delete(entry.id) }
-                .onSuccess {
-                    load(refreshing = false)
-                    outbox.send(MealPlanEvent.Removed(entry))
-                }.onFailure { error ->
-                    removed -= entry.id
-                    mutableState.update { it.copy(days = before) }
-                    outbox.send(MealPlanEvent.Failed(error.toAromaError()))
-                }
+                .onSuccess { outbox.send(MealPlanEvent.Removed(entry)) }
+                .onFailure { outbox.send(MealPlanEvent.Failed(it.toAromaError())) }
         }
 
-    /** Plans a meal; a recipe planned anew, not put back, goes on to offer its ingredients where the settings say so. */
+    /** A planned recipe sends [MealPlanEvent.Planned] when settings ask to offer its ingredients. */
     fun add(
         date: LocalDate,
         type: MealType,
         recipe: RecipeSummary?,
         title: String,
         note: String,
-        anew: Boolean = true,
     ) = viewModelScope.launch {
         attempt { mealPlans.add(date, type, recipe?.id, title, note) }
             .onSuccess {
-                load(refreshing = false)
-                if (anew && recipe != null && settings.settings.first().offerShopping) outbox.send(MealPlanEvent.Planned(date, recipe))
+                if (recipe != null && settings.settings.first().offerShopping) outbox.send(MealPlanEvent.Planned(date, recipe))
             }.onFailure { outbox.send(MealPlanEvent.Failed(it.toAromaError())) }
     }
 
     fun move(entry: MealPlanEntry, date: LocalDate, type: MealType) =
         viewModelScope.launch {
-            try {
-                mealPlans.move(entry.id, date, type)
-                load(refreshing = false)
-            } catch (error: AromaError) {
-                outbox.send(MealPlanEvent.Failed(error))
-            }
+            attempt { mealPlans.move(entry.id, date, type) }.onFailure { outbox.send(MealPlanEvent.Failed(it.toAromaError())) }
         }
 
-    /** Undoes a removal; the server gives the entry a new id, everything else stays as it was. */
-    fun restore(entry: MealPlanEntry) = add(entry.date, entry.type, entry.recipe, entry.title, entry.note, anew = false)
+    /** Undoes a removal. */
+    fun restore(entry: MealPlanEntry) =
+        viewModelScope.launch {
+            attempt { mealPlans.restore(entry) }.onFailure { outbox.send(MealPlanEvent.Failed(it.toAromaError())) }
+        }
 
-    /** Puts all ingredients of a planned recipe on the most recently used shopping list. */
+    /** Adds the recipe's ingredients to the shopping list used last. */
     fun shop(entry: MealPlanEntry) =
         viewModelScope.launch {
-            val recipe = entry.recipe ?: return@launch
-            try {
+            val planned = entry.recipe ?: return@launch
+            attempt {
                 val list = shoppingList()
-                shopping.addRecipe(list.id, recipe.id, 1.0, ingredients = null)
-                outbox.send(MealPlanEvent.AddedToList(list.name))
-            } catch (error: AromaError) {
-                outbox.send(MealPlanEvent.Failed(error))
-            }
+                val recipe = recipes.get(planned.id) ?: throw AromaError.NotFound()
+                shopping.addRecipe(list.id, recipe, 1.0)
+                list
+            }.onSuccess { outbox.send(MealPlanEvent.AddedToList(it.name)) }
+                .onFailure { outbox.send(MealPlanEvent.Failed(it.toAromaError())) }
         }
 
-    /** Puts the ingredients of every recipe planned in the shown week on the most recently used list. */
+    /** Adds the shown week's recipes to the shopping list used last. */
     fun shopWeek() =
         viewModelScope.launch {
-            val recipes =
+            val planned =
                 state.value.days
-                    .flatMap { day -> day.entries.mapNotNull { it.recipe } }
-                    .distinctBy { it.id }
-            if (recipes.isEmpty()) return@launch
-            try {
+                    .flatMap { day -> day.entries.mapNotNull { it.recipe?.id } }
+                    .distinct()
+            if (planned.isEmpty()) return@launch
+            attempt {
                 val list = shoppingList()
-                recipes.forEach { shopping.addRecipe(list.id, it.id, 1.0, ingredients = null) }
-                outbox.send(MealPlanEvent.WeekAddedToList(recipes.size, list.name))
-            } catch (error: AromaError) {
-                outbox.send(MealPlanEvent.Failed(error))
-            }
+                val added = planned.mapNotNull { recipes.get(it) }
+                added.forEach { shopping.addRecipe(list.id, it, 1.0) }
+                list to added.size
+            }.onSuccess { (list, count) -> outbox.send(MealPlanEvent.WeekAddedToList(count, list.name)) }
+                .onFailure { outbox.send(MealPlanEvent.Failed(it.toAromaError())) }
         }
 
-    private suspend fun shoppingList(): ShoppingListInfo {
-        val lists = shopping.lists().first { !it.isRefreshing }.data
-        val preferred = settings.settings.first().lastShoppingList
-        return lists.firstOrNull { it.id == preferred } ?: lists.firstOrNull() ?: throw AromaError.NotFound()
-    }
+    private suspend fun shoppingList(): ShoppingListInfo = shopping.listToFill(settings.settings.first().lastShoppingList)
 
     fun onSearchChange(text: String) {
         mutableSearch.update { it.copy(query = text) }
         searchQuery.value = text
     }
 
-    /** A newer query cancels the search for an older one, so a slow answer never holds up the current. */
+    /** collectLatest cancels an older search, so a slow one never delays the current query. */
     @OptIn(FlowPreview::class)
     private fun observeSearch() =
         viewModelScope.launch {
-            searchQuery.debounce(250).collectLatest { text ->
+            searchQuery.debounce(SEARCH_SETTLE_MILLIS).collectLatest { text ->
                 mutableSearch.update { it.copy(isLoading = true) }
-                val results =
-                    attempt { recipes.page(RecipeQuery(search = text), page = 1, perPage = 20).items }
-                        .getOrDefault(emptyList())
+                val results = attempt { recipes.read(RecipeQuery(search = text), limit = SEARCH_RESULTS) }.getOrDefault(emptyList())
                 mutableSearch.update { it.copy(results = results, isLoading = false) }
             }
         }
+
+    private companion object {
+        const val DAYS_OF_WEEK = 7L
+        const val SEARCH_SETTLE_MILLIS = 150L
+        const val SEARCH_RESULTS = 20
+    }
 }
 
-/** The Monday of the week [date] falls into. */
 private fun mondayOf(date: LocalDate): LocalDate = date.with(DayOfWeek.MONDAY)

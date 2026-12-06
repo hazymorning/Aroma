@@ -2,19 +2,15 @@ name: Mealie
 
 # The tests against a real Mealie server, on the oldest Mealie Aroma supports and the newest: every
 # Monday, as Mealie changes on its own, by hand (Actions > Mealie > Run workflow), and for a pull
-# request that changes how Aroma talks to Mealie. CI runs everything else on every push.
+# request that changes how Aroma syncs with Mealie. CI runs everything else on every push.
 on:
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
   pull_request:
     paths:
-      - app/src/main/kotlin/app/aroma/data/remote/**
-      - app/src/main/kotlin/app/aroma/data/repository/**
-      - app/src/main/kotlin/app/aroma/feature/editor/RecipeDraft.kt
-      - app/src/main/kotlin/app/aroma/feature/editor/RecipeImporter.kt
-      - app/src/test/kotlin/app/aroma/data/Live*.kt
-      - app/src/test/kotlin/app/aroma/data/TestEnvironment.kt
+      - app/src/main/kotlin/app/aroma/data/sync/mealie/**
+      - app/src/test/kotlin/app/aroma/data/sync/mealie/**
       - .github/workflows/mealie.yml
 
 # A newer push to a pull request replaces its run.
@@ -70,7 +66,7 @@ jobs:
       # --rerun, as the same code against a newer Mealie must run again rather than come from the
       # build cache. One import test has Mealie read a page from the internet, which runners allow.
       - name: Live tests
-        run: ./gradlew :app:testDebugUnitTest --tests 'app.aroma.data.Live*' --rerun
+        run: ./gradlew :app:testDebugUnitTest --tests 'app.aroma.data.sync.mealie.Live*' --rerun
         env:
           MEALIE_TEST_URL: http://localhost:9000
           MEALIE_TEST_USER: changeme@example.com

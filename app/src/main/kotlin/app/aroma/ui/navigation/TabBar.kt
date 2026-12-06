@@ -44,28 +44,23 @@ import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.layeredShadow
 
-/** The pill behind the chosen destination's glyph. */
+/** The selection pill behind the selected icon. */
 private val PillWidth = 56.dp
 private val PillHeight = 32.dp
 
-/** The line a destination's label takes. */
 private val LabelHeight = 16.dp
 
-/** The air above the pill, so the glyphs never sit pressed against the bar's top edge. */
 private val TopSpace = Space.s16
 
-/** The air under the label, above the system navigation, which adds its own below. */
+/** Under the label; the system navigation inset adds its own space below. */
 private val BottomSpace = Space.s12
 
-/** The height of the navigation bar above the system navigation, which it reaches down over. */
+/** Excludes the system navigation inset, which the bar's background also covers. */
 internal val TabBarHeight = TopSpace + PillHeight + Space.s4 + LabelHeight + BottomSpace
 
 /**
- * The navigation bar: four destinations on the bars' paper across the bottom edge, down over the
- * system navigation, with the soft shadow of what floats and no line. The chosen one stands on a
- * soft sage pill, its glyph and label in ink; the pill glides to a destination as it is chosen. The
- * others are in second ink. [navigationInset] is the system navigation's height; [onReselect] fires
- * when the chosen destination is tapped again.
+ * The background extends behind the system navigation, whose height is [navigationInset].
+ * [onReselect] fires when the selected tab is tapped again.
  */
 @Composable
 internal fun TabBar(
@@ -144,7 +139,7 @@ private fun BarItem(
             }
         }
         Spacer(Modifier.height(Space.s4))
-        // The four names share the bar's width: they grow with the font up to 130 %, so none is cut.
+        // Font scale capped at 130 %, so all four labels still fit the bar's width.
         val density = LocalDensity.current
         CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(MAX_LABEL_SCALE))) {
             Text(
@@ -158,5 +153,4 @@ private fun BarItem(
     }
 }
 
-/** How far the tab names grow with the system's font size. */
 private const val MAX_LABEL_SCALE = 1.3f

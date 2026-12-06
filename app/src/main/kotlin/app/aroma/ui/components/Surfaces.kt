@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,6 +56,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +76,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -97,13 +103,8 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
- * A bottom sheet on the bars' paper, 28 dp corners at its top, a fine handle and its soft shadow,
- * opening at its full height under its [title] and a [meta] line where it needs one. A recipe's
- * name as the title ([titleStyle]) is set as a recipe's name. Controls on it take the bars' tonal
- * fill. The content is already clear of the navigation bar and the keyboard. The back gesture draws
- * the sheet down after the finger, where Material would shrink it, and once let go it slides away.
- * Its shadow goes with it and fades as it leaves, so the page is clear the moment the sheet has gone.
- * A [titleAction], a text action that undoes what the sheet chose, stands at the end of the title.
+ * Sheet whose content is already clear of the navigation bar and keyboard.
+ * The back gesture slides it down instead of shrinking it as Material does.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -119,7 +120,7 @@ fun AromaBottomSheet(
 ) {
     val colors = AromaTheme.colors
     val back = remember { Animatable(0f) }
-    // With the system's animations off, the sheet stays put under the gesture and only goes once it is let go.
+    // With animations off, the sheet ignores the gesture's progress and only hides on release.
     val follow = if (reducedMotion()) 0.dp else Motion.SheetBack
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -133,7 +134,7 @@ fun AromaBottomSheet(
         contentColor = colors.ink,
         tonalElevation = 0.dp,
         scrimColor = colors.scrim.copy(alpha = colors.scrimAlpha),
-        // Aroma answers the back gesture itself, below, so the sheet never scales.
+        // SheetBackHandler handles back, so the sheet slides instead of scaling.
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
         dragHandle = {
             val handle = stringResource(R.string.sheet_handle)
@@ -150,7 +151,7 @@ fun AromaBottomSheet(
         CompositionLocalProvider(LocalTonalFill provides colors.surfaceOnBar) {
             Row(Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s4, bottom = Space.s16)) {
                 Column(Modifier.weight(1f)) {
-                    // A sheet that goes on to its next step, as planning does to the ingredients, changes its title in place.
+                    // Multi-step sheets, e.g. planning moving on to ingredients, change the title in place.
                     AnimatedContent(
                         targetState = title,
                         transitionSpec = {
@@ -170,7 +171,7 @@ fun AromaBottomSheet(
                     if (meta != null) Box(Modifier.padding(top = Space.s4)) { meta() }
                 }
                 if (titleAction != null) {
-                    // The action's 48 dp target reaches above and below the title's line without making the head taller.
+                    // The action's 48 dp target overhangs the title line without making the header taller.
                     val line = with(LocalDensity.current) { titleStyle.lineHeight.toDp() }
                     Box(
                         Modifier
@@ -188,16 +189,13 @@ fun AromaBottomSheet(
 private val HandleWidth = 32.dp
 
 /**
- * The sheet's shadow, where the sheet is. Material lays a sheet out at the top of its window and
- * draws it further down, so a shadow set on the sheet itself would darken the top of the page
- * instead, at once as the sheet opened and until its window closed, well after the sheet had gone.
- * This one stands at the sheet's top edge as it moves, and fades over the sheet's last
- * [SheetShadowFade] on screen, so it comes and goes with the sheet and the dimming.
+ * Material lays the sheet out at the window top, so a plain shadow would darken the page there.
+ * This one follows the sheet's top edge and fades over its last [SheetShadowFade] on screen.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Modifier.sheetShadow(state: SheetState): Modifier {
-    // Where a hidden sheet's top stands: on the window's bottom edge, the foot of the room Material gives it.
+    // A hidden sheet's top: the bottom of the space Material lays it out in.
     val floor = remember { SheetFloor() }
     val fade = with(LocalDensity.current) { SheetShadowFade.toPx() }
     return layout { measurable, constraints ->
@@ -212,25 +210,22 @@ private fun Modifier.sheetShadow(state: SheetState): Modifier {
     )
 }
 
-/** The bottom edge of the room a sheet is laid out in, kept from layout for drawing. */
+/** Bottom of the sheet's layout space, captured in layout for use while drawing. */
 private class SheetFloor {
     var y = 0f
 }
 
-/** Where the sheet's top stands now, or null before it has been placed. */
+/** Null until the sheet is first placed, while requireOffset throws. */
 @OptIn(ExperimentalMaterial3Api::class)
 private fun SheetState.topOrNull(): Float? = runCatching { requireOffset() }.getOrNull()
 
-/** How much of a sheet still shows when its shadow has all but faded, as it leaves; about as far as the shadow reaches. */
+/** Visible sheet height over which the shadow fades out, about the shadow's reach. */
 private val SheetShadowFade = Space.s48
 
-/** How much a sheet or a dialog dims the page under it: the dark needs more to stand apart. */
+/** Scrim alpha for sheets and dialogs; dark mode needs more to set them apart. */
 private val AromaColors.scrimAlpha: Float get() = if (isDark) 0.6f else 0.32f
 
-/**
- * The back gesture on a sheet: [back] follows the finger from 0 to 1 while it moves, the sheet
- * slides away once it is let go, and settles back where it was if the gesture is called off.
- */
+/** Predictive back: [back] tracks progress 0 to 1; release hides the sheet, cancel restores it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SheetBackHandler(sheetState: SheetState, back: Animatable<Float, AnimationVector1D>, onDismissRequest: () -> Unit) {
@@ -247,20 +242,19 @@ private fun SheetBackHandler(sheetState: SheetState, back: Animatable<Float, Ani
     }
 }
 
-/** A sheet that opens at its full height, so its footer is never below the screen's edge. */
+/** Skips the partially expanded state, so the footer is never below the screen edge. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun rememberFullSheetState(): SheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
 
-/** A sheet's one action, at its foot. */
 @Composable
-fun SheetFooter(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Box(modifier.padding(horizontal = PageMargin, vertical = Space.s16)) { content() }
+fun SheetFooter(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.padding(horizontal = PageMargin, vertical = Space.s16)) { content() }
 }
 
 /**
- * Lets the sheet slide away before [then] changes what is underneath, so the change happens in
- * plain sight. A second tap while the sheet is already leaving does nothing, so nothing runs twice.
+ * Runs [then] after the sheet hides, so the change underneath is visible.
+ * Does nothing while the sheet is already hiding, so nothing runs twice.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 fun CoroutineScope.hideThen(sheet: SheetState, then: () -> Unit) {
@@ -268,7 +262,6 @@ fun CoroutineScope.hideThen(sheet: SheetState, then: () -> Unit) {
     launch { sheet.hide() }.invokeOnCompletion { then() }
 }
 
-/** A 56 dp action of a sheet: a 20 dp glyph in second ink on the edge and its label after it. */
 @Composable
 fun SheetAction(
     @DrawableRes icon: Int,
@@ -299,7 +292,7 @@ fun SheetAction(
     }
 }
 
-/** An option of a list to choose from, on a sheet: the chosen one carries a sage check at its end. */
+/** Option row on a sheet; the caller makes it selectable, as [ChoiceSheet] does. */
 @Composable
 fun ChoiceRow(label: String, chosen: Boolean, modifier: Modifier = Modifier, description: String? = null) {
     val check by animateFloatAsState(if (chosen) 1f else 0f, Motion.edge(), label = "check")
@@ -330,7 +323,7 @@ fun ChoiceRow(label: String, chosen: Boolean, modifier: Modifier = Modifier, des
 
 private val ChoiceHeight = 56.dp
 
-/** The values to choose one of, on a sheet; choosing one applies it and lets the sheet slide away. */
+/** Single-choice sheet; selecting applies at once and hides the sheet. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun <T> ChoiceSheet(
@@ -366,10 +359,8 @@ fun <T> ChoiceSheet(
 }
 
 /**
- * A menu on the bars' paper with the soft shadow of what floats. It stands under the button that
- * opens it, or over it where there is no room below, and fades in there, drifting the last few dp
- * away from the button; it never grows out of it. The popup is padded by the shadow's reach, and
- * moved back by as much, so the shadow is not cut off at the popup's edge.
+ * Dropdown that fades in below its button, or above when there is no room, without growing.
+ * The popup is padded by the shadow's reach and offset back, so the shadow is not clipped.
  */
 @Composable
 fun AromaDropdownMenu(
@@ -395,10 +386,10 @@ fun AromaDropdownMenu(
         val alpha = transition.animateFloat({ Motion.edge() }, label = "menuAlpha") { if (it) 1f else 0f }
         Column(
             modifier
-                // The layer that fades holds the room for the shadow too, so the shadow is not cut off while it fades.
+                // The fading layer includes the shadow padding, so the shadow is not clipped mid-fade.
                 .graphicsLayer {
                     this.alpha = alpha.value
-                    // From the button's side into place.
+                    // Drifts in from the button's side.
                     translationY = (1f - alpha.value) * drift.toPx() * if (below.value) -1f else 1f
                 }.padding(ShadowRoom)
                 .layeredShadow(AromaTheme.shadows.menu, shape)
@@ -414,10 +405,8 @@ fun AromaDropdownMenu(
 }
 
 /**
- * Where a menu stands: under its button, its start on the button's start where it fits and else its
- * end on the button's end, and over the button where there is no room below. [room] is the space
- * around the menu kept for its shadow; [margin] keeps it off the window's edges. [onBelow] learns
- * whether it stands under the button.
+ * Below the button, start-aligned if it fits, else end-aligned; above when there is no room below.
+ * [room] is the shadow padding around the menu; [margin] keeps it off the window edges.
  */
 private class MenuPosition(private val room: Int, private val margin: Int, private val onBelow: (Boolean) -> Unit) :
     PopupPositionProvider {
@@ -441,15 +430,11 @@ private class MenuPosition(private val room: Int, private val margin: Int, priva
     }
 }
 
-/** How far a menu's shadow reaches beyond it, how wide a menu is at least, and how far it keeps off the window's edges. */
+/** Shadow reach around a menu, its min width, and its distance from the window edges. */
 private val ShadowRoom = 24.dp
 private val MenuWidth = 200.dp
 private val MenuMargin = Space.s8
 
-/**
- * A row of a menu with an optional 20 dp glyph; [destructive] rows read in red. In a menu of
- * choices, the [selected] one carries a sage check at its end.
- */
 @Composable
 fun AromaMenuItem(
     text: String,
@@ -502,11 +487,7 @@ fun AromaMenuItem(
 
 private val MenuRowHeight = 48.dp
 
-/**
- * A dialog on the bars' paper with text actions: confirm in sage, or in red where it destroys
- * something, and a way back out where there is a [dismissLabel]. It dims the page as a sheet does,
- * and fades in rising the last few dp (the theme's dialog window animation), without zooming.
- */
+/** Its fade-and-rise entrance comes from the theme's dialog window animation, not from Compose. */
 @Composable
 fun AromaAlertDialog(
     onDismissRequest: () -> Unit,
@@ -539,6 +520,36 @@ fun AromaAlertDialog(
     )
 }
 
+/** Name prompt, e.g. for a list or cookbook; Done on the keyboard also confirms. */
+@Composable
+fun NameDialog(
+    title: String,
+    initial: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+    confirmLabel: String = stringResource(R.string.action_save),
+) {
+    var text by rememberSaveable { mutableStateOf(initial) }
+    val confirm = { if (text.isNotBlank()) onConfirm(text.trim()) }
+    AromaAlertDialog(
+        onDismissRequest = onDismiss,
+        title = title,
+        confirmLabel = confirmLabel,
+        onConfirm = confirm,
+        dismissLabel = stringResource(R.string.action_cancel),
+        confirmEnabled = text.isNotBlank(),
+        content = {
+            LabeledTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = null,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { confirm() }),
+            )
+        },
+    )
+}
+
 @Composable
 private fun DialogAction(text: String, onClick: () -> Unit, color: Color, enabled: Boolean) {
     Box(
@@ -551,46 +562,4 @@ private fun DialogAction(text: String, onClick: () -> Unit, color: Color, enable
     ) {
         Text(text, style = AromaTheme.type.label, color = if (enabled) color else color.copy(alpha = 0.38f))
     }
-}
-
-/**
- * Pull to refresh with an indicator on the bars' paper and a sage arc, the same on every page. The
- * indicator comes out from under the status bar, not over the clock, and the phone ticks lightly
- * as the pull passes the point where letting go refreshes.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun AromaPullToRefreshBox(
-    isRefreshing: Boolean,
-    onRefresh: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    val state = rememberPullToRefreshState()
-    val haptics = LocalHapticFeedback.current
-    val refreshing by rememberUpdatedState(isRefreshing)
-    LaunchedEffect(state, haptics) {
-        snapshotFlow { state.distanceFraction >= 1f }
-            .drop(1)
-            .collect { past -> if (past && !refreshing) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) }
-    }
-    PullToRefreshBox(
-        isRefreshing = isRefreshing,
-        onRefresh = onRefresh,
-        modifier = modifier,
-        state = state,
-        indicator = {
-            PullToRefreshDefaults.Indicator(
-                state = state,
-                isRefreshing = isRefreshing,
-                containerColor = AromaTheme.colors.bar,
-                color = AromaTheme.colors.accent,
-                modifier =
-                    Modifier
-                        .align(Alignment.TopCenter)
-                        .statusBarsPadding(),
-            )
-        },
-        content = content,
-    )
 }

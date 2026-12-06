@@ -27,10 +27,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import app.aroma.ui.theme.Motion
 
 /**
- * How the rows of a lazy list come, go and make room; the rows need stable keys. A new row fades in
- * where it lands while the rows after it glide aside. A row that leaves holds still while the rows
- * after it glide over it, and fades only once it is nearly covered, so a card made of several rows
- * closes without a gap. A row a finger holds does not [glide]: it stays under the finger.
+ * Needs stable keys; a removed row fades late so a multi-row box closes without a gap.
+ * Set [glides] false while a row is dragged so it stays under the finger.
  */
 fun Modifier.animateRow(scope: LazyItemScope, glides: Boolean = true): Modifier =
     with(scope) {
@@ -41,11 +39,7 @@ fun Modifier.animateRow(scope: LazyItemScope, glides: Boolean = true): Modifier 
         )
     }
 
-/**
- * [animateRow] for rows that stand open on the page, with no ground of their own to cover what they
- * glide over: one that leaves fades at once, and one that comes fades in once what stood in its
- * place has all but faded, so two never show through each other.
- */
+/** For rows without a background: old rows fade out before new ones fade in, so none show through. */
 fun Modifier.animateOpenRow(scope: LazyItemScope): Modifier =
     with(scope) {
         animateItem(
@@ -56,10 +50,8 @@ fun Modifier.animateOpenRow(scope: LazyItemScope): Modifier =
     }
 
 /**
- * Rows in a column, outside a lazy list, that come and go as the rows of a list do: a new row opens
- * its room as it fades in, its top edge first; a row that leaves fades where it stands, then gives
- * its room up. Rows keep their place by [key]; those there from the start are simply there. A row
- * on its way out takes no tap, no focus and no word for TalkBack: what it stood for is gone.
+ * Column that animates rows added or removed by [key], like a lazy list; initial rows don't animate.
+ * Leaving rows ignore taps, focus and TalkBack, since their data is gone.
  */
 @Composable
 fun <T> RowsInMotion(items: List<T>, key: (T) -> Any, modifier: Modifier = Modifier, row: @Composable (T) -> Unit) {
@@ -75,7 +67,6 @@ fun <T> RowsInMotion(items: List<T>, key: (T) -> Any, modifier: Modifier = Modif
     }
 }
 
-/** What a row on its way out no longer takes. */
 private val Leaving =
     Modifier
         .clearAndSetSemantics {}
@@ -86,22 +77,18 @@ private val Leaving =
             }
         }
 
-/**
- * How something outside a lazy list comes into a column: its room opens, its top edge first, as it
- * fades in. Where the column stands on a bar, it rises from the bar.
- */
+/** Enter transition for rows outside a lazy list. */
 val RoomOpens: EnterTransition = expandVertically(Motion.state(), expandFrom = Alignment.Top) + fadeIn(Motion.state())
 
-/** How it leaves: it fades where it stands, then its room closes. */
+/** Fades out in place before the space closes. */
 val RoomCloses: ExitTransition =
     fadeOut(Motion.edge()) + shrinkVertically(tween(Motion.STATE, delayMillis = Motion.EDGE / 2, easing = Motion.Decelerate), Alignment.Top)
 
-/** A row of [RowsInMotion]: its key, what it shows, and whether it is there or on its way in or out. */
 private class ShownRow<T>(val key: Any, item: T, val visible: MutableTransitionState<Boolean>) {
     var item by mutableStateOf(item)
 }
 
-/** The rows of [RowsInMotion] in their order, those on their way out kept where they stood. */
+/** Keeps leaving rows in their old position until they finish animating out. */
 private class ShownRows<T> {
     private var rows: List<ShownRow<T>> = emptyList()
     private var last: List<T>? = null
@@ -120,7 +107,7 @@ private class ShownRows<T> {
                     row.visible.targetState = true
                     row
                 }.toMutableList()
-        // A row that left stays after the row it followed until it has faded and closed.
+        // A removed row stays after the row it followed until its exit finishes.
         var after: ShownRow<T>? = null
         for (row in rows) {
             if (next.any { it === row }) {

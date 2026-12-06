@@ -11,7 +11,7 @@ import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
 
-/** Everything that can go wrong when talking to a Mealie server, in terms the UI can explain. */
+/** Failures in terms the UI can explain to the user. */
 sealed class AromaError(message: String? = null, cause: Throwable? = null) : Exception(message, cause) {
     class Offline(cause: Throwable? = null) : AromaError(cause = cause)
 
@@ -31,35 +31,65 @@ sealed class AromaError(message: String? = null, cause: Throwable? = null) : Exc
 
     class UnsupportedVersion(val version: String) : AromaError(version)
 
-    /**
-     * Mealie could not turn the source into a recipe. [detail] is Mealie's own explanation when it
-     * sent one in words rather than as an error code.
-     */
+    /** [detail] is free text for causes that [Reason] does not cover. */
     class ImportFailed(val reason: Reason = Reason.NoRecipe, val detail: String? = null) : AromaError(detail ?: reason.name) {
         enum class Reason {
-            /** Mealie read the page but found no recipe on it. */
             NoRecipe,
 
-            /** Mealie could not load the page. */
+            NoRecipeInPhotos,
+
             PageUnreachable,
 
-            /** The connection dropped and no recipe turned up while Aroma waited for it. */
-            NoAnswer,
-
-            /** Neither the phone nor Mealie could read the post, and no text of it was given. */
+            /** The post could not be read and no text was supplied with it. */
             PostUnreadable,
 
-            /** Mealie's AI did not answer, or asked to wait before the next request. */
-            AiBusy,
-
-            /** Mealie could not load the video of a post, as it is private or gone. */
             VideoUnavailable,
 
-            /** Mealie has no AI set up for what the import needs. */
-            AiOff,
+            /** The server timed out; a recipe it still creates later is deleted. */
+            NoAnswer,
+        }
+    }
 
-            /** Something went wrong in Mealie that it does not explain. */
-            Failed,
+    class PhotoUnreadable : AromaError()
+
+    class AiFailed(val reason: Reason, cause: Throwable? = null) : AromaError(reason.name, cause) {
+        enum class Reason {
+            /** No AI is set up or enabled. */
+            Off,
+
+            KeyRejected,
+
+            /** Rate limit or credit used up for now. */
+            Limit,
+
+            Busy,
+
+            /** Timed out. */
+            NoAnswer,
+
+            /** The model refused the content. */
+            Refused,
+
+            /** Rejected request, e.g. an unknown model or address. */
+            BadRequest,
+
+            /** The answer is not a recipe in the requested shape. */
+            Unreadable,
+        }
+    }
+
+    /** A user-picked file could not be read or written, e.g. because storage is full. */
+    class FileFailed(cause: Throwable? = null) : AromaError(cause = cause)
+
+    class BackupUnreadable(val reason: Reason, cause: Throwable? = null) : AromaError(reason.name, cause) {
+        enum class Reason {
+            NotABackup,
+
+            /** Written by a newer Aroma in a format this version cannot read. */
+            Newer,
+
+            /** Corrupt, or larger than any real backup. */
+            Damaged,
         }
     }
 
@@ -68,13 +98,9 @@ sealed class AromaError(message: String? = null, cause: Throwable? = null) : Exc
     class Unknown(cause: Throwable? = null) : AromaError(cause = cause)
 }
 
-/** True when the server could not be reached at all, as opposed to answering with an error. */
-val AromaError.isConnectivity: Boolean get() = this is AromaError.Offline || this is AromaError.HostNotFound
-
 /**
- * Whether the request that failed may have reached Mealie, which then finishes it all the same: its
- * connection dropped once open, or a reverse proxy in front of Mealie gave up waiting. A connection
- * that could not even be opened never started anything.
+ * True if Mealie may have received the request and will still complete it.
+ * That happens after a dropped connection or a proxy timeout, never when the connection failed to open.
  */
 fun AromaError.mayStillFinish(): Boolean =
     when (this) {
@@ -83,7 +109,7 @@ fun AromaError.mayStillFinish(): Boolean =
         else -> false
     }
 
-/** Bad gateway, unavailable and timeouts of reverse proxies, including Cloudflare's 52x. */
+/** Reverse proxy gateway, unavailable and timeout codes, including Cloudflare's 52x. */
 private val ProxyGaveUp = setOf(502, 503, 504, 520, 522, 524)
 
 fun Throwable.toAromaError(): AromaError =
@@ -100,8 +126,7 @@ fun Throwable.toAromaError(): AromaError =
             AromaError.HostNotFound(this)
         }
 
-        // Only a failed handshake is about trust; Android also reports a connection reset in the
-        // middle of an HTTPS response as an SSLException, which is just a dropped connection.
+        // Only handshake failures concern trust; Android also reports a mid-response reset as SSLException.
         is SSLHandshakeException, is SSLPeerUnverifiedException -> {
             AromaError.Certificate(this)
         }
@@ -123,7 +148,7 @@ fun Throwable.toAromaError(): AromaError =
             }
         }
 
-        // SerializationException is one, and so is .jsonObject on JSON that is not an object.
+        // Includes SerializationException and .jsonObject on JSON that is not an object.
         is IllegalArgumentException -> {
             AromaError.NotMealie(this)
         }
@@ -133,18 +158,7 @@ fun Throwable.toAromaError(): AromaError =
         }
     }
 
-/** Runs [block] and translates any failure into a [AromaError]. */
-suspend inline fun <T> mealieCall(block: suspend () -> T): T =
-    try {
-        block()
-    } catch (error: Throwable) {
-        throw error.toAromaError()
-    }
-
-/**
- * Runs [block] for a screen that shows what went wrong: its failure as an [AromaError]. Unlike
- * `runCatching`, it lets cancellation through, so work for a screen that is gone stops there.
- */
+/** Like `runCatching`, but maps failures to [AromaError] and lets cancellation propagate. */
 suspend inline fun <T> attempt(block: suspend () -> T): Result<T> =
     try {
         Result.success(block())

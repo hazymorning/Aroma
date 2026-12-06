@@ -16,13 +16,10 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Text on the clipboard, as its description tells it: whether it is a web link, and when it was copied ([at], wall-clock time). */
+/** Clipboard text as known from its description alone; [at] is wall-clock time. */
 data class Copied(val isLink: Boolean, val at: Long)
 
-/**
- * Tells [onChange] what the clipboard holds each time Aroma's window gains the focus, as when the
- * user comes back from copying a link elsewhere: Android shows the clipboard only to the app in focus.
- */
+/** Rechecks the clipboard on window focus, since Android only exposes it to the focused app. */
 @Composable
 fun WatchClipboard(onChange: (Copied?) -> Unit) {
     val clipboard = LocalClipboard.current
@@ -34,7 +31,7 @@ fun WatchClipboard(onChange: (Copied?) -> Unit) {
     }
 }
 
-/** The text on the clipboard, read when the user asks to paste it. */
+/** The clip's text, read when the user asks to paste. */
 suspend fun Clipboard.copiedText(context: Context): String? =
     withContext(Dispatchers.IO) {
         getClipEntry()
@@ -46,10 +43,8 @@ suspend fun Clipboard.copiedText(context: Context): String? =
     }
 
 /**
- * The clip on the clipboard, told by its description alone: from Android 12 on, Android tells the
- * user each time an app reads a clip itself, but it has marked in the description whether the
- * text is a link. Before, reading the text goes unnoticed. Text marked sensitive, such as a
- * password, is left alone.
+ * Uses only the description on Android 12+, which notifies the user of content reads but classifies links itself.
+ * Sensitive clips such as passwords are skipped.
  */
 private suspend fun Clipboard.copied(context: Context): Copied? {
     val description = nativeClipboard.primaryClipDescription ?: return null
@@ -67,8 +62,8 @@ private suspend fun Clipboard.copied(context: Context): Copied? {
 private fun ClipDescription.isLink(): Boolean =
     classificationStatus == ClipDescription.CLASSIFICATION_COMPLETE && getConfidenceScore(TextClassifier.TYPE_URL) >= LINK_CONFIDENCE
 
-/** How sure Android must be that the copied text is a link: more likely than not. */
+/** Minimum URL confidence: more likely than not. */
 private const val LINK_CONFIDENCE = 0.5f
 
-/** [ClipDescription.EXTRA_IS_SENSITIVE], which apps set on every version but Android names only from 13 on. */
+/** [ClipDescription.EXTRA_IS_SENSITIVE] is API 33+, but apps set this extra on every version. */
 private const val IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"

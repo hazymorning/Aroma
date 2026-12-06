@@ -1,9 +1,8 @@
 package app.aroma.core.format
 
 /**
- * An Instagram post as its embed shows it to other websites (".../p/{code}/embed/captioned/"):
- * the whole caption and the photo sit in the page itself, for visitors who are not signed in.
- * A browser gets a page that loads them by script instead, so the request must not pose as one.
+ * Reads a post from its embed page (".../p/{code}/embed/captioned/"), which has the caption and photo in its HTML.
+ * Browsers get a page that loads them by script instead, so the request must not look like a browser's.
  */
 object InstagramEmbed {
     private val Code = Regex("""/(?:p|reels?|tv)/([A-Za-z0-9_-]+)""")
@@ -16,17 +15,13 @@ object InstagramEmbed {
     private val Photo = Regex("""<img\b[^>]*\bclass="EmbeddedMediaImage"[^>]*>""")
     private val Source = Regex("""\bsrc="([^"]+)"""")
 
-    /**
-     * The post's code in a path such as "/reel/{code}/" or "/{user}/p/{code}/", or null. A share
-     * link ("/share/reel/{id}/") names no post until it is followed.
-     */
+    /** From "/reel/{code}/" or "/{user}/p/{code}/"; null for "/share/" links, which name no post until followed. */
     fun code(path: String): String? = if (path.startsWith("/share/")) null else Code.find(path)?.groupValues?.get(1)
 
-    /** The caption with its line breaks, without its author's name, or null where the page shows none. */
+    /** Keeps line breaks and drops the author's name. */
     fun caption(html: String): String? {
         val start = html.indexOf(CAPTION).takeIf { it >= 0 } ?: return null
         val body = html.substring(start + CAPTION.length)
-        // The caption ends where its comments link or its own block does, whichever comes first.
         val end = listOf(body.indexOf(COMMENTS), body.indexOf("</div>")).filter { it >= 0 }.minOrNull() ?: body.length
         val text =
             LinkPreview.decode(
@@ -44,7 +39,6 @@ object InstagramEmbed {
             .ifEmpty { null }
     }
 
-    /** The address of the post's photo, or null. */
     fun photo(html: String): String? =
         Photo
             .find(html)

@@ -1,6 +1,5 @@
 package app.aroma.core.format
 
-/** Plain text plus the ranges that carry formatting. */
 data class StyledText(val text: String, val spans: List<Span>) {
     sealed interface Span {
         val start: Int
@@ -14,10 +13,7 @@ data class StyledText(val text: String, val spans: List<Span>) {
     }
 }
 
-/**
- * The subset of Markdown people actually use in Mealie recipes: emphasis, links,
- * headings and bullet lists. Anything else is shown as written.
- */
+/** The Markdown subset recipes use (emphasis, links, headings, bullets); anything else shows as written. */
 object Markdown {
     private val heading = Regex("""^\s{0,3}#{1,6}\s+""")
     private val bullet = Regex("""^(\s*)[-*+]\s+""")
@@ -74,8 +70,7 @@ object Markdown {
                         val start = out.length
                         out.append(line, i + 1, closeText)
                         val target = line.substring(closeText + 2, closeUrl).trim()
-                        // Recipe text comes from other people and websites: only web links open,
-                        // never file:, intent: or other schemes that start apps or crash.
+                        // Recipe text is untrusted, so only web links open, never file:, intent: or other schemes.
                         if (target.startsWith("https://", ignoreCase = true) || target.startsWith("http://", ignoreCase = true)) {
                             spans += StyledText.Span.Link(start, out.length, target)
                         }

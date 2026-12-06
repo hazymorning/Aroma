@@ -7,10 +7,8 @@ import app.aroma.ui.components.NARROW_NO_BREAK_SPACE
 import java.util.Locale
 
 /**
- * What the stepper counts, and what the line under the ingredients' title adds, from the recipe's
- * servings and the text of its yield. Where the text counts the servings themselves ("1 Blech", as
- * Mealie 2 kept them), the stepper counts in its words; otherwise it counts servings, and a yield of
- * its own ("ca. 24 Stück") stands in the line, scaled with the amounts.
+ * If the yield text restates the servings ("1 Blech", as Mealie 2 stores it), the stepper counts in its unit.
+ * Otherwise the stepper counts servings and a distinct yield ("ca. 24 Stück") is shown scaled.
  */
 internal class RecipeYield(servings: Double, text: String?) {
     private val yield = YieldText.parse(text)
@@ -18,10 +16,10 @@ internal class RecipeYield(servings: Double, text: String?) {
     private val countsServings =
         servings > 0 && yield != null && yield.quantity == servings && yield.upTo == null && yield.prefix.isEmpty()
 
-    /** The words the stepper counts in, or null where it counts servings. */
+    /** Unit the stepper counts in, or null when it counts servings. */
     val stepperUnit: String? = yield?.unit?.takeIf { countsServings && it.isNotEmpty() && !it.isServings() }
 
-    /** The yield of its own, scaled: "ca. 48 Stück"; null where there is none, or where the stepper counts it. */
+    /** The distinct yield scaled, e.g. "ca. 48 Stück"; null if there is none or the stepper counts it. */
     fun line(scale: Double, locale: Locale): String? {
         val counted = yield?.takeUnless { countsServings } ?: return null
         val quantity = counted.quantity ?: return null
@@ -40,7 +38,7 @@ internal class RecipeYield(servings: Double, text: String?) {
     }
 }
 
-/** Whether the recipe is baked, so its time in the oven reads "Backen": its name, categories or tags say so. */
+/** Guesses from name, categories and tags whether the cook time should read "Backen". */
 internal fun Recipe.bakes(): Boolean {
     val words = (listOf(name) + categories.map { it.name } + tags.map { it.name }).joinToString(" ").lowercase(Locale.ROOT)
     return !NotBaked.containsMatchIn(words) && Baked.containsMatchIn(words)

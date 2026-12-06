@@ -31,9 +31,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-/** How the app looks, as far as the widgets follow it: light, dark or as the system, in Aroma's or the wallpaper's colours. */
+/** The theme settings the widgets follow. */
 internal data class WidgetLook(val mode: ThemeMode, val wallpaperColors: Boolean) {
-    /** Day and night colours the launcher picks between, or one set when the app keeps to either. */
+    /** Day and night colours for the launcher to pick from, or a single set when the app forces one. */
     fun colors(context: Context): ColorProviders =
         when (mode) {
             ThemeMode.System -> ColorProviders(light = scheme(context, dark = false), dark = scheme(context, dark = true))
@@ -44,11 +44,10 @@ internal data class WidgetLook(val mode: ThemeMode, val wallpaperColors: Boolean
     private fun scheme(context: Context, dark: Boolean): ColorScheme = widgetPalette(context, dark, wallpaperColors).scheme()
 }
 
-/** The look the widgets follow, as the app's settings change. */
 internal val AppContainer.widgetLooks: Flow<WidgetLook>
     get() = settings.settings.map { WidgetLook(it.themeMode, it.dynamicColor) }.distinctUntilChanged()
 
-/** Glance's theme in the colours of [look], with words in the language chosen in the app. */
+/** Strings follow the language chosen in the app rather than the system's. */
 @Composable
 internal fun WidgetTheme(look: WidgetLook, content: @Composable () -> Unit) {
     val context = LocalContext.current
@@ -73,7 +72,7 @@ internal data class WidgetPalette(
     val onCta: Color,
     val outline: Color,
 ) {
-    /** The roles in the slots of a Material scheme, which Glance's theme carries; [WidgetColors] reads them back. */
+    /** Packs the roles into Material slots for Glance's theme; [WidgetColors] maps them back. */
     fun scheme(): ColorScheme =
         lightColorScheme(
             primary = primary,
@@ -92,11 +91,11 @@ internal data class WidgetPalette(
         )
 }
 
-/** The widgets' colours in light or [dark]: Aroma's own, or with [wallpaperColors] the wallpaper's where Android has them. */
+/** Wallpaper colours need Android 12; earlier versions get Aroma's own. */
 internal fun widgetPalette(context: Context, dark: Boolean, wallpaperColors: Boolean): WidgetPalette =
     if (wallpaperColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) wallpaperPalette(context, dark) else aromaPalette(context, dark)
 
-/** Aroma's own colours, from res/values(-night)/widget_colors.xml, which the widgets' XML layouts share. */
+/** From res/values(-night)/widget_colors.xml, shared with the widgets' XML layouts. */
 private fun aromaPalette(context: Context, dark: Boolean): WidgetPalette {
     val configuration =
         Configuration(context.resources.configuration).apply {
@@ -121,14 +120,14 @@ private fun aromaPalette(context: Context, dark: Boolean): WidgetPalette {
     )
 }
 
-/** Aroma's paper and ink with the wallpaper's accent, as Theme.kt takes it on the app's screens: the accent and the soft accent of a choice. */
+/** Only the accents come from the wallpaper, as in Theme.kt. */
 @RequiresApi(Build.VERSION_CODES.S)
 private fun wallpaperPalette(context: Context, dark: Boolean): WidgetPalette {
     val scheme = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     return aromaPalette(context, dark).copy(primary = scheme.primary, selected = scheme.secondaryContainer)
 }
 
-/** The roles of [WidgetPalette], read back from the slots of Glance's theme. */
+/** [WidgetPalette] roles read back from Glance's Material slots. */
 internal object WidgetColors {
     val background: ColorProvider
         @Composable @ReadOnlyComposable
@@ -166,51 +165,48 @@ internal object WidgetColors {
 }
 
 /**
- * The app's type roles (Type.kt) on the app's scale. Launchers set a widget's words in the system's
- * fonts only: its serif stands in for Newsreader, a size smaller as it runs larger, and its
- * sans-serif for Instrument Sans. Items take the scale's next size down, so they keep to one line in a
- * widget two cells wide, as they do on the app's page.
+ * Type.kt's roles in system fonts, since launchers cannot use the app's. The system serif runs larger, so it
+ * sits a size below Newsreader, and items step down a size to fit one line in a two-cell widget.
  */
 internal object WidgetType {
-    /** The list or the plan a widget shows, as the app sets a list's name. */
+    /** List or plan name in a header. */
     val title: TextStyle
         @Composable @ReadOnlyComposable
         get() = TextStyle(color = WidgetColors.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Medium)
 
-    /** A recipe's name, and what a message is about. */
+    /** Recipe names and message titles. */
     val name: TextStyle
         @Composable @ReadOnlyComposable
         get() = TextStyle(color = WidgetColors.onSurface, fontSize = 16.sp, fontFamily = FontFamily.Serif)
 
-    /** A count read at a glance, in the size of the app's large type for shopping. */
+    /** The single-cell item count. */
     val large: TextStyle
         @Composable @ReadOnlyComposable
         get() = TextStyle(color = WidgetColors.onSurface, fontSize = 22.sp)
 
-    /** Rows: an item to buy, a line of a message. */
+    /** Item rows and message lines. */
     val body: TextStyle
         @Composable @ReadOnlyComposable
         get() = TextStyle(color = WidgetColors.onSurface, fontSize = 14.sp)
 
-    /** Second lines and meta: the kind of meal, how many items are left. */
+    /** Secondary lines such as the meal type or items left. */
     val small: TextStyle
         @Composable @ReadOnlyComposable
         get() = TextStyle(color = WidgetColors.onSurfaceVariant, fontSize = 14.sp)
 
-    /** Buttons and the labels that name a group: a day, an aisle. */
+    /** Buttons and group labels such as a day or an aisle. */
     val label: TextStyle
         @Composable @ReadOnlyComposable
         get() = TextStyle(color = WidgetColors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
 }
 
-/** The space between a widget's edge and its content: the app's margin, and Android's for widgets. */
+/** The app's margin and Android's widget padding alike. */
 internal val WidgetPadding = 16.dp
 
-/** The least size of anything that takes a tap. */
+/** Minimum touch target. */
 internal val TargetSize = 48.dp
 
-/** The corners of photos and soft fills inside a widget, as on the app's cards. */
+/** Photos and soft fills, as on the app's cards. */
 internal val CardCorner = 16.dp
 
-/** The corners of a thumbnail beside a row's words. */
 internal val ThumbnailCorner = 12.dp

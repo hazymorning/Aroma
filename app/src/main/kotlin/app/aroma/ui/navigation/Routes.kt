@@ -17,20 +17,20 @@ data object MealPlanRoute
 data object ShoppingRoute
 
 @Serializable
-data class RecipeRoute(val slug: String)
+data class RecipeRoute(val id: String)
 
 @Serializable
-data class CookRoute(val slug: String, val scale: Double)
+data class CookRoute(val id: String, val scale: Double)
 
-/** Shopping mode for one list, over everything else, as cook mode is for a recipe. */
+/** Full-screen shopping mode for one list, like cook mode for a recipe. */
 @Serializable
 data class ShoppingModeRoute(val listId: String)
 
-/** What can I cook: the recipes that go with what is at hand. */
+/** The pantry page: recipes that match what is at hand. */
 @Serializable
 data object PantryRoute
 
-/** Recipes that belong together, on a page of their own; [id] names the cookbook or the meal. */
+/** A cookbook or meal page; [id] is the cookbook id or the meal's name. */
 @Serializable
 data class CollectionRoute(
     val kind: CollectionKind,
@@ -39,18 +39,34 @@ data class CollectionRoute(
     val description: String = "",
 )
 
-/** The add screen; with [sharedUrl] a link shared to Aroma, with [job] an import to show, from its notification. */
+/** [sharedUrl] comes from a share, [job] from an import notification. */
 @Serializable
 data class AddRecipeRoute(val sharedUrl: String? = null, val job: String? = null)
 
 @Serializable
-data class EditorRoute(val slug: String)
+data class EditorRoute(val id: String)
 
 @Serializable
 data object SettingsRoute
 
+/** Managing categories and tags. */
+@Serializable
+data object OrganizersRoute
+
 @Serializable
 data object LicensesRoute
+
+@Serializable
+data object AiSettingsRoute
+
+@Serializable
+data object BackupRoute
+
+@Serializable
+data object MealieRoute
+
+@Serializable
+data object PrivacyRoute
 
 enum class Tab(
     val route: Any,

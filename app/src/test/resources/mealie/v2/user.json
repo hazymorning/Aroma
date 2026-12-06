@@ -1,0 +1,21 @@
+{
+  "id": "47c79eee-b83c-4336-aed8-7f7293adcd53",
+  "username": "admin",
+  "fullName": "Change Me",
+  "email": "changeme@example.com",
+  "authMethod": "Mealie",
+  "admin": true,
+  "group": "Home",
+  "household": "Family",
+  "advanced": true,
+  "canInvite": true,
+  "canManage": true,
+  "canManageHousehold": true,
+  "canOrganize": true,
+  "groupId": "5bac6569-20c4-4696-a04f-c7d6fbf870da",
+  "groupSlug": "home",
+  "householdId": "d812dbe4-773f-4d2a-9ce3-36f23fc6e27d",
+  "householdSlug": "family",
+  "tokens": [],
+  "cacheKey": "1234"
+}

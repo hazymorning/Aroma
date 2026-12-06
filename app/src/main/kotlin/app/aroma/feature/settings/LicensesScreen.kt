@@ -66,7 +66,7 @@ fun LicensesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** One component and its licence; rows whose full text ships with the app open it. */
+/** Clickable only when the full licence text ships as an asset. */
 @Composable
 private fun LicenseRow(item: License, onOpen: (() -> Unit)?) {
     Row(
@@ -93,7 +93,6 @@ private fun LicenseRow(item: License, onOpen: (() -> Unit)?) {
     }
 }
 
-/** The full licence on paper, with a single way out. */
 @Composable
 private fun LicenseDialog(title: String, asset: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -121,8 +120,8 @@ private fun LicenseDialog(title: String, asset: String, onDismiss: () -> Unit) {
 }
 
 /**
- * The licence files are wrapped at 80 columns. Joining the lines of each paragraph lets the text
- * wrap once, to the dialog; a short heading in capitals keeps its own line and rules of dashes go.
+ * Unwraps the 80-column licence files so the text wraps to the dialog.
+ * Short all-caps headings keep their own line, and dash rules are dropped.
  */
 private fun reflow(text: String): String =
     text

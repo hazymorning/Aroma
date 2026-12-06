@@ -12,7 +12,7 @@ class HomeGreetingTest {
     private val plain = listOf("Guten Abend", "Bereit zum Kochen?")
     private val asking = listOf("Was gibt’s heute Abend?", "Was kochen wir heute?")
 
-    /** Days that pick, of the four greetings, the third: the first question. */
+    /** Epoch day 2 picks the third of four greetings, the first question. */
     private val questionDay = LocalDate.ofEpochDay(2)
     private val plainDay = LocalDate.ofEpochDay(1)
 
@@ -29,6 +29,15 @@ class HomeGreetingTest {
     }
 
     @Test
+    fun `a greeting is said to the user by name, on a line of its own, before what closes it`() {
+        assertEquals("Guten Abend, Mara", addressed("Guten Abend", "Mara"))
+        assertEquals("Was gibt’s heute Abend, Mara?", addressed("Was gibt’s heute Abend?", " Mara "))
+        assertEquals("Mahlzeit, Mara!", addressed("Mahlzeit!", "Mara"))
+        assertEquals("Guten Abend", addressed("Guten Abend", null))
+        assertEquals("Guten Abend", addressed("Guten Abend", " "))
+    }
+
+    @Test
     fun `the evening asks about dinner only while none is planned for today, and not before the plan is known`() {
         val today = LocalDate.of(2026, 11, 29)
 
@@ -36,7 +45,7 @@ class HomeGreetingTest {
             HomeUiState(
                 greeting = Greeting.Evening,
                 date = today,
-                week = types.mapIndexed { index, type -> MealPlanEntry(index, today, type, "Couscous-Taler", "", null) },
+                week = types.mapIndexed { index, type -> MealPlanEntry(index.toString(), today, type, "Couscous-Taler", "", null) },
                 isLoading = loading,
             )
 

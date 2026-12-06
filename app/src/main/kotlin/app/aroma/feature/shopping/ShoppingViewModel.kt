@@ -2,17 +2,18 @@ package app.aroma.feature.shopping
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.aroma.core.model.Aisle
 import app.aroma.core.model.ShoppingItem
-import app.aroma.core.model.ShoppingLabel
 import app.aroma.core.model.ShoppingList
-import app.aroma.core.model.ShoppingListInfo
 import app.aroma.data.AromaError
 import app.aroma.data.attempt
-import app.aroma.data.network.ServerConnection
 import app.aroma.data.repository.MealPlanRepository
+import app.aroma.data.repository.RecipeRepository
+import app.aroma.data.repository.RemovedItems
 import app.aroma.data.repository.ShoppingRepository
 import app.aroma.data.settings.SettingsRepository
 import app.aroma.data.toAromaError
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -20,45 +21,49 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
 import java.time.Clock
 import java.time.LocalDate
 
-/** How long a checked row stays in place before it moves into or out of the basket. */
+/** Delay before a check is saved, so the row shows its check before it moves. */
 private const val SETTLE_MILLIS = 450L
 
-/** The days ahead whose planned recipes fill an empty list. */
+/** How far ahead "add from plan" looks. */
 private const val PLAN_DAYS = 7L
 
 sealed interface ShoppingEvent {
-    /** [item] is gone from list [listId]; [ShoppingViewModel.undoDelete] puts it back. */
-    data class Deleted(val listId: String, val item: JsonObject) : ShoppingEvent
+    /** An item was deleted; undo with [ShoppingViewModel.undoRemove]. */
+    data class Deleted(val removed: RemovedItems) : ShoppingEvent
 
-    /** What was ticked off left list [listId]; [ShoppingViewModel.undoClear] puts it back. */
-    data class Cleared(val listId: String, val items: List<JsonObject>) : ShoppingEvent
+    /** Checked items were cleared; undo with [ShoppingViewModel.undoRemove]. */
+    data class Cleared(val removed: RemovedItems) : ShoppingEvent
 
-    /** The items [ids] were all ticked off, or all put back where [checked] is false; [ShoppingViewModel.undoChecks] turns them back. */
+    /** [ids] were all checked, or unchecked if [checked] is false; undo with [ShoppingViewModel.undoChecks]. */
     data class CheckedAll(val listId: String, val ids: List<String>, val checked: Boolean) : ShoppingEvent
 
-    /** The ingredients of [count] planned recipes went onto list [listName]. */
+    /** [count] planned recipes' ingredients went onto [listName]. */
     data class AddedFromPlan(val count: Int, val listName: String) : ShoppingEvent
 
     data class Failed(val error: AromaError) : ShoppingEvent
 }
 
+/** Shows the requested list, else the last used, else the first. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class ShoppingViewModel(
     private val shopping: ShoppingRepository,
     private val settings: SettingsRepository,
-    connection: ServerConnection,
     private val mealPlans: MealPlanRepository? = null,
+    private val recipes: RecipeRepository? = null,
     private val clock: Clock = Clock.systemDefaultZone(),
-    /** The list to show from the start, as shopping mode shows the list it was opened for. */
+    /** Lets shopping mode show the list it was opened for. */
     initialList: String? = null,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(ShoppingUiState())
@@ -67,96 +72,34 @@ class ShoppingViewModel(
     private val outbox = Channel<ShoppingEvent>(Channel.BUFFERED)
     val events: Flow<ShoppingEvent> = outbox.receiveAsFlow()
 
-    private var listJobs: List<Job> = emptyList()
+    /** Overrides the last list remembered in settings. */
+    private val chosen = MutableStateFlow(initialList)
 
-    /** The list shown or on its way, known at once, so lists that arrive meanwhile never pick another. */
-    private var selectedId: String? = null
-
-    /** Checks that are shown but not yet sent, by item id. */
+    /** Pending saves of checks already shown, by item id. */
     private val settling = mutableMapOf<String, Job>()
 
     init {
-        initialList?.let(::select)
-        loadLists()
         viewModelScope.launch {
-            // Mealie answers again: the lists and the list shown load anew. Out of reach: what shows is the phone's copy.
-            connection.isReachable.drop(1).collect { reachable ->
-                if (reachable) {
-                    loadLists()
-                    selectedId?.let { refreshList(it) }
-                } else {
-                    mutableState.update { it.copy(isOffline = true) }
+            combine(shopping.lists(), chosen, settings.settings.map { it.lastShoppingList }) { lists, chosen, remembered ->
+                val id = listOf(chosen, remembered).firstOrNull { wanted -> lists.any { it.id == wanted } } ?: lists.firstOrNull()?.id
+                lists to id
+            }.distinctUntilChanged()
+                .flatMapLatest { (lists, id) -> (id?.let(shopping::list) ?: flowOf(null)).map { list -> lists to list } }
+                .collect { (lists, list) ->
+                    val checks = list?.let(::settle).orEmpty()
+                    mutableState.update { it.copy(lists = lists, list = list, isLoading = false, settlingChecks = checks) }
                 }
-            }
         }
     }
-
-    private fun loadLists() =
-        viewModelScope.launch {
-            shopping
-                .lists()
-                .catch { error -> mutableState.update { it.copy(isLoading = false, error = error.toAromaError()) } }
-                .collect { loadable ->
-                    mutableState.update { it.copy(lists = loadable.data, isOffline = loadable.isOffline) }
-                    val selected = selectedId
-                    if (selected == null || loadable.data.none { it.id == selected }) {
-                        val remembered = settings.settings.first().lastShoppingList
-                        val target = loadable.data.firstOrNull { it.id == remembered } ?: loadable.data.firstOrNull()
-                        if (target !=
-                            null
-                        ) {
-                            select(target.id)
-                        } else if (!loadable.isRefreshing) {
-                            mutableState.update { it.copy(isLoading = false, list = null) }
-                        }
-                    }
-                }
-        }
 
     fun select(listId: String) {
-        selectedId = listId
-        listJobs.forEach { it.cancel() }
+        chosen.value = listId
         viewModelScope.launch { settings.setLastShoppingList(listId) }
-        listJobs =
-            listOf(
-                viewModelScope.launch {
-                    shopping.observe(listId).collect { list ->
-                        if (list != null) {
-                            val settlingChecks = settle(list)
-                            mutableState.update { it.copy(list = list, isLoading = false, settlingChecks = settlingChecks) }
-                        }
-                    }
-                },
-                viewModelScope.launch {
-                    shopping.pendingCount(listId).collect { count -> mutableState.update { it.copy(pendingChanges = count) } }
-                },
-                viewModelScope.launch { refreshList(listId) },
-            )
-    }
-
-    /** A pull to refresh: the lists anew, so one made elsewhere shows up, and the list shown with its items. */
-    fun refresh() {
-        loadLists()
-        val id = state.value.list?.id ?: return
-        viewModelScope.launch {
-            mutableState.update { it.copy(isRefreshing = true) }
-            refreshList(id)
-            mutableState.update { it.copy(isRefreshing = false) }
-        }
-    }
-
-    private suspend fun refreshList(listId: String) {
-        attempt { shopping.refresh(listId) }
-            .onSuccess { mutableState.update { it.copy(isOffline = false, error = null) } }
-            .onFailure { error ->
-                val failure = error.toAromaError()
-                mutableState.update { it.copy(isLoading = false, isOffline = true, error = if (it.list == null) failure else null) }
-            }
     }
 
     fun onNewItemChange(text: String) = mutableState.update { it.copy(newItem = text) }
 
-    /** Adds what was typed; a list pasted line by line becomes an item per line. */
+    /** Pasted multi-line text becomes one item per line. */
     fun addItem() {
         val lines =
             state.value.newItem
@@ -170,8 +113,8 @@ class ShoppingViewModel(
     }
 
     /**
-     * Shows the new check at once but changes the list [SETTLE_MILLIS] later, so the row stays in
-     * place until its check is drawn and only then moves. A second tap in the meantime takes it back.
+     * Shows the check at once but saves it [SETTLE_MILLIS] later, so the row moves only after its check is drawn.
+     * A second tap in the meantime cancels it.
      */
     fun toggle(item: ShoppingItem) {
         val waiting = settling.remove(item.id)
@@ -185,7 +128,7 @@ class ShoppingViewModel(
             viewModelScope.launch {
                 delay(SETTLE_MILLIS)
                 settling.remove(item.id)
-                attempt { shopping.toggle(item.listId, item.id) }
+                attempt { shopping.setChecked(item.listId, listOf(item.id), !item.checked) }
                     .onFailure { error ->
                         mutableState.update { it.copy(settlingChecks = it.settlingChecks - item.id) }
                         outbox.send(ShoppingEvent.Failed(error.toAromaError()))
@@ -193,10 +136,7 @@ class ShoppingViewModel(
             }
     }
 
-    /**
-     * The checks [list] does not show yet. A check the list already shows, because the change
-     * arrived from elsewhere first, is no longer sent.
-     */
+    /** Checks [list] does not show yet; those it already shows have their pending save cancelled. */
     private fun settle(list: ShoppingList): Map<String, Boolean> {
         val checked = list.items.associate { it.id to it.checked }
         val (arrived, pending) =
@@ -210,33 +150,31 @@ class ShoppingViewModel(
 
     fun delete(item: ShoppingItem) =
         edit {
-            shopping.delete(item.listId, item.id)?.let { removed -> outbox.send(ShoppingEvent.Deleted(item.listId, removed)) }
+            shopping.delete(item.listId, item.id)?.let { removed -> outbox.send(ShoppingEvent.Deleted(removed)) }
         }
 
-    fun undoDelete(deleted: ShoppingEvent.Deleted) = edit { shopping.restore(deleted.listId, listOf(deleted.item)) }
+    fun undoRemove(removed: RemovedItems) = edit { shopping.restore(removed) }
 
-    /** Takes what is ticked off the list, so it can be put back. */
+    /** Removes checked items, undoable through [ShoppingEvent.Cleared]. */
     fun clearChecked() {
         val listId = state.value.list?.id ?: return
         settleNow()
         edit {
             val removed = shopping.clearChecked(listId)
-            if (removed.isNotEmpty()) outbox.send(ShoppingEvent.Cleared(listId, removed))
+            if (removed.count > 0) outbox.send(ShoppingEvent.Cleared(removed))
         }
     }
 
-    fun undoClear(cleared: ShoppingEvent.Cleared) = edit { shopping.restore(cleared.listId, cleared.items) }
-
-    /** Ticks off everything still open, as after a delivery or a shop done without the phone. */
+    /** For a delivery, or a shop done without the phone. */
     fun checkAll() = checkEvery(checked = true)
 
-    /** Puts everything ticked off back on the list, for a list bought again and again. */
+    /** For a list bought again and again. */
     fun putAllBack() = checkEvery(checked = false)
 
     private fun checkEvery(checked: Boolean) {
         val shown = state.value
         val list = shown.list ?: return
-        // As the rows show them: a row ticked a moment ago counts as ticked.
+        // As shown, so a row checked a moment ago counts as checked.
         val ids = list.items.filter { shown.isChecked(it) != checked }.map { it.id }
         settleNow()
         if (ids.isEmpty()) return
@@ -248,7 +186,7 @@ class ShoppingViewModel(
 
     fun undoChecks(event: ShoppingEvent.CheckedAll) = edit { shopping.setChecked(event.listId, event.ids, !event.checked) }
 
-    /** Checks that are still on their way are sent at once, so what follows starts from them. */
+    /** Saves pending checks now, so the following change starts from them. */
     private fun settleNow() {
         val waiting = state.value.settlingChecks
         if (waiting.isEmpty()) return
@@ -264,36 +202,42 @@ class ShoppingViewModel(
         }
     }
 
-    /** The open items of one aisle, [orderedIds], in the order they were dragged into. */
+    /** [orderedIds] are one aisle's open items in their new order. */
     fun reorder(orderedIds: List<String>) {
         val listId = state.value.list?.id ?: return
         edit { shopping.reorder(listId, orderedIds) }
     }
 
-    /** The list's aisles in the order of the shop, [labelIds]. */
-    fun orderAisles(labelIds: List<String>) {
+    /** [aisleIds] in store order. */
+    fun orderAisles(aisleIds: List<String>) {
         val listId = state.value.list?.id ?: return
-        edit { shopping.orderAisles(listId, labelIds) }
+        edit { shopping.orderAisles(listId, aisleIds) }
     }
 
-    /** New [text] for [item], where it changed, and the aisle it belongs in, [label], or none. */
-    fun editItem(item: ShoppingItem, text: String?, label: ShoppingLabel?) = edit { shopping.editItem(item.listId, item.id, text, label) }
+    fun createAisle(name: String) = edit { shopping.createAisle(name) }
 
-    /** Puts the ingredients of every recipe planned for the coming week on the list shown. */
+    fun renameAisle(aisle: Aisle, name: String) = edit { shopping.renameAisle(aisle.id, name) }
+
+    fun deleteAisle(aisle: Aisle) = edit { shopping.deleteAisle(aisle.id) }
+
+    /** [text] is null when unchanged; a null [aisle] means none. */
+    fun editItem(item: ShoppingItem, text: String?, aisle: Aisle?) = edit { shopping.editItem(item.listId, item.id, text, aisle) }
+
+    /** Adds the ingredients of every recipe planned in the next [PLAN_DAYS] days. */
     fun addFromPlan() {
         val plans = mealPlans ?: return
+        val recipes = recipes ?: return
         val list = state.value.list ?: return
         viewModelScope.launch {
             attempt {
-                val recipes =
+                val planned =
                     plans
-                        .range(LocalDate.now(clock), PLAN_DAYS)
-                        .first { !it.isRefreshing }
-                        .data
-                        .mapNotNull { it.recipe }
-                        .distinctBy { it.id }
-                recipes.forEach { shopping.addRecipe(list.id, it.id, 1.0, ingredients = null) }
-                recipes.size
+                        .read(LocalDate.now(clock), PLAN_DAYS)
+                        .mapNotNull { it.recipe?.id }
+                        .distinct()
+                        .mapNotNull { recipes.get(it) }
+                planned.forEach { shopping.addRecipe(list.id, it, 1.0) }
+                planned.size
             }.onSuccess { count ->
                 if (count > 0) outbox.send(ShoppingEvent.AddedFromPlan(count, list.name))
             }.onFailure { error -> outbox.send(ShoppingEvent.Failed(error.toAromaError())) }
@@ -303,23 +247,13 @@ class ShoppingViewModel(
     fun createList(name: String) =
         viewModelScope.launch {
             attempt { shopping.createList(name) }
-                .onSuccess { id ->
-                    // The switcher shows the new list right away, before the lists are fetched again.
-                    mutableState.update { it.copy(lists = it.lists + ShoppingListInfo(id, name.trim())) }
-                    select(id)
-                }.onFailure { error -> outbox.send(ShoppingEvent.Failed(error.toAromaError())) }
+                .onSuccess(::select)
+                .onFailure { error -> outbox.send(ShoppingEvent.Failed(error.toAromaError())) }
         }
 
     fun renameList(name: String) {
         val listId = state.value.list?.id ?: return
-        viewModelScope.launch {
-            attempt { shopping.renameList(listId, name) }
-                .onSuccess {
-                    mutableState.update { state ->
-                        state.copy(lists = state.lists.map { if (it.id == listId) it.copy(name = name.trim()) else it })
-                    }
-                }.onFailure { error -> outbox.send(ShoppingEvent.Failed(error.toAromaError())) }
-        }
+        edit { shopping.renameList(listId, name) }
     }
 
     fun deleteList() {
@@ -327,9 +261,8 @@ class ShoppingViewModel(
         viewModelScope.launch {
             attempt { shopping.deleteList(listId) }
                 .onSuccess {
-                    mutableState.update { it.copy(list = null, isLoading = true) }
-                    settings.setLastShoppingList(null)
-                    loadLists()
+                    if (chosen.value == listId) chosen.value = null
+                    if (settings.settings.first().lastShoppingList == listId) settings.setLastShoppingList(null)
                 }.onFailure { error -> outbox.send(ShoppingEvent.Failed(error.toAromaError())) }
         }
     }

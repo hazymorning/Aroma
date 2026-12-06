@@ -9,23 +9,18 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
-/**
- * How much of the bottom of a tab screen the tab bar covers, system navigation included. Tab
- * screens keep this much space free below their content; 0 where there is no bar.
- */
+/** Bottom space covered by the tab bar and navigation bar; tab screens pad their content by it. */
 val LocalBottomBarInset = staticCompositionLocalOf { 0.dp }
 
-/** Emits when the tab of the current page is tapped again, which takes the page back to its top. */
+/** Emits when the current page's tab is reselected. */
 val LocalScrollToTop = staticCompositionLocalOf<Flow<Unit>> { emptyFlow() }
 
-/** Scrolls [state] back to the top when the page's tab is tapped again. */
 @Composable
 fun ScrollToTopOnReselect(state: LazyListState) {
     val reselect = LocalScrollToTop.current
     LaunchedEffect(state, reselect) { reselect.collect { state.animateScrollToItem(0) } }
 }
 
-/** Scrolls [state] back to the top when the page's tab is tapped again. */
 @Composable
 fun ScrollToTopOnReselect(state: LazyGridState) {
     val reselect = LocalScrollToTop.current

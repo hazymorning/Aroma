@@ -3,8 +3,9 @@ package app.aroma.widget
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.ui.unit.Dp
-import app.aroma.core.model.ImageSize
-import app.aroma.core.model.RecipeImage
+import app.aroma.core.model.Photo
+import app.aroma.core.model.PhotoSize
+import app.aroma.data.photo.PhotoRequest
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -17,17 +18,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
 
-/**
- * A recipe photo at [size] in Mealie's [rendition], its small one unless asked, through the app's
- * image loader and its cache, so a photo seen in the app shows offline too. Software bitmaps
- * without alpha, the lightest a launcher can be handed; null when it does not arrive in time.
- */
-internal suspend fun Context.recipePhoto(image: RecipeImage, size: Dp, rendition: ImageSize = ImageSize.Thumbnail): Bitmap? =
+/** The small local copy as a software RGB_565 bitmap, the lightest to hand a launcher; null on timeout. */
+internal suspend fun Context.recipePhoto(photo: Photo, size: Dp): Bitmap? =
     withTimeoutOrNull(PHOTO_PATIENCE) {
         val request =
             ImageRequest
                 .Builder(this@recipePhoto)
-                .data(image.url(rendition))
+                .data(PhotoRequest(photo, PhotoSize.Small))
                 .size((size.value * resources.displayMetrics.density).roundToInt())
                 .scale(Scale.FILL)
                 .precision(Precision.INEXACT)

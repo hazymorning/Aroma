@@ -5,7 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class InstagramEmbedTest {
-    /** The parts of an embed page as Instagram serves it to a client that is not a browser. */
+    /** Embed page markup as Instagram serves it to non-browser clients. */
     private val page =
         """
         <html><body><div class="Embed">

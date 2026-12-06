@@ -1,12 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The session is encrypted with a key that cannot leave this device, so nothing is transferred.
-     allowBackup="false" turns backups off, but from Android 12 no longer a transfer to a new device. -->
+<!-- Moving to a new phone takes the recipes along: the database and the photos. Settings stay behind,
+     as they share their file with what is encrypted with a key that cannot leave this phone: the
+     access to Mealie and to an AI. Nothing goes to a backup in the cloud. -->
 <data-extraction-rules>
-    <device-transfer>
+    <cloud-backup>
         <exclude domain="root" />
         <exclude domain="file" />
         <exclude domain="database" />
         <exclude domain="sharedpref" />
         <exclude domain="external" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="database" path="." />
+        <include domain="file" path="photos/" />
     </device-transfer>
 </data-extraction-rules>

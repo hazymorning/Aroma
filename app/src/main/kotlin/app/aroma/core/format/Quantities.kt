@@ -6,13 +6,12 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToLong
 
-/** A quantity prepared for display, either as a (mixed) fraction or as a decimal number. */
 sealed interface DisplayQuantity {
     data class Fraction(val whole: Long, val numerator: Int, val denominator: Int) : DisplayQuantity
 
     data class Decimal(val text: String) : DisplayQuantity
 
-    /** Plain text with Unicode vulgar fractions, used where no rich text is available. */
+    /** Uses Unicode vulgar fractions, for places without rich text. */
     fun toPlainText(): String =
         when (this) {
             is Decimal -> {
@@ -31,14 +30,9 @@ object Quantities {
     private val halves = listOf(1 to 2)
     private const val TOLERANCE = 0.03
 
-    /** The least amount two decimals show. */
     private const val SMALLEST = 0.01
 
-    /**
-     * Formats [value] the way a cook would write it down. Large amounts are rounded,
-     * because "133 1/3 g" is never what anyone measures. A pinch scaled down never reads as 0:
-     * too small for a fraction, it is a decimal of at least 0.01.
-     */
+    /** Rounds large amounts since nobody measures "133 1/3 g"; tiny scaled amounts show as at least 0.01, never 0. */
     fun display(value: Double, preferFraction: Boolean, locale: Locale): DisplayQuantity? {
         if (value <= 0.0 || value.isNaN() || value.isInfinite()) return null
         if (value >= 100) return DisplayQuantity.Decimal(formatDecimal(value.roundToLong().toDouble(), 0, locale))

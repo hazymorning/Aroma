@@ -18,10 +18,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 
-/**
- * A running or paused countdown. [endsAt] is on the elapsed-realtime clock and null while paused;
- * [durationMillis] is how long it was set for, to show how much of it is left.
- */
+/** [endsAt] is on the elapsed-realtime clock and null while paused; [durationMillis] is the set length, for progress. */
 data class CookingTimer(
     val id: Long,
     val label: String,
@@ -35,10 +32,7 @@ data class CookingTimer(
     fun remaining(now: Long): Long = endsAt?.let { (it - now).coerceAtLeast(0) } ?: remainingMillis
 }
 
-/**
- * Timers survive leaving the cooking screen. Each running timer also has an alarm,
- * so the notification arrives even when Aroma is in the background.
- */
+/** Outlives the cooking screen; each running timer also has an alarm so it rings in the background. */
 class CookingTimers(private val context: Context, scope: CoroutineScope) {
     private val mutableTimers = MutableStateFlow<List<CookingTimer>>(emptyList())
     val timers: StateFlow<List<CookingTimer>> = mutableTimers.asStateFlow()
@@ -54,7 +48,7 @@ class CookingTimers(private val context: Context, scope: CoroutineScope) {
         get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()
 
     init {
-        // One loop ticks on whole seconds while any timer runs; collectLatest ends it once none does.
+        // Ticks on whole seconds; collectLatest cancels the loop once no timer runs.
         scope.launch {
             mutableTimers
                 .map { list -> list.any { it.isRunning } }
@@ -102,14 +96,14 @@ class CookingTimers(private val context: Context, scope: CoroutineScope) {
     }
 
     /**
-     * Sets the running timers' alarms again once Aroma may set exact ones. From Android 14 on it may not
-     * at first, and allowing it in the system's settings leaves the inexact alarms already set as they are.
+     * Reschedules running timers once exact alarms are allowed. Android 14+ denies them at first,
+     * and granting the permission later leaves alarms already set inexact.
      */
     fun useExactAlarms() {
         if (canUseExactAlarms) mutableTimers.value.filter { it.isRunning }.forEach(::schedule)
     }
 
-    /** Moves [now] on and rings the timers that have ended. */
+    /** Also rings the timers that have ended. */
     private fun tick() {
         val now = SystemClock.elapsedRealtime()
         mutableNow.value = now

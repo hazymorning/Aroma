@@ -89,11 +89,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
-/**
- * Minus, the value and plus on one 40 dp pill of the tonal fill where it stands; each sign takes a
- * 48 dp target. For servings. The value's figure rolls up as it grows and down as it shrinks, and a
- * sign that can go no further fades back.
- */
+/** Minus, value and plus on one pill, e.g. for servings. */
 @Composable
 fun Stepper(
     label: String,
@@ -157,21 +153,15 @@ private fun StepperSign(
     }
 }
 
-/** How dim a sign is while it can go no further. */
+/** Alpha of a stepper sign at its limit. */
 private const val DISABLED_CONTROL = 0.38f
 
 private val StepperHeight = 40.dp
 
-/** Room for "12 Portionen" between the signs, so the pill keeps its width as the value changes. */
+/** Fits "12 Portionen", so the pill keeps its width as the value changes. */
 private val StepperValueWidth = 64.dp
 
-/**
- * A row of choices set as words, of which one is chosen: the chosen one on a soft sage pill, which
- * glides to the next choice, the others in second ink. It scrolls sideways, its first pill starting
- * on the page's edge, flush with the search field and the boxes above and below it. Where more
- * choices lie beyond an edge, the row fades out softly there; a choice that stands partly beyond
- * one comes fully into view as it is chosen.
- */
+/** Single-choice row whose pill slides to the selection and scrolls it fully into view. */
 @Composable
 fun SelectionRow(
     options: List<String>,
@@ -197,7 +187,7 @@ fun SelectionRow(
             launch { left.animateTo(x, Motion.state()) }
             launch { width.animateTo(w, Motion.state()) }
         }
-        // In view with the margin kept on either side, or as near as it goes.
+        // Bring the choice into view with the margin on both sides, as far as scrolling allows.
         val inView =
             scroll.value
                 .toFloat()
@@ -245,15 +235,10 @@ fun SelectionRow(
     }
 }
 
-/**
- * A row that scrolls sideways fades out softly over [width], the page's margin, at an edge where
- * more of it lies beyond: each fade comes in over the first stretch of scrolling and goes over the
- * last, so the row stands sharp at its ends. Drawn alone, it never lays the row out anew.
- */
+/** Fades edges that have more content beyond, ramping with scroll so the ends stay sharp. */
 fun Modifier.sideFades(scroll: ScrollState, width: Dp = PageMargin): Modifier =
     sideFades(width, before = { scroll.value.toFloat() }, beyond = { (scroll.maxValue - scroll.value).toFloat() })
 
-/** [sideFades] for a lazy row. */
 fun Modifier.sideFades(list: LazyListState, width: Dp = PageMargin): Modifier =
     sideFades(
         width,
@@ -271,7 +256,7 @@ fun Modifier.sideFades(list: LazyListState, width: Dp = PageMargin): Modifier =
 
 private fun Modifier.sideFades(width: Dp, before: () -> Float, beyond: () -> Float): Modifier =
     graphicsLayer {
-        // A layer of its own only while there is anything to fade, as the fades cut into what it holds.
+        // DstOut needs an offscreen layer; use one only while there is something to fade.
         compositingStrategy = if (before() > 0f || beyond() > 0f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
     }.drawWithCache {
         val fade = width.toPx().coerceAtMost(size.width / 2)
@@ -288,13 +273,7 @@ private fun Modifier.sideFades(width: Dp, before: () -> Float, beyond: () -> Flo
         }
     }
 
-/**
- * One choice among others that may be chosen together, on its own soft sage pill while chosen:
- * kinds of dish, categories, tags, days. Where such words stand open on a page rather than on a
- * sheet, as the foods to tap do, they are [filled]: each one not chosen stands on the tonal fill where
- * it stands, in ink, so it reads as one to tap, and a chosen one carries a check before its word, so
- * it reads as chosen whatever its colour. The check opens its room as it fades in.
- */
+/** Multi-select chip; [filled] ones look tappable on a page and add a check so colour is not the only cue. */
 @Composable
 fun Segment(
     text: String,
@@ -365,18 +344,13 @@ private fun SegmentWord(
     }
 }
 
-/** The pill of a chosen word, and the room inside it on either side of the word. */
 private val SegmentHeight = 36.dp
 private val SegmentPadding = Space.s12
 
-/** The air between two segments, so two chosen pills side by side never touch. */
+/** Keeps adjacent selected pills from touching. */
 val SegmentGap: Dp = Space.s4
 
-/**
- * The tick of a list to tick off: a ring on the tonal fill that fills with sage and draws its check
- * in paper. Taken back, the check fades with the sage instead of vanishing, and draws itself anew
- * the next time. The row it sits in is the target, and gives the haptic tick.
- */
+/** Checklist tick. Not clickable itself: the enclosing row takes the tap and gives the haptic. */
 @Composable
 fun CheckCircle(checked: Boolean, modifier: Modifier = Modifier, size: Dp = CheckSize) {
     val fill = remember { Animatable(if (checked) 1f else 0f) }
@@ -384,7 +358,7 @@ fun CheckCircle(checked: Boolean, modifier: Modifier = Modifier, size: Dp = Chec
     LaunchedEffect(checked) {
         if (checked) {
             launch { fill.animateTo(1f, Motion.edge()) }
-            // A check still standing, taken back and ticked again before it had faded, stays drawn.
+            // Re-checked mid fade-out, the check was never cleared and stays drawn.
             if (draw.value < 1f) draw.animateTo(1f, tween(Motion.STATE, delayMillis = Motion.EDGE, easing = Motion.Decelerate))
         } else {
             fill.animateTo(0f, Motion.edge())
@@ -433,16 +407,11 @@ fun CheckCircle(checked: Boolean, modifier: Modifier = Modifier, size: Dp = Chec
     )
 }
 
-/** The tick's size, its ring and the stroke of its check. */
 val CheckSize: Dp = 24.dp
 private val CheckRing = 1.5.dp
 private val CheckStroke = 1.75.dp
 
-/**
- * A switch: on, a sage track with a paper knob; off, a pressed-paper track with a tertiary knob; no
- * edge. The knob glides across in a change of state's time and the track takes on its colour as it
- * goes; the knob keeps its size, pressed or not. The row it stands in takes the tap.
- */
+/** Display-only switch; the enclosing row takes the tap. */
 @Composable
 fun AromaSwitch(checked: Boolean, modifier: Modifier = Modifier) {
     val colors = AromaTheme.colors
@@ -466,18 +435,12 @@ fun AromaSwitch(checked: Boolean, modifier: Modifier = Modifier) {
     )
 }
 
-/** The switch's track, and its knob, which stands as large off as on. */
+/** Unlike Material's switch, the knob is the same size on and off. */
 private val SwitchWidth = 52.dp
 private val SwitchHeight = 32.dp
 private val SwitchKnob = 24.dp
 
-/**
- * A row of settings in a box: a 20 dp glyph in second ink, the title, and a [description] under
- * it; on the right of the title the current [value] with a chevron, or a switch where [checked] is
- * set. The description runs on under the value or the switch, so a long one keeps the box's width
- * instead of a narrow column. A [trailing] control stands beside the whole row. The whole row takes
- * the tap. Rows of one group stand in one box, a separator between each two.
- */
+/** Shows [value], or a switch when [checked] is set; [description] spans the full width below. */
 @Composable
 fun SettingsRow(
     title: String,
@@ -497,7 +460,7 @@ fun SettingsRow(
         when {
             checked != null && onClick != null -> {
                 Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = {
-                    // The phone confirms the switch turning, on or off, as Android's own switches do.
+                    // Haptic on toggle, matching Android's own switches.
                     haptics.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
                     onClick()
                 })
@@ -533,8 +496,16 @@ fun SettingsRow(
                 }
                 Text(title, style = AromaTheme.type.body, color = titleColor, modifier = Modifier.weight(1f))
                 if (value != null) {
+                    // Capped so a long value, such as an address, is ellipsized instead of squeezing the title.
                     Spacer(Modifier.width(Space.s16))
-                    Text(value, style = AromaTheme.type.meta, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
+                    Text(
+                        value,
+                        style = AromaTheme.type.meta,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.widthIn(max = ValueWidth),
+                    )
                 }
                 when {
                     checked != null -> {
@@ -568,19 +539,18 @@ fun SettingsRow(
     }
 }
 
-/** Where a settings row's text starts, after its glyph: the separators between rows start there. */
+/** Text start of a settings row after its icon; separators between rows start here. */
 val SettingsTextEdge: Dp = BoxPadding + Glyph.control + Space.s16
 
 private val SettingsRowHeight = 56.dp
 
-/** The title's line in a settings row, as tall as a switch, so every row's description starts alike. */
+/** Max width of a settings row's value. */
+private val ValueWidth = 160.dp
+
+/** As tall as a switch, so descriptions start at the same height in every row. */
 private val TitleLine = 32.dp
 
-/**
- * Five stars. Without [onRate] they show a rating in sage, small, where there is one. With it they
- * are 48 dp targets that fill in sage up to the tapped star, one after another; where [clearable],
- * a tap on the star already chosen takes the rating back, and [onRate] hears 0.
- */
+/** Read-only without [onRate]; with [clearable], tapping the current star reports 0. */
 @Composable
 fun RatingStars(
     rating: Double?,
@@ -610,7 +580,7 @@ private fun Stars(
 ) {
     val value = rating ?: 0.0
     val description = ratingDescription(rating)
-    // Screen readers hear the stars as one choice among five: only the rated star is selected.
+    // Screen readers treat the stars as one choice of five, so only the rated star is selected.
     val chosen = rating?.roundToInt()
     val haptics = LocalHapticFeedback.current
     val colors = AromaTheme.colors
@@ -632,7 +602,7 @@ private fun Stars(
             val tint = if (lit) colors.accent else colors.inkTertiary
             if (onRate != null) {
                 val clears = clearable && star == chosen
-                // Stars up to the tapped one fill in turn. The wait belongs to the animation, so with animations off there is none.
+                // Staggered by the tween's delay, not delay(), so the wait disappears with animations off.
                 val fill = remember(star) { Animatable(1f) }
                 LaunchedEffect(lit) {
                     if (lit) {
@@ -668,19 +638,18 @@ private fun Stars(
     }
 }
 
-/** What a screen reader says of a rating: the stars out of five, or that there is none yet. */
+/** Screen reader text for a rating, including the unrated case. */
 @Composable
 @ReadOnlyComposable
 fun ratingDescription(rating: Double?): String =
     if (rating == null) stringResource(R.string.rating_none) else stringResource(R.string.rating_description, rating)
 
-/** A shown rating's stars, and the room between them. */
 val StarSize: Dp = 14.dp
 private val StarGap = 2.dp
 
-/** How faint a star starts as it fills in, and how long each waits for the one before it. */
+/** Alpha a star fills in from. */
 private const val FILL_FROM = 0.4f
 private const val STAR_STAGGER_MILLIS = 50
 
-/** Interactive stars stand centred in 48 dp targets; offset the row by this to set the first glyph on an edge. */
+/** Row offset that puts the first star's glyph, centred in a 48 dp target, on the edge. */
 fun ratingTouchInset(starSize: Dp): Dp = (TouchTarget - starSize) / 2

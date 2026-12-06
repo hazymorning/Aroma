@@ -37,19 +37,12 @@ import app.aroma.ui.theme.PageMargin
 import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 
-/** Where a row that a swipe removes stands: at rest, or swiped out towards the start. */
 private enum class RowSwipe { Rest, Out }
 
-/**
- * A row that a swipe towards the start removes. A faint red field with the bin opens behind it, and
- * the bin brightens, with a tick, once letting go would remove the row. Let go, the row carries on
- * at the finger's speed, and the list closes up as soon as it has all but left. The row needs a
- * background of its own, so that the field only shows where the row has moved away.
- */
+/** [content] needs its own background, so the red field shows only where the row moved away. */
 @Composable
 fun SwipeToRemove(onRemove: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    // Never restored, so a row that comes back, through undo or a refresh, starts at rest instead of
-    // swiped away, and cannot remove itself a second time.
+    // Not saveable, so a row restored by undo or refresh starts at rest and cannot remove itself again.
     val state = remember { AnchoredDraggableState(RowSwipe.Rest) }
     val haptics = LocalHapticFeedback.current
     val armed = state.targetValue == RowSwipe.Out
@@ -98,19 +91,18 @@ fun SwipeToRemove(onRemove: () -> Unit, modifier: Modifier = Modifier, content: 
                     )
                     layout(placeable.width, placeable.height) { placeable.placeRelative(state.requireOffset().roundToInt(), 0) }
                 }
-                // What is left of it in sight once it is gone is not drawn, so the list closes over the red field alone.
+                // Hide the last sliver once gone, so the list closes over the red field only.
                 .graphicsLayer { alpha = if (state.isGone()) 0f else 1f },
         ) { content() }
     }
 }
 
-/** How far a row must go before letting go removes it; a quick flick removes it sooner. */
+/** Drag distance that removes the row on release; a fast fling needs less. */
 private val RemoveThreshold = 56.dp
 
 /**
- * Whether the row has all but left: no more than its own padding is still in sight. Its spring creeps
- * on to rest for a good while after that, and the list would wait on an empty row meanwhile. NaN, and
- * so never gone, until the row has been measured.
+ * Gone once only the row's padding shows, so the list need not wait for the slow spring to settle.
+ * False until measured, while the offset is NaN.
  */
 private fun AnchoredDraggableState<RowSwipe>.isGone(): Boolean = offset <= anchors.positionOf(RowSwipe.Out) * GONE
 

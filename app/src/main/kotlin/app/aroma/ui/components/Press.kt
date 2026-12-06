@@ -23,13 +23,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/**
- * How a press shows: a faint tint of ink over what is pressed, in at once and out calmly, instead
- * of a coloured ripple. The theme sets it for everything that takes a tap.
- */
+/** App-wide press indication: a faint ink overlay instead of a ripple, set by the theme. */
 val PressTint: IndicationNodeFactory = Tint(onInk = false)
 
-/** The press of what is filled with ink, the primary button: a faint tint of paper. */
+/** [PressTint] for ink-filled surfaces such as the primary button. */
 val PressTintOnInk: IndicationNodeFactory = Tint(onInk = true)
 
 private class Tint(private val onInk: Boolean) : IndicationNodeFactory {
@@ -50,7 +47,7 @@ private class TintNode(private val interactionSource: InteractionSource, private
         coroutineScope.launch { amount.followPresses(interactionSource, rest = 0f, pressed = 1f) }
     }
 
-    // A node that is attached again, as in a lazy list, starts unpressed.
+    // A reattached node, e.g. reused in a lazy list, must start unpressed.
     override fun onDetach() {
         amount = Animatable(0f)
     }
@@ -66,14 +63,11 @@ private class TintNode(private val interactionSource: InteractionSource, private
     }
 }
 
-/** Ink at 6 %; on ink, paper a little stronger, as dark fills hide a faint tint. */
+/** Stronger on ink, since dark fills hide a faint tint. */
 private const val INK_TINT = 0.06f
 private const val ON_INK_TINT = 0.12f
 
-/**
- * Cards and boxes give way a little under the finger: they shrink to [Motion.PRESSED_SCALE] while
- * pressed, in the drawing alone, so a press never composes or lays out anything anew.
- */
+/** Shrinks to [Motion.PRESSED_SCALE] in the draw phase, so a press never recomposes or relayouts. */
 @Composable
 fun Modifier.pressScale(interactionSource: InteractionSource): Modifier {
     val scale = remember { Animatable(1f) }
@@ -84,11 +78,7 @@ fun Modifier.pressScale(interactionSource: InteractionSource): Modifier {
     }
 }
 
-/**
- * Moves this value to [pressed] while [interactionSource] is pressed and back to [rest] once it is
- * let go. A tap quicker than the press can show, as most taps in a list are, still shows it whole
- * before it eases out; a press that turns into a scroll only eases out.
- */
+/** Quick taps still show the full press; a press that becomes a scroll just eases out. */
 private suspend fun Animatable<Float, AnimationVector1D>.followPresses(interactionSource: InteractionSource, rest: Float, pressed: Float) =
     coroutineScope {
         val presses = mutableListOf<PressInteraction.Press>()
@@ -108,7 +98,7 @@ private suspend fun Animatable<Float, AnimationVector1D>.followPresses(interacti
                     if (down) {
                         animateTo(pressed, tween(Motion.EDGE, easing = Motion.Decelerate))
                     } else {
-                        // What is left of the way in, at the pace of a whole press.
+                        // Finish the remaining press-in at the pace of a full press.
                         val left = (pressed - value) / (pressed - rest)
                         if (tapped && left > 0f) animateTo(pressed, tween((left * Motion.EDGE).roundToInt(), easing = Motion.Decelerate))
                         animateTo(rest, tween(Motion.STATE, easing = Motion.Decelerate))

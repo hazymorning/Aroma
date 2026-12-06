@@ -1,0 +1,54 @@
+{
+  "page": 1,
+  "per_page": 1,
+  "total": 15,
+  "total_pages": 15,
+  "items": [
+    {
+      "id": "967382ca-efb4-4357-8e03-cd2459df3484",
+      "userId": "47c79eee-b83c-4336-aed8-7f7293adcd53",
+      "householdId": "d812dbe4-773f-4d2a-9ce3-36f23fc6e27d",
+      "groupId": "5bac6569-20c4-4696-a04f-c7d6fbf870da",
+      "name": "Fixture a972a5",
+      "slug": "fixture-a972a5",
+      "image": null,
+      "recipeYield": "4 Portionen",
+      "totalTime": null,
+      "prepTime": "20 Min.",
+      "cookTime": null,
+      "performTime": null,
+      "description": "Wie bei Oma.",
+      "recipeCategory": [
+        {
+          "id": "ca1eeea3-983e-47dc-b9f5-d3392746b992",
+          "name": "Fixture Kat 946c",
+          "slug": "fixture-kat-946c"
+        }
+      ],
+      "tags": [
+        {
+          "id": "f59083b3-4256-4361-9dba-ec255d4393d8",
+          "name": "Fixture Tag 448d",
+          "slug": "fixture-tag-448d"
+        }
+      ],
+      "tools": [
+        {
+          "id": "c5397d57-b91a-4d1c-afb0-82be984f732a",
+          "name": "Fixture Topf 499e",
+          "slug": "fixture-topf-499e",
+          "onHand": false
+        }
+      ],
+      "rating": null,
+      "orgURL": "https://example.com/suppe",
+      "dateAdded": "2026-12-05",
+      "dateUpdated": "2026-12-05T02:11:05.999074+00:00",
+      "createdAt": "2026-12-05T02:11:05.911586+00:00",
+      "updatedAt": "2026-12-05T02:11:06.000535+00:00",
+      "lastMade": null
+    }
+  ],
+  "next": "/recipes?page=2&perPage=1&orderBy=updated_at&orderDirection=desc",
+  "previous": null
+}

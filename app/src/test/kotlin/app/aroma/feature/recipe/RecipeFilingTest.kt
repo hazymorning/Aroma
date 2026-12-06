@@ -1,159 +1,99 @@
 package app.aroma.feature.recipe
 
-import android.content.Context
-import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.viewModelScope
-import androidx.test.core.app.ApplicationProvider
+import app.aroma.core.model.Cookbook
+import app.aroma.core.model.CookbookRule
 import app.aroma.core.model.Filing
+import app.aroma.core.model.FilingChoice
 import app.aroma.core.model.Meal
 import app.aroma.core.model.Organizer
-import app.aroma.data.TestEnvironment
-import app.aroma.data.remote.MealieJson
-import app.aroma.data.session.Session
-import app.aroma.feature.editor.RecipeReworker
-import app.aroma.feature.editor.RecipeReworks
-import app.aroma.testing.address
-import app.aroma.testing.json
-import app.aroma.testing.mealieServer
-import app.aroma.testing.until
-import kotlinx.coroutines.launch
+import app.aroma.core.model.OrganizerKind
+import app.aroma.testing.ScreenTest
+import app.aroma.testing.TestApp
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.jsonObject
-import mockwebserver3.MockResponse
-import mockwebserver3.RecordedRequest
-import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Before
+import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import java.util.concurrent.CopyOnWriteArrayList
+import org.robolectric.annotation.Config
 
-/** Filing a recipe from its page: the kind of dish, categories and tags, saved as they are chosen. */
+/** Filing a recipe under categories, tags and cookbooks from its page. */
 @RunWith(RobolectricTestRunner::class)
+@Config(application = TestApp::class)
 class RecipeFilingTest {
-    private val requests = CopyOnWriteArrayList<RecordedRequest>()
-    private val env = TestEnvironment()
+    @get:Rule
+    val screen = ScreenTest()
 
-    /** The recipe's categories and tags as Mealie keeps them. */
-    @Volatile
-    private var filed = """"recipeCategory":[],"tags":[]"""
+    private fun kept(id: String) = checkNotNull(screen.now(screen.container.recipes.recipe(id)))
 
-    @Volatile
-    private var takesChanges = true
-
-    private val server =
-        mealieServer { request ->
-            val path = request.url.encodedPath
-            val response =
-                when {
-                    path == "/api/recipes/pancakes" && request.method == "GET" -> {
-                        json(recipe())
-                    }
-
-                    path == "/api/recipes/pancakes" && request.method == "PATCH" && takesChanges -> {
-                        val patch = MealieJson.parseToJsonElement(request.body!!.utf8()).jsonObject
-                        filed = """"recipeCategory":${patch["recipeCategory"]},"tags":${patch["tags"]}"""
-                        json(recipe())
-                    }
-
-                    path == "/api/organizers/categories" && request.method == "GET" -> {
-                        json("""{"items":[{"id":"c1","name":"Abendessen","slug":"abendessen"}]}""")
-                    }
-
-                    path == "/api/organizers/tags" && request.method == "POST" -> {
-                        json("""{"id":"t1","name":"Schnell","slug":"schnell"}""")
-                    }
-
-                    path == "/api/organizers/tags" || path == "/api/organizers/tools" -> {
-                        json("""{"items":[]}""")
-                    }
-
-                    else -> {
-                        MockResponse.Builder().code(if (request.method == "PATCH") 500 else 404).build()
-                    }
-                }
-            // Recorded once answered: a test that sees the request also sees what it changed.
-            requests += request
-            response
-        }
-
-    @Before
-    fun setUp() {
-        runBlocking { env.sessions.start(Session(serverUrl = server.address, token = "t", userId = "u", username = "mara")) }
-    }
-
-    @After
-    fun tearDown() {
-        env.close()
-        server.close()
-    }
-
-    @Test
-    fun `a tag named on the page is made in Mealie and offered from then on`() {
-        val page = open()
-
-        page.file(Filing(emptyList(), listOf(Organizer.new("Schnell"))))
-
-        until {
-            page
-                .filing()
-                .tags
-                .singleOrNull()
-                ?.id == "t1"
-        }
-        assertEquals(
-            listOf("t1"),
-            page.organizers.value!!
-                .tags
-                .map { it.id },
-        )
-        assertEquals(1, requests.count { it.method == "POST" })
-    }
-
-    @Test
-    fun `when Mealie does not take it, the page says so and shows Mealie's filing again`() {
-        val page = open()
-        takesChanges = false
-
-        page.file(Filing(emptyList(), emptyList()).toggle(Meal.Dinner, page.organizers.value!!.categories, "Abendessen"))
-        assertEquals("shown at once", setOf(Meal.Dinner), page.filing().meals)
-        until { requests.any { it.method == "PATCH" } && page.filing().meals.isEmpty() }
-
-        // A page that was not listening meanwhile, as while Android made it anew, still hears of it.
-        val events = CopyOnWriteArrayList<RecipeEvent>()
-        page.viewModelScope.launch { page.events.collect { events += it } }
-        until { events.isNotEmpty() }
-        assertTrue(events.single() is RecipeEvent.Failed)
-    }
-
-    private fun open(): RecipeViewModel {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val reworks = RecipeReworks(context, RecipeReworker(env.recipes, { context.resources }))
-        val page =
-            RecipeViewModel(
-                "pancakes",
-                env.recipes,
-                reworks,
-                env.shopping,
-                env.mealPlans,
-                env.sessions,
-                env.settings,
-                env.connection,
-                SavedStateHandle(),
-            )
-        until { page.state.value.recipe != null }
-        page.loadOrganizers()
-        until {
-            page.organizers.value
-                ?.categories
-                ?.isNotEmpty() == true
-        }
+    private fun open(id: String): RecipeViewModel {
+        val page = screen.recipe(id)
+        screen.awaitState(page.state) { it.recipe != null }
         return page
     }
 
-    private fun RecipeViewModel.filing() = state.value.recipe!!.let { Filing(it.categories, it.tags) }
+    @Test
+    fun `a tag named on the page is made and offered from then on, and a kind of dish files it under its category`() {
+        val soup = screen.addRecipe("Linsensuppe", categories = listOf("Abendessen"))
+        val page = open(soup.id)
+        val organizers = screen.collect(page.organizers)
+        screen.until { organizers.lastOrNull() != null }
 
-    private fun recipe() = """{"id":"r1","slug":"pancakes","name":"Pancakes",$filed}"""
+        page.file(Filing(soup.categories, listOf(Organizer.new("Schnell"))))
+        screen.until { kept(soup.id).tags.map { it.name } == listOf("Schnell") }
+        screen.until { organizers.last()?.tags?.map { it.name } == listOf("Schnell") }
+
+        val filed = Filing(emptyList(), kept(soup.id).tags).toggle(Meal.Lunch, organizers.last()!!.categories, "Mittagessen")
+        page.file(filed)
+        screen.until { kept(soup.id).categories.map { it.name } == listOf("Mittagessen") }
+        assertEquals(setOf(Meal.Lunch), Filing(kept(soup.id).categories, emptyList()).meals)
+    }
+
+    @Test
+    fun `a tap files the recipe into a cookbook of categories, and another takes it out`() {
+        val soup = screen.addRecipe("Linsensuppe", categories = listOf("Abendessen"))
+        val soups = runBlocking { screen.container.organizers.create(OrganizerKind.Category, "Suppen") }
+        runBlocking { screen.container.cookbooks.create("Suppen", "", FilingChoice(categoryIds = listOf(soups.id))) }
+        val page = open(soup.id)
+        val books = screen.collect(page.cookbooks)
+        screen.until { books.lastOrNull()?.singleOrNull()?.change != null }
+        assertEquals(false, books.last()!!.single().held)
+
+        page.toggleCookbook(books.last()!!.single())
+        screen.until { books.last()!!.single().held == true }
+        assertEquals(listOf("Abendessen", "Suppen"), kept(soup.id).categories.map { it.name }.sorted())
+
+        page.toggleCookbook(books.last()!!.single())
+        screen.until { books.last()!!.single().held == false }
+        assertEquals(listOf("Abendessen"), kept(soup.id).categories.map { it.name })
+    }
+
+    @Test
+    fun `a cookbook made without categories or tags gets a tag of its own name, which takes recipes in`() {
+        val soup = screen.addRecipe("Linsensuppe")
+        val id = runBlocking { screen.container.cookbooks.create("Wintersuppen", "Für kalte Tage", FilingChoice()) }
+        val page = open(soup.id)
+        val books = screen.collect(page.cookbooks)
+        // The cookbook's filing change is known only once the tags have loaded.
+        screen.until { books.lastOrNull()?.singleOrNull()?.change != null }
+
+        page.toggleCookbook(books.last()!!.single())
+
+        screen.until { kept(soup.id).tags.map { it.name } == listOf("Wintersuppen") }
+        val book = checkNotNull(runBlocking { screen.container.cookbooks.get(id) })
+        assertEquals(FilingChoice(tagIds = kept(soup.id).tags.map { it.id }), FilingChoice.of(book.rule))
+    }
+
+    @Test
+    fun `a cookbook that holds every recipe, or fills itself by a rule from Mealie, only says whether it holds the recipe`() {
+        val filing = Filing(emptyList(), emptyList())
+
+        val all = CookbookChoice.of(Cookbook("all", "Alles", rule = CookbookRule.Everything), filing, null, held = false)
+        val best = CookbookChoice.of(Cookbook("best", "Die besten", rule = CookbookRule.Own), filing, null, held = true)
+
+        assertEquals(true to null, all.held to all.change)
+        assertEquals(true, best.held)
+        assertNull(best.change)
+    }
 }

@@ -4,8 +4,8 @@ import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 
-/** "Monday", in the reader's language. */
+/** Full weekday name, e.g. "Monday". */
 fun weekday(date: LocalDate, locale: Locale): String = date.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
 
-/** "Mo", "Di": a weekday's short name as calendars print it, without a full stop. */
+/** Short standalone weekday name without a trailing period, e.g. "Mo". */
 fun weekdayShort(date: LocalDate, locale: Locale): String = date.dayOfWeek.getDisplayName(TextStyle.SHORT_STANDALONE, locale).trimEnd('.')

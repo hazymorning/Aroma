@@ -15,8 +15,10 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.pressBack
+import app.aroma.core.model.FilingChoice
 import app.aroma.testing.ScreenTest
 import app.aroma.testing.TestApp
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,7 +26,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.LocalDate
 
-/** The whole app as someone goes through it once: every tab, a recipe and cooking it, the settings, signing out. */
+/** End-to-end tour: every tab, a recipe and cooking it, the settings, deleting all data. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = TestApp::class)
 class AppTourTest {
@@ -35,16 +37,24 @@ class AppTourTest {
     val compose = createEmptyComposeRule()
 
     @Test
-    fun `a tour of every tab, a recipe and cooking ends signed out on the login screen`() {
-        val mealie = screen.mealie
-        val soup = mealie.addRecipe("Linsensuppe", totalTime = "PT20M", categories = listOf("Abendessen"))
-        repeat(RECIPES) { mealie.addRecipe("Rezept $it", totalTime = if (it % 2 == 0) "PT25M" else "PT1H") }
-        mealie.addCookbook("Suppen", soup)
-        mealie.plan(LocalDate.now(), soup)
-        mealie.addList("Wocheneinkauf", "Milch", "Eier")
+    fun `a tour of every tab, a recipe, cooking and the settings ends with all data deleted, on an empty Home`() {
+        val soup =
+            screen.addRecipe(
+                "Linsensuppe",
+                totalTime = "20 min",
+                categories = listOf("Abendessen"),
+                ingredients = listOf("200 g rote Linsen"),
+                steps = listOf("Die Linsen weich kochen."),
+            )
+        repeat(RECIPES) { screen.addRecipe("Rezept $it", totalTime = if (it % 2 == 0) "25 min" else "1 h") }
+        runBlocking { screen.container.cookbooks.create("Suppen", "", FilingChoice(categoryIds = soup.categories.map { it.id })) }
+        screen.plan(LocalDate.now(), soup)
+        screen.addList("Wocheneinkauf", "Milch", "Eier")
 
         ActivityScenario.launch(MainActivity::class.java).use {
             tap("Recipes")
+            // Cookbooks head the library while no filter is set.
+            shows(reads("Suppen"))
             tap(hasContentDescription("Filter"))
             tap("Quick")
             pressBack()
@@ -62,11 +72,10 @@ class AppTourTest {
             shows(reads("Milch"))
 
             tap("Home")
-            tap(hasContentDescription("Profile and settings"))
-            tap("Sign out")
-            tap(reads("Sign out") and hasAnyAncestor(isDialog()))
-            // The login screen, asking for Mealie's address.
-            shows(reads("Continue"))
+            tap(hasContentDescription("Settings"))
+            tap("Delete all data")
+            tap(reads("Delete") and hasAnyAncestor(isDialog()))
+            shows(reads("Add your first recipe: from a link, a text you have, or by hand."))
         }
     }
 
@@ -75,7 +84,7 @@ class AppTourTest {
     private fun tap(matcher: SemanticsMatcher) {
         shows(matcher)
         val node = compose.onAllNodes(matcher).onFirst()
-        // A node below the fold is brought into view first; one outside any scrolling page is in view already.
+        // performScrollTo fails outside a scrollable container, where the node is already in view.
         runCatching { node.performScrollTo() }
         node.performClick()
     }
@@ -85,7 +94,7 @@ class AppTourTest {
             compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
         }
 
-    /** Text as people read it, without the invisible marks that guide line breaks. */
+    /** Matches text as read, ignoring the invisible line-break marks. */
     private fun reads(text: String) =
         SemanticsMatcher("reads '$text'") { node ->
             val shown = node.config.getOrNull(SemanticsProperties.Text).orEmpty()

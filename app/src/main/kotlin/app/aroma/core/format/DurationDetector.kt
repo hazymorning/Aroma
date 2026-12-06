@@ -1,6 +1,6 @@
 package app.aroma.core.format
 
-/** A duration mentioned in a cooking step, e.g. "10 Minuten" or "1 hour and 15 minutes". */
+/** A duration in step text, e.g. "1 hour and 15 minutes"; [upperSeconds] ends a range like "10-15 min". */
 data class DetectedDuration(
     val start: Int,
     val end: Int,
@@ -16,8 +16,7 @@ object DurationDetector {
     private const val MINUTES = """minuten|minute|min\.?|mins\.?|minutes"""
     private const val UNIT = """$HOURS|$MINUTES|sekunden|sekunde|sek\.?|seconds|second|secs\.?|sec\.?"""
 
-    // A number after a colon belongs to the one before it: "1:20 h" is an hour and twenty minutes, "1:30 min" a minute
-    // and a half.
+    // "1:20 h" is 80 minutes and "1:30 min" 90 seconds, so a number after a colon never starts its own match.
     private val single =
         Regex(
             """(?<![\p{L}\d]|\d:)(?:(\d{1,2}):([0-5]\d)\s*($HOURS|$MINUTES)(?![\p{L}])|""" +
@@ -53,12 +52,11 @@ object DurationDetector {
             "thirty" to 30.0,
         )
 
-    /** Numbers written as words, "a" and "eine" among them. */
+    /** Includes articles such as "a" and "eine", which count as 1. */
     val numberWords: Set<String> = words.keys
 
     fun detect(text: String): List<DetectedDuration> {
-        // Steps bind a number to its unit with a narrow no-break space (see UnitSpacing), which not every regex engine
-        // counts as `\s`. Read as plain spaces, of the same length, no-break spaces leave every duration where it is.
+        // Not every regex engine counts UnitSpacing's no-break spaces as `\s`; a same-length swap keeps the offsets.
         val spaced = text.replace(NO_BREAK_SPACE, ' ').replace(NARROW_NO_BREAK_SPACE, ' ')
         val parts = single.findAll(spaced).mapNotNull { match -> toDuration(match) }.toList()
         if (parts.isEmpty()) return emptyList()

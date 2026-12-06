@@ -85,7 +85,7 @@ class CookingTimersTest {
             assertEquals(ShadowAlarmManager.WINDOW_EXACT, alarms.scheduledAlarms.single().windowLengthMs)
         }
 
-    /** Moves on both the clock the timers read and the one their loop waits on. */
+    /** Advances both the system clock the timers read and the scheduler their loop waits on. */
     private fun TestScope.pass(millis: Long) {
         ShadowSystemClock.advanceBy(Duration.ofMillis(millis))
         advanceTimeBy(millis)

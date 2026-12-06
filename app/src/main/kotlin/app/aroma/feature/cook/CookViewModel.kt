@@ -4,19 +4,16 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.aroma.data.AromaError
+import app.aroma.data.attempt
 import app.aroma.data.reminder.RatingReminder
 import app.aroma.data.repository.RecipeRepository
-import app.aroma.data.repository.TimelineRepository
 import app.aroma.data.settings.IngredientsInSteps
 import app.aroma.data.settings.SettingsRepository
-import app.aroma.data.toAromaError
 import app.aroma.timer.CookingTimer
 import app.aroma.timer.CookingTimers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -24,14 +21,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class CookViewModel(
-    private val slug: String,
+    private val recipeId: String,
     scale: Double,
     private val recipes: RecipeRepository,
-    private val timeline: TimelineRepository,
     private val timers: CookingTimers,
     private val settings: SettingsRepository,
     private val reminder: RatingReminder,
-    private val userId: String?,
     private val saved: SavedStateHandle,
 ) : ViewModel() {
     val keepScreenOn: StateFlow<Boolean> =
@@ -61,32 +56,19 @@ class CookViewModel(
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), base.value)
 
-    private var loadJob: Job? = null
-
     init {
-        load()
-    }
-
-    /** Loads the recipe anew; a load still under way gives way, so an older answer never shows over a newer one. */
-    fun load() {
-        loadJob?.cancel()
-        loadJob =
-            viewModelScope.launch {
-                base.update { it.copy(isLoading = it.recipe == null, error = null) }
-                recipes
-                    .recipe(slug)
-                    .catch { error -> base.update { it.copy(isLoading = false, error = error.toAromaError()) } }
-                    .collect { loadable ->
-                        val rating = recipes.ratings.value[loadable.data.id]
-                        base.update {
-                            it.copy(
-                                recipe = loadable.data,
-                                isLoading = false,
-                                userRating = if (rating != null) rating.rating else it.userRating,
-                            )
-                        }
-                    }
+        viewModelScope.launch {
+            recipes.recipe(recipeId).collect { recipe ->
+                base.update {
+                    it.copy(
+                        recipe = recipe ?: it.recipe,
+                        userRating = recipe?.rating,
+                        isLoading = false,
+                        error = if (recipe == null && it.recipe == null) AromaError.NotFound() else null,
+                    )
+                }
             }
+        }
     }
 
     fun startTimer(seconds: Int, label: String) {
@@ -94,7 +76,7 @@ class CookViewModel(
         timers.start(seconds, label, name)
     }
 
-    /** Ticked off while cooking; kept until cook mode closes, even if Android ends the app meanwhile. */
+    /** Kept in saved state so checked ingredients survive process death until cook mode closes. */
     fun toggleIngredient(index: Int) {
         val checked = saved.get<IntArray>(CHECKED)?.toSet().orEmpty()
         saved[CHECKED] = (if (index in checked) checked - index else checked + index).toIntArray()
@@ -108,40 +90,31 @@ class CookViewModel(
 
     fun useExactAlarms() = timers.useExactAlarms()
 
-    /** Only a saved rating ends the reminder; otherwise Home still asks later. 0 takes the rating back. */
+    /** Only a real rating clears Home's reminder; 0 clears the rating itself. */
     fun rate(stars: Int) {
         val recipe = base.value.recipe ?: return
-        val previous = base.value.userRating
-        base.update { it.copy(userRating = stars.takeIf { s -> s > 0 }?.toDouble()) }
         viewModelScope.launch {
-            try {
-                recipes.rate(recipe.id, recipe.slug, stars)
+            attempt { recipes.rate(recipe.id, stars) }.onSuccess {
                 base.update { it.copy(ratedHere = stars > 0) }
                 if (stars > 0) reminder.clear(recipe.id)
-            } catch (_: AromaError) {
-                base.update { it.copy(userRating = previous) }
             }
         }
     }
 
-    /** The last step is done: unless it was rated already, Home asks later how it tasted. */
+    /** Schedules Home's rating reminder unless the recipe is already rated. */
     fun finished() {
         val recipe = base.value.recipe ?: return
-        val user = userId ?: return
-        if (base.value.ratedHere || recipes.ratings.value[recipe.id]?.rating != null) return
-        viewModelScope.launch { reminder.cooked(recipe, user) }
+        if (base.value.ratedHere || recipe.rating != null) return
+        viewModelScope.launch { reminder.cooked(recipe) }
     }
 
-    /** [subject] is the timeline's line for it, such as "Mara made this". */
-    fun markCooked(subject: String) {
+    /** Records a cook in the history and updates the last-cooked date. */
+    fun markCooked() {
         val recipe = base.value.recipe ?: return
         viewModelScope.launch {
-            try {
-                timeline.cooked(recipe.id, recipe.slug, subject)
-                base.update { it.copy(markedCooked = true, markFailed = false) }
-            } catch (_: AromaError) {
-                base.update { it.copy(markFailed = true) }
-            }
+            attempt { recipes.cooked(recipe.id) }
+                .onSuccess { base.update { it.copy(markedCooked = true, markFailed = false) } }
+                .onFailure { base.update { it.copy(markFailed = true) } }
         }
     }
 }

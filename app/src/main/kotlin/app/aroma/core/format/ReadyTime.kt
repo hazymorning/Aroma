@@ -3,23 +3,27 @@ package app.aroma.core.format
 import app.aroma.core.model.RecipeSummary
 import app.aroma.core.model.RecipeTime
 
-/**
- * How long a recipe takes all in, in seconds: its total time, or else preparation and cooking
- * together; null where Mealie knows neither. A time Mealie keeps only as text, such as
- * "1 hour 20 minutes" or "PT45M", is read as the recipe's page reads it, and a range counts by its end.
- */
-fun RecipeSummary.readySeconds(): Int? =
-    totalTime.seconds() ?: listOfNotNull(prepTime.seconds(), cookTime.seconds()).takeIf { it.isNotEmpty() }?.sum()
+/** Total time, else prep plus cook; text times like "10–15 Min." count by the end of the span. */
+fun readyMinutes(total: RecipeTime?, prep: RecipeTime?, cook: RecipeTime?): Int? =
+    total.minutes() ?: listOfNotNull(prep.minutes(), cook.minutes()).takeIf { it.isNotEmpty() }?.sum()
 
-/** Whether a recipe is ready in [minutes] or less; one without any time never is. */
-fun RecipeSummary.isReadyWithin(minutes: Int): Boolean = readySeconds()?.let { it <= minutes * SECONDS_PER_MINUTE } == true
+fun RecipeSummary.readyMinutes(): Int? = readyMinutes(totalTime, prepTime, cookTime)
 
-/**
- * The minutes a time Mealie keeps as text, such as "1:20 h" or "PT45M", stands for, as the recipe's
- * page reads it: a range by its end; null where the text names no time.
- */
+/** False for recipes without any time. */
+fun RecipeSummary.isReadyWithin(minutes: Int): Boolean = readyMinutes()?.let { it <= minutes } == true
+
+/** Reads text like "1:20 h" or "PT45M"; a span counts by its end. */
 fun readyMinutes(text: String): Int? = TimeText.read(text)?.let { time -> (time.upTo ?: time.minutes).takeIf { it > 0 } }
 
-private fun RecipeTime?.seconds(): Int? = this?.seconds ?: this?.text?.let(::readyMinutes)?.times(SECONDS_PER_MINUTE)
+/** Plain times become minutes; spans and prefixed times like "ca. 1 Std." keep their text. */
+fun recipeTime(text: String?): RecipeTime? {
+    val written = text?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val read = TimeText.read(written) ?: return RecipeTime(text = written)
+    return when {
+        read.minutes == 0 && read.upTo == null -> null
+        read.upTo == null && read.prefix.isEmpty() -> RecipeTime(minutes = read.minutes)
+        else -> RecipeTime(text = written)
+    }
+}
 
-private const val SECONDS_PER_MINUTE = 60
+private fun RecipeTime?.minutes(): Int? = this?.minutes?.takeIf { it > 0 } ?: this?.text?.let(::readyMinutes)

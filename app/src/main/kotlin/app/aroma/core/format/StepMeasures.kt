@@ -6,10 +6,8 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
- * Converts temperatures and lengths in the text of a cooking step: "350 °F" becomes "175 °C" and
- * a "23 cm" springform a "9 inch" one. Only certain matches change: a bare "350°" or "350 degrees"
- * may be either scale, "2 c" is two cups, and gas marks have no scale. A step that gives its
- * temperatures or lengths in both systems already, as "180 °C / 350 °F" does, keeps them.
+ * Converts step temperatures and lengths, e.g. "350 °F" to "175 °C". Ambiguous ones ("350°", "2 c", gas marks) stay,
+ * and so do steps that already give both systems, like "180 °C / 350 °F".
  */
 object StepMeasures {
     private const val NUMBER = """\d+\s+\d+/\d+|\d+/\d+|(?:\d+\s*)?[½¼¾⅓⅔⅛⅜⅝⅞]|\d+(?:[.,]\d+)?"""
@@ -20,7 +18,7 @@ object StepMeasures {
     private const val OVEN_CELSIUS = 120
     private const val OVEN_FAHRENHEIT = 250
 
-    /** A low and an optional high temperature, what comes before the scale ("°", "degrees ", "Grad "), and the scale. */
+    /** Groups: low, optional high, what precedes the scale ("°", "degrees ", "Grad "), and the scale. */
     private val temperature =
         Regex(
             """(?<![\d.,])($DEGREES)(?:\s*(?:-|–|to|bis)\s*($DEGREES))?\s*([°º˚]\s*|(?:degrees?|grad)\s+)?""" +
@@ -38,7 +36,7 @@ object StepMeasures {
     private val number = Regex(NUMBER)
     private val link = Regex("""https?://\S+""")
 
-    /** A temperature or length in a step, in [system], and how the other system writes it. */
+    /** A temperature or length written in [system], with its conversion. */
     private class Mention(val range: IntRange, val system: MeasureSystem, val converted: String)
 
     fun convert(text: String, system: MeasureSystem, locale: Locale): String {
@@ -76,7 +74,7 @@ object StepMeasures {
                 Mention(match.range, system, converted.joinToString("–", postfix = if (celsius) " °F" else " °C"))
             }.toList()
 
-    /** "Das Blech um 180 Grad drehen" turns the tray: a bare "Grad" is an angle when something turns by it. */
+    /** A bare "Grad" is an angle when something turns by it: "Das Blech um 180 Grad drehen". */
     private fun isAngle(text: String, range: IntRange, scale: String): Boolean =
         scale.equals("grad", ignoreCase = true) &&
             (turnedBy.containsMatchIn(text.substring(0, range.first)) || turning.containsMatchIn(text.substring(range.last + 1)))

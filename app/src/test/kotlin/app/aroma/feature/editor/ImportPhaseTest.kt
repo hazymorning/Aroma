@@ -1,54 +1,49 @@
 package app.aroma.feature.editor
 
+import app.aroma.data.importer.ImportStep
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ImportPhaseTest {
     @Test
-    fun `a post read with AI shows each of its steps once, in Aroma's words`() {
+    fun `a post read with AI and translated shows each of its steps once, in Aroma's words`() {
         val steps =
             listOf(
                 ImportStep.ReadingPost,
-                ImportStep.Waiting,
-                ImportStep.Server("Lese Quelle mit KI..."),
-                ImportStep.Server("Rezept erstellen..."),
-                ImportStep.Server("Adding step details..."),
-                ImportStep.Server("Rezept organisieren..."),
+                ImportStep.ReadingRecipe,
+                ImportStep.Translating,
                 ImportStep.AddingPhoto,
+                ImportStep.Saving,
             )
         assertEquals(
-            listOf(
-                ImportPhase.Post,
-                ImportPhase.Reading,
-                ImportPhase.Composing,
-                ImportPhase.Linking,
-                ImportPhase.Filing,
-                ImportPhase.Photo,
-            ),
+            listOf(ImportPhase.Post, ImportPhase.Reading, ImportPhase.Translating, ImportPhase.Photo, ImportPhase.Saving),
             progressOf(steps),
         )
     }
 
     @Test
-    fun `waiting is the step under way only until the next one comes`() {
-        assertEquals(listOf(ImportPhase.Post, ImportPhase.Waiting), progressOf(listOf(ImportStep.ReadingPost, ImportStep.Waiting)))
-        assertEquals(
-            listOf(ImportPhase.Composing, ImportPhase.Saving),
-            progressOf(listOf(ImportStep.Server("Creating recipe..."), ImportStep.StillWorking, ImportStep.Saving)),
-        )
+    fun `photos read by the AI are a step of their own`() {
+        assertEquals(listOf(ImportPhase.Photos, ImportPhase.Saving), progressOf(listOf(ImportStep.ReadingPhotos, ImportStep.Saving)))
     }
 
     @Test
-    fun `steps of one kind in a row make one line, and words Aroma does not know none`() {
+    fun `steps of one kind in a row make one line`() {
         val steps =
             listOf(
-                ImportStep.Server("Webseite wird abgerufen..."),
-                ImportStep.Server("Entpacken von Rezeptdaten..."),
-                ImportStep.Server("Lese Quelle mit KI..."),
-                ImportStep.Server("Rezept wird gewürzt..."),
-                ImportStep.Server("Bild wird heruntergeladen..."),
+                ImportStep.LoadingPage,
+                ImportStep.LoadingPage,
+                ImportStep.ReadingRecipe,
+                ImportStep.ReadingRecipe,
                 ImportStep.AddingPhoto,
             )
         assertEquals(listOf(ImportPhase.Page, ImportPhase.Reading, ImportPhase.Photo), progressOf(steps))
+    }
+
+    @Test
+    fun `every step has its words, while it runs and once it is done`() {
+        ImportStep.entries.forEach { step ->
+            val phase = step.phase()
+            assert(phase.running != phase.done) { "$step says the same running and done" }
+        }
     }
 }

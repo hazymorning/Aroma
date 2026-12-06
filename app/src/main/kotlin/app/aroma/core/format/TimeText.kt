@@ -2,17 +2,12 @@ package app.aroma.core.format
 
 import kotlin.math.roundToInt
 
-/**
- * A time as a recipe states it, read into whole minutes: one time, or a span from [minutes] to
- * [upTo], with what stood before it, such as "ca.", kept as [prefix].
- */
+/** A time in whole minutes; [upTo] ends a span, and [prefix] keeps words such as "ca.". */
 data class ReadTime(val minutes: Int, val upTo: Int? = null, val prefix: String = "")
 
 /**
- * Reads the times recipes come with, so every page can write them one way: ISO 8601 as Mealie and
- * schema.org keep them ("PT1H20M"), and the free text of older servers and imports ("45 min",
- * "10–15 Minuten", "ca. 2 Std.", "1 hour 20 minutes", "1:20 h"). What it cannot read is null, and
- * stays as written.
+ * Reads ISO 8601 times from Mealie and schema.org ("PT1H20M") and free text from older servers and imports
+ * ("10–15 Minuten", "ca. 2 Std.", "1:20 h"). Unreadable text gives null and stays as written.
  */
 object TimeText {
     private const val NUMBER = """(\d+(?:[.,]\d+)?)"""
@@ -31,7 +26,6 @@ object TimeText {
     private val Minutes = Regex("""^(\d+)\s*$MINUTES$""", RegexOption.IGNORE_CASE)
     private val Bare = Regex("""^(\d+)$""")
 
-    /** [text] read into minutes, or null where it says something else; "0 min" reads as no time at all. */
     fun read(text: String): ReadTime? {
         val trimmed = text.trim().replace(' ', ' ').replace(' ', ' ')
         if (trimmed.isEmpty()) return null

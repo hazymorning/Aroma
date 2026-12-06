@@ -1,5 +1,7 @@
 package app.aroma.ui.components
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
@@ -9,21 +11,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 
-/**
- * Text as Aroma sets it, so German compounds break as a typesetter would break them (see
- * [breakable]), and text that is shortened ends after a whole word with "…" (see [ellipsis]).
- * Screens use this instead of Material's `Text`, with the same parameters.
- */
+/** Replaces Material's `Text` with [breakable] line breaks and ellipses after whole words. */
 @Composable
 fun Text(
     text: String,
@@ -51,7 +54,6 @@ fun Text(
     )
 }
 
-/** [Text] for styled text, and for text with [inlineContent] such as a glyph within a line. */
 @Composable
 fun Text(
     text: AnnotatedString,
@@ -68,7 +70,7 @@ fun Text(
 ) {
     val prepared = remember(text) { text.breakable() }
     val shortens = overflow == TextOverflow.Ellipsis && maxLines != Int.MAX_VALUE
-    // Where the text was cut after a whole word, and at what width; measured once it overflows.
+    // Word-boundary cut and the width it was measured at; set once the text overflows.
     var cut by remember(prepared, maxLines, shortens) { mutableStateOf<Cut?>(null) }
     val shown = cut?.at?.let { prepared.ellipsis(it) } ?: prepared
     androidx.compose.material3.Text(
@@ -76,7 +78,7 @@ fun Text(
         modifier = modifier,
         color = color,
         textAlign = textAlign,
-        // Until it is measured, the text is clipped, so the cut is found in what fits.
+        // Clip until measured, so the cut is found within what fits.
         overflow = if (shortens && cut == null) TextOverflow.Clip else overflow,
         softWrap = softWrap,
         maxLines = maxLines,
@@ -90,12 +92,11 @@ fun Text(
                     when {
                         current == null -> if (result.hasVisualOverflow) Cut(wordEnd(prepared.text, result), width) else null
 
-                        // With more room than it was cut for, more of it may fit. With less, the cut
-                        // stands while it fits: a menu as wide as its widest row narrows to the cut,
-                        // and measuring the whole text again would widen it, back and forth for ever.
+                        // Re-measure only with more room: a menu sized to its widest row narrows to the cut,
+                        // and re-measuring the full text there would widen it again in an endless loop.
                         width > current.width -> null
 
-                        // The "…" did not fit after the last word, or no longer fits: one word less.
+                        // The "…" does not fit after the last word, so drop one more word.
                         current.at != null && result.hasVisualOverflow -> Cut(previousWordEnd(prepared.text, current.at), width)
 
                         else -> current
@@ -107,43 +108,87 @@ fun Text(
     )
 }
 
-/** A cut of a shortened text: before character [at], or nowhere where its last line holds one long word, measured at [width]. */
-private data class Cut(val at: Int?, val width: Int)
+/**
+ * [Text] whose lines run about equally long, as CSS's `text-wrap: balance` sets them: as narrow as it can be
+ * without needing another line, so a title never leaves one short word on a line of its own. Android's own
+ * balanced breaking leaves the last line out of its sums, so two lines can still end in a single word.
+ */
+@Composable
+fun BalancedText(text: String, style: TextStyle, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val widest = constraints.maxWidth
+        val balanced = remember(text, style, widest) { balance(measurer, text.breakable(), style, widest) }
+        if (balanced == null) {
+            Text(text, style = style)
+        } else {
+            Text(text, style = balanced.style, modifier = Modifier.width(with(LocalDensity.current) { balanced.width.toDp() }))
+        }
+    }
+}
+
+private class Balanced(val style: TextStyle, val width: Int)
 
 /**
- * Where to end text that overflows [layout]: after the last whole word of its last line, or the
- * last whole part of a word joined by hyphens, without the space, comma or hyphen after it; null
- * where that line holds nothing to end at.
+ * The narrowest width at which [text] keeps the lines it takes at [widest]. Hyphens stay off, so words are not
+ * split merely because the lines got shorter, and no line gets narrower than the longest word, which Android
+ * would break between two letters. Null if it takes one line, or a word is too wide to fit unbroken.
  */
+private fun balance(measurer: TextMeasurer, text: String, style: TextStyle, widest: Int): Balanced? {
+    if (widest == Constraints.Infinity) return null
+    val whole = style.copy(hyphens = Hyphens.None)
+    val longestWord = measurer.longestWord(text, whole)
+    if (longestWord > widest) return null
+
+    fun lines(width: Int) = measurer.measure(text, whole, constraints = Constraints(maxWidth = width)).lineCount
+    val lines = lines(widest)
+    if (lines < 2) return null
+    var tooNarrow = longestWord - 1
+    var fits = widest
+    while (fits - tooNarrow > 1) {
+        val middle = (tooNarrow + fits) / 2
+        if (lines(middle) > lines) tooNarrow = middle else fits = middle
+    }
+    return Balanced(whole, fits)
+}
+
+/** Width of the widest run of [text] that no line may break, set in [style]. */
+internal fun TextMeasurer.longestWord(text: String, style: TextStyle): Int =
+    text.breakable().split(' ', '\n', ZERO_WIDTH_SPACE).maxOf { measure(it, style, softWrap = false).size.width }
+
+/** [at] is null when the last line is one long word; [width] is what the cut was measured at. */
+private data class Cut(val at: Int?, val width: Int)
+
+/** End of the last whole word or word part on the last line, punctuation trimmed; null if none. */
 private fun wordEnd(text: String, layout: TextLayoutResult): Int? {
     val line = layout.lineCount - 1
     val start = layout.getLineStart(line)
     val end = layout.getLineEnd(line, visibleEnd = true)
-    // The line ends with a whole word where a break follows it; otherwise its last word is cut.
+    // The last word is whole only if a break follows it.
     val whole = end < text.length && (text[end].endsWord() || text[end - 1] == ZERO_WIDTH_SPACE)
     return if (whole) trimmed(text, end, start) else previousWordEnd(text, end, start)
 }
 
-/** The end of the word, or part of a word, before the one that ends at [end], not before [start]; null where there is none. */
+/** End of the word or part before the one ending at [end], not before [start]; null if none. */
 private fun previousWordEnd(text: String, end: Int, start: Int = 0): Int? {
     val space = (end - 1 downTo start + 1).firstOrNull { text[it].endsWord() } ?: return null
     return trimmed(text, space, start)
 }
 
-/** Where a word ends: at a space, or after a hyphen, where [breakable] put a zero-width space. */
+/** Whitespace, or the zero-width space [breakable] puts after a hyphen. */
 private fun Char.endsWord() = isWhitespace() || this == ZERO_WIDTH_SPACE
 
-/** [end], moved back over spaces and over the comma or hyphen a "…" should not follow. */
+/** Moves [end] back over spaces and punctuation an ellipsis should not follow. */
 private fun trimmed(text: String, end: Int, start: Int): Int? {
     var at = end
     while (at > start && (text[at - 1].endsWord() || text[at - 1] in TRAILING)) at--
     return at.takeIf { it > start }
 }
 
-/** What a shortened text drops before its "…": "Teig, …" reads as "Teig…". */
+/** Dropped before an ellipsis, so "Teig, …" becomes "Teig…". */
 private const val TRAILING = ",;:–-·"
 
-/** The text up to [end], and "…" after it, in the style of the last character kept. */
+/** Truncates at [end] and appends "…" in the style of the last kept character. */
 fun AnnotatedString.ellipsis(end: Int): AnnotatedString =
     buildAnnotatedString {
         append(this@ellipsis.subSequence(0, end))
@@ -152,33 +197,26 @@ fun AnnotatedString.ellipsis(end: Int): AnnotatedString =
 
 private const val ELLIPSIS = '…'
 
-/** A space of no width: a place a line may break that shows nothing. */
 private const val ZERO_WIDTH_SPACE = '\u200B'
 
-/** A joiner of no width: inside a word it shows nothing and keeps Android's hyphenator off the word. */
+/** Inside a word it keeps Android's hyphenator off that word. */
 private const val WORD_JOINER = '\u2060'
 
 private const val NON_BREAKING_HYPHEN = '‑'
 
-/** A hyphen between two letters, as in "Zitronen-Baiser-Plätzchen", not yet followed by a zero-width space. */
+/** Hyphen between letters, e.g. "Zitronen-Baiser", unless a zero-width space already follows it. */
 private val JoiningHyphen = Regex("(?<=\\p{L})[-\u2010\u2011](?=\\p{L})")
 
-/** The first letter of a word of four to seven letters, too short to hyphenate well, not yet joined. */
+/** First letter of a 4 to 7 letter word, too short to hyphenate well, unless already joined. */
 private val ShortWord = Regex("(?<![\\p{L}\u2060])\\p{L}(?=\\p{L}{3,6}(?!\\p{L}))")
 
 /**
- * The text ready for Android's line breaker. Android never hyphenates a word that holds a hyphen,
- * so "Erdbeer-Streuselkuchenschnitten" would break anywhere in its second half, without a hyphen,
- * once it does not fit. A zero-width space after each hyphen between letters hands every part to
- * the hyphenator on its own, and a line still breaks only after a hyphen, never before one. Android
- * also leaves alone a word with a character it does not know: a word joiner after the first letter
- * of a word of four to seven letters keeps it whole, as "ei-nem", "un-ter" and "Sa-lat" read badly;
- * longer words still hyphenate. A non-breaking hyphen becomes an ordinary one. Running it again
- * changes nothing.
+ * Adds a zero-width space after hyphens, since Android never hyphenates a word that contains one,
+ * and a word joiner to keep 4 to 7 letter words from splitting badly ("Sa-lat"). Idempotent.
  */
 fun String.breakable(): String = AnnotatedString(this).breakable().text
 
-/** [String.breakable] for styled text: its styles, links and annotations stay whole, on their characters. */
+/** Keeps styles, links and annotations on their original characters. */
 fun AnnotatedString.breakable(): AnnotatedString {
     val source = text
     val inserts =
@@ -187,7 +225,7 @@ fun AnnotatedString.breakable(): AnnotatedString {
                 ShortWord.findAll(source).map { it.range.first to WORD_JOINER }
         ).groupBy({ it.first }, { it.second })
     if (inserts.isEmpty() && NON_BREAKING_HYPHEN !in source) return this
-    // Where each character of the source lands in the new text, and where its end does.
+    // Maps each source offset, including the end, to its position in the new text.
     val moved = IntArray(source.length + 1)
     val built = StringBuilder(source.length + inserts.size)
     source.forEachIndexed { index, char ->

@@ -9,7 +9,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Every time a recipe comes with reads the same way on every page, whether Mealie keeps it as a duration or as free text. */
+/** Recipe times read the same everywhere, whether Mealie stores a duration or free text. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "de")
 class DurationsTest {
@@ -23,7 +23,7 @@ class DurationsTest {
         assertEquals("10–15 Min.", text("10–15 Minuten"))
         assertEquals("45 Min.", text("45 min"))
         assertEquals("ca. 2 Std.", text("ca. 2 Std."))
-        assertEquals("1 Std. 20 Min.", resources.recipeTimeText(RecipeTime(4800, null)))
+        assertEquals("1 Std. 20 Min.", resources.recipeTimeText(RecipeTime(minutes = 80)))
     }
 
     @Test
@@ -40,14 +40,9 @@ class DurationsTest {
 
     @Test
     fun `a missing total is prep and cook added up`() {
-        val total = totalTime(null, RecipeTime(600, null), RecipeTime(null, "25 min"))
+        val total = totalTime(null, RecipeTime(minutes = 10), RecipeTime(text = "25 min"))
         assertEquals("35 Min.", resources.recipeTimeText(total))
-        assertNull(totalTime(null, RecipeTime(600, null), null))
-        assertEquals(RecipeTime(60, null), totalTime(RecipeTime(60, null), RecipeTime(600, null), RecipeTime(600, null)))
-    }
-
-    @Test
-    fun `text for Mealie keeps plain spaces`() {
-        assertEquals("1 Std. 20 Min.", resources.formatDurationPlain(4800))
+        assertNull(totalTime(null, RecipeTime(minutes = 10), null))
+        assertEquals(RecipeTime(minutes = 1), totalTime(RecipeTime(minutes = 1), RecipeTime(minutes = 10), RecipeTime(minutes = 10)))
     }
 }

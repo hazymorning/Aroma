@@ -1,18 +1,12 @@
 package app.aroma.core.format
 
 /**
- * The text without emoji. Posts set them before ingredients ("🌾 500 g Mehl"), where they hide the amount from
- * scaling. Pictographs go, and so does everything that only exists to build emoji: variation selectors, the joiner
- * between pictographs ("👩‍🍳"), skin tones, the letter pairs of flags, tags and the keycap mark, whose digit stays
- * ("1️⃣" becomes "1").
- *
- * The spaces around an emoji become one, or none at the start or end of a line, after an opening bracket or before
- * punctuation. Line breaks stay, so a line of only emoji becomes empty. Text without emoji comes back as it is:
- * letters of any script, digits, fractions, units and signs such as "°", "×", "–", "•" or quotes are not pictographs.
+ * Strips emoji with their joiners, modifiers and flag letters, as emoji hide the amount of "🌾 500 g Mehl" from scaling.
+ * Keycap digits stay ("1️⃣" becomes "1"), and the spaces around a removed emoji collapse to one or none.
  */
 fun String.withoutPictographs(): String {
     val text = StringBuilder(length)
-    // Whether an emoji went since the last character kept, and whether a space stood next to it.
+    // gap: an emoji was dropped since the last kept character; spaced: a space stood next to it.
     var gap = false
     var spaced = false
     var index = 0
@@ -43,7 +37,7 @@ fun String.withoutPictographs(): String {
     return text.toString()
 }
 
-/** Whether the code point at [index] belongs to an emoji. A joiner only does between pictographs: Indic scripts join letters with it. */
+/** A zero-width joiner counts only next to pictographs, since Indic scripts join letters with it. */
 private fun String.isEmojiAt(index: Int, codePoint: Int, afterEmoji: Boolean): Boolean =
     when (codePoint) {
         ZERO_WIDTH_JOINER -> afterEmoji || (index + 1 < length && isPictographic(codePointAt(index + 1)))
@@ -52,10 +46,9 @@ private fun String.isEmojiAt(index: Int, codePoint: Int, afterEmoji: Boolean): B
         else -> isPictographic(codePoint)
     }
 
-/** A space within a line, unlike a line break. */
+/** Unlike [Char.isWhitespace], excludes line breaks. */
 private fun Char.isSpace() = this == '\t' || category == CharCategory.SPACE_SEPARATOR
 
-/** Whether the space where an emoji was belongs between [before] and [after]. */
 private fun spaceFits(before: Char, after: Char) =
     !before.isWhitespace() && before !in "([{" && !after.isWhitespace() && after !in ".,;:!?…)]}"
 
@@ -74,19 +67,15 @@ private const val EMOJI_PRESENTATION = 0xFE0F
 private const val COMBINING_KEYCAP = 0x20E3
 private val SKIN_TONES = 0x1F3FB..0x1F3FF
 
-/** The letters A to Z that flags are written with, two to a flag: "🇩🇪" is D and E. */
+/** Flag letters A to Z, two per flag: "🇩🇪" is D and E. */
 private val REGIONAL_INDICATORS = 0x1F1E6..0x1F1FF
 
-/** Invisible letters after "🏴" that name the flag of a region, such as Scotland's. */
+/** Invisible tag letters after "🏴" that name a regional flag, such as Scotland's. */
 private val TAGS = 0xE0020..0xE007F
 
 /**
- * Unicode's Extended_Pictographic code points, in the notation of emoji-data.txt: the pictographs of all emoji, and
- * the symbols and unassigned code points kept for emoji to come. These are its ranges from Unicode 14 to 16
- * (https://www.unicode.org/Public/16.0.0/ucd/emoji/emoji-data.txt), merged where they meet, as Java 21's
- * Character.isExtendedPictographic has them. Android has that method only from API 36, and ICU's
- * UProperty.EXTENDED_PICTOGRAPHIC from API 29, while Aroma runs from API 26. Unicode 17 narrowed the property to
- * emoji alone, without symbols such as "★", "♡" or "☞" that posts use as emoji all the same.
+ * Extended_Pictographic ranges of Unicode 14 to 16, merged, as ICU only has them from API 29 and Character from 36.
+ * Unicode 17 dropped symbols such as "★" or "♡" that posts still use as emoji.
  */
 private val PICTOGRAPHIC: List<IntRange> =
     """

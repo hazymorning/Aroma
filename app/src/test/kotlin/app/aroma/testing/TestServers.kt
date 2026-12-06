@@ -10,14 +10,8 @@ import java.net.ServerSocket
 import java.net.Socket
 import javax.net.ServerSocketFactory
 
-/**
- * A stand-in for Mealie, started, that answers every request with [answer].
- *
- * Its answers go out at once. MockWebServer writes the headers of an answer and its body apart, and
- * Nagle's algorithm holds the body back until the client acknowledges the headers, which the client
- * delays by 40 ms: every request but the first on a connection would wait that long.
- */
-internal fun mealieServer(answer: (RecordedRequest) -> MockResponse): MockWebServer =
+/** A started server that answers every request with [answer]. */
+internal fun testServer(answer: (RecordedRequest) -> MockResponse): MockWebServer =
     MockWebServer().apply {
         serverSocketFactory = SendingAtOnce
         dispatcher =
@@ -27,7 +21,7 @@ internal fun mealieServer(answer: (RecordedRequest) -> MockResponse): MockWebSer
         start()
     }
 
-/** The server's address as a session keeps it. */
+/** Base URL without the trailing slash, as a session stores it. */
 internal val MockWebServer.address: String get() = url("/").toString().trimEnd('/')
 
 internal fun json(body: String): MockResponse =
@@ -37,7 +31,7 @@ internal fun json(body: String): MockResponse =
         .body(body)
         .build()
 
-/** Server-sent events, as Mealie streams the progress of an import. */
+/** Server-sent events, as Mealie streams import progress. */
 internal fun eventStream(body: String): MockResponse =
     MockResponse
         .Builder()
@@ -45,7 +39,10 @@ internal fun eventStream(body: String): MockResponse =
         .body(body)
         .build()
 
-/** Server sockets whose connections send every write without waiting for Nagle's algorithm. */
+/**
+ * Sets TCP_NODELAY: MockWebServer writes headers and body apart, so Nagle would hold each body for the
+ * client's 40 ms delayed ACK on every request after a connection's first.
+ */
 internal object SendingAtOnce : ServerSocketFactory() {
     override fun createServerSocket(): ServerSocket =
         object : ServerSocket() {

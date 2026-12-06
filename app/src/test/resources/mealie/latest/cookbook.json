@@ -1,0 +1,29 @@
+{
+  "name": "Fixture Buch 8566",
+  "description": "",
+  "slug": "fixture-buch-8566",
+  "position": 1,
+  "public": false,
+  "queryFilterString": "recipe_category.id IN [\"9b893e0b-3328-4b0a-9241-5893b79db679\"]",
+  "groupId": "7c07bb3d-e7bb-428b-bbd4-66a875a8e25b",
+  "householdId": "44afb6f7-83aa-4c55-be05-bf77f2cd65c8",
+  "id": "aa8d5fc4-798b-429d-89f8-4e27191cbf2f",
+  "queryFilter": {
+    "parts": [
+      {
+        "leftParenthesis": null,
+        "rightParenthesis": null,
+        "logicalOperator": null,
+        "attributeName": "recipe_category.id",
+        "relationalOperator": "IN",
+        "value": [
+          "9b893e0b-3328-4b0a-9241-5893b79db679"
+        ]
+      }
+    ]
+  },
+  "household": {
+    "id": "44afb6f7-83aa-4c55-be05-bf77f2cd65c8",
+    "name": "Family"
+  }
+}

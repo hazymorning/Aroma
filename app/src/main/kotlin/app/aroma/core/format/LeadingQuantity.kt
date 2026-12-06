@@ -2,10 +2,7 @@ package app.aroma.core.format
 
 import kotlin.math.pow
 
-/**
- * Quantity found at the start of free text such as "2 1/2 EL Olivenöl", "3-4 Kartoffeln" or "2 bis 3 EL Öl".
- * Mealie keeps unparsed ingredients as plain notes; this makes them scalable anyway.
- */
+/** The amount leading free text such as "2 1/2 EL Olivenöl" or "3-4 Kartoffeln", so unparsed ingredients still scale. */
 data class LeadingQuantity(val value: Double, val upper: Double?, val rest: String)
 
 object LeadingQuantityParser {
@@ -33,7 +30,7 @@ object LeadingQuantityParser {
         return LeadingQuantity(value, upper, rest)
     }
 
-    /** The amount that is all of [text], such as "1 1/2", "½" or "2,5". */
+    /** Null unless all of [text] is one amount, such as "1 1/2", "½" or "2,5". */
     fun amount(text: String): Double? {
         val reader = Reader(text.trim())
         return reader.readAmount()?.takeIf { reader.position == reader.text.length }
@@ -52,7 +49,7 @@ object LeadingQuantityParser {
             while (peek()?.isWhitespace() == true) position++
         }
 
-        /** Skips what joins the ends of a range: a dash, or "bis" or "to" before a space. Only a second amount after it makes one. */
+        /** Skips a dash, "bis " or "to "; it only makes a range if a second amount follows. */
         fun skipRangeSign(): Boolean {
             if (peek() == '-' || peek() == '–') {
                 advance()

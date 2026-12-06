@@ -28,9 +28,7 @@ import app.aroma.R
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Motion
 
-/**
- * The bookmark ribbon's shape: a strip with a V cut into its foot, as deep as a fifth of its height.
- */
+/** Bookmark ribbon: a strip with a V notch cut into its bottom edge. */
 @Immutable
 object RibbonShape : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
@@ -46,22 +44,15 @@ object RibbonShape : Shape {
         )
 }
 
-/** How deep the V at the ribbon's foot is cut, as a share of its height. */
+/** Notch depth as a fraction of the ribbon's height. */
 private const val NOTCH = 0.2f
 
-/** The ribbon on a card's photo, and on the recipe page's photo. */
 enum class RibbonSize(val size: DpSize) {
     Card(DpSize(12.dp, 36.dp)),
     Hero(DpSize(16.dp, 52.dp)),
 }
 
-/**
- * The bookmark ribbon of a saved recipe, in sage, hanging from the top edge of its photo. It
- * replaces the heart everywhere. Where it comes and goes in view ([animated]), it slides down from
- * the edge as the recipe is saved, and back up as it is let go, never showing above the edge. On a
- * photo under the status bar it reaches up behind it by [hang], so its own length shows below; with
- * [onClick], a tap lets it go.
- */
+/** [hang] extends the ribbon up behind the status bar so its visible length stays the same. */
 @Composable
 fun Ribbon(
     saved: Boolean,

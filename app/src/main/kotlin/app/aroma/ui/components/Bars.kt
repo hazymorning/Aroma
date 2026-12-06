@@ -22,23 +22,16 @@ import app.aroma.ui.theme.LocalTonalFill
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.layeredShadow
 
-/** The air around the bar's buttons, the same on every side. */
 private val BarPadding = Space.s16
 
-/** The height of [BottomActionBar] above the system navigation, around 48 dp buttons. */
+/** [BottomActionBar] height without the navigation bar inset. */
 val ActionBarHeight: Dp = BarPadding + 48.dp + BarPadding
 
-/** How much of the window's foot a [BottomActionBar] takes, the system navigation included. */
+/** Space a [BottomActionBar] covers at the bottom of the window, navigation bar included. */
 @Composable
 fun actionBarInset(): Dp = ActionBarHeight + with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
 
-/**
- * The bar at the foot of a page whose main action stays at hand while the page scrolls: 48 dp icon
- * buttons on the left ([IconButtonPlace.Bar]), the page's one primary button across the rest, with
- * 16 dp of air on every side; taller buttons, as in cook mode, make the bar taller. It rests on the
- * bottom edge, down over the system navigation, on the bars' paper, and casts its soft shadow up
- * onto the page; it has no line.
- */
+/** Pinned bar for a page's main action: [IconButtonPlace.Bar] icons, then one primary button. */
 @Composable
 fun BottomActionBar(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     val colors = AromaTheme.colors

@@ -30,11 +30,7 @@ import app.aroma.ui.components.sideFades
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.Space
 
-/**
- * The kinds of dish in one row that scrolls from edge to edge, the [chosen] ones on the sage wash.
- * Where more of them lie beyond an edge, the row fades out softly there. [onToggle] gets the label
- * too: a category made for the kind of dish is called that.
- */
+/** [onToggle] also gets the localized label, which names the category created for the meal. */
 @Composable
 fun MealChips(chosen: Set<Meal>, onToggle: (Meal, String) -> Unit, modifier: Modifier = Modifier) {
     val row = rememberLazyListState()
@@ -52,9 +48,8 @@ fun MealChips(chosen: Set<Meal>, onToggle: (Meal, String) -> Unit, modifier: Mod
 }
 
 /**
- * The group's [options] as chips, the [selected] ones on the sage wash, over a field that names a new
- * one, chosen at once; Mealie makes it when the recipe is saved. Those named for a kind of dish are
- * left to [MealChips], so nothing shows twice.
+ * Chips for [options] plus a field for a new organizer, which is selected at once but created only on save.
+ * Meal-named organizers are left to [MealChips] so none shows twice.
  */
 @Composable
 fun OrganizerChips(
@@ -73,7 +68,7 @@ fun OrganizerChips(
     val add = {
         val typed = name.trim()
         if (typed.isNotEmpty()) {
-            // A name the group has already is that one, whatever its case.
+            // Typing an existing name, whatever its letter case, reuses that organizer.
             val organizer = options.firstOrNull { it.sameAs(Organizer.new(typed)) } ?: Organizer.new(typed)
             if (selected.none(organizer::sameAs)) onChange(selected + organizer)
             name = ""

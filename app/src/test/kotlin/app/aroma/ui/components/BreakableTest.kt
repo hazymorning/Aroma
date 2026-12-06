@@ -10,10 +10,7 @@ import app.aroma.asRead
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/**
- * Hyphenated German compounds are handed to the line breaker so each part can hyphenate on its own,
- * and short words are kept whole.
- */
+/** Hyphenated German compounds break per part, and short words stay whole. */
 class BreakableTest {
     @Test
     fun `the text reads as before, and running it again changes nothing`() =
@@ -64,10 +61,10 @@ class BreakableTest {
     }
 
     private companion object {
-        /** The zero-width space that follows a hyphen. */
+        /** Zero-width space inserted after a hyphen. */
         const val Z = "\u200B"
 
-        /** The word joiner that keeps a short word whole. */
+        /** Word joiner that keeps a short word whole. */
         const val J = "\u2060"
     }
 }

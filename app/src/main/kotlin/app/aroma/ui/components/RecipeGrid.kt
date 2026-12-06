@@ -16,11 +16,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -35,13 +31,8 @@ import app.aroma.ui.theme.Space
 import kotlin.math.max
 
 /**
- * The recipe grid: two columns on a phone, more on wider screens, 16 dp apart and 28 dp between
- * rows. The cards of a row keep room for the longest name among them, so their meta lines stand on
- * one line. It asks for the next page shortly before the end is reached. [header] comes before the
- * grid in the same list. A long press on a card asks for its [onLongPress] actions; [saved] recipes
- * wear the ribbon. A row is known by all of its cards: a row that holds others once the recipes
- * change fades into the new one, rather than gliding across the page with its cards swapped, and
- * the cards and the rows of a search fade into each other.
+ * Recipe cards, two columns on a phone and more on wider screens, or a list when [asRows].
+ * Rows are keyed by all their cards, so a changed row fades instead of gliding with swapped cards.
  */
 @Composable
 fun RecipeGrid(
@@ -49,28 +40,11 @@ fun RecipeGrid(
     onOpen: (RecipeSummary) -> Unit,
     onLongPress: (RecipeSummary) -> Unit,
     state: LazyListState,
-    isLoadingMore: Boolean,
-    canLoadMore: Boolean,
-    onLoadMore: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
-    saved: Set<String> = emptySet(),
     asRows: Boolean = false,
     header: LazyListScope.() -> Unit,
 ) {
-    val nearEnd by remember(state) {
-        derivedStateOf {
-            val last =
-                state.layoutInfo.visibleItemsInfo
-                    .lastOrNull()
-                    ?.index ?: 0
-            last >= state.layoutInfo.totalItemsCount - NEAR_END
-        }
-    }
-    val loadMore by rememberUpdatedState(onLoadMore)
-    LaunchedEffect(nearEnd, canLoadMore, recipes.size) {
-        if (nearEnd && canLoadMore && !isLoadingMore) loadMore()
-    }
     BoxWithConstraints(modifier) {
         val room = minOf(maxWidth, ContentMaxWidth) - PageMargin * 2
         val columns = gridColumns(room)
@@ -119,7 +93,7 @@ fun RecipeGrid(
                                 recipe = recipe,
                                 onClick = { onOpen(recipe) },
                                 onLongClick = { onLongPress(recipe) },
-                                saved = recipe.id in saved,
+                                saved = recipe.isFavorite,
                                 titleLines = lines,
                                 modifier = Modifier.weight(1f),
                             )
@@ -128,31 +102,16 @@ fun RecipeGrid(
                     }
                 }
             }
-            if (isLoadingMore) {
-                // The next page's outline fades in at the end, and fades under the cards as they come.
-                item(key = "more") {
-                    SkeletonCards(
-                        columns,
-                        Modifier
-                            .skeletonRow(this)
-                            .padding(top = GridRowGap),
-                    )
-                }
-            }
         }
     }
 }
 
-/** How many columns of cards fit [room]: two on a phone, more where each keeps its least width. */
+/** At least two columns, more while each card keeps [GridCardMinWidth]. */
 private fun gridColumns(room: Dp): Int = max(2, ((room + GridColumnGap) / (GridCardMinWidth + GridColumnGap)).toInt())
 
-/** The least width of a card in the grid. */
 private val GridCardMinWidth = 160.dp
 
-/** How many rows before the end the next page is asked for. */
-private const val NEAR_END = 3
-
-/** A row of card-shaped skeletons, for a grid or a page of cards that is still loading. */
+/** Loading placeholders for one row of cards. */
 @Composable
 fun SkeletonCards(columns: Int, modifier: Modifier = Modifier) {
     Row(
@@ -186,7 +145,7 @@ fun SkeletonCards(columns: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** Grid-shaped skeletons that match [RecipeGrid], for a page that is still loading; they fade under the cards as they come. */
+/** Loading rows matching [RecipeGrid]'s layout; they fade out under the arriving cards. */
 fun LazyListScope.recipeGridSkeletons(rows: Int = 3) {
     items(rows, key = { "skeleton$it" }, contentType = { "skeleton" }) { index ->
         SkeletonCards(columns = 2, modifier = Modifier.skeletonRow(this).padding(top = if (index == 0) 0.dp else GridRowGap))

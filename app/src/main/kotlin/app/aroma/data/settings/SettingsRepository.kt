@@ -19,27 +19,34 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import java.time.LocalDate
+import java.util.Locale
 
 enum class ThemeMode { System, Light, Dark }
 
-/** What parts the foods kept as at hand; no food's name holds a line break. */
+/** Safe because food names never contain line breaks. */
 private const val PANTRY_SEPARATOR = "\n"
+
+/** Anything longer is a mistake, not a name. */
+private const val MAX_NAME_LENGTH = 40
+
+private val Spaces = Regex("""\s+""")
 
 enum class AppLanguage(val tag: String?) { System(null), German("de"), English("en") }
 
-/** Which ingredients a step shows in cook mode and on the recipe page: none, those it uses, or all to tick off. */
+/** Ingredients listed under each step in cook mode and on the recipe page. */
 enum class IngredientsInSteps { None, Used, All }
 
 data class AppSettings(
+    /** Home's greeting name; it never leaves the device except in backups. */
+    val name: String? = null,
     val themeMode: ThemeMode = ThemeMode.System,
     val dynamicColor: Boolean = false,
     val keepScreenOn: Boolean = true,
-    /** Whether cooking mode shows the next step under the current one. */
+    /** Cook mode previews the next step below the current one. */
     val showNextStep: Boolean = true,
     val ingredientsInSteps: IngredientsInSteps = IngredientsInSteps.Used,
     val amountsInSteps: Boolean = false,
-    val offlineRecipes: Boolean = false,
-    /** Whether planning a dish goes on to offer its ingredients for the shopping list. */
+    /** After planning a dish, offer to add its ingredients to the shopping list. */
     val offerShopping: Boolean = true,
     val lastShoppingList: String? = null,
     val importWithAi: Boolean = true,
@@ -47,20 +54,17 @@ data class AppSettings(
     val checkUpdatesAtStart: Boolean = false,
     val measureSystem: MeasureSystem = MeasureSystem.AsWritten,
     val homeSections: Set<HomeSection> = HomeSection.SHOWN_BY_DEFAULT,
-    /** What always counts as there when the pantry holds what is at hand against the recipes. */
+    /** Ingredients the pantry match always treats as available. */
     val staples: Set<Staple> = Staple.DEFAULT,
-    /** What the user said they have at hand, and on which day: it holds until that day ends. */
+    /** Ingredients at hand on [pantryDay]; the list expires when that day ends. */
     val pantry: List<String> = emptyList(),
     val pantryDay: LocalDate? = null,
 ) {
-    /** What the user said they have at hand on [today], in the order they said it. */
+    /** Empty unless the pantry was set on [today]. */
     fun pantryOn(today: LocalDate): List<String> = if (pantryDay == today) pantry else emptyList()
 }
 
-/**
- * What Home can show, in its order. The shopping list is left out until someone asks for it. A new section
- * shows for everyone, as the settings keep what is hidden, not what is shown.
- */
+/** In display order. Settings store hidden sections, so a newly added section shows by default. */
 enum class HomeSection {
     Today,
     Week,
@@ -75,23 +79,23 @@ enum class HomeSection {
         val HIDDEN_BY_DEFAULT: Set<HomeSection> = setOf(Shopping)
         val SHOWN_BY_DEFAULT: Set<HomeSection> = entries.toSet() - HIDDEN_BY_DEFAULT
 
-        /** The sections there were while the settings kept the ones shown, up to Aroma 1.0. */
+        /** Sections up to Aroma 1.0, when settings stored the shown ones; used to migrate them. */
         val FIRST: Set<HomeSection> = setOf(Today, Week, Shopping, Ideas, Quick, Newest)
     }
 }
 
 class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     private object Keys {
+        val name = stringPreferencesKey("name")
         val theme = stringPreferencesKey("theme")
         val dynamicColor = booleanPreferencesKey("dynamic_color")
         val keepScreenOn = booleanPreferencesKey("keep_screen_on")
         val showNextStep = booleanPreferencesKey("show_next_step")
         val ingredientsInSteps = stringPreferencesKey("ingredients_in_steps_shown")
 
-        /** The switch that showed all ingredients under every step, before there was a choice. */
+        /** Legacy boolean superseded by [ingredientsInSteps]; still read to migrate it. */
         val allIngredientsInSteps = booleanPreferencesKey("ingredients_in_steps")
         val amountsInSteps = booleanPreferencesKey("amounts_in_steps")
-        val offlineRecipes = booleanPreferencesKey("offline_recipes")
         val offerShopping = booleanPreferencesKey("offer_shopping")
         val lastShoppingList = stringPreferencesKey("last_shopping_list")
         val importWithAi = booleanPreferencesKey("import_with_ai")
@@ -99,20 +103,21 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val checkUpdatesAtStart = booleanPreferencesKey("check_updates_at_start")
         val measureSystem = stringPreferencesKey("measure_system")
 
-        /** The sections shown, as kept up to Aroma 1.0; what is hidden is kept since. */
+        /** Legacy: shown sections as stored up to Aroma 1.0, superseded by [hiddenHomeSections]. */
         val shownHomeSections = stringSetPreferencesKey("home_sections")
         val hiddenHomeSections = stringSetPreferencesKey("home_sections_hidden")
         val staples = stringSetPreferencesKey("staples")
         val pantry = stringPreferencesKey("pantry")
         val pantryDay = stringPreferencesKey("pantry_day")
 
-        /** The language chosen here, kept for [restoreLanguage]. */
+        /** Copy of the AppCompat locale for [restoreLanguage] below Android 13. */
         val language = stringPreferencesKey("language")
     }
 
     val settings: Flow<AppSettings> =
         dataStore.data.map { prefs ->
             AppSettings(
+                name = prefs[Keys.name],
                 themeMode = prefs[Keys.theme]?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } } ?: ThemeMode.System,
                 dynamicColor = prefs[Keys.dynamicColor] ?: false,
                 keepScreenOn = prefs[Keys.keepScreenOn] ?: true,
@@ -121,7 +126,6 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
                     IngredientsInSteps.entries.firstOrNull { it.name == prefs[Keys.ingredientsInSteps] }
                         ?: if (prefs[Keys.allIngredientsInSteps] == true) IngredientsInSteps.All else IngredientsInSteps.Used,
                 amountsInSteps = prefs[Keys.amountsInSteps] ?: false,
-                offlineRecipes = prefs[Keys.offlineRecipes] ?: false,
                 offerShopping = prefs[Keys.offerShopping] ?: true,
                 lastShoppingList = prefs[Keys.lastShoppingList],
                 importWithAi = prefs[Keys.importWithAi] ?: true,
@@ -137,6 +141,13 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             )
         }
 
+    /** Collapses whitespace to a single line; a blank name clears it. */
+    suspend fun setName(name: String) =
+        dataStore.edit { prefs ->
+            val kept = name.replace(Spaces, " ").trim().take(MAX_NAME_LENGTH)
+            if (kept.isEmpty()) prefs.remove(Keys.name) else prefs[Keys.name] = kept
+        }
+
     suspend fun setThemeMode(mode: ThemeMode) = dataStore.edit { it[Keys.theme] = mode.name }
 
     suspend fun setDynamicColor(enabled: Boolean) = dataStore.edit { it[Keys.dynamicColor] = enabled }
@@ -148,8 +159,6 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun setIngredientsInSteps(shown: IngredientsInSteps) = dataStore.edit { it[Keys.ingredientsInSteps] = shown.name }
 
     suspend fun setAmountsInSteps(enabled: Boolean) = dataStore.edit { it[Keys.amountsInSteps] = enabled }
-
-    suspend fun setOfflineRecipes(enabled: Boolean) = dataStore.edit { it[Keys.offlineRecipes] = enabled }
 
     suspend fun setOfferShopping(enabled: Boolean) = dataStore.edit { it[Keys.offerShopping] = enabled }
 
@@ -165,8 +174,8 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         }
 
     /**
-     * The sections Home shows: all but the hidden ones. Where the shown ones are kept, as up to Aroma 1.0, those
-     * of then that were not shown are the hidden ones, so a section added since shows.
+     * Up to Aroma 1.0 the settings stored the shown sections.
+     * Hidden ones are derived from [HomeSection.FIRST] so sections added later still show.
      */
     private fun homeSections(prefs: Preferences): Set<HomeSection> {
         fun Set<String>.sections() = mapNotNullTo(mutableSetOf()) { name -> HomeSection.entries.firstOrNull { it.name == name } }
@@ -180,7 +189,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun setStaples(staples: Set<Staple>) =
         dataStore.edit { prefs -> prefs[Keys.staples] = staples.mapTo(mutableSetOf()) { it.name } }
 
-    /** Keeps what the user has at hand [today]; nothing to keep forgets it. */
+    /** An empty list clears the pantry and its day. */
     suspend fun setPantry(picks: List<String>, today: LocalDate) =
         dataStore.edit { prefs ->
             if (picks.isEmpty()) {
@@ -192,10 +201,10 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             }
         }
 
-    /** Forgets what belonged to the signed-out account; look and feel stay as they are. */
-    suspend fun forgetAccount() =
+    /** Clears personal data when all data is deleted; appearance and cooking preferences stay. */
+    suspend fun forgetData() =
         dataStore.edit {
-            it.remove(Keys.offlineRecipes)
+            it.remove(Keys.name)
             it.remove(Keys.lastShoppingList)
             it.remove(Keys.pantry)
             it.remove(Keys.pantryDay)
@@ -210,7 +219,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             if (id == null) prefs.remove(Keys.lastShoppingList) else prefs[Keys.lastShoppingList] = id
         }
 
-    /** The app language is stored by AppCompat so it also applies before the first screen is drawn. */
+    /** Stored by AppCompat so it applies before the first screen is drawn. */
     val language: AppLanguage
         get() {
             val tag = AppCompatDelegate.getApplicationLocales().toLanguageTags()
@@ -224,9 +233,8 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     }
 
     /**
-     * Below Android 13, AppCompat reads the language chosen here from its storage only as a screen opens,
-     * so widgets, workers and timer alarms, which often run without one, would speak the system's. Aroma
-     * keeps the choice too, as it is made and as a screen opens, and hands it to AppCompat at start.
+     * Below Android 13 AppCompat applies its stored locale only when an activity starts.
+     * This copy lets [restoreLanguage] apply it at process start for widgets, workers and alarms.
      */
     suspend fun keepLanguage() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return
@@ -234,7 +242,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { if (tags.isEmpty()) it.remove(Keys.language) else it[Keys.language] = tags }
     }
 
-    /** See [keepLanguage]. Read at once, as a widget or a timer's notification may be drawn right after. */
+    /** See [keepLanguage]. Blocks because a widget or timer notification may be drawn right after. */
     fun restoreLanguage() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU || !AppCompatDelegate.getApplicationLocales().isEmpty) return
         val tags = runBlocking { dataStore.data.first()[Keys.language] } ?: return
@@ -242,13 +250,17 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     }
 }
 
-/**
- * This context in the language chosen in Aroma's settings. Before Android 13 only screens follow
- * that choice by themselves; notifications, built from the app's context, need this.
- */
+/** Before Android 13 only activities follow the in-app language; notifications need this context. */
 fun Context.inAppLanguage(): Context {
     val locales = AppCompatDelegate.getApplicationLocales()
     if (locales.isEmpty || Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return this
     val configuration = Configuration(resources.configuration).apply { setLocales(LocaleList.forLanguageTags(locales.toLanguageTags())) }
     return createConfigurationContext(configuration)
+}
+
+/** The in-app languages if chosen, else the system's, in order of preference. */
+fun appLocales(): List<Locale> {
+    val chosen = AppCompatDelegate.getApplicationLocales()
+    val locales = if (chosen.isEmpty) LocaleListCompat.getAdjustedDefault() else chosen
+    return (0 until locales.size()).mapNotNull { locales[it] }
 }

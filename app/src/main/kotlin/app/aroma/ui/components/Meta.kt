@@ -16,10 +16,7 @@ import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.Space
 
-/**
- * A quiet line of facts: a 16 dp glyph, then the facts in meta, parted by " · ". Left out where
- * there is nothing to say, rather than shown empty.
- */
+/** Facts joined by [SEPARATOR]; renders nothing when all [items] are blank. */
 @Composable
 fun MetaLine(
     items: List<String>,
@@ -39,8 +36,5 @@ fun MetaLine(
     }
 }
 
-/**
- * What parts the facts of a meta line, and the parts of a subtitle: a middle dot with a no-break
- * space before it, so a line may end after the dot but never start with one.
- */
+/** Middle dot separator; the no-break space before it stops a line from starting with the dot. */
 const val SEPARATOR = "\u00A0· "

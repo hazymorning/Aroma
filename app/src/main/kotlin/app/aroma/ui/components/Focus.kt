@@ -4,11 +4,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 
-/**
- * Asks for focus a frame at a time, for up to [frames] frames, until what it is attached to is laid
- * out: a field that has just appeared, or one in a list's first item, is there only a frame or two
- * later. Says whether the focus was taken.
- */
+/** Retries each frame, since a new field attaches a frame or two late. Returns whether it got focus. */
 suspend fun FocusRequester.requestWhenAttached(frames: Int = FOCUS_FRAMES): Boolean {
     repeat(frames) {
         withFrameNanos {}
@@ -24,5 +20,4 @@ suspend fun FocusRequester.requestWhenAttached(frames: Int = FOCUS_FRAMES): Bool
     return false
 }
 
-/** How many frames a field is asked for focus while the page settles. */
 private const val FOCUS_FRAMES = 10

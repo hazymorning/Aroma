@@ -10,12 +10,12 @@ import java.util.Locale
 
 class IngredientFormatterTest {
     private val locale = Locale.GERMANY
-    private val gram = IngredientUnit("u1", "Gramm", null, "g", null, useAbbreviation = false, useFraction = true)
-    private val tablespoon = IngredientUnit("u2", "Esslöffel", null, "EL", null, useAbbreviation = true, useFraction = true)
-    private val egg = IngredientFood("f1", "Ei", "Eier")
+    private val gram = IngredientUnit("Gramm", null, "g", null, useAbbreviation = false, useFraction = true)
+    private val tablespoon = IngredientUnit("Esslöffel", null, "EL", null, useAbbreviation = true, useFraction = true)
+    private val egg = IngredientFood("Ei", "Eier")
 
     private fun ingredient(quantity: Double = 0.0, unit: IngredientUnit? = null, food: IngredientFood? = null, note: String = "") =
-        Ingredient(null, null, quantity, unit, food, note, display = "", linkedRecipe = null)
+        Ingredient("i", null, quantity, unit, food, note)
 
     private fun format(ingredient: Ingredient, scale: Double = 1.0, system: MeasureSystem = MeasureSystem.AsWritten) =
         IngredientFormatter.format(ingredient, scale, locale, system)
@@ -24,9 +24,9 @@ class IngredientFormatterTest {
     fun `a parsed ingredient reads as Mealie writes it, its note beside the food`() {
         assertEquals("3 Eier", format(ingredient(3.0, food = egg)).toPlainText())
         assertEquals("1 Ei", format(ingredient(1.0, food = egg)).toPlainText())
-        assertEquals("200 Gramm Mehl", format(ingredient(200.0, gram, IngredientFood(null, "Mehl", null))).toPlainText())
-        assertEquals("2 EL Senf", format(ingredient(1.0, tablespoon, IngredientFood(null, "Senf", null)), scale = 2.0).toPlainText())
-        val cheese = format(ingredient(100.0, gram, IngredientFood(null, "Bergkäse", null), note = "🧀 gerieben"))
+        assertEquals("200 Gramm Mehl", format(ingredient(200.0, gram, IngredientFood("Mehl", null))).toPlainText())
+        assertEquals("2 EL Senf", format(ingredient(1.0, tablespoon, IngredientFood("Senf", null)), scale = 2.0).toPlainText())
+        val cheese = format(ingredient(100.0, gram, IngredientFood("Bergkäse", null), note = "🧀 gerieben"))
         assertEquals("Bergkäse", cheese.text)
         assertEquals("gerieben", cheese.note)
     }

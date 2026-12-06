@@ -1,84 +1,99 @@
 package app.aroma.core.model
 
-enum class ImageSize(val fileName: String) {
-    Original("original.webp"),
-    Medium("min-original.webp"),
-    Thumbnail("tiny-original.webp"),
+import java.time.Instant
+
+/** [Full] for a recipe's page, [Small] for cards, rows and widgets. */
+enum class PhotoSize { Full, Small }
+
+/** A locally stored photo; a new picture always gets a new id. */
+data class Photo(val id: String)
+
+/** Whole [minutes] for a plain time, else the written [text], such as "10–15 Min." or "über Nacht". */
+data class RecipeTime(val minutes: Int? = null, val text: String? = null) {
+    val isEmpty: Boolean get() = (minutes ?: 0) <= 0 && text.isNullOrBlank()
 }
 
-/** Mealie serves three renditions per recipe; [version] busts caches after an image change. */
-data class RecipeImage(val serverUrl: String, val recipeId: String, val version: String) {
-    fun url(size: ImageSize): String = "$serverUrl/api/media/recipes/$recipeId/images/${size.fileName}?version=$version"
-}
-
-/** Mealie 3 sends durations in seconds; older servers only have free text such as "1 hour". */
-data class RecipeTime(val seconds: Int?, val text: String?) {
-    val isEmpty: Boolean get() = (seconds ?: 0) <= 0 && text.isNullOrBlank()
-}
-
-/** A category, tag or tool. One the user just named has no id yet: Mealie makes it when the recipe is saved. */
-data class Organizer(val id: String, val name: String, val slug: String) {
+/** A category, tag or tool; new ones have an empty id until saving creates them or matches an existing name. */
+data class Organizer(val id: String, val name: String) {
     val isNew: Boolean get() = id.isEmpty()
 
-    /** The same organizer: by id, or by name while one of them is not made yet. */
+    /** Compares by id, or by name while either one is new. */
     fun sameAs(other: Organizer): Boolean =
         if (isNew || other.isNew) name.trim().equals(other.name.trim(), ignoreCase = true) else id == other.id
 
     companion object {
-        fun new(name: String) = Organizer(id = "", name = name.trim(), slug = "")
+        fun new(name: String) = Organizer(id = "", name = name.trim())
     }
 }
 
+/** A recipe without ingredients and steps, for lists; [rating] is the user's own. */
 data class RecipeSummary(
     val id: String,
-    val slug: String,
     val name: String,
-    val description: String,
-    val image: RecipeImage?,
-    val totalTime: RecipeTime?,
-    val prepTime: RecipeTime?,
-    val cookTime: RecipeTime?,
-    val servings: Double,
-    val rating: Double?,
-    val categories: List<Organizer>,
-    val tags: List<Organizer>,
+    val description: String = "",
+    val photo: Photo? = null,
+    val totalTime: RecipeTime? = null,
+    val prepTime: RecipeTime? = null,
+    val cookTime: RecipeTime? = null,
+    val servings: Double = 0.0,
+    val rating: Double? = null,
+    val isFavorite: Boolean = false,
+    val categories: List<Organizer> = emptyList(),
+    val tags: List<Organizer> = emptyList(),
 )
 
+/** [rating], [isFavorite] and [lastCooked] are the user's own; [updatedAt] tracks content changes only. */
 data class Recipe(
     val id: String,
-    val slug: String,
     val name: String,
-    val description: String,
-    val image: RecipeImage?,
-    val totalTime: RecipeTime?,
-    val prepTime: RecipeTime?,
-    val cookTime: RecipeTime?,
-    val servings: Double,
-    val rating: Double?,
-    val categories: List<Organizer>,
-    val tags: List<Organizer>,
-    val tools: List<Organizer>,
-    val sourceUrl: String?,
-    val ingredients: List<Ingredient>,
-    val steps: List<Step>,
-    val notes: List<RecipeNote>,
-    val nutrition: List<NutritionValue>,
-    /** The yield as Mealie writes it ("1 Blech", "ca. 24 Stück"), only for showing it. */
+    val description: String = "",
+    val photo: Photo? = null,
+    val totalTime: RecipeTime? = null,
+    val prepTime: RecipeTime? = null,
+    val cookTime: RecipeTime? = null,
+    val servings: Double = 0.0,
+    /** Display-only yield, such as "1 Blech" or "ca. 24 Stück". */
     val yieldText: String? = null,
-)
+    val rating: Double? = null,
+    val isFavorite: Boolean = false,
+    val lastCooked: Instant? = null,
+    val categories: List<Organizer> = emptyList(),
+    val tags: List<Organizer> = emptyList(),
+    val tools: List<Organizer> = emptyList(),
+    val sourceUrl: String? = null,
+    val ingredients: List<Ingredient> = emptyList(),
+    val steps: List<Step> = emptyList(),
+    val notes: List<RecipeNote> = emptyList(),
+    val nutrition: List<NutritionValue> = emptyList(),
+    val createdAt: Instant = Instant.EPOCH,
+    val updatedAt: Instant = Instant.EPOCH,
+) {
+    val summary: RecipeSummary
+        get() =
+            RecipeSummary(
+                id = id,
+                name = name,
+                description = description,
+                photo = photo,
+                totalTime = totalTime,
+                prepTime = prepTime,
+                cookTime = cookTime,
+                servings = servings,
+                rating = rating,
+                isFavorite = isFavorite,
+                categories = categories,
+                tags = tags,
+            )
+}
 
-/**
- * A unit of Mealie's. Since Mealie 3.13 a unit may say what it is in standard terms: [standardQuantity]
- * times [standardUnit], such as 0.5 "fluid_ounce" for a tablespoon. Older servers send neither.
- */
+/** [standardQuantity] times [standardUnit] defines the unit, such as 0.5 "fluid_ounce" for a tablespoon. */
 data class IngredientUnit(
-    val id: String?,
     val name: String,
-    val pluralName: String?,
-    val abbreviation: String,
-    val pluralAbbreviation: String?,
-    val useAbbreviation: Boolean,
-    val useFraction: Boolean,
+    val pluralName: String? = null,
+    val abbreviation: String = "",
+    val pluralAbbreviation: String? = null,
+    val useAbbreviation: Boolean = false,
+    val useFraction: Boolean = true,
     val standardQuantity: Double? = null,
     val standardUnit: String? = null,
 ) {
@@ -90,31 +105,37 @@ data class IngredientUnit(
     }
 }
 
-data class IngredientFood(val id: String?, val name: String, val pluralName: String?) {
+/** [aisle] is the shop aisle's name, where known. */
+data class IngredientFood(val name: String, val pluralName: String? = null, val aisle: String? = null) {
     fun label(plural: Boolean): String = if (plural && !pluralName.isNullOrBlank()) pluralName else name
 }
 
-data class LinkedRecipe(val slug: String, val name: String)
+/** A sub-recipe used as an ingredient, by name. */
+data class LinkedRecipe(val name: String)
 
+/**
+ * Without [unit] and [food], [note] holds the whole line as written. [id] is stable so steps can link it,
+ * and a [section] marks the first line of that section.
+ */
 data class Ingredient(
-    val referenceId: String?,
-    val section: String?,
-    val quantity: Double,
-    val unit: IngredientUnit?,
-    val food: IngredientFood?,
-    val note: String,
-    val display: String,
-    val linkedRecipe: LinkedRecipe?,
+    val id: String,
+    val section: String? = null,
+    val quantity: Double = 0.0,
+    val unit: IngredientUnit? = null,
+    val food: IngredientFood? = null,
+    val note: String = "",
+    val linkedRecipe: LinkedRecipe? = null,
 ) {
     val isParsed: Boolean get() = unit != null || food != null
 }
 
+/** [ingredientIds] are the ingredients the recipe links to this step, if it links any. */
 data class Step(
-    val id: String?,
-    val title: String?,
+    val id: String,
+    val title: String? = null,
     val text: String,
-    val ingredientReferences: List<String>,
-    val durationSeconds: Int?,
+    val ingredientIds: List<String> = emptyList(),
+    val durationSeconds: Int? = null,
 )
 
 data class RecipeNote(val title: String, val text: String)

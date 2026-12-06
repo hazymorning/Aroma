@@ -5,10 +5,7 @@ import org.robolectric.Shadows.shadowOf
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
-/**
- * Lets the main thread run, where view models work, until [done]; meanwhile their work in the
- * background goes on, and the server answers.
- */
+/** Idles the main looper until [done], sleeping in between so background work and servers can proceed. */
 internal fun until(done: () -> Boolean) {
     val deadline = TimeSource.Monotonic.markNow() + 10.seconds
     while (true) {

@@ -5,9 +5,8 @@ import app.aroma.core.model.Recipe
 import java.util.Locale
 
 /**
- * An amount to write into a step: the step's text from [start] to [end] gives way to [before], the amount and
- * unit of [line], ingredient [ingredient] as the list shows it, and [then]. An amount that follows its noun in
- * brackets starts and ends right after the noun: [before] opens the bracket and [then] closes it.
+ * Replaces step text [start] until [end] with [before], the measure of [line], and [then].
+ * Bracketed amounts after a noun have an empty range: [before] opens the bracket and [then] closes it.
  */
 data class StepAmount(
     val start: Int,
@@ -18,42 +17,16 @@ data class StepAmount(
     val before: String = "",
 )
 
-/** The amounts to write into the recipe's steps, given the text of its [steps] as the page shows them; see [StepAmounts]. */
+/** [steps] is the step text as displayed; see [StepAmounts]. */
 fun Recipe.stepAmounts(steps: List<String>, scale: Double, locale: Locale, system: MeasureSystem): List<List<StepAmount>> =
     StepAmounts.of(ingredients, steps, linkedIngredients(), scale, locale, system)
 
 /**
- * Writes the amounts of the ingredient list into the steps, so that "Couscous kochen" reads "75 g Couscous
- * kochen". A step names an ingredient where [StepLinks] finds it, and its amount goes where the recipe names it
- * first, in whichever step that is, unless the recipe tells that it is not all of it there, because a wrong
- * amount is worse than none:
- *
- * - Not where the step gives an amount or a share of its own: "200 g Mehl", "2 EL Öl", "etwas Butter", "die
- *   Hälfte der Butter", "the remaining butter". Nowhere if a later place gives an amount or a part of it, which
- *   tells that the first used only part: "2 EL Öl", "etwas Öl", "die restliche Butter". Naming it again, as the
- *   same food or as what the first step made of it ("Paneerwürfel"), or a later share of the whole, "die Hälfte
- *   der Butter", or of none, "kein zusätzliches Mehl", leaves the first place as it is.
- * - Before the noun where it reads as part of the sentence: at its start, after a comma, "und", "mit" and the
- *   like, or in place of "the" or a German "den", "die", "das", "dem" or "der" right before the noun. After any
- *   other word, which may be an adjective, it follows the noun in brackets, since a German adjective after an
- *   article would keep an ending that no longer fits: "die Zwiebel" reads "1 Zwiebel", "die gehackten
- *   Walnüsse" reads "die gehackten Walnüsse (50 g)".
- * - Only where the step names the food the amount measures: all of "olive oil", not the "lemon" of "lemon
- *   juice"; and before a count only its own noun, in the same number, so "2 Eier" fits "Eier" but not "Ei".
- *   Where the step names the food more broadly than the count, the list's own words follow in brackets:
- *   "Knoblauch (2 Knoblauchzehen)", "garlic (2 garlic cloves)".
- * - A line of two foods with an amount each gives each its own: "2 Knoblauchzehen und 2 cm Ingwer" makes
- *   "Ingwer" read "2 cm Ingwer". Where the step's word names two of them, as "Tomaten" names both in "2 Tomaten
- *   oder 100 g passierte Tomaten", the list's words for both follow in brackets.
- *
- * German capitalises its nouns, which tells a German recipe from an English one and, within German, a noun
- * from the adjectives and verbs around it; English steps lean on a few small words instead.
+ * Writes list amounts into steps at each food's first naming, so "Couscous kochen" reads "75 g Couscous kochen".
+ * Skips a food when a step gives its own amount or uses only part of it, since a wrong amount is worse than none.
  */
 object StepAmounts {
-    /**
-     * For each of [steps], the amounts to write into it, in the order of its text. [uses] holds the ingredients
-     * Mealie links to each step, or is null where the recipe links none and any step may name any ingredient.
-     */
+    /** [uses] holds each step's linked ingredients, or is null if there are none and any step may name any. */
     fun of(
         ingredients: List<Ingredient>,
         steps: List<String>,
@@ -70,15 +43,12 @@ object StepAmounts {
             texts.flatMapIndexed { step, text ->
                 text.namings(step, foods, names, uses?.let { it.getOrNull(step).orEmpty() }, german)
             }
-        // Each food of a line counts on its own, so "Ingwer" of "2 Knoblauchzehen und 2 cm Ingwer" has its first naming too.
+        // Group by line part, so "Ingwer" in "2 Knoblauchzehen und 2 cm Ingwer" gets its own first naming.
         val amounts = namings.groupBy { it.ingredient to it.part }.values.flatMap(::amounts)
         return steps.indices.map { step -> amounts.filter { it.first == step }.map { it.second }.sortedBy { it.start } }
     }
 
-    /**
-     * The amounts to write where the recipe first names a food, with the step they go into: none where that
-     * place gives an amount or a share of its own, or where a later place gives an amount or a part of it.
-     */
+    /** Amounts for the first naming, none if it gives its own share or a later naming uses only part. */
     private fun amounts(namings: List<Naming>): List<Pair<Int, StepAmount>> {
         val ordered = namings.sortedWith(compareBy({ it.step }, { it.start }))
         val first = ordered.first()
@@ -86,10 +56,7 @@ object StepAmounts {
         return first.amounts.map { first.step to it }
     }
 
-    /**
-     * Whether the steps are German, where nouns start with a capital: two words and one in six within sentences
-     * do. With too few words to tell, as in "Couscous kochen.", the app's language decides.
-     */
+    /** German capitalises nouns mid-sentence; with too few words, as in "Couscous kochen.", the app language decides. */
     private fun isGerman(texts: List<StepText>, locale: Locale): Boolean {
         val inside = texts.flatMap { text -> text.words.filter { it.value.length > 1 && !text.opensSentence(it) } }
         if (inside.size < EVIDENCE) return locale.language == Locale.GERMAN.language
@@ -98,12 +65,7 @@ object StepAmounts {
     }
 }
 
-/**
- * A place where a step names an ingredient, from [start] to [end]: the food of the line's [part]th part, see
- * [Food.parts]. [share] tells that the step gives an amount or a share of it there, and [amounts] are what to
- * write there if this is its first naming. A word built on the food's name, as "Paneerwürfel", names something
- * made of it and takes none.
- */
+/** A naming of a line [part] in a step; [amounts] apply only at the first naming, and not if [share] is set. */
 private class Naming(
     val ingredient: Int,
     val step: Int,
@@ -114,16 +76,16 @@ private class Naming(
     val amounts: List<StepAmount> = emptyList(),
 )
 
-/** What an amount or a share that a step gives of an ingredient says of the ingredient's other places. */
+/** What a step's own amount or share implies for the ingredient's other namings. */
 private enum class Share {
-    /** Half of all of it, all of it or none: "die Hälfte der Butter", "all the butter", "kein zusätzliches Mehl". */
+    /** Half, all or none, which leaves other namings alone: "die Hälfte der Butter", "kein zusätzliches Mehl". */
     Whole,
 
-    /** An amount or a part, which tells that the recipe uses the ingredient in parts: "2 EL Öl", "etwas Öl", "the remaining butter". */
+    /** The recipe uses it in parts, so no naming gets the full amount: "2 EL Öl", "etwas Öl", "the remaining butter". */
     Part,
 }
 
-/** What stands before a naming, and whether an amount may go there. */
+/** What precedes a naming and whether an amount may go there. */
 private sealed interface Lead {
     /** The amount goes right before the naming. */
     data object Open : Lead
@@ -131,14 +93,13 @@ private sealed interface Lead {
     /** The amount takes the place of the article at [start]. */
     data class Article(val start: Int) : Lead
 
-    /** The step gives an amount or a share of the ingredient. */
+    /** The step gives its own amount or share. */
     data class Gives(val share: Share) : Lead
 
-    /** An amount would not read as part of the sentence there; it follows the naming in brackets. */
+    /** An amount would not fit the sentence here, so it follows the naming in brackets. */
     data object Closed : Lead
 }
 
-/** What follows a naming. */
 private sealed interface Follow {
     /** The sentence goes on. */
     data object Open : Follow
@@ -150,7 +111,7 @@ private sealed interface Follow {
     data class Longer(val word: String) : Follow
 }
 
-/** What stands next to a place in a step. */
+/** What borders a position in a step. */
 private sealed interface Side {
     /** The start or end of the text or of a sentence. */
     data object Edge : Side
@@ -168,18 +129,18 @@ private sealed interface Side {
     class Word(val word: MatchResult) : Side
 }
 
-/** How the amount of a [part] goes into a step that names it. */
+/** Where a [part]'s amount goes in a step that names it. */
 private sealed interface Fit {
     val part: Part
 
     /** Before the naming, as in "75 g Couscous". */
     class Before(override val part: Part) : Fit
 
-    /** After the naming in brackets: the amount alone, "(50 g)", or with the list's own words, "(2 Knoblauchzehen)". */
+    /** In brackets after the naming, with the list's words if [own]: "(2 Knoblauchzehen)". */
     class After(override val part: Part, val own: Boolean) : Fit
 }
 
-/** An ingredient as the list shows it, read for where its amount may go. */
+/** An ingredient as the list shows it, split into the foods it names. */
 private class Food(
     ingredient: Ingredient,
     scale: Double,
@@ -189,9 +150,8 @@ private class Food(
     private val line = IngredientFormatter.format(ingredient, scale, locale, system)
 
     /**
-     * The foods the line names, each with its own amount: one for most lines, two for "2 Knoblauchzehen und 2 cm
-     * Ingwer" or "2 Tomaten oder 100 g passierte Tomaten". A food without an amount of its own, as the "Öl" of
-     * "3 EL Ghee oder Öl", stays with the one before it and takes no amount.
+     * One per food with its own amount, as in "2 Knoblauchzehen und 2 cm Ingwer".
+     * A food without one, like "Öl" in "3 EL Ghee oder Öl", stays in the part before.
      */
     val parts: List<Part> =
         run {
@@ -209,10 +169,10 @@ private class Food(
             parts
         }
 
-    /** The words that name the food, as [StepLinks] reads them, of all its parts in turn. */
+    /** Name words of all parts in order, as [StepLinks] reads them. */
     val names: List<String> = parts.flatMap { it.names }
 
-    /** Whether the line writes a word capitalised, by the word's stem. */
+    /** Capitalisation of each word in the line, keyed by stem. */
     private val capitals: Map<String, Boolean> =
         buildMap {
             StepLinks.Word.findAll(listOfNotNull(line.text, line.note).joinToString(" ")).forEach {
@@ -220,19 +180,19 @@ private class Food(
             }
         }
 
-    /** Whether the line writes [word] capitalised, or null where it does not have it. */
+    /** Null when the line lacks [word]. */
     fun capitalised(word: String): Boolean? = capitals[StepLinks.stem(word.lowercase(Locale.ROOT))]
 
-    /** Whether [word], right before a naming, still belongs to it as a word of the line: "weiße" of "Weiße Schokolade". */
+    /** Whether [word] before a naming belongs to the line's name, like "weiße" in "Weiße Schokolade". */
     fun describes(word: String): Boolean {
         val key = word.lowercase(Locale.ROOT)
         return key.length >= MIN_WORD && capitalised(key) != null && !isUnit(key) && key !in ARTICLES && key !in JOINERS && !gives(key)
     }
 
-    /** The index into [parts] of the part whose name words hold the [name]th of [names]. */
+    /** Maps an index into [names] to the index of its part in [parts]. */
     fun partOf(name: Int): Int = parts.indexOfLast { it.offset <= name }
 
-    /** How the amounts of the parts that the step's words [named], each with what it names, go into the step. */
+    /** How each part named by the step's words in [named] takes its amount. */
     fun fits(named: List<Pair<String, StepLinks.Mention>>): List<Fit> =
         parts.mapIndexedNotNull { index, part ->
             part.fit(
@@ -250,7 +210,6 @@ private class Food(
             LeadingQuantityParser
                 .parse(
                     ingredient.note
-                        .ifBlank { ingredient.display }
                         .withoutPictographs()
                         .trim(),
                 )?.value
@@ -258,25 +217,21 @@ private class Food(
         }
 
     private companion object {
-        /** The words that join two foods of a line: "und", "oder", "and", "or". */
         val Joins = Regex("""\s+(und|oder|bzw\.|and|or|&)\s+""", RegexOption.IGNORE_CASE)
 
-        /** The line's name, before a comma or a bracket: "frische Hefe" of "frische Hefe (= ca. 21 g)". */
+        /** Text before a comma or bracket: "frische Hefe" of "frische Hefe (= ca. 21 g)". */
         fun name(text: String) =
             text
                 .withoutPictographs()
                 .substringBefore(',')
                 .substringBefore('(')
 
-        /** Whether [text] starts with an amount of its own, as "2 cm Ingwer" does. */
+        /** Whether [text] starts with its own amount, like "2 cm Ingwer". */
         fun owns(text: String) = LeadingQuantityParser.parse(text.trim()) != null
     }
 }
 
-/**
- * One food of an ingredient line, as [line] shows it, whose name words start at the [offset]th of the line's.
- * [written] is its amount as the recipe gives it, before scaling by [scale].
- */
+/** One food of a line; its name words start at [offset] among the line's, and [written] is its unscaled amount. */
 private class Part(
     val line: IngredientLine,
     written: Double,
@@ -286,16 +241,15 @@ private class Part(
     /** What joins it to the next part of the line, as " oder ". */
     var joiner: String = ""
 
-    /** Its name: the line's words after the amount, such as "Knoblauchzehen" or "passierte Tomaten". */
+    /** The name after the amount, such as "passierte Tomaten". */
     val text: String = line.text
     private val words: List<MatchResult> = StepLinks.Word.findAll(text).toList()
     private val keys: List<String> = words.map { it.value.lowercase(Locale.ROOT) }
     private val nameAt: List<Int> = keys.indices.filter { index -> StepLinks.names(keys[index]) }
 
-    /** The words that name the food, as [StepLinks] reads them. */
     val names: List<String> = nameAt.map { index -> keys[index] }
 
-    /** The first name words in a row, which name what the amount measures: "olive oil", "Lemon Curd", "stückige Tomaten". */
+    /** The first consecutive name words, which name what the amount measures: "olive oil", "stückige Tomaten". */
     private val run: IntRange? =
         nameAt.firstOrNull()?.let { first ->
             var last = first
@@ -307,19 +261,15 @@ private class Part(
             first..last
         }
 
-    /** Whether the amount counts the food, as in "2 Eier", rather than measuring it in a unit. */
+    /** A unitless count, as in "2 Eier". */
     private val counts = line.unit.isNullOrBlank()
 
-    /** Whether a count stays one or more than one as scaled: "1 Zwiebel" made two would read "2 Zwiebel". */
+    /** Whether scaling keeps singular or plural, since "1 Zwiebel" doubled would read "2 Zwiebel". */
     private val keepsNumber = (written > 1) == (written * scale > 1)
 
     /**
-     * How the amount goes into a step whose words [named] its name words, each with the index of the name word
-     * and how it names it; null where it does not fit. A count goes before its own noun in the same number, with
-     * nothing after it in the line: "2 Eier" fits "Eier" and "Eiern". The same noun in another number takes the
-     * count in brackets, "Zwiebel (2)"; where the step names the counted food otherwise, as "garlic" does "2 garlic
-     * cloves" and "Knoblauch" does "2 Knoblauchzehen", or the line goes on after it, the list's own words follow in
-     * brackets.
+     * A count goes before its own noun in the same number ("2 Eier" fits "Eiern"), else in brackets: "Zwiebel (2)".
+     * Other names take the list's words: "Knoblauch (2 Knoblauchzehen)". Null where the amount does not fit.
      */
     fun fit(named: List<Triple<String, Int, StepLinks.Match>>): Fit? {
         val run = run ?: return null
@@ -336,7 +286,7 @@ private class Part(
                 if (covered.any { it in run }) Fit.After(this, own = true) else null
             }
 
-            // The line goes on, "2 garlic cloves", "2 Eier und Mehl zum Wenden": the amount alone would say too little.
+            // The line goes on ("2 garlic cloves"), so the amount alone would say too little.
             !alone -> {
                 Fit.After(this, own = true)
             }
@@ -359,20 +309,15 @@ private class Part(
     }
 }
 
-/** A step's text, read word by word. */
 private class StepText(val text: String) {
     val words = StepLinks.Word.findAll(text).toList()
     private val startingAt = words.indices.associateBy { words[it].range.first }
     private val endingAt = words.indices.associateBy { words[it].range.last + 1 }
     private val durations = DurationDetector.detect(text)
 
-    /** The stems of the step's words. */
     val stems = words.map { StepLinks.stem(it.value.lowercase(Locale.ROOT)) }.toSet()
 
-    /**
-     * Each place this, the [step]th step, names one of [foods], whose name words are [names], among the indexes
-     * [uses], or among all where that is null.
-     */
+    /** Namings of [foods] in this step, limited to [uses] unless null. */
     fun namings(
         step: Int,
         foods: List<Food>,
@@ -391,7 +336,7 @@ private class StepText(val text: String) {
             val ingredients = mentions.map { it.ingredient }.distinct()
             val word = words[index]
             if (ingredients.size > 1) {
-                // A word that may name either of two ingredients names neither for sure: no amount, but a use of both.
+                // An ambiguous word gets no amount but counts as a use of both ingredients.
                 mentions.distinctBy { it.ingredient }.forEach {
                     namings += Naming(it.ingredient, step, word.range.first, word.range.last + 1, foods[it.ingredient].partOf(it.name))
                 }
@@ -412,13 +357,13 @@ private class StepText(val text: String) {
         german: Boolean,
     ): List<Naming> {
         val plain = indexes.filter { index -> byWord.getValue(index).any { it.match != StepLinks.Match.Built } }
-        // A word built on the food's name names something made of it: "Paneerwürfel", "Hefewasser".
+        // Built words name something made of the food: "Paneerwürfel", "Hefewasser".
         val built =
             (indexes - plain.toSet()).map { index ->
                 val word = words[index]
                 Naming(ingredient, step, word.range.first, word.range.last + 1, food.partOf(byWord.getValue(index).first().name))
             }
-        // The words of a name in a row are one naming: "olive oil", "Lemon Curd".
+        // Consecutive name words are one naming: "olive oil", "Lemon Curd".
         val runs = mutableListOf<IntRange>()
         plain.forEach { index ->
             val last = runs.lastOrNull()
@@ -433,7 +378,6 @@ private class StepText(val text: String) {
         return built + runs.map { naming(ingredient, step, it, byWord, food, german) }
     }
 
-    /** The naming of the name words [run]. */
     private fun naming(
         ingredient: Int,
         step: Int,
@@ -443,7 +387,7 @@ private class StepText(val text: String) {
         german: Boolean,
     ): Naming {
         var first = run.first
-        // Words of the line before the name belong to it: the "Weiße" of "Weiße Schokolade", the "melted" of "the melted butter".
+        // Line words right before the name belong to it: "Weiße Schokolade", "the melted butter".
         while (first > 0 && first - 1 !in byWord && spaced(first - 1) && food.describes(words[first - 1].value)) first--
         val start = words[first].range.first
         val end = words[run.last].range.last + 1
@@ -455,7 +399,7 @@ private class StepText(val text: String) {
         val part = fits.firstOrNull()?.let { food.parts.indexOf(it.part) } ?: food.partOf(named.first().second.name)
         val before = before(start)
         val follow = follow(end, german)
-        // Part of a longer name, it names something made of the food: "Gurken-Slaw", "lemon juice".
+        // Inside a longer name ("Gurken-Slaw", "lemon juice"), the word names something made of the food.
         if (before is Side.Joined || follow is Follow.Longer) return Naming(ingredient, step, start, end, part)
         val lead = lead(before, words[first], german)
         val share = (lead as? Lead.Gives)?.share ?: Share.Part.takeIf { follow == Follow.Gives }
@@ -466,7 +410,6 @@ private class StepText(val text: String) {
         return Naming(ingredient, step, start, end, part, share, amounts)
     }
 
-    /** The amounts to write for a naming from [start] to [end], whose first word is [first], as its parts [fits]. */
     private fun amountsAt(
         lead: Lead,
         start: Int,
@@ -489,7 +432,7 @@ private class StepText(val text: String) {
                 }
 
                 lead == Lead.Open -> {
-                    // A word capitalised only for starting the sentence, as "Weiße" of "Weiße Schokolade", takes the line's spelling.
+                    // A word capitalised only because it opens the sentence takes the line's spelling: "Weiße Schokolade".
                     val initial = first.value.first()
                     if (initial.isUpperCase() && food.capitalised(first.value) == false && opensSentence(first)) {
                         StepAmount(start, start + 1, ingredient, line, " " + initial.lowercase())
@@ -506,10 +449,7 @@ private class StepText(val text: String) {
         return listOf(amount)
     }
 
-    /**
-     * Where a naming that ends at [end] names two foods of one line, as "Tomaten" names both of "2 Tomaten oder 100 g
-     * passierte Tomaten": the list's words for both, which follow in brackets with each amount in its place.
-     */
+    /** A word naming both foods of "2 Tomaten oder 100 g passierte Tomaten" lists both in brackets. */
     private fun alternatives(end: Int, ingredient: Int, food: Food, fits: List<Fit>): List<StepAmount> {
         val at = fits.map { food.parts.indexOf(it.part) }
         if (at.isEmpty() || at.zipWithNext().any { (one, next) -> next != one + 1 }) return emptyList()
@@ -520,7 +460,6 @@ private class StepText(val text: String) {
         }
     }
 
-    /** What [before] a naming that starts with the word [first] says about writing an amount there. */
     private fun lead(before: Side, first: MatchResult, german: Boolean): Lead =
         when (before) {
             Side.Edge, Side.Mark -> {
@@ -546,7 +485,7 @@ private class StepText(val text: String) {
             }
         }
 
-    /** Whether an amount reads well after [word], where [open] says how it would go; or whether the step gives a share there. */
+    /** [open] is the lead to use where an amount reads well after [word]. */
     private fun afterWord(word: MatchResult, german: Boolean, open: Lead): Lead {
         val key = word.value.lowercase(Locale.ROOT)
         return when {
@@ -556,23 +495,22 @@ private class StepText(val text: String) {
 
             key in JOINERS || durations.any { it.end == word.range.last + 1 } -> open
 
-            // Within a German sentence, a capital marks a noun: a measure, as in "einen Schuss Milch", or the
-            // "Hälfte" of "die Hälfte der Butter", unless it ends a place, as in "In einer Schüssel Mehl mischen".
+            // Mid-sentence German nouns are measures ("einen Schuss Milch") unless they end a place ("In einer Schüssel Mehl").
             german && word.value.first().isUpperCase() && !opensSentence(word) -> if (endsPlace(word)) open else Lead.Gives(share(word))
 
             german -> if (inflected(key)) Lead.Closed else open
 
-            // An English sentence starts with its verb, as in "Add flour"; within it, the word could be an adjective.
+            // English steps open with a verb ("Add flour"); a word mid-sentence may be an adjective.
             opensSentence(word) && !describing(key) -> open
 
             else -> Lead.Closed
         }
     }
 
-    /** Whether the amount may take the place of [article] before a naming that starts with the word [first]. */
+    /** Whether the amount may replace [article] before the naming. */
     private fun article(article: MatchResult, first: MatchResult, german: Boolean): Lead {
         val english = article.value.equals("the", ignoreCase = true)
-        // A German adjective after an article ends to fit it: "die gehackten Walnüsse" would not read "50 g gehackten Walnüsse".
+        // German adjectives inflect for the article: "die gehackten Walnüsse" cannot become "50 g gehackten Walnüsse".
         val fits = english != german && !(german && first.value.first().isLowerCase())
         val replace = if (fits) Lead.Article(article.range.first) else Lead.Closed
         return when (val before = before(article.range.first)) {
@@ -600,7 +538,6 @@ private class StepText(val text: String) {
         }
     }
 
-    /** What follows a naming that ends at [end]. */
     private fun follow(end: Int, german: Boolean): Follow =
         when (val after = after(end)) {
             Side.Number -> {
@@ -629,7 +566,7 @@ private class StepText(val text: String) {
             }
         }
 
-    /** Whether the noun [noun] ends a place, as "Schüssel" does in "In einer Schüssel Mehl und Zucker mischen". */
+    /** Whether [noun] ends a place, like "Schüssel" in "In einer Schüssel Mehl und Zucker mischen". */
     private fun endsPlace(noun: MatchResult): Boolean {
         var index = startingAt.getValue(noun.range.first) - 1
         while (index >= 0 && spaced(index)) {
@@ -656,11 +593,7 @@ private class StepText(val text: String) {
         return false
     }
 
-    /**
-     * What the amount or share a step gives at [word], right before a naming, says of the ingredient's other
-     * places: half, all or none of it leaves them whole, as in "die Hälfte der Butter" and "kein zusätzliches
-     * Mehl"; anything else tells that the recipe uses it in parts, as "etwas Öl" and "die restliche Butter" do.
-     */
+    /** Looks back up to [SHARE_WORDS] words from [word] for a [WHOLE] word; anything else is a [Share.Part]. */
     private fun share(word: MatchResult): Share {
         var index = startingAt.getValue(word.range.first)
         repeat(SHARE_WORDS) {
@@ -671,10 +604,9 @@ private class StepText(val text: String) {
         return Share.Part
     }
 
-    /** Whether [word] starts a sentence. */
     fun opensSentence(word: MatchResult): Boolean = before(word.range.first) == Side.Edge
 
-    /** Whether only spaces stand between the [index]th word and the next. */
+    /** Whether only spaces separate word [index] from the next. */
     private fun spaced(index: Int): Boolean {
         val gap = text.substring(words[index].range.last + 1, words[index + 1].range.first)
         return gap.isNotEmpty() && gap.all { it in SPACES }
@@ -712,7 +644,7 @@ private class StepText(val text: String) {
         return when {
             char.isLetter() -> Side.Word(words[startingAt.getValue(index)])
 
-            // A time after a naming is the step's, as in "Zwiebeln 5 Minuten dünsten"; any other number gives an amount.
+            // A duration belongs to the step ("Zwiebeln 5 Minuten dünsten"); other numbers give an amount.
             isNumber(char) -> if (durations.any { it.start == index }) Side.Mark else Side.Number
 
             char == '(' && text
@@ -728,15 +660,15 @@ private class StepText(val text: String) {
     }
 }
 
-/** Whether [key] gives an amount, a share or none of an ingredient: a number, "etwas", "the remaining", "ohne". */
+/** Whether [key] gives an amount or share: a number word, "etwas", "remaining", "ohne". */
 private fun gives(key: String) = key in DurationDetector.numberWords || StepLinks.stem(key) in GIVES
 
 private fun isUnit(key: String) = key.trimEnd('.') in IngredientFormatter.KNOWN_UNITS || Measures.named(key, null) != null
 
-/** Whether an English word describes rather than acts, as "fresh", "melted" and "boiling" do. */
+/** Whether an English word describes rather than acts, like "fresh", "melted" or "boiling". */
 private fun describing(key: String) = StepLinks.describes(key) || (key.length > LONG_WORD && (key.endsWith("ed") || key.endsWith("ing")))
 
-/** Whether a German word has the ending of an adjective or a pronoun before a noun: "kalte", "gehackten", "diese". */
+/** German adjective or pronoun endings before a noun: "kalte", "gehackten", "diese". */
 private fun inflected(key: String) = key.length > MIN_WORD && (key.endsWith("e") || (key.dropLast(1).endsWith("e") && key.last() in "nrsm"))
 
 private fun isNumber(char: Char) = char.isDigit() || char in GLYPH_VALUES
@@ -745,16 +677,16 @@ private fun Char?.isAny(chars: Set<Char>) = this != null && this in chars
 
 private const val MIN_WORD = 3
 
-/** How many words, back from the one right before a naming, may tell what a share leaves whole: "kein zusätzliches Mehl". */
+/** Words to look back for a [WHOLE] word, enough for "kein zusätzliches Mehl". */
 private const val SHARE_WORDS = 3
 
-/** Past "Bring" and "Shred": longer words ending in "-ed" or "-ing" describe, as "melted" and "boiling" do. */
+/** Longer than "Bring" or "Shred", so "-ed" and "-ing" words like "melted" or "boiling" read as descriptive. */
 private const val LONG_WORD = 5
 
-/** One word in this many within the sentences starting with a capital makes a recipe German. */
+/** Steps are German if at least one in this many mid-sentence words is capitalised. */
 private const val CAPITALS_SHARE = 6
 
-/** The least words within sentences that tell German from English. */
+/** Minimum mid-sentence words for the capitalisation test. */
 private const val EVIDENCE = 8
 
 private val SPACES = setOf(' ', '\t', ' ', ' ')
@@ -764,10 +696,10 @@ private val HYPHENS = setOf('-', '‐', '‑')
 private val JOINING = SPACES + HYPHENS
 private val SENTENCE_ENDS = setOf('.', '!', '?', ':', ';', '\n', '\r', '•')
 
-/** "the" and the German articles an amount may take the place of: "den Zucker" reads "240 g Zucker". */
+/** Articles an amount may replace: "den Zucker" reads "240 g Zucker". */
 private val ARTICLES = setOf("the", "der", "die", "das", "den", "dem")
 
-/** Words after which an amount reads as part of the sentence: "und 2 EL Öl", "mit 100 ml Sahne", "with 2 eggs". */
+/** An amount reads naturally after these: "und 2 EL Öl", "mit 100 ml Sahne", "with 2 eggs". */
 private val JOINERS =
     setOf(
         "und",
@@ -793,15 +725,15 @@ private val JOINERS =
         "for",
     )
 
-/** Words after which an English sentence goes on, so the food before them is not part of a longer name, as in "lemon juice". */
+/** After a food, these continue the sentence rather than form a longer name like "lemon juice". */
 private val FOLLOWERS =
     JOINERS + setOf("until", "till", "then", "as", "while", "if", "so", "but", "together", "before", "after", "at", "from", "by")
 
-/** Places an amount may follow, as in "In einer Schüssel Mehl mischen", and the same with the article in: "im Topf". */
+/** Place prepositions an amount may follow ("In einer Schüssel Mehl"); [PLACED] have the article merged in. */
 private val PLACES = setOf("in", "auf")
 private val PLACED = setOf("im", "ins", "aufs")
 
-/** Words that give an amount, a share or none of an ingredient, by their stems, besides numbers. */
+/** Stems of non-number words that give an amount or share. */
 private val GIVES =
     listOf(
         "einem",
@@ -842,7 +774,7 @@ private val GIVES =
         "of",
     ).map(StepLinks::stem).toSet()
 
-/** Words that give a share of all of an ingredient, or none of it, by their stems: "die Hälfte", "kein", "all the". */
+/** Stems of words for a share of the whole, or none: "die Hälfte", "kein", "all the". */
 private val WHOLE =
     listOf(
         "kein",
