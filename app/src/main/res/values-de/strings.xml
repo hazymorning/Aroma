@@ -462,7 +462,6 @@
     <!-- Timeline -->
 
     <!-- Add and edit -->
-    <string name="add_input_label">Link oder Rezepttext</string>
     <string name="add_input_hint">Füge einen Link, einen Rezepttext oder beides ein</string>
     <string name="add_paste_link">Kopierten Link einfügen</string>
     <string name="add_paste_text">Kopierten Text einfügen</string>

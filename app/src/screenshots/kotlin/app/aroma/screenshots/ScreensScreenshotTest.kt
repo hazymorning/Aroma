@@ -1062,6 +1062,20 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             AiSettingsScreen(AiSettingsUiState(ai = ownAi, test = ConnectionTest.Answered(listOf(ownAi.setup.model))), AiSettingsActions())
         }
 
+    /** The key's sheet: its title names the field, which says the rest inside it. */
+    @Test
+    fun aiKey() =
+        shoot("ai_key", interact = { composeRule.onNodeWithWords(t("Schlüssel", "Key")).performClick() }) {
+            AiSettingsScreen(AiSettingsUiState(ai = ownAi), AiSettingsActions())
+        }
+
+    /** The model's sheet, named the same way. */
+    @Test
+    fun aiModel() =
+        shoot("ai_model", interact = { composeRule.onNodeWithWords(t("Modell", "Model")).performClick() }) {
+            AiSettingsScreen(AiSettingsUiState(ai = ownAi), AiSettingsActions())
+        }
+
     /** Mealie's AI chosen: ready for text, links and photos without a key in Aroma. */
     @Test
     fun aiSettingsMealie() =

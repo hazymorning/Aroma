@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
@@ -203,7 +204,10 @@ private fun ResultsPlaceholder() {
     }
 }
 
-/** A meal without a recipe; the note is optional. Its button stands as far below the fields as a sheet's footer. */
+/**
+ * A meal without a recipe: what there is, and an optional note, each asked inside its own field, as the group's label
+ * already names them. Its button stands as far below the fields as a sheet's footer.
+ */
 @Composable
 private fun NoteForm(
     title: String,
@@ -215,20 +219,22 @@ private fun NoteForm(
     val titleFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { titleFocus.requestFocus() }
     Column(Modifier.padding(horizontal = PageMargin)) {
-        Column(verticalArrangement = Arrangement.spacedBy(Space.s16)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s12)) {
             LabeledTextField(
                 value = title,
                 onValueChange = onTitleChange,
-                label = stringResource(R.string.plan_note_title),
+                label = null,
+                placeholder = stringResource(R.string.plan_note_title),
                 fieldModifier = Modifier.focusRequester(titleFocus),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
             )
             LabeledTextField(
                 value = note,
                 onValueChange = onNoteChange,
-                label = stringResource(R.string.plan_note_text),
-                singleLine = false,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                label = null,
+                placeholder = stringResource(R.string.plan_note_text),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (title.isNotBlank()) onPlan() }),
             )
         }
         PrimaryButton(

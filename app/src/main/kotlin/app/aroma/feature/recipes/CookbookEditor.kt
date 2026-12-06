@@ -82,17 +82,22 @@ fun CookbookEditorSheet(
                 )
             },
         ) {
-            Column(Modifier.padding(horizontal = PageMargin), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
+            // Labelled as groups, like the choices below them, so every label stands on the same edge.
+            SheetGroup(stringResource(R.string.editor_name)) {
                 LabeledTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = stringResource(R.string.editor_name),
+                    label = null,
+                    modifier = Modifier.padding(horizontal = PageMargin),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
                 )
+            }
+            SheetGroup(stringResource(R.string.editor_description)) {
                 LabeledTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = stringResource(R.string.editor_description),
+                    label = null,
+                    modifier = Modifier.padding(horizontal = PageMargin),
                     singleLine = false,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )

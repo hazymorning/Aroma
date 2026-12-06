@@ -61,7 +61,9 @@ shapes at least 3 : 1 against their ground.
   the chosen one turns sage and takes a tick. Spacing is measured from the pills themselves, and
   their targets reach into it. A day is picked on a calendar of the coming two weeks, a figure for
   each day under its name. The button keeps 24 from what is above it, from the sides and from the
-  bottom edge, and stays in sight while the choices scroll.
+  bottom edge, and stays in sight while the choices scroll. A field is named once: by its group's
+  label, or, where the title already says what it is for, by the words inside it, never by a label
+  over words that say the same.
 - **Actions.** A screen has at most one primary button, in ink, for its main action. A screen
   without one, such as the plan or the shopping list, has none rather than one made up for it. What
   manages a thing rather than uses it waits a level down, in the ⋯ menu, a sheet or the editor, so

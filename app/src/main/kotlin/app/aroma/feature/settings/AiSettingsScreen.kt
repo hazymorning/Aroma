@@ -324,9 +324,11 @@ private fun KeySheet(ai: AiSettingsState, onSave: (String) -> Unit, onRemove: ()
             },
         ) {
             Column {
+                // The sheet's title names the field, so its own name stands inside it.
                 LabeledSecureTextField(
                     state = key,
-                    label = stringResource(R.string.ai_key_label),
+                    label = null,
+                    placeholder = stringResource(R.string.ai_key_label),
                     supportingText =
                         listOfNotNull(
                             stringResource(R.string.ai_key_hint, host),
@@ -390,7 +392,8 @@ private fun ModelSheet(model: String, models: ModelList, onSave: (String) -> Uni
                 LabeledTextField(
                     value = text,
                     onValueChange = { text = it },
-                    label = stringResource(R.string.ai_model_label),
+                    label = null,
+                    placeholder = stringResource(R.string.ai_model_label),
                     modifier = Modifier.padding(start = PageMargin, end = PageMargin, bottom = Space.s16),
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { if (text.isNotBlank()) choose(text) }),

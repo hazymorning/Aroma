@@ -375,7 +375,7 @@
     <string name="plan_dish_title">Dish</string>
     <string name="plan_without_recipe">Without a recipe</string>
     <string name="plan_choose_recipe">Choose a recipe</string>
-    <string name="plan_note_title">What’s for dinner?</string>
+    <string name="plan_note_title">What’s on the menu?</string>
     <string name="plan_note_text">Note (optional)</string>
     <string name="plan_tap_recipe">Tap a recipe to add it.</string>
     <string name="plan_search_empty">No recipe found</string>
@@ -470,7 +470,6 @@
     <!-- Timeline -->
 
     <!-- Add and edit -->
-    <string name="add_input_label">Link or recipe text</string>
     <string name="add_input_hint">Paste a link, the text of a recipe, or both</string>
     <string name="add_paste_link">Paste the link you copied</string>
     <string name="add_paste_text">Paste the text you copied</string>

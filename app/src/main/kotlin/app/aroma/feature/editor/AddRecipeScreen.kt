@@ -194,10 +194,11 @@ private fun ImportForm(state: AddRecipeUiState, actions: AddRecipeActions, photo
     val inputAlpha by animateFloatAsState(if (importing) RESTING else 1f, Motion.state(), label = "importInput")
     Column {
         Column(Modifier.alpha(inputAlpha)) {
+            // The page's title says what it is for, and the field asks for the rest inside it.
             LabeledTextField(
                 value = state.input,
                 onValueChange = actions.onInputChange,
-                label = stringResource(R.string.add_input_label),
+                label = null,
                 placeholder = stringResource(R.string.add_input_hint),
                 singleLine = false,
                 enabled = editable,
