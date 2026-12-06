@@ -12,7 +12,8 @@ The idea is an app the whole household enjoys using, which is why usability gets
 
 Connecting a Mealie server is optional, as is using AI for better recipe import.
 
-<a href="https://github.com/hazymorning/Aroma/releases/latest/download/aroma.apk"><img src="docs/assets/download.png" width="260" alt="Download for Android"></a>
+<a href="https://github.com/hazymorning/Aroma/releases/latest/download/aroma.apk"><img src="docs/assets/download.png" width="260" alt="Download for Android"></a><br>
+<sub>Only for the [installation](#installation). The app can update itself.</sub><br><br>
 
 <br>
 
@@ -21,7 +22,6 @@ Connecting a Mealie server is optional, as is using AI for better recipe import.
   <img src="docs/assets/aroma-screens-light.webp" alt="Home, the meal plan, the shopping list, recipes and cooking mode" width="100%">
 </picture>
 
-<br>
 <br>
 
 <details>
@@ -53,6 +53,7 @@ Connecting a Mealie server is optional, as is using AI for better recipe import.
 Android 8.0 or newer. Mealie is optional: syncing needs Mealie 2.0 or newer, and Mealie's AI needs Mealie 3.23 or newer with an AI provider set up there.
 
 </details>
+<a id="installation"></a>
 <details>
 <summary><b>Installation</b></summary>
 
@@ -82,7 +83,7 @@ Your Mealie password is only used for connecting. Tokens and AI keys are kept en
 
 <br>
 
-AI helps with research and implementation in this project. I decide what it does, how it works, and how it looks, and I review every change before it goes in. A real household tests each version in everyday cooking. So far, that's made for a pretty good team. If you'd like to join it, contributions are very welcome :)
+AI is one of the tools behind Aroma, mostly used for research and to write code faster. Every version gets tested in a real household's everyday cooking before it's released, and so far that's made for a pretty good team. If you'd like to join it, contributions are very welcome :)
 
 </details>
 <details>
@@ -103,3 +104,6 @@ Privacy, speed and an app the whole household finds easy matter most here. If so
 Aroma is free and open source (GPL-3.0).
 
 </details>
+
+
+<sub>Enjoying Aroma? Ideas in the [discussions](https://github.com/hazymorning/Aroma/discussions), pull requests and stars are all very much appreciated ❤️</sub>
