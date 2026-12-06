@@ -23,7 +23,6 @@ Connecting a Mealie server is optional, as is using AI for better recipe import.
 </picture>
 
 <br>
-<br>
 
 <details>
 <summary><b>Features</b></summary>
