@@ -103,3 +103,6 @@ Privacy, speed and an app the whole household finds easy matter most here. If so
 Aroma is free and open source (GPL-3.0).
 
 </details>
+
+
+<sub>Enjoying the app? A star is appreciated ❤️</sub>
