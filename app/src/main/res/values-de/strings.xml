@@ -140,8 +140,8 @@
     <string name="home_today_empty">Für heute ist noch nichts geplant</string>
     <string name="home_welcome">Willkommen</string>
     <string name="first_recipe_title">Dein erstes Rezept</string>
-    <string name="home_first_sources">Aus dem Netz, aus einem Kochbuch oder aus deiner eigenen Küche.</string>
-    <string name="home_first_returning">Schon Rezepte?</string>
+    <string name="home_first_sources">Per Link, Foto oder von Hand.</string>
+    <string name="home_first_returning">Hast du schon Rezepte?</string>
     <string name="home_first_restore">Sicherung laden</string>
     <string name="home_first_mealie">Mealie verbinden</string>
     <string name="home_today_plan">Gericht einplanen</string>
@@ -292,7 +292,7 @@
     </plurals>
     <string name="recipes_empty_title">Noch keine Rezepte</string>
     <string name="recipes_first_ways">Link, Foto oder von Hand</string>
-    <string name="share_tip">Rezepte kommen auch aus anderen Apps: teilen, dann „%1$s“.</string>
+    <string name="share_tip">Teile ein Rezept aus einer anderen App und wähle „%1$s“.</string>
     <string name="recipes_no_results_title">Nichts gefunden</string>
     <string name="recipes_meal_empty_title">Noch keine Rezepte dieser Art</string>
     <plurals name="recipe_count">
@@ -407,8 +407,8 @@
     <string name="shopping_checked">Abgehakt</string>
     <string name="shopping_unchecked">Nicht abgehakt</string>
     <string name="shopping_empty_title">Die Liste ist leer</string>
-    <string name="shopping_empty_hint">Schreib auf, was du brauchst. Die Zutaten eines Rezepts kommen über seine Seite dazu.</string>
-    <string name="shopping_planned">Für die nächsten Tage ist etwas geplant.</string>
+    <string name="shopping_empty_hint">Schreib auf, was du brauchst. Für die Zutaten eines Rezepts tippst du im Rezept auf den Korb.</string>
+    <string name="shopping_planned">Für die nächsten Tage hast du Rezepte eingeplant.</string>
     <string name="shopping_add_from_plan">Zutaten hinzufügen</string>
     <string name="shopping_done_title">Alles erledigt</string>
     <string name="shopping_check_all">Alles abhaken</string>
@@ -485,7 +485,7 @@
     <string name="add_other_ways">Weitere Möglichkeiten</string>
     <string name="add_photos">Aus Fotos</string>
     <string name="add_photos_hint">Kochbuchseite oder Rezeptkarte</string>
-    <string name="add_photos_needs_ai">Kochbuchseite oder Rezeptkarte. Dafür richtest du einmal eine KI ein.</string>
+    <string name="add_photos_needs_ai">Kochbuchseite oder Rezeptkarte. Richte dafür zuerst eine KI ein.</string>
     <string name="add_photos_choose">Fotos hinzufügen</string>
     <string name="add_photos_take">Foto aufnehmen</string>
     <string name="add_photos_remove">Foto %1$d entfernen</string>

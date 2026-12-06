@@ -143,7 +143,7 @@
     <string name="home_today_empty">Nothing planned for today yet</string>
     <string name="home_welcome">Welcome</string>
     <string name="first_recipe_title">Your first recipe</string>
-    <string name="home_first_sources">From the web, from a cookbook or from your own kitchen.</string>
+    <string name="home_first_sources">From a link, a photo or by hand.</string>
     <string name="home_first_returning">Already have recipes?</string>
     <string name="home_first_restore">Restore a backup</string>
     <string name="home_first_mealie">Connect Mealie</string>
@@ -299,7 +299,7 @@
     </plurals>
     <string name="recipes_empty_title">No recipes yet</string>
     <string name="recipes_first_ways">Link, photo or by hand</string>
-    <string name="share_tip">Recipes come from other apps too: share them, then “%1$s”.</string>
+    <string name="share_tip">Share a recipe from another app and choose “%1$s”.</string>
     <string name="recipes_no_results_title">Nothing found</string>
     <string name="recipes_meal_empty_title">No recipes for this meal yet</string>
     <plurals name="recipe_count">
@@ -415,8 +415,8 @@
     <string name="shopping_checked">Checked off</string>
     <string name="shopping_unchecked">Not checked off</string>
     <string name="shopping_empty_title">The list is empty</string>
-    <string name="shopping_empty_hint">Write down what you need. A recipe’s ingredients come in from its page.</string>
-    <string name="shopping_planned">Something is planned for the coming days.</string>
+    <string name="shopping_empty_hint">Write down what you need. For a recipe’s ingredients, tap the basket in the recipe.</string>
+    <string name="shopping_planned">You have recipes planned for the next few days.</string>
     <string name="shopping_add_from_plan">Add the ingredients</string>
     <string name="shopping_done_title">All done</string>
     <string name="shopping_check_all">Check off everything</string>
@@ -493,7 +493,7 @@
     <string name="add_other_ways">Other ways</string>
     <string name="add_photos">From photos</string>
     <string name="add_photos_hint">A cookbook page or a recipe card</string>
-    <string name="add_photos_needs_ai">A cookbook page or a recipe card. Set up an AI once for this.</string>
+    <string name="add_photos_needs_ai">A cookbook page or a recipe card. Set up an AI first.</string>
     <string name="add_photos_choose">Add photos</string>
     <string name="add_photos_take">Take a photo</string>
     <string name="add_photos_remove">Remove photo %1$d</string>
