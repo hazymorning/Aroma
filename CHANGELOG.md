@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0 – 2026-12-05
+## 1.2.0 – 2026-12-06
 
 Aroma now works on its own, and Mealie becomes optional.
 
