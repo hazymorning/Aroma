@@ -82,7 +82,7 @@ Your Mealie password is only used for connecting. Tokens and AI keys are kept en
 
 <br>
 
-I decide what Aroma does and how it works, design it, and review every change before it goes in. AI helps with research and much of the implementation, and our household, me included, tests each version in daily cooking. Together that makes a pretty good team.
+Aroma's maintainer decides what it does, how it works and how it looks, and reviews every change before it goes in. AI helps with research and much of the implementation, and a real household tests each version in daily cooking. So far, that makes a pretty good team.
 
 </details>
 <details>
