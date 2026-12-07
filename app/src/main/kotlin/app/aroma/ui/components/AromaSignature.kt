@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,6 +32,8 @@ import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.graphics.vector.toPath
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
@@ -42,8 +45,8 @@ import app.aroma.R
 import app.aroma.ui.theme.AromaTheme
 
 /**
- * Aroma's emblem, turning while in view, over its name, whose letters rise one after another the first
- * time it comes into view. A tap does [onClick].
+ * Aroma's emblem over its name. Each time the emblem comes into view, its leaves grow out of the mark, and each time
+ * the name does, its letters rise one after another. A tap does [onClick].
  */
 @Composable
 fun AromaSignature(emblemSize: Dp, onClick: () -> Unit, onClickLabel: String, modifier: Modifier = Modifier) {
@@ -51,8 +54,21 @@ fun AromaSignature(emblemSize: Dp, onClick: () -> Unit, onClickLabel: String, mo
     val nameVector = ImageVector.vectorResource(R.drawable.aroma_wordmark)
     val letters = remember(nameVector) { pathsOf(nameVector) }
     val written = remember { Animatable(0f) }
+    val growth = remember { Animatable(0f) }
     var inView by remember { mutableStateOf(false) }
-    LaunchedEffect(inView) { if (inView && written.value == 0f) written.animateTo(1f, tween(NAME_MILLIS, easing = LinearEasing)) }
+    // A visit begins once a part is in view and ends once it is out of view, which resets it for the next visit.
+    var emblemAway by remember { mutableStateOf(true) }
+    var emblemVisits by remember { mutableIntStateOf(0) }
+    var nameAway by remember { mutableStateOf(true) }
+    var nameVisits by remember { mutableIntStateOf(0) }
+    LaunchedEffect(emblemAway) { if (emblemAway) growth.snapTo(0f) }
+    LaunchedEffect(emblemVisits) {
+        if (emblemVisits > 0) growth.animateTo(GROWTH_SECONDS, tween((GROWTH_SECONDS * MILLIS).toInt(), easing = LinearEasing))
+    }
+    LaunchedEffect(nameAway) { if (nameAway) written.snapTo(0f) }
+    LaunchedEffect(nameVisits) {
+        if (nameVisits > 0) written.animateTo(1f, tween(NAME_MILLIS, NAME_DELAY_MILLIS, LinearEasing))
+    }
     val name = stringResource(R.string.app_name)
     Column(
         modifier
@@ -62,15 +78,44 @@ fun AromaSignature(emblemSize: Dp, onClick: () -> Unit, onClickLabel: String, mo
                 onClickLabel = onClickLabel,
                 role = Role.Button,
                 onClick = onClick,
-            ).onGloballyPositioned { coordinates ->
-                inView = coordinates.boundsInWindow().height >= coordinates.size.height * SEEN_SHARE
-            }.semantics(mergeDescendants = true) { contentDescription = name },
+            ).semantics(mergeDescendants = true) { contentDescription = name },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        AromaEmblem(turning = inView, Modifier.size(emblemSize))
+        AromaEmblem(
+            turning = inView,
+            growth = { growth.value },
+            modifier =
+                Modifier.size(emblemSize).onGloballyPositioned { coordinates ->
+                    val seen = coordinates.boundsInWindow().height / coordinates.size.height
+                    inView = seen >= SEEN_SHARE
+                    if (seen <= 0f) {
+                        emblemAway = true
+                    } else if (emblemAway && inView) {
+                        emblemAway = false
+                        emblemVisits++
+                    }
+                },
+        )
         Spacer(Modifier.height(NameGap))
-        Canvas(Modifier.size(NameWidth, NameHeight + LetterRise)) { drawName(letters, written.value * NAME_MILLIS, ink) }
+        Canvas(
+            Modifier.size(NameWidth, NameHeight + LetterRise).onGloballyPositioned { coordinates ->
+                val seen = coordinates.boundsInWindow().height / coordinates.size.height
+                if (seen <= 0f) {
+                    nameAway = true
+                } else if (nameAway && seen >= NAME_SEEN_SHARE) {
+                    nameAway = false
+                    nameVisits++
+                }
+            },
+        ) { drawName(letters, written.value * NAME_MILLIS, ink) }
     }
+}
+
+/** The emblem's size at [share] of the window's width, at most [max], the largest it is drawn at there. */
+@Composable
+fun emblemSize(share: Float, max: Dp): Dp {
+    val window = LocalWindowInfo.current.containerSize.width
+    return with(LocalDensity.current) { (window * share).toDp() }.coerceAtMost(max)
 }
 
 /** Flattens [vector] into paths, applying group translations only. */
@@ -124,9 +169,14 @@ private const val NAME_VIEWPORT_WIDTH = 618.15f
 private const val NAME_VIEWPORT_HEIGHT = 147.06f
 private val NameWidth = NameHeight * (NAME_VIEWPORT_WIDTH / NAME_VIEWPORT_HEIGHT)
 
-/** Visible fraction that counts as in view. */
+/** Visible share that counts as in view, for the emblem and for its name. */
 private const val SEEN_SHARE = 0.6f
+private const val NAME_SEEN_SHARE = 0.9f
 
 private const val LETTER_STEP = 90f
 private const val LETTER_MILLIS = 520f
 private const val NAME_MILLIS = 1000
+
+/** The name waits until the emblem's leaves are about half open, so the two do not compete. */
+private const val NAME_DELAY_MILLIS = 700
+private const val MILLIS = 1000f

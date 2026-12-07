@@ -22,11 +22,8 @@ on:
       - .github/workflows/screenshots.yml
       - .github/workflows/prune-releases.yml
 
-# A newer push to a pull request replaces its run. On main every run finishes, so no run ends as
-# cancelled and mails for it.
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+# Every run finishes, also when a newer push follows: a run that ends as cancelled mails the owner.
+# The repository is public, so the extra runs cost nothing.
 
 jobs:
   check:

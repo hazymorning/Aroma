@@ -1,6 +1,8 @@
 package app.aroma.ui.components
 
+import android.content.res.Resources
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.indication
@@ -14,14 +16,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -36,6 +41,7 @@ import app.aroma.core.model.Photo
 import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.RecipeSummary
 import app.aroma.ui.theme.AromaTheme
+import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.ThumbnailSize
 
@@ -94,6 +100,41 @@ fun RecipeCard(
             overflow = TextOverflow.Ellipsis,
         )
         RecipeMetaLine(recipe, Modifier.padding(top = Space.s4))
+    }
+}
+
+/**
+ * Sized like [RecipeCard], where a card is still to come: a tonal place with a sage plus where the photo will be,
+ * named and described in a card's own type.
+ */
+@Composable
+fun SlotCard(title: String, meta: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        modifier =
+            modifier
+                .pressScale(interaction)
+                .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(CARD_PHOTO)
+                .clip(AromaTheme.shapes.cardImage)
+                .background(AromaTheme.tonalFill)
+                .indication(interaction, PressTint),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_add),
+                contentDescription = null,
+                tint = AromaTheme.colors.accent,
+                modifier = Modifier.size(Glyph.nav),
+            )
+        }
+        Spacer(Modifier.height(Space.s8))
+        Text(text = title, style = AromaTheme.type.cardTitle, maxLines = MAX_TITLE_LINES, overflow = TextOverflow.Ellipsis)
+        Text(text = meta, style = AromaTheme.type.meta, modifier = Modifier.padding(top = Space.s4))
     }
 }
 
@@ -289,12 +330,13 @@ fun RecipeMetaLine(recipe: RecipeSummary, modifier: Modifier = Modifier) {
 @Composable
 fun recipeTime(recipe: RecipeSummary): String? {
     val resources = LocalResources.current
-    return remember(recipe, resources) {
-        resources.recipeTimeText(totalTime(recipe.totalTime, recipe.prepTime, recipe.cookTime))
-            ?: resources.recipeTimeText(recipe.cookTime)
-            ?: resources.recipeTimeText(recipe.prepTime)
-    }
+    return remember(recipe, resources) { resources.recipeTime(recipe) }
 }
+
+fun Resources.recipeTime(recipe: RecipeSummary): String? =
+    recipeTimeText(totalTime(recipe.totalTime, recipe.prepTime, recipe.cookTime))
+        ?: recipeTimeText(recipe.cookTime)
+        ?: recipeTimeText(recipe.prepTime)
 
 private val FallbackGlyph = 20.dp
 

@@ -2,7 +2,11 @@ package app.aroma.widget
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.os.Build
+import android.text.TextPaint
+import android.util.TypedValue
 import androidx.annotation.RequiresApi
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -13,13 +17,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceTheme
 import androidx.glance.LocalContext
 import androidx.glance.color.ColorProviders
 import androidx.glance.material3.ColorProviders
-import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
@@ -71,6 +75,7 @@ internal data class WidgetPalette(
     val cta: Color,
     val onCta: Color,
     val outline: Color,
+    val pressed: Color,
 ) {
     /** Packs the roles into Material slots for Glance's theme; [WidgetColors] maps them back. */
     fun scheme(): ColorScheme =
@@ -81,6 +86,7 @@ internal data class WidgetPalette(
             onPrimaryContainer = onSelected,
             secondary = cta,
             onSecondary = onCta,
+            secondaryContainer = pressed,
             background = background,
             onBackground = onSurface,
             surface = background,
@@ -117,6 +123,7 @@ private fun aromaPalette(context: Context, dark: Boolean): WidgetPalette {
         cta = color(R.color.widget_cta),
         onCta = color(R.color.widget_on_cta),
         outline = color(R.color.widget_outline),
+        pressed = color(R.color.widget_pressed),
     )
 }
 
@@ -162,43 +169,51 @@ internal object WidgetColors {
     val outline: ColorProvider
         @Composable @ReadOnlyComposable
         get() = GlanceTheme.colors.outline
+    val pressed: ColorProvider
+        @Composable @ReadOnlyComposable
+        get() = GlanceTheme.colors.secondaryContainer
 }
 
 /**
- * Type.kt's roles in system fonts, since launchers cannot use the app's. The system serif runs larger, so it
- * sits a size below Newsreader, and items step down a size to fit one line in a two-cell widget.
+ * Type.kt's sans roles in the system's sans, as launchers allow no other fonts; [SerifText] sets the serif ones.
+ * The system's sans runs wider than Instrument Sans, so items step down a size to fit one line in a two-cell widget.
  */
 internal object WidgetType {
-    /** List or plan name in a header. */
-    val title: TextStyle
+    /** Eyebrows such as "Tonight", group labels such as an aisle, and buttons. */
+    val label: TextStyle
         @Composable @ReadOnlyComposable
-        get() = TextStyle(color = WidgetColors.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-
-    /** Recipe names and message titles. */
-    val name: TextStyle
-        @Composable @ReadOnlyComposable
-        get() = TextStyle(color = WidgetColors.onSurface, fontSize = 16.sp, fontFamily = FontFamily.Serif)
-
-    /** The single-cell item count. */
-    val large: TextStyle
-        @Composable @ReadOnlyComposable
-        get() = TextStyle(color = WidgetColors.onSurface, fontSize = 22.sp)
+        get() = TextStyle(color = WidgetColors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
 
     /** Item rows and message lines. */
     val body: TextStyle
         @Composable @ReadOnlyComposable
         get() = TextStyle(color = WidgetColors.onSurface, fontSize = 14.sp)
 
-    /** Secondary lines such as the meal type or items left. */
+    /** Secondary lines such as items left. */
     val small: TextStyle
         @Composable @ReadOnlyComposable
         get() = TextStyle(color = WidgetColors.onSurfaceVariant, fontSize = 14.sp)
 
-    /** Buttons and group labels such as a day or an aisle. */
-    val label: TextStyle
+    /** Weekdays, and a meal's type and time under its name. */
+    val meta: TextStyle
         @Composable @ReadOnlyComposable
-        get() = TextStyle(color = WidgetColors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        get() = TextStyle(color = WidgetColors.onSurfaceVariant, fontSize = 13.sp)
 }
+
+/** Whether [text] fits one line of [width] in [style], measured in the system's sans as the launcher sets it. */
+internal fun Context.fitsLine(text: String, style: TextStyle, width: Dp): Boolean {
+    val size = style.fontSize ?: return true
+    val metrics = resources.displayMetrics
+    val paint =
+        TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size.value, metrics)
+            typeface = if (style.fontWeight == FontWeight.Medium) Typeface.create(MEDIUM, Typeface.NORMAL) else Typeface.DEFAULT
+        }
+    return paint.measureText(text) <= width.value * metrics.density
+}
+
+/** The family Glance sets medium text in. */
+private const val MEDIUM = "sans-serif-medium"
 
 /** The app's margin and Android's widget padding alike. */
 internal val WidgetPadding = 16.dp

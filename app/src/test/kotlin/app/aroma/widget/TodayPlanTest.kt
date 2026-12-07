@@ -67,21 +67,21 @@ class TodayPlanTest {
     }
 
     @Test
-    fun `the launcher shows each widget the layout for its own size, from one cell to a tablet`() {
+    fun `the picker previews each widget in the layout of its size, from one cell to a tablet`() {
         for (width in 40..900 step 3) {
             for (height in 40..600 step 3) {
                 val size = DpSize(width.dp, height.dp)
-                assertShown(size, TodayLayout.sizes) { TodayLayout.at(it) }
-                assertShown(size, ShoppingLayout.sizes) { ShoppingLayout.at(it) }
+                assertPreviewed(size, TodayLayout.sizes) { TodayLayout.at(it) }
+                assertPreviewed(size, ShoppingLayout.sizes) { ShoppingLayout.at(it) }
             }
         }
     }
 
-    /** The size Android picks from [sizes] for [size] must get the same layout as [size] itself. */
-    private fun assertShown(size: DpSize, sizes: Set<DpSize>, layoutAt: (DpSize) -> Any) {
+    /** The size Android picks from [sizes] to preview [size] must get the same layout as [size] itself. */
+    private fun assertPreviewed(size: DpSize, sizes: Set<DpSize>, layoutAt: (DpSize) -> Any) {
         val layout = layoutAt(size)
-        val shown = layoutAt(sizes.shownAt(size)) to layoutAt(sizes.shownBefore12At(size))
+        val previewed = layoutAt(sizes.shownAt(size))
         // Building the message for ~100k passing checks would dominate the test's run time.
-        if (shown != layout to layout) assertEquals("$size from Android 12, and before", layout to layout, shown)
+        if (previewed != layout) assertEquals("$size", layout, previewed)
     }
 }

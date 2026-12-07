@@ -13,13 +13,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
@@ -42,12 +42,13 @@ import app.aroma.R
 import app.aroma.core.model.MealType
 import app.aroma.core.model.RecipeSummary
 import app.aroma.ui.components.AromaBottomSheet
+import app.aroma.ui.components.ChoicePills
 import app.aroma.ui.components.LabeledTextField
 import app.aroma.ui.components.PillField
 import app.aroma.ui.components.PrimaryButton
 import app.aroma.ui.components.RecipeRow
-import app.aroma.ui.components.SelectionRow
-import app.aroma.ui.components.SheetFooter
+import app.aroma.ui.components.SheetGroup
+import app.aroma.ui.components.SheetGroups
 import app.aroma.ui.components.Skeleton
 import app.aroma.ui.components.SkeletonLine
 import app.aroma.ui.components.Text
@@ -69,9 +70,11 @@ import java.time.format.TextStyle
 @Composable
 fun AddMealSheet(
     date: LocalDate,
+    today: LocalDate,
     search: PlanSearchState,
     onSearch: (String) -> Unit,
     onAdd: (MealType, RecipeSummary?, String, String) -> Unit,
+    onAddRecipe: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -88,56 +91,71 @@ fun AddMealSheet(
     // The title names only the weekday, so the date tells this week's day from next week's.
     val day =
         remember(date, locale) { date.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "MMMMd"), locale)) }
+    // As the plan names its days: today and tomorrow by those words.
+    val heading =
+        when (date) {
+            today -> stringResource(R.string.plan_for_today)
+            today.plusDays(1) -> stringResource(R.string.plan_for_tomorrow)
+            else -> stringResource(R.string.plan_for_day, date.dayOfWeek.getDisplayName(TextStyle.FULL, locale))
+        }
+    // Before there is a recipe to pick, a dish is planned by its name, and the way to a first recipe stands at the label.
+    val byName = noteMode || !search.hasRecipes
     AromaBottomSheet(
         onDismissRequest = onDismiss,
-        title = stringResource(R.string.plan_for_day, date.dayOfWeek.getDisplayName(TextStyle.FULL, locale)),
+        title = heading,
         modifier = modifier,
         sheetState = sheetState,
         meta = { Text(day, style = AromaTheme.type.bodySmall, color = AromaTheme.colors.inkSecondary) },
     ) {
-        MealTypeChips(selected = type, onSelect = { type = it })
-        SelectionRow(
-            options = listOf(stringResource(R.string.plan_mode_recipe), stringResource(R.string.plan_mode_note)),
-            selectedIndex = if (noteMode) 1 else 0,
-            onSelect = { noteMode = it == 1 },
-            modifier = Modifier.padding(top = Space.s16),
-        )
-        // SizeTransform animates the sheet's height instead of jumping.
-        AnimatedContent(
-            targetState = noteMode,
-            transitionSpec = {
-                fadeIn(tween(Motion.STATE)) togetherWith fadeOut(tween(Motion.STATE)) using
-                    SizeTransform(clip = false) { _, _ -> tween(Motion.STATE, easing = Motion.Decelerate) }
-            },
-            label = "addMealMode",
-        ) { notes ->
-            if (notes) {
-                NoteForm(
-                    title = title,
-                    onTitleChange = { title = it },
-                    note = note,
-                    onNoteChange = { note = it },
-                    onPlan = { plan(null, title, note) },
+        SheetGroups {
+            SheetGroup(stringResource(R.string.plan_meal)) {
+                ChoicePills(
+                    options = MealType.entries.map { mealTypeLabel(it) },
+                    selectedIndex = MealType.entries.indexOf(type),
+                    onSelect = { type = MealType.entries[it] },
                 )
-            } else {
-                RecipePicker(search, onSearch, onPick = { plan(it, "", "") })
+            }
+            SheetGroup(
+                title = stringResource(R.string.plan_dish_title),
+                actionLabel =
+                    stringResource(
+                        when {
+                            !search.hasRecipes -> R.string.recipes_add
+                            noteMode -> R.string.plan_choose_recipe
+                            else -> R.string.plan_without_recipe
+                        },
+                    ),
+                onAction = if (search.hasRecipes) ({ noteMode = !noteMode }) else onAddRecipe,
+            ) {
+                // SizeTransform animates the sheet's height instead of jumping.
+                AnimatedContent(
+                    targetState = byName,
+                    transitionSpec = {
+                        fadeIn(tween(Motion.STATE)) togetherWith fadeOut(tween(Motion.STATE)) using
+                            SizeTransform(clip = false) { _, _ -> tween(Motion.STATE, easing = Motion.Decelerate) }
+                    },
+                    label = "addMealMode",
+                ) { notes ->
+                    if (notes) {
+                        NoteForm(
+                            title = title,
+                            onTitleChange = { title = it },
+                            note = note,
+                            onNoteChange = { note = it },
+                            onPlan = { plan(null, title, note) },
+                        )
+                    } else {
+                        RecipePicker(search, onSearch, onPick = { plan(it, "", "") })
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun MealTypeChips(selected: MealType, onSelect: (MealType) -> Unit) {
-    SelectionRow(
-        options = MealType.entries.map { mealTypeLabel(it) },
-        selectedIndex = MealType.entries.indexOf(selected),
-        onSelect = { onSelect(MealType.entries[it]) },
-    )
-}
-
-@Composable
 private fun RecipePicker(search: PlanSearchState, onSearch: (String) -> Unit, onPick: (RecipeSummary) -> Unit) {
-    Column(Modifier.padding(top = Space.s24)) {
+    Column {
         PillField(
             value = search.query,
             onValueChange = onSearch,
@@ -160,13 +178,13 @@ private fun RecipePicker(search: PlanSearchState, onSearch: (String) -> Unit, on
                     text = stringResource(R.string.plan_search_empty),
                     style = AromaTheme.type.bodySmall,
                     color = AromaTheme.colors.inkSecondary,
-                    modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s16, bottom = Space.s24),
+                    modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s16),
                 )
             }
 
             else -> {
                 LazyColumn(
-                    contentPadding = PaddingValues(start = PageMargin, end = PageMargin, top = Space.s16, bottom = Space.s16),
+                    contentPadding = PaddingValues(start = PageMargin, end = PageMargin, top = Space.s16),
                     verticalArrangement = Arrangement.spacedBy(Space.s12),
                     modifier =
                         Modifier
@@ -191,7 +209,7 @@ private val ResultWidth = 160.dp
 @Composable
 private fun ResultsPlaceholder() {
     Column(
-        Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s16, bottom = Space.s16),
+        Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s16),
         verticalArrangement = Arrangement.spacedBy(Space.s12),
     ) {
         repeat(3) {
@@ -204,7 +222,10 @@ private fun ResultsPlaceholder() {
     }
 }
 
-/** A meal without a recipe; the note is optional. */
+/**
+ * A meal without a recipe: what there is, and an optional note, each asked inside its own field, as the group's label
+ * already names them. Its button stands as far below the fields as a sheet's footer.
+ */
 @Composable
 private fun NoteForm(
     title: String,
@@ -215,33 +236,33 @@ private fun NoteForm(
 ) {
     val titleFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { titleFocus.requestFocus() }
-    Column {
-        Column(
-            Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s24, bottom = Space.s24),
-            verticalArrangement = Arrangement.spacedBy(Space.s16),
-        ) {
+    Column(Modifier.padding(horizontal = PageMargin)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s12)) {
             LabeledTextField(
                 value = title,
                 onValueChange = onTitleChange,
-                label = stringResource(R.string.plan_note_title),
+                label = null,
+                placeholder = stringResource(R.string.plan_note_title),
                 fieldModifier = Modifier.focusRequester(titleFocus),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
             )
             LabeledTextField(
                 value = note,
                 onValueChange = onNoteChange,
-                label = stringResource(R.string.plan_note_text),
-                singleLine = false,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                label = null,
+                placeholder = stringResource(R.string.plan_note_text),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (title.isNotBlank()) onPlan() }),
             )
         }
-        SheetFooter {
-            PrimaryButton(
-                text = stringResource(R.string.action_plan),
-                onClick = onPlan,
-                enabled = title.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+        PrimaryButton(
+            text = stringResource(R.string.action_plan),
+            onClick = onPlan,
+            enabled = title.isNotBlank(),
+            modifier =
+                Modifier
+                    .padding(top = Space.s24)
+                    .fillMaxWidth(),
+        )
     }
 }

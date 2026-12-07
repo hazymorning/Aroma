@@ -8,10 +8,13 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -39,6 +42,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -70,9 +74,11 @@ import app.aroma.ui.components.SettingsRow
 import app.aroma.ui.components.SettingsTextEdge
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.TonalBox
+import app.aroma.ui.components.emblemSize
 import app.aroma.ui.components.rememberFullSheetState
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.BoxPadding
+import app.aroma.ui.theme.EndSpace
 import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.SectionGap
@@ -245,17 +251,13 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
                     icon = R.drawable.ic_delete,
                     onClick = { confirmDelete = true },
                     chevron = false,
-                    titleColor = AromaTheme.colors.error,
                 )
             }
             AromaSignature(
-                emblemSize = emblemSize(),
+                emblemSize = emblemSize(EMBLEM_SHARE, EmblemMax),
                 onClick = { actions.onOpenUrl(AROMA_REPOSITORY) },
                 onClickLabel = stringResource(R.string.settings_source),
-                modifier =
-                    Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(top = SignatureGap, bottom = SignatureEnd),
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = EndSpace + gestureBar()),
             )
         }
     }
@@ -324,21 +326,20 @@ private fun Profile(name: String?, recipes: Int, onClick: () -> Unit) {
             ) {
                 Text(
                     text = name ?: stringResource(R.string.settings_name_add),
-                    style = AromaTheme.type.section,
+                    // The invitation reads in full at any size, breaking between its words; a name keeps to its line.
+                    style = if (name == null) AromaTheme.type.section.copy(hyphens = Hyphens.None) else AromaTheme.type.section,
                     color = if (name == null) colors.accent else colors.ink,
-                    maxLines = 1,
+                    maxLines = if (name == null) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text =
-                        if (recipes == 0) {
-                            stringResource(R.string.settings_no_recipes)
-                        } else {
-                            pluralStringResource(R.plurals.settings_recipes_here, recipes, recipes)
-                        },
-                    style = AromaTheme.type.meta,
-                    modifier = Modifier.padding(top = Space.s4),
-                )
+                // What a name is for until there is one, then how many recipes there are, but never none.
+                val about =
+                    when {
+                        name == null -> stringResource(R.string.settings_name_reason)
+                        recipes > 0 -> pluralStringResource(R.plurals.settings_recipes_here, recipes, recipes)
+                        else -> null
+                    }
+                if (about != null) Text(text = about, style = AromaTheme.type.meta, modifier = Modifier.padding(top = Space.s4))
             }
             Icon(
                 painterResource(R.drawable.ic_edit),
@@ -587,20 +588,18 @@ private val StatusRowHeight = 72.dp
 private val StatusGap = Space.s16
 private val StatusTextEdge = BoxPadding + IconCircle + StatusGap
 
-/** Sets the signature apart from the last box, with room below to end the page. */
-private val SignatureGap = Space.s48
-private val SignatureEnd = Space.s64
-
-/** The emblem takes this share of the screen's width, up to the size it was drawn at. */
+/**
+ * Height of the gesture bar, or 0 with navigation buttons. The page ends [EndSpace] above the system bar. A gesture
+ * bar is see-through, so it adds to the space under the signature, and the same is added above it. A button bar is
+ * visible and is itself the end of the page.
+ */
 @Composable
-private fun emblemSize(): Dp {
-    val window =
-        with(LocalDensity.current) {
-            LocalWindowInfo.current.containerSize.width
-                .toDp()
-        }
-    return (window * EMBLEM_SHARE).coerceAtMost(EmblemMax)
+private fun gestureBar(): Dp {
+    val density = LocalDensity.current
+    val bar = WindowInsets.navigationBars.getBottom(density) - WindowInsets.tappableElement.getBottom(density)
+    return with(density) { bar.coerceAtLeast(0).toDp() }
 }
 
+/** The emblem takes this share of the screen's width, up to the size it was drawn at. */
 private const val EMBLEM_SHARE = 0.4f
 private val EmblemMax = 300.dp

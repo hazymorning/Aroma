@@ -3,19 +3,14 @@ package app.aroma.feature.settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,7 +42,7 @@ import app.aroma.ui.components.PrimaryButton
 import app.aroma.ui.components.Separator
 import app.aroma.ui.components.SettingsRow
 import app.aroma.ui.components.SheetAction
-import app.aroma.ui.components.SheetFooter
+import app.aroma.ui.components.SheetGroups
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.TonalBox
 import app.aroma.ui.components.hideThen
@@ -113,7 +108,6 @@ fun AiSettingsScreen(state: AiSettingsUiState, actions: AiSettingsActions, modif
                 color = AromaTheme.colors.inkSecondary,
                 modifier = Modifier.padding(top = Space.s12, start = Space.s4, end = Space.s4),
             )
-            Spacer(Modifier.navigationBarsPadding().height(SectionGap))
         }
     }
     when (sheet) {
@@ -272,26 +266,29 @@ private fun AddressSheet(address: String, onSave: (String) -> Boolean, onDismiss
         if (onSave(text)) scope.hideThen(sheetState, onDismiss) else invalid = true
     }
     AromaBottomSheet(onDismissRequest = onDismiss, title = stringResource(R.string.ai_address), sheetState = sheetState) {
-        LabeledTextField(
-            value = text,
-            onValueChange = {
-                text = it
-                invalid = false
+        SheetGroups(
+            button = {
+                PrimaryButton(
+                    stringResource(R.string.action_save),
+                    onClick = save,
+                    enabled = text.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
             },
-            label = null,
-            placeholder = ADDRESS_EXAMPLE,
-            supportingText = stringResource(if (invalid) R.string.ai_address_invalid else R.string.ai_address_hint),
-            isError = invalid,
-            modifier = Modifier.padding(horizontal = PageMargin),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { save() }),
-        )
-        SheetFooter {
-            PrimaryButton(
-                stringResource(R.string.action_save),
-                onClick = save,
-                enabled = text.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
+        ) {
+            LabeledTextField(
+                value = text,
+                onValueChange = {
+                    text = it
+                    invalid = false
+                },
+                label = null,
+                placeholder = ADDRESS_EXAMPLE,
+                supportingText = stringResource(if (invalid) R.string.ai_address_invalid else R.string.ai_address_hint),
+                isError = invalid,
+                modifier = Modifier.padding(horizontal = PageMargin),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { save() }),
             )
         }
     }
@@ -316,47 +313,55 @@ private fun KeySheet(ai: AiSettingsState, onSave: (String) -> Unit, onRemove: ()
     }
     val host = ai.setup.host ?: ai.setup.address
     AromaBottomSheet(onDismissRequest = onDismiss, title = stringResource(R.string.ai_key), sheetState = sheetState) {
-        LabeledSecureTextField(
-            state = key,
-            label = stringResource(R.string.ai_key_label),
-            supportingText =
-                listOfNotNull(
-                    stringResource(R.string.ai_key_hint, host),
-                    stringResource(R.string.ai_key_replace_hint).takeIf { ai.hasKey },
-                    stringResource(R.string.ai_address_in_clear).takeIf { ai.setup.sendsKeyInTheClear },
-                ).joinToString(" "),
-            isError = ai.setup.sendsKeyInTheClear,
-            textObfuscationMode = if (shown) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
-            trailingIcon = {
-                IconButton(
-                    if (shown) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
-                    stringResource(if (shown) R.string.ai_key_hide else R.string.ai_key_show),
-                    { shown = !shown },
+        SheetGroups(
+            button = {
+                PrimaryButton(
+                    stringResource(R.string.action_save),
+                    onClick = save,
+                    enabled = key.text.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
-            onKeyboardAction = { save() },
-            modifier = Modifier.padding(horizontal = PageMargin),
-        )
-        if (ai.hasKey) {
-            SheetAction(
-                icon = R.drawable.ic_delete,
-                label = stringResource(R.string.ai_key_remove),
-                onClick = {
-                    onRemove()
-                    scope.hideThen(sheetState, onDismiss)
-                },
-                destructive = true,
-                modifier = Modifier.padding(top = Space.s8),
-            )
-        }
-        SheetFooter {
-            PrimaryButton(
-                stringResource(R.string.action_save),
-                onClick = save,
-                enabled = key.text.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
-            )
+        ) {
+            Column {
+                // The sheet's title names the field, so its own name stands inside it.
+                LabeledSecureTextField(
+                    state = key,
+                    label = null,
+                    placeholder = stringResource(R.string.ai_key_label),
+                    supportingText =
+                        listOfNotNull(
+                            stringResource(R.string.ai_key_hint, host),
+                            stringResource(R.string.ai_key_replace_hint).takeIf { ai.hasKey },
+                            stringResource(R.string.ai_address_in_clear).takeIf { ai.setup.sendsKeyInTheClear },
+                        ).joinToString(" "),
+                    isError = ai.setup.sendsKeyInTheClear,
+                    textObfuscationMode = if (shown) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
+                    trailingIcon = {
+                        IconButton(
+                            if (shown) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
+                            stringResource(if (shown) R.string.ai_key_hide else R.string.ai_key_show),
+                            { shown = !shown },
+                        )
+                    },
+                    keyboardOptions =
+                        KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                    onKeyboardAction = { save() },
+                    modifier = Modifier.padding(horizontal = PageMargin),
+                )
+                if (ai.hasKey) {
+                    SheetAction(
+                        icon = R.drawable.ic_delete,
+                        label = stringResource(R.string.ai_key_remove),
+                        onClick = {
+                            onRemove()
+                            scope.hideThen(sheetState, onDismiss)
+                        },
+                        destructive = true,
+                        modifier = Modifier.padding(top = Space.s8),
+                    )
+                }
+            }
         }
     }
 }
@@ -373,48 +378,50 @@ private fun ModelSheet(model: String, models: ModelList, onSave: (String) -> Uni
         scope.hideThen(sheetState, onDismiss)
     }
     AromaBottomSheet(onDismissRequest = onDismiss, title = stringResource(R.string.ai_model), sheetState = sheetState) {
-        LabeledTextField(
-            value = text,
-            onValueChange = { text = it },
-            label = stringResource(R.string.ai_model_label),
-            modifier = Modifier.padding(horizontal = PageMargin),
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { if (text.isNotBlank()) choose(text) }),
-        )
-        Column(
-            Modifier
-                .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState())
-                .padding(top = Space.s16, bottom = Space.s8),
+        SheetGroups(
+            button = {
+                PrimaryButton(
+                    stringResource(R.string.action_save),
+                    onClick = { choose(text) },
+                    enabled = text.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
         ) {
-            when (models) {
-                ModelList.None, ModelList.Loading -> {
-                    Note(stringResource(R.string.ai_model_loading))
-                }
+            Column {
+                LabeledTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = null,
+                    placeholder = stringResource(R.string.ai_model_label),
+                    modifier = Modifier.padding(start = PageMargin, end = PageMargin, bottom = Space.s16),
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (text.isNotBlank()) choose(text) }),
+                )
+                when (models) {
+                    ModelList.None, ModelList.Loading -> {
+                        Note(stringResource(R.string.ai_model_loading))
+                    }
 
-                is ModelList.Failed -> {
-                    Note(stringResource(models.error.messageRes()) + " " + stringResource(R.string.ai_model_type))
-                }
+                    is ModelList.Failed -> {
+                        Note(stringResource(models.error.messageRes()) + " " + stringResource(R.string.ai_model_type))
+                    }
 
-                is ModelList.Loaded -> {
-                    val shown = models.models.filter { it.contains(text.trim(), ignoreCase = true) || text == model }
-                    if (models.models.isEmpty()) Note(stringResource(R.string.ai_model_none))
-                    Column(Modifier.selectableGroup()) {
-                        shown.forEach { name ->
-                            ChoiceRow(
-                                label = name,
-                                chosen = name == model,
-                                modifier = Modifier.selectable(selected = name == model, role = Role.RadioButton) { choose(name) },
-                            )
+                    is ModelList.Loaded -> {
+                        val shown = models.models.filter { it.contains(text.trim(), ignoreCase = true) || text == model }
+                        if (models.models.isEmpty()) Note(stringResource(R.string.ai_model_none))
+                        Column(Modifier.selectableGroup()) {
+                            shown.forEach { name ->
+                                ChoiceRow(
+                                    label = name,
+                                    chosen = name == model,
+                                    modifier = Modifier.selectable(selected = name == model, role = Role.RadioButton) { choose(name) },
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
-        SheetFooter {
-            PrimaryButton(stringResource(R.string.action_save), onClick = {
-                choose(text)
-            }, enabled = text.isNotBlank(), modifier = Modifier.fillMaxWidth())
         }
     }
 }

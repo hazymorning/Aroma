@@ -3,6 +3,10 @@ package app.aroma.feature.editor
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.CreationExtras
 import app.aroma.core.model.Filing
 import app.aroma.core.model.Meal
 import app.aroma.core.model.Organizer
@@ -23,6 +27,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 import java.util.Locale
+import kotlin.reflect.KClass
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = TestApp::class)
@@ -82,6 +87,50 @@ class EditorViewModelTest {
         val organizers = screen.now(screen.container.organizers.organizers())
         assertEquals(listOf("Abendessen", "Nachtisch"), organizers.categories.map { it.name })
         assertNotEquals("", saved.tags.single().id)
+    }
+
+    @Test
+    fun `a recipe started by name and left without saving goes again, while one saved stays`() {
+        val container = screen.container
+        val left = runBlocking { container.recipes.create("Omas Apfelkuchen") }
+        val kept = runBlocking { container.recipes.create("Linsensuppe") }
+        val editors = ViewModelStore()
+
+        fun fresh(id: String) =
+            held(
+                editors,
+                id,
+                EditorViewModel(
+                    id,
+                    container.recipes,
+                    container.organizers,
+                    container.photos,
+                    Locale.GERMANY,
+                    SavedStateHandle(),
+                    container.scope,
+                ),
+            )
+        fresh(left)
+        val saving = fresh(kept)
+        screen.awaitState(saving.state) { !it.isLoading }
+        saving.save()
+        screen.until { !saving.state.value.isSaving }
+
+        editors.clear()
+
+        screen.until { screen.now(container.recipes.recipe(left)) == null }
+        assertEquals("Linsensuppe", screen.now(container.recipes.recipe(kept))?.name)
+    }
+
+    /** Keeps [model] in [store], so clearing the store ends it as leaving its page would. */
+    private fun <VM : ViewModel> held(store: ViewModelStore, key: String, model: VM): VM {
+        val factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST") // The factory only ever makes this model.
+                override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras): T = model as T
+            }
+        ViewModelProvider.create(store, factory)[key, ViewModel::class]
+        return model
     }
 
     private fun open(id: String, saved: SavedStateHandle): EditorViewModel {

@@ -43,8 +43,9 @@ data class CollectionRoute(
 @Serializable
 data class AddRecipeRoute(val sharedUrl: String? = null, val job: String? = null)
 
+/** [fresh] marks a recipe just started by name on the add page. */
 @Serializable
-data class EditorRoute(val id: String)
+data class EditorRoute(val id: String, val fresh: Boolean = false)
 
 @Serializable
 data object SettingsRoute

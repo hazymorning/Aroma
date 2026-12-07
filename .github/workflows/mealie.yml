@@ -13,10 +13,8 @@ on:
       - app/src/test/kotlin/app/aroma/data/sync/mealie/**
       - .github/workflows/mealie.yml
 
-# A newer push to a pull request replaces its run.
-concurrency:
-  group: mealie-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+# Every run finishes, also when a newer push follows: a run that ends as cancelled mails the owner.
+# The repository is public, so the extra runs cost nothing.
 
 jobs:
   live:

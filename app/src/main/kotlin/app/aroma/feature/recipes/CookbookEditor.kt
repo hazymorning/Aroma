@@ -2,13 +2,9 @@ package app.aroma.feature.recipes
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,13 +24,13 @@ import app.aroma.core.model.Organizer
 import app.aroma.core.model.Organizers
 import app.aroma.ui.components.AromaAlertDialog
 import app.aroma.ui.components.AromaBottomSheet
-import app.aroma.ui.components.GroupHead
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.LabeledTextField
+import app.aroma.ui.components.Pills
 import app.aroma.ui.components.PrimaryButton
 import app.aroma.ui.components.Segment
-import app.aroma.ui.components.SegmentGap
-import app.aroma.ui.components.SheetFooter
+import app.aroma.ui.components.SheetGroup
+import app.aroma.ui.components.SheetGroups
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.hideThen
 import app.aroma.ui.components.rememberFullSheetState
@@ -43,7 +39,7 @@ import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.Space
 
 /** Creates a cookbook or edits [cookbook]; a Mealie rule the editor cannot express is kept as is. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CookbookEditorSheet(
     cookbook: Cookbook?,
@@ -73,26 +69,39 @@ fun CookbookEditorSheet(
                 { IconButton(R.drawable.ic_delete, stringResource(R.string.cookbook_delete), { confirmDelete = true }) }
             },
     ) {
-        Column(
-            Modifier
-                .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = PageMargin),
-            verticalArrangement = Arrangement.spacedBy(Space.s16),
+        SheetGroups(
+            button = {
+                PrimaryButton(
+                    text = stringResource(R.string.action_save),
+                    onClick = {
+                        val choice = if (choosable) FilingChoice(categories, tags) else null
+                        scope.hideThen(sheetState) { onSave(name.trim(), description.trim(), choice) }
+                    },
+                    enabled = name.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
         ) {
-            LabeledTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = stringResource(R.string.editor_name),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
-            )
-            LabeledTextField(
-                value = description,
-                onValueChange = { description = it },
-                label = stringResource(R.string.editor_description),
-                singleLine = false,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            )
+            // Labelled as groups, like the choices below them, so every label stands on the same edge.
+            SheetGroup(stringResource(R.string.editor_name)) {
+                LabeledTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = null,
+                    modifier = Modifier.padding(horizontal = PageMargin),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+                )
+            }
+            SheetGroup(stringResource(R.string.editor_description)) {
+                LabeledTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = null,
+                    modifier = Modifier.padding(horizontal = PageMargin),
+                    singleLine = false,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+            }
             if (choosable) {
                 organizers?.let { known ->
                     Choices(stringResource(R.string.cookbook_categories), known.categories, categories) { categories = it }
@@ -123,17 +132,6 @@ fun CookbookEditorSheet(
                 )
             }
         }
-        SheetFooter {
-            PrimaryButton(
-                text = stringResource(R.string.action_save),
-                onClick = {
-                    val choice = if (choosable) FilingChoice(categories, tags) else null
-                    scope.hideThen(sheetState) { onSave(name.trim(), description.trim(), choice) }
-                },
-                enabled = name.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
     }
     if (confirmDelete && onDelete != null) {
         AromaAlertDialog(
@@ -152,18 +150,19 @@ fun CookbookEditorSheet(
 }
 
 /** [chosen] holds organizer ids. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Choices(title: String, options: List<Organizer>, chosen: List<String>, onChange: (List<String>) -> Unit) {
     if (options.isEmpty()) return
-    Column {
-        GroupHead(title, Modifier.padding(bottom = Space.s8))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(SegmentGap), verticalArrangement = Arrangement.spacedBy(SegmentGap)) {
+    SheetGroup(title) {
+        Pills {
             options.forEach { option ->
                 val selected = option.id in chosen
-                Segment(text = option.name, selected = selected, onClick = {
-                    onChange(if (selected) chosen - option.id else chosen + option.id)
-                })
+                Segment(
+                    text = option.name,
+                    selected = selected,
+                    onClick = { onChange(if (selected) chosen - option.id else chosen + option.id) },
+                    filled = true,
+                )
             }
         }
     }
@@ -171,5 +170,10 @@ private fun Choices(title: String, options: List<Organizer>, chosen: List<String
 
 @Composable
 private fun Hint(text: String) {
-    Text(text, style = AromaTheme.type.bodySmall, color = AromaTheme.colors.inkSecondary)
+    Text(
+        text,
+        style = AromaTheme.type.bodySmall,
+        color = AromaTheme.colors.inkSecondary,
+        modifier = Modifier.padding(horizontal = PageMargin),
+    )
 }

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
@@ -102,7 +101,6 @@ fun BackupScreen(state: BackupUiState, actions: BackupActions, modifier: Modifie
                 )
             }
             Note(stringResource(R.string.backup_auto_hint))
-            Spacer(Modifier.navigationBarsPadding().height(SectionGap))
         }
     }
     if (choosingInterval) {

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The press of a widget's header button: the app's 40 dp circle around the glyph, which sits 4 dp
+    towards the content from the middle of its target, as the target runs on to the widget's edge.
+-->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="?android:attr/colorControlHighlight">
+    <item
+        android:id="@android:id/mask"
+        android:bottom="4dp"
+        android:end="8dp"
+        android:top="4dp">
+        <shape android:shape="oval">
+            <solid android:color="@android:color/white" />
+        </shape>
+    </item>
+</ripple>

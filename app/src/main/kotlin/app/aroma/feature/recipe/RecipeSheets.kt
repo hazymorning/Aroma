@@ -45,13 +45,16 @@ import app.aroma.core.model.ShoppingListInfo
 import app.aroma.data.ai.AiSetup
 import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.CheckCircle
-import app.aroma.ui.components.GroupHead
+import app.aroma.ui.components.ChoicePills
+import app.aroma.ui.components.DayPicker
 import app.aroma.ui.components.MetaLine
 import app.aroma.ui.components.PrimaryButton
 import app.aroma.ui.components.RatingStars
-import app.aroma.ui.components.SelectionRow
+import app.aroma.ui.components.SEPARATOR
 import app.aroma.ui.components.SettingsRow
 import app.aroma.ui.components.SheetFooter
+import app.aroma.ui.components.SheetGroup
+import app.aroma.ui.components.SheetGroups
 import app.aroma.ui.components.Stepper
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.TextAction
@@ -73,7 +76,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.time.format.TextStyle
 import java.util.Locale
 
 /** Large enough to hit with a thumb. */
@@ -139,7 +141,7 @@ fun ColumnScope.IngredientsToBuy(
     // Takes the sheet's remaining height so the list scrolls and the button stays visible.
     Column(modifier.weight(1f, fill = false)) {
         if (lists != null && lists.size > 1) {
-            SelectionRow(
+            ChoicePills(
                 options = lists.map { it.name },
                 selectedIndex = lists.indexOf(list),
                 onSelect = { listId = lists[it].id },
@@ -257,7 +259,7 @@ private fun IngredientChoice(line: IngredientLine, checked: Boolean, onToggle: (
 }
 
 /**
- * Plans a recipe in the coming week, or moves a planned recipe via [title], [actionLabel], [day] and [type].
+ * Plans a recipe in the coming two weeks, or moves a planned recipe via [title], [actionLabel], [day] and [type].
  * Once [planned], [offer] replaces the choices in the same sheet, e.g. to add the ingredients to a list.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -275,18 +277,21 @@ fun PlanSheet(
     planned: LocalDate? = null,
     offer: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
-    val locale = currentLocale()
     var chosenDay by rememberSaveable { mutableLongStateOf(day.toEpochDay()) }
     var chosenType by rememberSaveable { mutableStateOf(type) }
-    val days = remember(today) { (0L until 7L).map { today.plusDays(it) } }
-    val todayLabel = stringResource(R.string.home_today)
-    val tomorrowLabel = stringResource(R.string.plan_tomorrow)
+    val chosen = LocalDate.ofEpochDay(chosenDay)
     val offering = planned != null && offer != null
+    val meta: @Composable () -> Unit =
+        if (planned != null && offer != null) {
+            { PlannedNote(planned) }
+        } else {
+            { PlanChoice(chosen, chosenType, today) }
+        }
     AromaBottomSheet(
         onDismissRequest = onDismiss,
         title = if (offering) stringResource(R.string.plan_offer_title) else title,
         modifier = modifier,
-        meta = planned?.takeIf { offering }?.let { plannedDay -> { PlannedNote(plannedDay) } },
+        meta = meta,
         titleAction = if (offering) ({ TextAction(stringResource(R.string.plan_offer_skip), onDismiss) }) else null,
     ) {
         // Animate the switch to the offer instead of jumping to its height.
@@ -298,49 +303,63 @@ fun PlanSheet(
             if (offering) {
                 offer?.invoke(this)
             } else {
-                val dayLabels =
-                    days.map { date ->
-                        when (date) {
-                            today -> todayLabel
-                            today.plusDays(1) -> tomorrowLabel
-                            else -> shortDayLabel(date, locale)
-                        }
+                SheetGroups(
+                    button = {
+                        PrimaryButton(
+                            text = actionLabel,
+                            onClick = { if (!planning) onPlan(chosen, chosenType) },
+                            loading = planning,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    },
+                ) {
+                    SheetGroup(stringResource(R.string.plan_day)) {
+                        DayPicker(
+                            first = today,
+                            today = today,
+                            selected = chosen,
+                            onSelect = { chosenDay = it.toEpochDay() },
+                            weeks = PLAN_WEEKS,
+                        )
                     }
-                // Spacing matches the other choice sheets: 12 dp below the title, 24 dp between groups.
-                ChoiceGroup(stringResource(R.string.plan_day), Modifier.padding(top = Space.s12)) {
-                    SelectionRow(
-                        options = dayLabels,
-                        selectedIndex = days.indexOfFirst { it.toEpochDay() == chosenDay },
-                        onSelect = { chosenDay = days[it].toEpochDay() },
-                    )
-                }
-                ChoiceGroup(stringResource(R.string.plan_meal), Modifier.padding(top = Space.s24, bottom = Space.s8)) {
-                    SelectionRow(
-                        options = MealType.entries.map { mealTypeLabel(it) },
-                        selectedIndex = MealType.entries.indexOf(chosenType),
-                        onSelect = { chosenType = MealType.entries[it] },
-                    )
-                }
-                SheetFooter {
-                    PrimaryButton(
-                        text = actionLabel,
-                        onClick = { if (!planning) onPlan(LocalDate.ofEpochDay(chosenDay), chosenType) },
-                        loading = planning,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    SheetGroup(stringResource(R.string.plan_meal)) {
+                        ChoicePills(
+                            options = MealType.entries.map { mealTypeLabel(it) },
+                            selectedIndex = MealType.entries.indexOf(chosenType),
+                            onSelect = { chosenType = MealType.entries[it] },
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-/** The choices row scrolls edge to edge, so only the head gets the page margin. */
+/** Two weeks, so a dish can go to the same day next week. */
+private const val PLAN_WEEKS = 2
+
+/** The choice in words under the title, e.g. "Morgen · Abendessen", which names the month the calendar leaves out. */
 @Composable
-private fun ChoiceGroup(label: String, modifier: Modifier = Modifier, choices: @Composable () -> Unit) {
-    Column(modifier) {
-        GroupHead(label, Modifier.padding(horizontal = PageMargin))
-        choices()
-    }
+private fun PlanChoice(day: LocalDate, type: MealType, today: LocalDate) {
+    val locale = currentLocale()
+    val named =
+        when (day) {
+            today -> {
+                stringResource(R.string.home_today)
+            }
+
+            today.plusDays(1) -> {
+                stringResource(R.string.plan_tomorrow)
+            }
+
+            else -> {
+                remember(
+                    day,
+                    locale,
+                ) { day.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEEMMMMd"), locale)) }
+            }
+        }
+    Text(named + SEPARATOR + mealTypeLabel(type), style = AromaTheme.type.bodySmall, maxLines = 2)
 }
 
 /** Closes itself shortly after a tap; tapping the current rating again clears it. */
@@ -436,9 +455,4 @@ internal fun ReworkSheet(
             )
         }
     }
-}
-
-private fun shortDayLabel(date: LocalDate, locale: Locale): String {
-    val weekday = date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
-    return "$weekday ${date.format(DateTimeFormatter.ofPattern("d.", locale))}"
 }

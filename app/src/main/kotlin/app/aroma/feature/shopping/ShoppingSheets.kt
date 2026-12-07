@@ -5,10 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,11 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -62,14 +56,14 @@ import app.aroma.ui.components.AromaAlertDialog
 import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.AromaDropdownMenu
 import app.aroma.ui.components.AromaMenuItem
-import app.aroma.ui.components.GroupHead
+import app.aroma.ui.components.ChoicePills
 import app.aroma.ui.components.LabeledTextField
 import app.aroma.ui.components.NameDialog
 import app.aroma.ui.components.PrimaryButton
 import app.aroma.ui.components.SecondaryButton
-import app.aroma.ui.components.Segment
-import app.aroma.ui.components.SegmentGap
 import app.aroma.ui.components.SheetFooter
+import app.aroma.ui.components.SheetGroup
+import app.aroma.ui.components.SheetGroups
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.animateRow
 import app.aroma.ui.components.currentLocale
@@ -105,11 +99,15 @@ internal fun ItemSheet(item: ShoppingItem, aisles: List<Aisle>, onSave: (String?
         }
     }
     AromaBottomSheet(onDismissRequest = onDismiss, title = stringResource(R.string.shopping_edit_item), sheetState = sheetState) {
-        Column(
-            Modifier
-                .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = Space.s8),
+        SheetGroups(
+            button = {
+                PrimaryButton(
+                    stringResource(R.string.action_save),
+                    onClick = save,
+                    enabled = text.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
         ) {
             LabeledTextField(
                 value = text,
@@ -120,31 +118,16 @@ internal fun ItemSheet(item: ShoppingItem, aisles: List<Aisle>, onSave: (String?
                 keyboardActions = KeyboardActions(onDone = { save() }),
             )
             if (aisles.isNotEmpty()) {
-                GroupHead(stringResource(R.string.shopping_aisle), Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s24))
-                FlowRow(
-                    Modifier
-                        .padding(horizontal = PageMargin)
-                        .selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(SegmentGap),
-                ) {
-                    aisles.forEach { aisle -> Segment(aisle.name, aisleId == aisle.id, { aisleId = aisle.id }) }
-                    Segment(stringResource(R.string.shopping_other), aisleId == null, { aisleId = null })
+                SheetGroup(stringResource(R.string.shopping_aisle), description = stringResource(R.string.shopping_aisle_hint)) {
+                    // An aisle deleted meanwhile is saved as none, so it shows as such.
+                    val chosen = aisles.indexOfFirst { it.id == aisleId }
+                    ChoicePills(
+                        options = aisles.map { it.name } + stringResource(R.string.shopping_other),
+                        selectedIndex = if (chosen >= 0) chosen else aisles.size,
+                        onSelect = { aisleId = aisles.getOrNull(it)?.id },
+                    )
                 }
-                Text(
-                    text = stringResource(R.string.shopping_aisle_hint),
-                    style = AromaTheme.type.bodySmall,
-                    color = AromaTheme.colors.inkSecondary,
-                    modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s8),
-                )
             }
-        }
-        SheetFooter {
-            PrimaryButton(
-                stringResource(R.string.action_save),
-                onClick = save,
-                enabled = text.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
     }
 }

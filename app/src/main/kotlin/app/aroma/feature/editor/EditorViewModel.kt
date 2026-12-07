@@ -11,6 +11,7 @@ import app.aroma.data.photo.PhotoStore
 import app.aroma.data.repository.OrganizerRepository
 import app.aroma.data.repository.RecipeRepository
 import app.aroma.data.toAromaError
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,8 +32,15 @@ class EditorViewModel(
     private val photos: PhotoStore,
     private val locale: Locale,
     private val savedState: SavedStateHandle,
+    /**
+     * For a recipe just started by name on the add page: where it is deleted again if the editor is left for good
+     * without saving, so no recipe of a name alone is left behind. It outlives this view model.
+     */
+    private val discardUnsaved: CoroutineScope? = null,
 ) : ViewModel() {
-    private val mutableState = MutableStateFlow(EditorUiState())
+    private var kept = false
+
+    private val mutableState = MutableStateFlow(EditorUiState(isNew = discardUnsaved != null))
     val state: StateFlow<EditorUiState> = mutableState.asStateFlow()
 
     private val outbox = Channel<Unit>(Channel.BUFFERED)
@@ -93,10 +101,15 @@ class EditorViewModel(
                 recipes.update(RecipeForms.applied(recipe, state.value.form, locale).copy(photo = photo ?: recipe.photo))
             }.onSuccess {
                 image = null
+                kept = true
                 outbox.send(Unit)
             }.onFailure { error -> mutableState.update { it.copy(error = error.toAromaError()) } }
             mutableState.update { it.copy(isSaving = false) }
         }
+    }
+
+    override fun onCleared() {
+        if (!kept) discardUnsaved?.launch { attempt { recipes.delete(recipeId) } }
     }
 
     private companion object {

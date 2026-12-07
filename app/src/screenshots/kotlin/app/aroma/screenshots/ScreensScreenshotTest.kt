@@ -137,6 +137,8 @@ import app.aroma.feature.shopping.ShoppingUiState
 import app.aroma.onNodeWithWords
 import app.aroma.ui.components.AromaSnackbarHost
 import app.aroma.ui.components.LocalBottomBarInset
+import app.aroma.ui.components.LocalTabBarLift
+import app.aroma.ui.components.TabBarLift
 import app.aroma.ui.navigation.Tab
 import app.aroma.ui.navigation.TabBar
 import app.aroma.ui.navigation.TabBarHeight
@@ -247,6 +249,22 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     fun homeFirst() =
         shoot("home_first") {
             val state = HomeUiState(greeting = Greeting.Morning, date = sample.today, hasRecipes = false, isLoading = false)
+            TabFrame(Tab.Home) { HomeScreen(state, HomeActions()) }
+        }
+
+    /** Right after the first recipe: what Home makes of a single one. */
+    @Test
+    fun homeOneRecipe() =
+        shoot("home_one") {
+            val first = sample.recipes.first()
+            val state =
+                HomeUiState(
+                    greeting = Greeting.Morning,
+                    date = sample.today,
+                    recent = listOf(first),
+                    suggestions = listOf(first),
+                    isLoading = false,
+                )
             TabFrame(Tab.Home) { HomeScreen(state, HomeActions()) }
         }
 
@@ -696,6 +714,14 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                 ),
         )
 
+    /** First launch: no recipes yet. */
+    @Test
+    fun recipesFirst() = shoot("recipes_first", content = recipes(RecipesUiState(isLoading = false)))
+
+    /** The library with its first recipe. */
+    @Test
+    fun recipesOne() = shoot("recipes_one", content = recipes(RecipesUiState(recipes = sample.recipes.take(1), isLoading = false)))
+
     /** A search without results. */
     @Test
     fun recipesEmpty() =
@@ -790,9 +816,41 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
         shoot("mealplan_add") {
             AddMealSheet(
                 date = sample.today.plusDays(3),
+                today = sample.today,
                 search = PlanSearchState(results = sample.recipes),
                 onSearch = {},
                 onAdd = { _, _, _, _ -> },
+                onAddRecipe = {},
+                onDismiss = {},
+            )
+        }
+
+    /** Planning a dish by its name instead of a recipe: what there is and a note, each asked inside its field. */
+    @Test
+    fun mealPlanAddByName() =
+        shoot("mealplan_add_name", interact = { composeRule.onNodeWithWords(t("Ohne Rezept", "Without a recipe")).performClick() }) {
+            AddMealSheet(
+                date = sample.today.plusDays(3),
+                today = sample.today,
+                search = PlanSearchState(results = sample.recipes),
+                onSearch = {},
+                onAdd = { _, _, _, _ -> },
+                onAddRecipe = {},
+                onDismiss = {},
+            )
+        }
+
+    /** Adding to a day before there are recipes: a note is the way. */
+    @Test
+    fun mealPlanAddFirst() =
+        shoot("mealplan_add_first") {
+            AddMealSheet(
+                date = sample.today,
+                today = sample.today,
+                search = PlanSearchState(hasRecipes = false),
+                onSearch = {},
+                onAdd = { _, _, _, _ -> },
+                onAddRecipe = {},
                 onDismiss = {},
             )
         }
@@ -906,8 +964,22 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     @Test
     fun shoppingEmptyList() = shoot("shopping_empty", content = shopping(sample.shoppingList.copy(items = emptyList())))
 
+    /** First launch: the one list made on demand, still empty. */
     @Test
-    fun shoppingNoList() = shoot("shopping_no_list") { ShoppingScreen(ShoppingUiState(isLoading = false), ShoppingActions()) }
+    fun shoppingFirst() =
+        shoot("shopping_first") {
+            val list = ShoppingList("1", t("Einkaufsliste", "Shopping list"), emptyList())
+            TabFrame(Tab.Shopping) {
+                ShoppingScreen(
+                    ShoppingUiState(lists = listOf(ShoppingListInfo(list.id, list.name)), list = list, isLoading = false),
+                    ShoppingActions(),
+                )
+            }
+        }
+
+    @Test
+    fun shoppingNoList() =
+        shoot("shopping_no_list") { TabFrame(Tab.Shopping) { ShoppingScreen(ShoppingUiState(isLoading = false), ShoppingActions()) } }
 
     /** The curry's nine-ingredient step with inline amounts, two checked, and a running timer. */
     @Test
@@ -1060,6 +1132,20 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             AiSettingsScreen(AiSettingsUiState(ai = ownAi, test = ConnectionTest.Answered(listOf(ownAi.setup.model))), AiSettingsActions())
         }
 
+    /** The key's sheet: its title names the field, which says the rest inside it. */
+    @Test
+    fun aiKey() =
+        shoot("ai_key", interact = { composeRule.onNodeWithWords(t("Schlüssel", "Key")).performClick() }) {
+            AiSettingsScreen(AiSettingsUiState(ai = ownAi), AiSettingsActions())
+        }
+
+    /** The model's sheet, named the same way. */
+    @Test
+    fun aiModel() =
+        shoot("ai_model", interact = { composeRule.onNodeWithWords(t("Modell", "Model")).performClick() }) {
+            AiSettingsScreen(AiSettingsUiState(ai = ownAi), AiSettingsActions())
+        }
+
     /** Mealie's AI chosen: ready for text, links and photos without a key in Aroma. */
     @Test
     fun aiSettingsMealie() =
@@ -1144,9 +1230,13 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     private val addReady = AddRecipeUiState(aiAvailable = true, photosAvailable = true)
 
-    /** The opened add screen: one field, AI options as chips, and the non-link sources below. */
+    /** The opened add screen: one field, the AI options as pills, and the non-link sources below. */
     @Test
     fun addRecipe() = shoot("add", content = add(addReady))
+
+    /** As a new user first sees it: no AI set up yet, so photos ask for one. */
+    @Test
+    fun addRecipeFirst() = shoot("add_first", content = add(AddRecipeUiState()))
 
     /** A link copied elsewhere, offered under the empty field. */
     @Test
@@ -1271,9 +1361,20 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     /** A tab page with the tab bar at the bottom, above typical gesture navigation. */
     @Composable
     private fun TabFrame(tab: Tab, page: @Composable () -> Unit) {
+        val lift = remember { TabBarLift() }
         Box(Modifier.fillMaxSize()) {
-            CompositionLocalProvider(LocalBottomBarInset provides TabBarHeight + GESTURE_NAVIGATION, content = page)
-            TabBar(selected = tab, onSelect = {}, navigationInset = GESTURE_NAVIGATION, modifier = Modifier.align(Alignment.BottomCenter))
+            CompositionLocalProvider(
+                LocalBottomBarInset provides TabBarHeight + GESTURE_NAVIGATION,
+                LocalTabBarLift provides lift,
+                content = page,
+            )
+            TabBar(
+                selected = tab,
+                onSelect = {},
+                navigationInset = GESTURE_NAVIGATION,
+                raised = { lift.raised },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
 

@@ -10,6 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.time.LocalDate
 import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
@@ -86,7 +87,7 @@ class LaunchRequestTest {
                 listOf(
                     LaunchRequest.Recipe("lentil-soup").let { it to it.intent(context) },
                     LaunchRequest.ShowImport(UUID(0, 1)).let { it to it.intent(context) },
-                    LaunchRequest.MealPlan to LaunchRequest.MealPlan.intent(context),
+                    LaunchRequest.MealPlan(LocalDate.of(2026, 11, 26)).let { it to it.intent(context) },
                     LaunchRequest.Shopping("weekly").let { it to it.intent(context) },
                     LaunchRequest.Shopping("weekly", add = true).let { it to it.intent(context) },
                 )

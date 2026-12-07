@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
@@ -46,6 +47,7 @@ import app.aroma.R
 import app.aroma.data.AromaError
 import app.aroma.data.ai.AiSetup
 import app.aroma.ui.components.AromaAlertDialog
+import app.aroma.ui.components.ButtonHeight
 import app.aroma.ui.components.DetailPage
 import app.aroma.ui.components.ErrorNote
 import app.aroma.ui.components.FieldInset
@@ -53,6 +55,7 @@ import app.aroma.ui.components.GroupHead
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.KeepScreenOn
 import app.aroma.ui.components.LabeledTextField
+import app.aroma.ui.components.PillGap
 import app.aroma.ui.components.PrimaryButton
 import app.aroma.ui.components.Segment
 import app.aroma.ui.components.SegmentGap
@@ -63,6 +66,7 @@ import app.aroma.ui.components.Text
 import app.aroma.ui.components.TextAction
 import app.aroma.ui.components.TonalBox
 import app.aroma.ui.components.aiDisclosure
+import app.aroma.ui.components.shareTip
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
@@ -194,10 +198,11 @@ private fun ImportForm(state: AddRecipeUiState, actions: AddRecipeActions, photo
     val inputAlpha by animateFloatAsState(if (importing) RESTING else 1f, Motion.state(), label = "importInput")
     Column {
         Column(Modifier.alpha(inputAlpha)) {
+            // The page's title says what it is for, and the field asks for the rest inside it.
             LabeledTextField(
                 value = state.input,
                 onValueChange = actions.onInputChange,
-                label = stringResource(R.string.add_input_label),
+                label = null,
                 placeholder = stringResource(R.string.add_input_hint),
                 singleLine = false,
                 enabled = editable,
@@ -221,16 +226,40 @@ private fun ImportForm(state: AddRecipeUiState, actions: AddRecipeActions, photo
             }
         }
         Spacer(Modifier.height(Space.s24))
-        Crossfade(importing, Modifier.padding(horizontal = PageMargin), Motion.state(), label = "importAction") { running ->
-            if (running) {
-                ImportProgress(job, Modifier.fillMaxWidth())
-            } else {
-                PrimaryButton(
-                    text = stringResource(R.string.add_import),
-                    onClick = actions.onImport,
-                    enabled = state.canImport,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+        // Until there is something to import, the button's place says how most recipes come in instead of standing
+        // there greyed out; it takes the same height, so nothing below moves as the button comes.
+        val step =
+            when {
+                importing -> ImportStep.Running
+                state.input.isBlank() && state.photos.isEmpty() -> ImportStep.Waiting
+                else -> ImportStep.Ready
+            }
+        Crossfade(step, Modifier.padding(horizontal = PageMargin), Motion.state(), label = "importAction") { shown ->
+            when (shown) {
+                ImportStep.Running -> {
+                    ImportProgress(job, Modifier.fillMaxWidth())
+                }
+
+                ImportStep.Waiting -> {
+                    Text(
+                        shareTip(),
+                        style = AromaTheme.type.bodySmall,
+                        color = AromaTheme.colors.inkSecondary,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = ButtonHeight),
+                    )
+                }
+
+                ImportStep.Ready -> {
+                    PrimaryButton(
+                        text = stringResource(R.string.add_import),
+                        onClick = actions.onImport,
+                        enabled = state.canImport,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
         val error = state.importError
@@ -308,13 +337,14 @@ private fun AiOptions(state: AddRecipeUiState, actions: AddRecipeActions) {
     FlowRow(
         // Flush with the field's edge, not its text.
         Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s12),
-        horizontalArrangement = Arrangement.spacedBy(SegmentGap),
+        horizontalArrangement = Arrangement.spacedBy(PillGap),
     ) {
         if (state.photos.isEmpty()) {
             Segment(
                 text = stringResource(R.string.add_ai_title),
                 selected = state.useAi,
                 onClick = { actions.onUseAiChange(!state.useAi) },
+                filled = true,
             )
         }
         AnimatedVisibility(visible = state.usesAi, enter = fadeIn(Motion.state()), exit = fadeOut(Motion.edge())) {
@@ -322,10 +352,14 @@ private fun AiOptions(state: AddRecipeUiState, actions: AddRecipeActions) {
                 text = stringResource(R.string.add_ai_translate),
                 selected = state.translate,
                 onClick = { actions.onTranslateChange(!state.translate) },
+                filled = true,
             )
         }
     }
 }
+
+/** What stands under the field: the way in from other apps, the import button, or the import's progress. */
+private enum class ImportStep { Waiting, Ready, Running }
 
 /** Retry hint for a no-recipe failure without its own detail: try AI, or add the recipe's text. */
 @StringRes

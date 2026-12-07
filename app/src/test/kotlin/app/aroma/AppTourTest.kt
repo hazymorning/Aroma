@@ -37,7 +37,7 @@ class AppTourTest {
     val compose = createEmptyComposeRule()
 
     @Test
-    fun `a tour of every tab, a recipe, cooking and the settings ends with all data deleted, on an empty Home`() {
+    fun `a tour of every tab, a recipe, cooking and the settings ends with all data deleted, on Home as on a first launch`() {
         val soup =
             screen.addRecipe(
                 "Linsensuppe",
@@ -75,7 +75,7 @@ class AppTourTest {
             tap(hasContentDescription("Settings"))
             tap("Delete all data")
             tap(reads("Delete") and hasAnyAncestor(isDialog()))
-            shows(reads("Add your first recipe: from a link, a text you have, or by hand."))
+            shows(reads("Your first recipe"))
         }
     }
 

@@ -80,6 +80,7 @@ import app.aroma.ui.components.IconButtonReach
 import app.aroma.ui.components.LargeHeader
 import app.aroma.ui.components.LocalBottomBarInset
 import app.aroma.ui.components.PressTint
+import app.aroma.ui.components.RaiseTabBarOver
 import app.aroma.ui.components.RecipeRow
 import app.aroma.ui.components.SEPARATOR
 import app.aroma.ui.components.ScrollToTopOnReselect
@@ -154,8 +155,8 @@ data class MealPlanActions(
 )
 
 /**
- * Week agenda, turned by swipe or the header arrows; past days fold into one line.
- * [onFocusConsume] fires once [focus] is in view.
+ * Week agenda, turned by swipe or the header arrows; past days fold into one line unless [pastOpen], and
+ * [onOpenPast] asks to open them. [onFocusConsume] fires once [focus] is in view.
  */
 @Composable
 fun MealPlanScreen(
@@ -164,6 +165,8 @@ fun MealPlanScreen(
     modifier: Modifier = Modifier,
     focus: LocalDate? = null,
     onFocusConsume: () -> Unit = {},
+    pastOpen: Boolean = false,
+    onOpenPast: () -> Unit = {},
 ) {
     // By id, so the sheets survive rotation and close once their entry is gone.
     var sheetEntryId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -235,6 +238,8 @@ fun MealPlanScreen(
                 actions,
                 focus,
                 onFocusConsume,
+                pastOpen,
+                onOpenPast,
                 onMore = { sheetEntryId = it.id },
                 onShopWeek = { confirmShopping = true },
                 pulled = { pull.offsetOf(week.weekStart) },
@@ -325,27 +330,35 @@ private fun WeekPage(
     actions: MealPlanActions,
     focus: LocalDate?,
     onFocusConsume: () -> Unit,
+    pastOpen: Boolean,
+    onOpenPast: () -> Unit,
     onMore: (MealPlanEntry) -> Unit,
     onShopWeek: () -> Unit,
     pulled: () -> Float,
 ) {
     val listState = rememberLazyListState()
     ScrollToTopOnReselect(listState)
-    var pastOpen by rememberSaveable(state.weekStart) { mutableStateOf(false) }
-    val past = if (state.showsToday) state.days.filter { it.date < state.today } else emptyList()
+    RaiseTabBarOver(listState)
+    val bygone = if (state.showsToday) state.days.filter { it.date < state.today } else emptyList()
+    // A past day of this week with nothing on it is left out: there is nothing to look back on, and no more to plan.
+    val emptyPast = bygone.filter { it.entries.isEmpty() }.toSet()
+    val past = bygone - emptyPast
     val folded = past.size >= FOLD_FROM && !pastOpen
-    val shown = if (folded) state.days - past.toSet() else state.days
+    val unfolded = state.days - emptyPast
+    val shown = if (folded) unfolded - past.toSet() else unfolded
     val focused by rememberUpdatedState(onFocusConsume)
+    val openPast by rememberUpdatedState(onOpenPast)
     LaunchedEffect(focus, state.isLoading, state.weekStart) {
         val day = focus ?: return@LaunchedEffect
         if (state.isLoading || day !in state.weekStart..state.weekEnd) return@LaunchedEffect
-        if (day < state.today) pastOpen = true
-        shownIndex(state, day, folded = day >= state.today && folded)?.let { listState.animateScrollToItem(it) }
+        if (day < state.today) openPast()
+        val stays = day >= state.today && folded
+        shownIndex(if (stays) shown else unfolded, day, folded = stays)?.let { listState.animateScrollToItem(it) }
         focused()
     }
     // Inside the week page, so the status bar edge moves with the week.
     Box(Modifier.fillMaxSize()) {
-        WeekList(state, listState, actions, past, folded, shown, onOpenPast = { pastOpen = true }, onMore, onShopWeek, pulled)
+        WeekList(state, listState, actions, past, folded, shown, onOpenPast, onMore, onShopWeek, pulled)
         StatusBarEdge(scrolled = listState::scrolledBeneath)
     }
 }
@@ -415,9 +428,8 @@ private fun WeekList(
 private const val FOLD_FROM = 2
 
 /** Must mirror [WeekList]'s items: the header, the folded past, then a row per meal or empty day. */
-private fun shownIndex(state: MealPlanUiState, day: LocalDate, folded: Boolean): Int? {
-    if (state.days.none { it.date == day }) return null
-    val shown = if (folded) state.days.filter { it.date >= state.today } else state.days
+private fun shownIndex(shown: List<MealPlanDay>, day: LocalDate, folded: Boolean): Int? {
+    if (shown.none { it.date == day }) return null
     val before = shown.takeWhile { it.date < day }.sumOf { maxOf(1, it.entries.size) }
     return 1 + (if (folded) 1 else 0) + before
 }
@@ -481,11 +493,14 @@ internal fun formatRange(start: LocalDate, end: LocalDate, locale: Locale): Stri
  * Keys include the date, so a moved meal fades between days instead of sliding across them.
  */
 private fun LazyListScope.agenda(days: List<MealPlanDay>, today: LocalDate, actions: MealPlanActions, onMore: (MealPlanEntry) -> Unit) {
+    // The first free day to come asks in words; the others keep their slot, quietly.
+    val invited = days.firstOrNull { it.date >= today && it.entries.isEmpty() }?.date
     days.forEachIndexed { index, day ->
         item(key = "day-${day.date}", contentType = "day") {
             DayLine(
                 day = day,
                 today = today,
+                invited = day.date == invited,
                 actions = actions,
                 onMore = onMore,
                 modifier =
@@ -513,11 +528,12 @@ private fun LazyListScope.agenda(days: List<MealPlanDay>, today: LocalDate, acti
     }
 }
 
-/** The day mark beside the first meal or a plan slot; past days are dimmed and offer no planning. */
+/** The day mark beside the first meal or a plan slot, [invited] in words; past days are dimmed and offer no planning. */
 @Composable
 private fun DayLine(
     day: MealPlanDay,
     today: LocalDate,
+    invited: Boolean,
     actions: MealPlanActions,
     onMore: (MealPlanEntry) -> Unit,
     modifier: Modifier = Modifier,
@@ -549,6 +565,7 @@ private fun DayLine(
                 first == null -> {
                     PlanSlot(
                         addLabel,
+                        invited = invited,
                         onClick = { actions.onAdd(day.date) },
                         modifier =
                             Modifier
@@ -627,9 +644,9 @@ private fun DayMark(
     }
 }
 
-/** Sized like a meal's picture, so an empty day keeps the same row height. */
+/** Sized like a meal's picture, so an empty day keeps the same row height; only an [invited] slot says what it is for. */
 @Composable
-private fun PlanSlot(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun PlanSlot(label: String, invited: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = AromaTheme.colors
     val interaction = remember { MutableInteractionSource() }
     Row(
@@ -650,12 +667,14 @@ private fun PlanSlot(label: String, onClick: () -> Unit, modifier: Modifier = Mo
             Icon(
                 painterResource(R.drawable.ic_add),
                 contentDescription = null,
-                tint = colors.accent,
+                tint = if (invited) colors.accent else colors.inkTertiary,
                 modifier = Modifier.size(Glyph.control),
             )
         }
-        Spacer(Modifier.width(SlotTextGap))
-        Text(stringResource(R.string.plan_dish), style = AromaTheme.type.label, color = colors.accent, maxLines = 2)
+        if (invited) {
+            Spacer(Modifier.width(SlotTextGap))
+            Text(stringResource(R.string.plan_dish), style = AromaTheme.type.label, color = colors.accent, maxLines = 2)
+        }
     }
 }
 

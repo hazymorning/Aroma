@@ -11,4 +11,5 @@
     <color name="widget_cta">#FFEDE9E2</color>
     <color name="widget_on_cta">#FF171512</color>
     <color name="widget_outline">#FF837D76</color>
+    <color name="widget_pressed">#FF36322D</color>
 </resources>

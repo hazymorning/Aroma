@@ -144,6 +144,31 @@ class ShoppingScreenTest {
         assertEquals(listOf("1 Zwiebel", "200 g rote Linsen", "Milch"), kept(list).map { it.note }.sorted())
     }
 
+    @Test
+    fun `the very first item starts a list, and the page shows it`() {
+        val shopping = screen.shopping()
+        screen.awaitState(shopping.state) { !it.isLoading }
+
+        shopping.onNewItemChange("Milch")
+        shopping.addItem()
+
+        val shown = screen.awaitState(shopping.state) { it.list?.items?.isNotEmpty() == true }
+        assertEquals(listOf("Milch"), shown.list?.items?.map { it.note })
+        assertEquals(1, screen.now(screen.container.shopping.lists()).size)
+    }
+
+    @Test
+    fun `an empty list offers the week's ingredients only once a recipe is planned`() {
+        screen.addList("Wocheneinkauf")
+        val shopping = screen.shopping()
+        screen.awaitState(shopping.state) { !it.isLoading }
+        assertEquals(0, shopping.state.value.plannedRecipes)
+
+        screen.plan(LocalDate.now(screen.clock).plusDays(1), screen.addRecipe("Linsensuppe"))
+
+        screen.awaitState(shopping.state) { it.plannedRecipes == 1 }
+    }
+
     private fun open(): ShoppingViewModel {
         val shopping = screen.shopping()
         screen.awaitState(shopping.state) { it.list?.items?.isNotEmpty() == true }

@@ -69,59 +69,56 @@ internal enum class TodayLayout {
     /** One cell: the lead meal's photo only. */
     Tile,
 
-    /** About 2x1: the name over the darkened photo. */
-    Banner,
-
-    /** Four cells in a landscape row: the name beside a thumbnail. */
+    /** A landscape row: the name beside a thumbnail. */
     Line,
 
-    /** About 2x2: a full-bleed photo with the name at the bottom. */
+    /** Two or three cells in a portrait row: the name over the photo. */
+    Banner,
+
+    /** Two or three cells, two rows high: the photo above the name, as Home's Today box. */
     Cover,
 
-    /** Wide: the photo beside the day's meals. */
-    PhotoAndDay,
+    /** Four cells wide: the photo beside the name, and the coming days given the room. */
+    Tonight,
 
-    /** Tall: a header over the coming days. */
+    /** Three rows: the coming days, as on the plan. */
     Week,
     ;
 
     companion object {
-        /** Lower is a landscape row; from here a portrait row fits the meal type over three name lines. */
-        val PortraitRow = 90.dp
-
-        /** Four landscape cells: too long and thin for words over a photo. */
-        private val LongRow = 440.dp
+        /** Lower is a landscape row. */
+        private val PortraitRow = 90.dp
 
         /** Tall enough at two cells wide for the photo above the name. */
         private val CoverHeight = 170.dp
 
+        /** Tonight's week fits under the photo from here, and beside it from [LongRow]. */
+        val WeekBelow = 180.dp
+        val LongRow = 440.dp
+
         /**
-         * Each layout's lower corners, forming a grid at every boundary, so the size the launcher picks (largest fit
-         * on Android 12+, closest fit before) maps through [at] to the layout of the real size.
+         * Each layout's lower corners, for the previews in the widget picker, which Android lays out at the largest
+         * of them that fits. Placed widgets are laid out at their own size.
          */
         val sizes: Set<DpSize> =
             setOf(
                 DpSize(WidgetSizes.Smallest, WidgetSizes.Smallest),
                 DpSize(WidgetSizes.Wide, WidgetSizes.Smallest),
-                DpSize(LongRow, WidgetSizes.Smallest),
                 DpSize(WidgetSizes.Narrow, PortraitRow),
                 DpSize(WidgetSizes.Wide, PortraitRow),
                 DpSize(LongRow, PortraitRow),
                 DpSize(WidgetSizes.Narrow, CoverHeight),
-                DpSize(WidgetSizes.Wide, CoverHeight),
+                DpSize(WidgetSizes.Wide, WeekBelow),
                 DpSize(WidgetSizes.Narrow, WidgetSizes.Tall),
                 DpSize(WidgetSizes.Wide, WidgetSizes.Tall),
-                DpSize(LongRow, WidgetSizes.Tall),
             )
 
         fun at(size: DpSize): TodayLayout =
             when {
                 size.width < WidgetSizes.Narrow -> Tile
-                size.height < PortraitRow && size.width < WidgetSizes.Wide -> Tile
-                size.height < PortraitRow && size.width < LongRow -> Banner
-                size.height < PortraitRow -> Line
+                size.height < PortraitRow -> if (size.width < WidgetSizes.Wide) Tile else Line
                 size.height >= WidgetSizes.Tall -> Week
-                size.width >= WidgetSizes.Wide -> PhotoAndDay
+                size.width >= WidgetSizes.Wide -> Tonight
                 size.height >= CoverHeight -> Cover
                 else -> Banner
             }

@@ -125,6 +125,7 @@ import app.aroma.ui.components.currentLocale
 import app.aroma.ui.components.messageRes
 import app.aroma.ui.components.titleRes
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -173,6 +174,8 @@ fun HomeDestination(nav: NavController, snackbar: SnackbarHostState, planFocus: 
                 onOpenShopping = { nav.navigateToTab(Tab.Shopping) },
                 onOpenPantry = { nav.navigate(PantryRoute) },
                 onAddRecipe = { nav.navigate(AddRecipeRoute()) },
+                onRestoreBackup = { nav.navigate(BackupRoute) },
+                onConnectMealie = { nav.navigate(MealieRoute) },
                 onRateCooked = vm::rateCooked,
                 onDismissReminder = vm::dismissReminder,
             ),
@@ -725,15 +728,22 @@ fun MealPlanDestination(nav: NavController, snackbar: SnackbarHostState, focus: 
             ),
         focus = focusDay,
         onFocusConsume = { focus.day = null },
+        pastOpen = focus.pastOpen,
+        onOpenPast = { focus.pastOpen = true },
     )
     addFor?.let { day ->
         AddMealSheet(
             date = LocalDate.ofEpochDay(day),
+            today = state.today,
             search = search,
             onSearch = vm::onSearchChange,
             onAdd = { type, recipe, title, note ->
                 vm.add(LocalDate.ofEpochDay(day), type, recipe, title, note)
                 addFor = null
+            },
+            onAddRecipe = {
+                addFor = null
+                nav.navigate(AddRecipeRoute())
             },
             onDismiss = { addFor = null },
         )
@@ -883,18 +893,22 @@ fun AddRecipeDestination(
     val fromShare = rememberSaveable { route.sharedUrl != null || shared != null }
     BackHandler(enabled = fromShare && activity?.isTaskRoot == false) { activity?.finish() }
     LaunchedEffect(vm) {
-        vm.created.collect { id -> nav.navigate(EditorRoute(id)) { popUpTo<AddRecipeRoute> { inclusive = true } } }
+        vm.created.collect { id -> nav.navigate(EditorRoute(id, fresh = true)) { popUpTo<AddRecipeRoute> { inclusive = true } } }
     }
     val outcome = state.import?.outcome
     LaunchedEffect(outcome) {
         if (outcome != null) vm.onOutcomeShown()
         if (outcome is ImportOutcome.Added) nav.navigate(RecipeRoute(outcome.recipeId)) { popUpTo<AddRecipeRoute> { inclusive = true } }
     }
-    // Imports can outlive the screen and report by notification; asks for permission once.
+    // Imports can outlive the screen and report by notification. Most finish while the user watches, so permission
+    // is asked for once, and only when an import runs long enough that leaving would make sense.
     val askForNotifications = rememberNotificationPermissionRequest()
     var askedForNotifications by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state.isImporting) {
-        if (state.isImporting && !askedForNotifications) askedForNotifications = askForNotifications()
+        if (state.isImporting && !askedForNotifications) {
+            delay(NOTIFY_IMPORT_AFTER_MILLIS)
+            askedForNotifications = askForNotifications()
+        }
     }
     AddRecipeScreen(
         state = state,
@@ -919,16 +933,18 @@ fun AddRecipeDestination(
 }
 
 @Composable
-fun EditorDestination(id: String, nav: NavController) {
+fun EditorDestination(route: EditorRoute, nav: NavController) {
+    val id = route.id
     val locale = currentLocale()
-    val vm = aromaViewModel { EditorViewModel(id, recipes, organizers, photos, locale, it) }
+    // A fresh recipe left unsaved is deleted in the app's own scope, as that outlives the editor.
+    val vm = aromaViewModel { EditorViewModel(id, recipes, organizers, photos, locale, it, discardUnsaved = scope.takeIf { route.fresh }) }
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val reading = rememberCoroutineScope()
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             if (uri != null) {
-                scope.launch { readPickedPhoto(context, uri)?.let { vm.setImage(uri, it.bytes) } }
+                reading.launch { readPickedPhoto(context, uri)?.let { vm.setImage(uri, it.bytes) } }
             }
         }
     LaunchedEffect(vm) {
@@ -1176,3 +1192,6 @@ private fun openUrl(context: Context, url: String) {
             .launchUrl(context, url.toUri())
     }.onFailure { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
 }
+
+/** How long an import runs before it is worth a notification when it ends. */
+private const val NOTIFY_IMPORT_AFTER_MILLIS = 4_000L

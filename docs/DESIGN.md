@@ -1,12 +1,13 @@
 # Aroma design
 
-A well-set cookbook in two colours: warm paper, ink and one sage, a book face (Newsreader) for
-names and recipes, a calm sans (Instrument Sans) for everything that is read or tapped. Ink is for
-text, icons and the one main action. Sage marks amounts, links, progress and what is chosen, and
-red is kept for errors and for removing something for good. The photos bring all other colour.
-Light and dark follow the system; "Colours from your wallpaper" tints only the sage. The widgets
-take the same colours, from `widget_colors.xml`, which follows `Color.kt`. Launchers set a widget's
-words in the system's serif and sans, as they allow no other fonts.
+A well-set cookbook in two colours: warm paper, ink and one sage, a book face (Newsreader) for names
+and recipes, a calm sans (Instrument Sans) for everything that is read or tapped. Ink is for text,
+icons and the one main action. Sage marks amounts, links, progress and what is chosen, and red is
+kept for errors and for the button that confirms removing something for good. The photos bring all
+other colour. Light and dark follow the system; "Colours from your wallpaper" tints only the sage.
+The widgets take the same colours, from `widget_colors.xml`, which follows `Color.kt`. Launchers
+don't let a widget use its own fonts, so its names and figures are drawn as Newsreader images in the
+text colour, and its other words use the system's sans.
 
 The values live in `ui/theme` (`Color.kt`, `Type.kt`, `Tokens.kt`, `Shadows.kt`, `Theme.kt`), the
 pieces in `ui/components`, one of each. Screens under `feature/` are built from those two only, and
@@ -18,25 +19,28 @@ shapes at least 3 : 1 against their ground.
 ## Rules
 
 - **Space.** 4, 8, 12, 16, 20, 24, 32, 40, 48, 64 dp. Page margin 24, box padding 16, boxes 12
-  apart, sections 40 apart, 12 from a section's title to its content. From the status bar to a
-  title 16, title to subtitle 4, head to content 24, back button row to title 16, eyebrow to title 8.
+  apart, sections 40 apart, 12 from a section's title to its content. From the status bar to a title
+  16, title to subtitle 4, head to content 24, back button row to title 16, eyebrow to title 8.
   Recipe grid: 2 columns, 16 apart, rows 28 apart. The 28 is the one distance off the scale: a row
   of cards carries its names and times under the photos and needs a little more than 24. Content
-  that scrolls ends 24 above any bar, so nothing stays hidden under one. Touch targets at least 48.
-  The ingredients on a recipe's page are lines of 40, as a cookbook sets its list: at 48 they read
-  like a list of settings. They meet without a gap across the page, so a tap still finds its line.
-- **Edges.** Text, boxes, fields and the first pill of a selection row all start on the page
+  that scrolls ends 64 above any bar, so its last lines never sit against it. The settings end with
+  the emblem, with as much space above it as below, the gesture bar included. Touch targets at least
+  48. The ingredients on a recipe's page are lines of 40, as a cookbook sets its list: at 48 they
+  read like a list of settings. They meet without a gap across the page, so a tap still finds its
+  line.
+- **Edges.** Text, boxes, fields and the first pill of a row of choices all start on the page
   margin, with nothing reaching past it. The meal plan sets its days on that margin, every row as
   tall as a meal's 64 dp picture; today says "Heute" in sage over its date in full ink. Only the
   week strip on Home puts today's date in an ink circle.
 - **Surfaces.** On the page's paper stand boxes in `surface`; inside a box, `surfaceInBox`. No
-  borders. A box holds a state, an action or figures, such as today's meal, the week or the
-  shopping list. What is read, recipes, ingredients and steps, stands open on the paper, as in a
-  cookbook. The one line is `separator`, inset to the text, between rows of a grouped list in a box.
-  Bottom bars and sheets cast a soft warm shadow, twice as dense in the dark, and have no line. Only
-  what floats over the page casts a shadow, never a box. Photos have a fine outline at 6 % inside
-  their edge, so a light one does not melt into the paper. A recipe's photo at the head of its page
-  is shaded at the top, so the status bar and the buttons read on it.
+  borders. A box holds a state, an action or figures, such as today's meal, the week or the shopping
+  list. What is read, recipes, ingredients and steps, stands open on the paper, as in a cookbook.
+  The one line is `separator`, inset to the text, between rows of a grouped list in a box. Bottom
+  bars and sheets cast a soft warm shadow, twice as dense in the dark, and have no line. The tab bar
+  casts it only while content scrolls beneath it, like the head's edge. Only what floats over the
+  page casts a shadow, never a box. Photos have a fine outline at 6 % inside their edge, so a light
+  one does not melt into the paper. A recipe's photo at the head of its page is shaded at the top,
+  so the status bar and the buttons read on it.
 - **Bars.** Navigation bar 80 dp (16 above the pill, 12 below the label), labels grow to 130 %.
   Action bars have 16 dp all around their buttons. The collapsed head is 64 dp, so its circles keep
   12 dp of air above and below and never crowd its foot.
@@ -51,25 +55,49 @@ shapes at least 3 : 1 against their ground.
   line fits in it. The back button keeps one size and place as the head collapses: over a recipe's
   photo, its buttons stand in the row the collapsed head will have. Icons in a button with words, a
   row or a line of meta have no circle of their own.
+- **Sheets.** A sheet has a title like a section's. A sheet about one thing, such as a planned dish,
+  is titled with its name. Choices come in groups 24 apart, each 12 under its label. A choice is a
+  filled pill. The pills wrap within the margins, so all choices stay visible, and the chosen one
+  turns sage with a tick. Spacing is measured from the pills, and their touch targets reach into it.
+  A day is picked on a calendar of the next two weeks, with the date under each weekday. The button
+  sits 24 from the content above it, from the sides and from the bottom edge, and stays visible
+  while the choices scroll. A field has one name: its group's label, or, where the title already
+  says what it is for, the text inside it. Never a label above text that says the same.
 - **Actions.** A screen has at most one primary button, in ink, for its main action. A screen
   without one, such as the plan or the shopping list, has none rather than one made up for it. What
   manages a thing rather than uses it waits a level down, in the ⋯ menu, a sheet or the editor, so
-  pages stay calm and nothing is lost. On a sheet of choices, the way to undo them all, such as
-  resetting the filter, stands at the end of its title while there is anything to undo. A change to
-  many things at once, such as ticking off a whole list, says what it did and offers to undo it.
+  pages stay calm and nothing is lost. A row that removes something for good, such as deleting all
+  data, looks like any other row. Only the button in its confirmation is red. On a sheet of choices,
+  the way to undo them all, such as resetting the filter, stands at the end of its title while there
+  is anything to undo. A change to many things at once, such as ticking off a whole list, says what
+  it did and offers to undo it.
 - **Modes.** Cook mode and shopping mode are pages of their own, over the bars: a close button in
   the head, large type and large targets, the screen kept on, and nothing to remove or edit by
   mistake. Shopping mode keeps every row where it stood as shopping began: a row ticked off is
   struck through in its place, the aisle's name stays at the top while its rows go by, and the head
   counts what is in the basket, in words and in a fine sage bar. Once all of it is, "Done" stands at
   the foot.
-- **States.** Emptiness is quiet: one line and its action, no picture, never taller than what it
-  stands for. Where the two do not fit on one line, the action moves under the words instead of
-  squeezing them. A page that cannot load says so the same way, with "Try again". An error of a
-  field or a button stands under it, where it happened. What loads shows a skeleton in the shape of
-  what is coming. The only spinner turns in a button, or in its place, while its action runs. What
-  a recipe does not have is left out, not shown empty: empty stars would read as a poor rating, and
-  "0 min" as a dish that takes no time. A recipe without a photo opens like any pushed page.
+- **Widgets.** Each widget size has its own layout instead of a squeezed one: the next meal like
+  Home's Today box, the week like Home's week strip, the coming days like the plan, and a shopping
+  list under its name with shopping mode's sage bar. Names use the serif and may take two lines
+  where there is room. Other words switch to a shorter form before they are cut off. A button in a
+  widget's header is a bare icon on the content's edge, and its touch target reaches to the widget's
+  edge.
+- **States.** A page with nothing in it yet shows where its first item will go, in the shape that
+  item will have, instead of saying that nothing is there. On a first start, Home shows a box for
+  the first recipe with the one ink button, and links to restore a backup or connect Mealie for
+  people who already have recipes. The week follows. The recipe library shows the place of its first
+  card. The plan offers a dish only on its next free day and leaves out past days with nothing
+  planned. The shopping list opens on its field. Until there is something to import, the add page
+  explains how to share recipes from other apps. Search, filters and counts appear only once there
+  is something to search, filter or count, so no page shows a "0". Emptiness after use is quiet: one
+  line and its action, no picture, never taller than what it stands for. Where the two do not fit on
+  one line, the action moves under the words instead of squeezing them. A page that cannot load says
+  so the same way, with "Try again". An error of a field or a button stands under it, where it
+  happened. What loads shows a skeleton in the shape of what is coming. The only spinner turns in a
+  button, or in its place, while its action runs. What a recipe does not have is left out, not shown
+  empty: empty stars would read as a poor rating, and "0 min" as a dish that takes no time. A recipe
+  without a photo opens like any pushed page.
 - **Type.** Only the roles in `Type.kt`. The serif names: page titles, recipe names, section titles,
   group labels, figures. Everything else is the sans. Titles hyphenate and break balanced; words of
   four to seven letters are never hyphenated. A compound breaks after a hyphen, never before one,
@@ -96,15 +124,18 @@ shapes at least 3 : 1 against their ground.
 - **Motion in a page.** A change happens where it is. A figure that changes rolls 40 % of its line,
   up as it counts up and down as it counts down, and the words around it stand still. A label that
   changes in its place fades out before the new one fades in. A row that comes fades in where it
-  lands while the rows after it glide aside, or, outside a list, opens its room as it fades in. A row
-  that goes fades, then gives its room up. A row held a moment rises out of its box a step lighter,
-  with the soft shadow of what floats, and follows the finger; the rows it passes glide aside, and
-  let go, it settles into its place. A tick fades with its circle. A switch's knob glides and
-  its track takes on its colour. A row that scrolls sideways fades out over the margin where more of
-  it lies beyond. A recipe's photo slides away at half the page's pace. A week swiped sideways
-  follows the finger, held back, and springs back where letting go would not turn it. A timer's dial
-  runs down with the clock, the one thing that keeps an even pace. The phone gives a tap where
-  something is done: a tick, a switch, a step reached, a timer started, a dish planned.
+  lands while the rows after it glide aside, or, outside a list, opens its room as it fades in. A
+  row that goes fades, then gives its room up. A row held a moment rises out of its box a step
+  lighter, with the soft shadow of what floats, and follows the finger; the rows it passes glide
+  aside, and let go, it settles into its place. A tick fades with its circle. A switch's knob glides
+  and its track takes on its colour. A row that scrolls sideways fades out over the margin where
+  more of it lies beyond. A recipe's photo slides away at half the page's pace. A week swiped
+  sideways follows the finger, held back, and springs back where letting go would not turn it. A
+  timer's dial runs down with the clock, the one thing that keeps an even pace. Each time the emblem
+  comes into view, its leaves and ring grow out from under the mark. They turn fast at first and
+  slow down smoothly into their usual turn, and the name writes itself once the leaves are half
+  open. The phone gives a tap where something is done: a tick, a switch, a step reached, a timer
+  started, a dish planned.
 - **Access.** Everything that takes a tap has words or a description for TalkBack; the screenshot
   tool checks it on every screen it renders. Up to 130 % font size, Android's largest before
   version 14, text reads in full; rows move an action under their words where the column would get
@@ -129,14 +160,22 @@ requests and the app's own words.
   - But: "What can I cook?" on Home: tap the ingredients you have and see which recipes you can
     make, and what's missing for the others.
 - **Tone.** Calm, modest and plain, for readers who aren't technical. Short sentences, common words
-  and one thing to a sentence. No sales tone, no lists whose every line starts with a verb, no
-  ", with X and Y" tacked onto a line, no filler such as "right in", "seamless" or "only ever", no
-  dashes or semicolons where two sentences would do, and no jokes that need explaining. The German
-  texts say "du" and read the way people talk at home, never like a translation. The terse style of
-  the code's comments stays in the code.
+  and one thing to a sentence. No sales tone, no lists whose every line starts with a verb, no ",
+  with X and Y" tacked onto a line, no filler such as "right in", "seamless" or "only ever", no
+  dashes or semicolons where two sentences would do, and no jokes that need explaining. No metaphors
+  or literary turns, such as "scrolling comes to a gentle stop", and no words that only praise, such
+  as "calmer", "friendlier" or "finer": say what changed. The German texts say "du" and read the way
+  people talk at home, never like a translation. The terse style of the code's comments stays in the
+  code.
 - **Length.** As short as it can be while it still reads at first glance. A clear sentence beats a
   short one. In the README, details go into toggles, and only if a reader needs them. The owner's
   own sentences stay as they are.
+- **Release notes.** One short line for each change a user notices and cares about, as in "Backups
+  by hand or on a schedule". They describe the app, never the reader: no "you", no "your" and no
+  instructions, so "Planning dishes up to two weeks ahead", not "Plan dishes up to two weeks ahead".
+  Design polish gets one line, such as "A few design improvements". Nothing about how it is built,
+  nothing a user would not notice, no reasons and no summary sentence unless the version changes
+  what Aroma is.
 - **Review.** Before a text is shown, every line is checked: is it about Aroma, is it true, does a
   reader need it, and would they get it on first reading? Then the whole text is read again. It is
   shown in full before it is merged or released, release notes included.

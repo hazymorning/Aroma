@@ -138,7 +138,12 @@
     <string name="home_week_day_free">%1$s, %2$d.</string>
     <string name="home_shopping_list">Einkaufsliste</string>
     <string name="home_today_empty">Für heute ist noch nichts geplant</string>
-    <string name="home_first_recipe">Füg dein erstes Rezept hinzu: über einen Link, einen Text oder von Hand.</string>
+    <string name="home_welcome">Willkommen</string>
+    <string name="first_recipe_title">Dein erstes Rezept</string>
+    <string name="home_first_sources">Per Link, Foto oder von Hand.</string>
+    <string name="home_first_returning">Hast du schon Rezepte?</string>
+    <string name="home_first_restore">Sicherung laden</string>
+    <string name="home_first_mealie">Mealie verbinden</string>
     <string name="home_today_plan">Gericht einplanen</string>
     <string name="home_ideas">Ideen für heute</string>
     <string name="home_quick">Schnell gemacht</string>
@@ -277,6 +282,7 @@
     <string name="recipes_categories">Kategorien</string>
     <string name="recipes_tags">Schlagwörter</string>
     <string name="recipes_clear_filters">Filter zurücksetzen</string>
+    <string name="recipes_clear_search">Suche löschen</string>
     <string name="recipes_reset">Zurücksetzen</string>
     <string name="recipes_all">Alle Rezepte</string>
     <string name="recipes_show_all">Rezepte anzeigen</string>
@@ -285,6 +291,8 @@
         <item quantity="other">%1$d Rezepte anzeigen</item>
     </plurals>
     <string name="recipes_empty_title">Noch keine Rezepte</string>
+    <string name="recipes_first_ways">Link, Foto oder von Hand</string>
+    <string name="share_tip">Teile ein Rezept aus einer anderen App und wähle „%1$s“.</string>
     <string name="recipes_no_results_title">Nichts gefunden</string>
     <string name="recipes_meal_empty_title">Noch keine Rezepte dieser Art</string>
     <plurals name="recipe_count">
@@ -362,9 +370,13 @@
     <string name="plan_tomorrow">Morgen</string>
     <string name="plan_day">Tag</string>
     <string name="plan_meal">Mahlzeit</string>
+    <string name="day_today">Heute, %1$s</string>
     <string name="plan_for_day">Für %1$s planen</string>
-    <string name="plan_mode_recipe">Rezept</string>
-    <string name="plan_mode_note">Notiz</string>
+    <string name="plan_for_today">Für heute planen</string>
+    <string name="plan_for_tomorrow">Für morgen planen</string>
+    <string name="plan_dish_title">Gericht</string>
+    <string name="plan_without_recipe">Ohne Rezept</string>
+    <string name="plan_choose_recipe">Rezept wählen</string>
     <string name="plan_note_title">Was gibt es?</string>
     <string name="plan_note_text">Notiz (optional)</string>
     <string name="plan_tap_recipe">Tippe auf ein Rezept, um es einzuplanen.</string>
@@ -395,9 +407,10 @@
     <string name="shopping_checked">Abgehakt</string>
     <string name="shopping_unchecked">Nicht abgehakt</string>
     <string name="shopping_empty_title">Die Liste ist leer</string>
-    <string name="shopping_add_from_plan">Zutaten aus dem Wochenplan hinzufügen</string>
+    <string name="shopping_empty_hint">Schreib auf, was du brauchst. Für die Zutaten eines Rezepts tippst du im Rezept auf den Korb.</string>
+    <string name="shopping_planned">Für die nächsten Tage hast du Rezepte eingeplant.</string>
+    <string name="shopping_add_from_plan">Zutaten hinzufügen</string>
     <string name="shopping_done_title">Alles erledigt</string>
-    <string name="shopping_no_lists_title">Noch keine Einkaufsliste</string>
     <string name="shopping_check_all">Alles abhaken</string>
     <string name="shopping_put_back_all">Alles zurücklegen</string>
     <string name="shopping_order_aisles">Gänge sortieren</string>
@@ -460,7 +473,6 @@
     <!-- Timeline -->
 
     <!-- Add and edit -->
-    <string name="add_input_label">Link oder Rezepttext</string>
     <string name="add_input_hint">Füge einen Link, einen Rezepttext oder beides ein</string>
     <string name="add_paste_link">Kopierten Link einfügen</string>
     <string name="add_paste_text">Kopierten Text einfügen</string>
@@ -473,7 +485,7 @@
     <string name="add_other_ways">Weitere Möglichkeiten</string>
     <string name="add_photos">Aus Fotos</string>
     <string name="add_photos_hint">Kochbuchseite oder Rezeptkarte</string>
-    <string name="add_photos_needs_ai">Dafür brauchst du eine KI. Richte sie in den Einstellungen ein.</string>
+    <string name="add_photos_needs_ai">Kochbuchseite oder Rezeptkarte. Richte dafür zuerst eine KI ein.</string>
     <string name="add_photos_choose">Fotos hinzufügen</string>
     <string name="add_photos_take">Foto aufnehmen</string>
     <string name="add_photos_remove">Foto %1$d entfernen</string>
@@ -510,6 +522,7 @@
     <string name="add_create">Rezept anlegen</string>
     <string name="add_creating">Rezept wird angelegt …</string>
     <string name="editor_title">Rezept bearbeiten</string>
+    <string name="editor_title_new">Neues Rezept</string>
     <string name="editor_name">Name</string>
     <string name="editor_description">Beschreibung</string>
     <string name="editor_servings">Portionen</string>
@@ -544,7 +557,7 @@
     <string name="settings_name_title">Dein Name</string>
     <string name="settings_name_placeholder">Vorname</string>
     <string name="settings_name_hint">Damit begrüßt dich die Startseite. Dein Name bleibt auf diesem Handy.</string>
-    <string name="settings_no_recipes">Noch keine Rezepte</string>
+    <string name="settings_name_reason">Damit begrüßt dich die Startseite</string>
     <string name="settings_look">Aussehen und Sprache</string>
     <string name="settings_theme">Design</string>
     <string name="settings_theme_system">System</string>
@@ -734,7 +747,6 @@
     <string name="widget_today_empty">Für heute ist nichts geplant</string>
     <string name="widget_tomorrow_empty">Für morgen ist nichts geplant</string>
     <string name="widget_day_empty">Nichts geplant</string>
-    <string name="widget_plan_meal">Mahlzeit planen</string>
     <string name="widget_error">Aroma kann das gerade nicht anzeigen.</string>
     <string name="widget_no_lists_title">Noch keine Einkaufsliste</string>
     <string name="widget_no_lists_message">Lege in Aroma eine an.</string>
@@ -744,6 +756,7 @@
     <string name="widget_add_item">Zur Liste hinzufügen</string>
     <string name="widget_item_open">%1$s, nicht abgehakt</string>
     <string name="widget_item_checked">%1$s, abgehakt</string>
+    <string name="widget_in_basket_short">%1$d von %2$d</string>
     <plurals name="widget_items_left">
         <item quantity="one">noch %1$d</item>
         <item quantity="other">noch %1$d</item>
@@ -760,8 +773,18 @@
     <string name="widget_preview_dinner">Gemüselasagne</string>
     <string name="widget_preview_dessert">Zitronentarte</string>
     <string name="widget_preview_tomorrow">Grünes Curry mit Reis</string>
+    <string name="widget_preview_risotto">Pilzrisotto</string>
+    <string name="widget_preview_tray_bake">Ofengemüse mit Feta</string>
+    <string name="widget_preview_time">1\u202FStd. 15\u202FMin.</string>
+    <string name="widget_preview_monday">Mo</string>
+    <string name="widget_preview_tuesday">Di</string>
+    <string name="widget_preview_wednesday">Mi</string>
+    <string name="widget_preview_thursday">Do</string>
+    <string name="widget_preview_friday">Fr</string>
+    <string name="widget_preview_saturday">Sa</string>
+    <string name="widget_preview_sunday">So</string>
     <string name="widget_preview_list">Einkauf</string>
-    <string name="widget_preview_left">noch 5</string>
+    <string name="widget_preview_basket">1 von 5</string>
     <string name="widget_preview_produce">Obst und Gemüse</string>
     <string name="widget_preview_dairy">Milchprodukte</string>
     <string name="widget_preview_baking">Backen</string>

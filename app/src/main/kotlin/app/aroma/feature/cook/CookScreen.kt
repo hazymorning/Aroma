@@ -97,9 +97,9 @@ import app.aroma.data.settings.IngredientsInSteps
 import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.BottomActionBar
 import app.aroma.ui.components.BoxHeader
+import app.aroma.ui.components.ChoicePills
 import app.aroma.ui.components.EmptyState
 import app.aroma.ui.components.ErrorState
-import app.aroma.ui.components.GroupHead
 import app.aroma.ui.components.INGREDIENT_TAG
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.IconButtonPlace
@@ -113,8 +113,9 @@ import app.aroma.ui.components.RoomCloses
 import app.aroma.ui.components.RoomOpens
 import app.aroma.ui.components.RowsInMotion
 import app.aroma.ui.components.SecondaryButton
-import app.aroma.ui.components.SelectionRow
 import app.aroma.ui.components.Separator
+import app.aroma.ui.components.SheetGroup
+import app.aroma.ui.components.SheetGroups
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.TextAction
 import app.aroma.ui.components.TonalBox
@@ -381,7 +382,7 @@ private fun StepPage(
         modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = PageMargin, end = PageMargin, top = Space.s24, bottom = Space.s24),
+            .padding(start = PageMargin, end = PageMargin, top = Space.s24, bottom = EndSpace),
     ) {
         Row(Modifier.semantics(mergeDescendants = true) { contentDescription = stepLabel }) {
             Text((index + 1).toString(), style = AromaTheme.type.numeralLarge, modifier = Modifier.alignByBaseline())
@@ -588,7 +589,7 @@ private fun MarkCooked(marked: Boolean, failed: Boolean, onMark: () -> Unit) {
 @Composable
 private fun Timers(timers: List<CookTimerUi>, actions: CookActions) {
     AnimatedVisibility(visible = timers.isNotEmpty(), enter = RoomOpens, exit = RoomCloses) {
-        TonalBox(Modifier.padding(start = PageMargin, end = PageMargin, bottom = EndSpace), contentPadding = PaddingValues()) {
+        TonalBox(Modifier.padding(start = PageMargin, end = PageMargin, bottom = Space.s24), contentPadding = PaddingValues()) {
             // Indexes travel with the rows, so a row animating out keeps its separator.
             RowsInMotion(timers.withIndex().toList(), key = { it.value.id }) { (index, timer) ->
                 Column {
@@ -787,21 +788,15 @@ private fun IngredientsSheet(
     onDismiss: () -> Unit,
 ) {
     AromaBottomSheet(onDismissRequest = onDismiss, title = stringResource(R.string.recipe_ingredients)) {
-        Column(
-            Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = Space.s24),
-        ) {
+        SheetGroups {
             IngredientList(rows, Modifier.padding(horizontal = PageMargin), checked, onToggle, checks = true)
-            GroupHead(
-                stringResource(R.string.settings_ingredients_in_steps),
-                Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s24),
-            )
-            SelectionRow(
-                options = IngredientsInSteps.entries.map { stringResource(it.labelRes()) },
-                selectedIndex = inSteps.ordinal,
-                onSelect = { onInStepsChange(IngredientsInSteps.entries[it]) },
-            )
+            SheetGroup(stringResource(R.string.settings_ingredients_in_steps)) {
+                ChoicePills(
+                    options = IngredientsInSteps.entries.map { stringResource(it.labelRes()) },
+                    selectedIndex = inSteps.ordinal,
+                    onSelect = { onInStepsChange(IngredientsInSteps.entries[it]) },
+                )
+            }
         }
     }
 }

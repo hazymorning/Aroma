@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.0 – 2026-12-07
+
+**Better**
+- Redesigned widgets
+- Planning and moving dishes up to two weeks ahead
+- An easier start for new users
+- A few design improvements
+
+**Fixed**
+- Unsaved new recipes no longer stay in the recipe list
+
 ## 1.2.0 – 2026-12-06
 
 Aroma now works on its own, and Mealie becomes optional.

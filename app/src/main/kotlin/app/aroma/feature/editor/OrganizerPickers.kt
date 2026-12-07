@@ -1,13 +1,7 @@
 package app.aroma.feature.editor
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,26 +17,19 @@ import app.aroma.core.model.Meal
 import app.aroma.core.model.Organizer
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.PillField
+import app.aroma.ui.components.Pills
 import app.aroma.ui.components.Segment
-import app.aroma.ui.components.SegmentGap
 import app.aroma.ui.components.mealLabel
-import app.aroma.ui.components.sideFades
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.Space
 
 /** [onToggle] also gets the localized label, which names the category created for the meal. */
 @Composable
 fun MealChips(chosen: Set<Meal>, onToggle: (Meal, String) -> Unit, modifier: Modifier = Modifier) {
-    val row = rememberLazyListState()
-    LazyRow(
-        state = row,
-        modifier = modifier.sideFades(row),
-        contentPadding = PaddingValues(horizontal = PageMargin),
-        horizontalArrangement = Arrangement.spacedBy(SegmentGap),
-    ) {
-        items(Meal.entries) { meal ->
+    Pills(modifier) {
+        Meal.entries.forEach { meal ->
             val label = mealLabel(meal)
-            Segment(text = label, selected = meal in chosen, onClick = { onToggle(meal, label) })
+            Segment(text = label, selected = meal in chosen, onClick = { onToggle(meal, label) }, filled = true)
         }
     }
 }
@@ -74,18 +61,17 @@ fun OrganizerChips(
             name = ""
         }
     }
-    Column(modifier.padding(horizontal = PageMargin)) {
+    Column(modifier) {
         if (shown.isNotEmpty()) {
-            FlowRow(
-                modifier = Modifier.padding(bottom = Space.s8),
-                horizontalArrangement = Arrangement.spacedBy(SegmentGap),
-            ) {
+            // The field stands as far below the pills as their rows stand apart.
+            Pills(Modifier.padding(bottom = Space.s12)) {
                 shown.forEach { option ->
                     val isSelected = selected.any(option::sameAs)
                     Segment(
                         text = option.name,
                         selected = isSelected,
                         onClick = { onChange(if (isSelected) selected.filterNot(option::sameAs) else selected + option) },
+                        filled = true,
                     )
                 }
             }
@@ -94,6 +80,7 @@ fun OrganizerChips(
             value = name,
             onValueChange = { name = it },
             placeholder = newLabel,
+            modifier = Modifier.padding(horizontal = PageMargin),
             leadingIcon = R.drawable.ic_add,
             imeAction = ImeAction.Done,
             onSubmit = add,

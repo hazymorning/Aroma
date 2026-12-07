@@ -59,24 +59,26 @@ private val BottomSpace = Space.s12
 internal val TabBarHeight = TopSpace + PillHeight + Space.s4 + LabelHeight + BottomSpace
 
 /**
- * The background extends behind the system navigation, whose height is [navigationInset].
- * [onReselect] fires when the selected tab is tapped again.
+ * The background extends behind the system navigation, whose height is [navigationInset]. The shadow shows while
+ * the page is [raised] above content beneath the bar. [onReselect] fires when the selected tab is tapped again.
  */
 @Composable
 internal fun TabBar(
     selected: Tab?,
     onSelect: (Tab) -> Unit,
     navigationInset: Dp,
+    raised: () -> Boolean,
     modifier: Modifier = Modifier,
     onReselect: (Tab) -> Unit = {},
 ) {
     val colors = AromaTheme.colors
     val index = Tab.entries.indexOf(selected)
     val pillAt by animateFloatAsState(index.coerceAtLeast(0).toFloat(), Motion.state(), label = "navPill")
+    val lifted = animateFloatAsState(if (raised()) 1f else 0f, Motion.edge(), label = "navShadow")
     Box(
         modifier
             .fillMaxWidth()
-            .layeredShadow(AromaTheme.shadows.bottomBar)
+            .layeredShadow(AromaTheme.shadows.bottomBar, alpha = { lifted.value })
             .background(colors.bar)
             .padding(bottom = navigationInset),
         contentAlignment = Alignment.TopCenter,

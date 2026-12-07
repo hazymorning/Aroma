@@ -11,6 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -25,6 +27,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
+import kotlin.math.roundToInt
 
 /** Replaces Material's `Text` with [breakable] line breaks and ellipses after whole words. */
 @Composable
@@ -128,6 +132,22 @@ fun BalancedText(text: String, style: TextStyle, modifier: Modifier = Modifier) 
 }
 
 private class Balanced(val style: TextStyle, val width: Int)
+
+/**
+ * Centres a figure set in [fontSize] in the space it is given, by its digits rather than its line: digits sit on
+ * the baseline, so centring the line box sets them too high.
+ */
+fun Modifier.figuresCentred(fontSize: TextUnit): Modifier =
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val middle = placeable[FirstBaseline] - fontSize.toPx() * FIGURE_HEIGHT / 2
+        layout(width, height) { placeable.place((width - placeable.width) / 2, (height / 2f - middle).roundToInt()) }
+    }
+
+/** Digit height of the serif face as a fraction of the font size. */
+private const val FIGURE_HEIGHT = 0.7f
 
 /**
  * The narrowest width at which [text] keeps the lines it takes at [widest]. Hyphens stay off, so words are not

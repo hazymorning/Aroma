@@ -54,8 +54,8 @@ val EyebrowGap: Dp = Space.s8
 /** From a page header to its content. */
 val HeaderGap: Dp = Space.s24
 
-/** Scrolling content ends this far above any bar. */
-val EndSpace: Dp = Space.s24
+/** Scrolling content ends this far above any bar, so its last lines come to rest clear of the edge. */
+val EndSpace: Dp = Space.s64
 
 val GridColumnGap: Dp = Space.s16
 
