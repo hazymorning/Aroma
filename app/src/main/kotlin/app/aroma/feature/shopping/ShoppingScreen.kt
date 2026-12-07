@@ -1,7 +1,11 @@
 package app.aroma.feature.shopping
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,22 +13,30 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,14 +50,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.core.model.Aisle
@@ -67,27 +84,41 @@ import app.aroma.ui.components.LargeHeader
 import app.aroma.ui.components.ListReorder
 import app.aroma.ui.components.LocalBottomBarInset
 import app.aroma.ui.components.NameDialog
+import app.aroma.ui.components.PaneAddRow
+import app.aroma.ui.components.PaneRow
+import app.aroma.ui.components.Panes
 import app.aroma.ui.components.PillField
 import app.aroma.ui.components.RaiseTabBarOver
 import app.aroma.ui.components.SEPARATOR
 import app.aroma.ui.components.ScrollToTopOnReselect
 import app.aroma.ui.components.Skeleton
 import app.aroma.ui.components.SkeletonLine
+import app.aroma.ui.components.StatusBarEdge
 import app.aroma.ui.components.Subtitle
+import app.aroma.ui.components.Text
 import app.aroma.ui.components.TonalBox
 import app.aroma.ui.components.TopBar
 import app.aroma.ui.components.TopBarHeight
 import app.aroma.ui.components.animateOpenRow
 import app.aroma.ui.components.animateRow
 import app.aroma.ui.components.currentLocale
+import app.aroma.ui.components.pageColumn
+import app.aroma.ui.components.pageTop
 import app.aroma.ui.components.rememberHeaderState
 import app.aroma.ui.components.rememberListReorder
 import app.aroma.ui.components.requestWhenAttached
 import app.aroma.ui.components.scrolledBeneath
 import app.aroma.ui.components.skeletonRow
+import app.aroma.ui.theme.AromaTheme
+import app.aroma.ui.theme.BoxPadding
 import app.aroma.ui.theme.EndSpace
+import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.HeaderGap
+import app.aroma.ui.theme.LocalWindowLayout
+import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.Radius
+import app.aroma.ui.theme.RowHeight
 import app.aroma.ui.theme.Space
 import kotlinx.coroutines.flow.first
 
@@ -100,6 +131,8 @@ data class ShoppingUiState(
     val settlingChecks: Map<String, Boolean> = emptyMap(),
     /** Recipes planned for the coming days, whose ingredients the empty list offers to add. */
     val plannedRecipes: Int = 0,
+    /** Unchecked items by list id, for the lists beside the one shown. */
+    val openCounts: Map<String, Int> = emptyMap(),
 ) {
     fun isChecked(item: ShoppingItem): Boolean = settlingChecks[item.id] ?: item.checked
 }
@@ -193,7 +226,7 @@ fun ShoppingScreen(
                 }
             },
             canMove = { from, to -> groups?.sameAisle(from, to) == true },
-            startEdge = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TopBarHeight,
+            startEdge = WindowInsets.pageTop.asPaddingValues().calculateTopPadding() + TopBarHeight,
             endEdge = barInset,
         )
     // Drops the drag order once the list changes, unless a row is still held.
@@ -209,7 +242,10 @@ fun ShoppingScreen(
             }
         if (order != null && before != null && before.items.map { it.id } != order) actions.onReorder(order)
     }
-    val title = stringResource(R.string.nav_shopping)
+    // From 840 dp, with the height for it, the lists stand beside the one shown, which then gives the title its name.
+    val besideLists = LocalWindowLayout.current.listBesideDetail
+    val title = state.list?.name?.takeIf { besideLists } ?: stringResource(R.string.nav_shopping)
+    val open = groups?.sections?.sumOf { it.items.size } ?: 0
     val locale = currentLocale()
     val other = stringResource(R.string.shopping_other)
     val headActions: @Composable () -> Unit = {
@@ -235,7 +271,9 @@ fun ShoppingScreen(
             ListMenu(
                 choices =
                     MenuChoices(
-                        canSwitch = state.lists.size > 1,
+                        // Beside the lists, switching and starting one happen there.
+                        canSwitch = !besideLists && state.lists.size > 1,
+                        canCreate = !besideLists,
                         canCheckAll = groups?.sections?.isNotEmpty() == true,
                         canPutBack = groups?.checked?.isNotEmpty() == true,
                         canOrderAisles = true,
@@ -248,62 +286,89 @@ fun ShoppingScreen(
             )
         }
     }
-    Box(modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize()) {
-            LazyColumn(
-                state = listState,
-                contentPadding = PaddingValues(bottom = barInset + EndSpace),
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        // The keyboard covers the bar, so pad by the rest of its height to keep the end reachable.
-                        .windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets(bottom = barInset))),
-            ) {
-                item(key = "header") {
-                    Header(state = state, groups = groups, header = header, headActions = headActions)
-                }
-                // A separate item, so the list animates as the field comes and goes. It stands open while the list is
-                // empty, and once typed in stays until "+" closes it, so adding the first item does not take it away.
-                if (!state.isLoading && (state.list?.items.isNullOrEmpty() || adding || state.newItem.isNotEmpty())) {
-                    item(key = "add") {
-                        AddField(
-                            state,
-                            addFocus,
-                            actions,
-                            Modifier
-                                .animateRow(this)
-                                .onFocusChanged { if (it.hasFocus) adding = true },
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val panes = if (besideLists) Panes.of(maxWidth) else null
+        Row(
+            Modifier
+                .fillMaxSize()
+                .wrapContentWidth(),
+        ) {
+            if (panes != null) {
+                ListsPane(
+                    lists = state.lists,
+                    shown = state.list?.id,
+                    openOf = { id -> if (id == state.list?.id) open else state.openCounts[id] ?: 0 },
+                    onSelect = actions.onSelectList,
+                    onCreate = { dialog = ShoppingDialog.Create },
+                    modifier = Modifier.width(panes.start),
+                )
+            }
+            Box(if (panes != null) Modifier.width(panes.end).fillMaxHeight() else Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(bottom = barInset + EndSpace),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            // The keyboard covers the bar, so pad by the rest of its height to keep the end reachable.
+                            .windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets(bottom = barInset))),
+                ) {
+                    item(key = "header") {
+                        Header(
+                            title = title,
+                            state = state,
+                            open = open,
+                            named = besideLists,
+                            header = header,
+                            headActions = headActions,
+                            modifier = Modifier.pageColumn(),
                         )
                     }
+                    // A separate item, so the list animates as the field comes and goes. It stands open while the list is
+                    // empty, and once typed in stays until "+" closes it, so adding the first item does not take it away.
+                    if (!state.isLoading && (state.list?.items.isNullOrEmpty() || adding || state.newItem.isNotEmpty())) {
+                        item(key = "add") {
+                            AddField(
+                                state,
+                                addFocus,
+                                actions,
+                                Modifier
+                                    .animateRow(this)
+                                    .pageColumn()
+                                    .onFocusChanged { if (it.hasFocus) adding = true },
+                            )
+                        }
+                    }
+                    item(key = "headGap") { Spacer(Modifier.animateRow(this).height(HeaderGap)) }
+                    body(
+                        state = state,
+                        groups = groups,
+                        actions = actions,
+                        showDone = showDone,
+                        onShowDone = { showDone = it },
+                        onEdit = { editingId = it.id },
+                        reorder = reorder,
+                        onDrop = onDrop,
+                    )
                 }
-                item(key = "headGap") { Spacer(Modifier.animateRow(this).height(HeaderGap)) }
-                body(
-                    state = state,
-                    groups = groups,
-                    actions = actions,
-                    showDone = showDone,
-                    onShowDone = { showDone = it },
-                    onEdit = { editingId = it.id },
-                    reorder = reorder,
-                    onDrop = onDrop,
+                TopBar(
+                    title = title,
+                    collapsed = header.collapsed,
+                    raised = listState.canScrollBackward,
+                    scrolled = listState::scrolledBeneath,
+                    actions = { headActions() },
+                )
+                AromaSnackbarHost(
+                    snackbar,
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .imePadding()
+                        // While typing the bar is hidden and imePadding lifts the snackbar instead.
+                        .padding(bottom = if (WindowInsets.isImeVisible) Space.s16 else LocalBottomBarInset.current + Space.s8),
                 )
             }
         }
-        TopBar(
-            title = title,
-            collapsed = header.collapsed,
-            raised = listState.canScrollBackward,
-            scrolled = listState::scrolledBeneath,
-            actions = { headActions() },
-        )
-        AromaSnackbarHost(
-            snackbar,
-            Modifier
-                .align(Alignment.BottomCenter)
-                .imePadding()
-                // While typing the bar is hidden and imePadding lifts the snackbar instead.
-                .padding(bottom = if (WindowInsets.isImeVisible) Space.s16 else LocalBottomBarInset.current + Space.s8),
-        )
     }
     ShoppingDialogs(
         dialog = dialog,
@@ -434,12 +499,12 @@ private fun LazyListScope.body(
 ) {
     when {
         state.isLoading -> {
-            item(key = "loading") { Loading(Modifier.skeletonRow(this)) }
+            item(key = "loading") { Loading(Modifier.skeletonRow(this).pageColumn()) }
         }
 
         // No list yet: the open field above starts one with its first item.
         groups == null -> {
-            item(key = "empty") { EmptyList(state.plannedRecipes, actions.onAddFromPlan, Modifier.animateOpenRow(this)) }
+            item(key = "empty") { EmptyList(state.plannedRecipes, actions.onAddFromPlan, Modifier.animateOpenRow(this).pageColumn()) }
         }
 
         else -> {
@@ -448,15 +513,24 @@ private fun LazyListScope.body(
     }
 }
 
+/** [named] when the [title] is the list's own name, as beside the lists. */
 @Composable
-private fun Header(state: ShoppingUiState, groups: ShoppingGroups?, header: HeaderState, headActions: @Composable () -> Unit) {
-    val open = groups?.sections?.sumOf { it.items.size } ?: 0
+private fun Header(
+    title: String,
+    state: ShoppingUiState,
+    open: Int,
+    named: Boolean,
+    header: HeaderState,
+    headActions: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     // The list's name only where there are others to tell it from, and no count of nothing.
-    val name = state.list?.name?.takeIf { state.lists.size > 1 }
+    val name = state.list?.name?.takeIf { !named && state.lists.size > 1 }
     val count = if (open > 0) pluralStringResource(R.plurals.shopping_open, open, open) else null
     val subtitle = listOfNotNull(name, count).joinToString(SEPARATOR).takeIf { it.isNotEmpty() }
     LargeHeader(
-        title = stringResource(R.string.nav_shopping),
+        title = title,
+        modifier = modifier,
         state = header,
         subtitle = subtitle?.let { { Subtitle(it) } },
         actions = { headActions() },
@@ -484,9 +558,48 @@ private fun AddField(state: ShoppingUiState, addFocus: FocusRequester, actions: 
     )
 }
 
+/** Every list with what is still open on it, the one [shown] marked, and a way to start another. */
+@Composable
+private fun ListsPane(
+    lists: List<ShoppingListInfo>,
+    shown: String?,
+    openOf: (String) -> Int,
+    onSelect: (String) -> Unit,
+    onCreate: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val listState = rememberLazyListState()
+    Box(modifier.fillMaxHeight()) {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(bottom = LocalBottomBarInset.current + EndSpace),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .selectableGroup(),
+        ) {
+            item(key = "header") {
+                LargeHeader(title = stringResource(R.string.nav_shopping), modifier = Modifier.padding(bottom = HeaderGap))
+            }
+            items(lists, key = { it.id }) { list ->
+                PaneRow(
+                    name = list.name,
+                    selected = list.id == shown,
+                    onClick = { onSelect(list.id) },
+                    count = openOf(list.id),
+                    modifier = Modifier.animateRow(this),
+                )
+            }
+            item(key = "new") { PaneAddRow(stringResource(R.string.shopping_create_list), onCreate) }
+        }
+        StatusBarEdge(scrolled = listState::scrolledBeneath)
+    }
+}
+
 /** Only entries that would change something are shown. */
 private data class MenuChoices(
     val canSwitch: Boolean,
+    val canCreate: Boolean,
     val canCheckAll: Boolean,
     val canPutBack: Boolean,
     val canOrderAisles: Boolean,
@@ -541,11 +654,13 @@ private fun ListMenu(
                     choose { openDialog(ShoppingDialog.Lists) }
                 })
             }
-            AromaMenuItem(
-                stringResource(R.string.shopping_create_list),
-                R.drawable.ic_add,
-                onClick = { choose { openDialog(ShoppingDialog.Create) } },
-            )
+            if (choices.canCreate) {
+                AromaMenuItem(
+                    stringResource(R.string.shopping_create_list),
+                    R.drawable.ic_add,
+                    onClick = { choose { openDialog(ShoppingDialog.Create) } },
+                )
+            }
             AromaMenuItem(
                 stringResource(R.string.shopping_rename_list),
                 R.drawable.ic_edit,

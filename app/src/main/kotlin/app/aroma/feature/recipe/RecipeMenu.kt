@@ -11,9 +11,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntRect
 import app.aroma.R
 import app.aroma.core.model.RecipeSummary
 import app.aroma.ui.components.AromaBottomSheet
+import app.aroma.ui.components.AromaDropdownMenu
+import app.aroma.ui.components.AromaMenuItem
 import app.aroma.ui.components.RecipeMetaLine
 import app.aroma.ui.components.SheetAction
 import app.aroma.ui.components.hideThen
@@ -36,8 +39,13 @@ class RecipeMenuState {
     var planning by mutableStateOf(false)
     var planned by mutableStateOf<LocalDate?>(null)
 
-    fun open(recipe: RecipeSummary) {
+    /** Where the held card sits in the window, so the actions can stand beside it in a wider window. */
+    var anchor by mutableStateOf<IntRect?>(null)
+        private set
+
+    fun open(recipe: RecipeSummary, anchor: IntRect? = null) {
         this.recipe = recipe
+        this.anchor = anchor
         planned = null
         sheet = RecipeMenuSheet.Actions
     }
@@ -53,6 +61,38 @@ class RecipeMenuState {
         sheet = null
         planning = false
         planned = null
+    }
+}
+
+/** [RecipeActionsSheet]'s actions as a menu beside the held card, at the [anchor] bounds in the window. */
+@Composable
+fun RecipeActionsMenu(
+    expanded: Boolean,
+    anchor: IntRect?,
+    isFavorite: Boolean,
+    onCook: () -> Unit,
+    onPlan: () -> Unit,
+    onShop: () -> Unit,
+    onCookbook: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onShare: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val choose = { action: () -> Unit ->
+        onDismiss()
+        action()
+    }
+    AromaDropdownMenu(expanded = expanded, onDismissRequest = onDismiss, anchor = anchor) {
+        AromaMenuItem(stringResource(R.string.recipe_start_cooking), R.drawable.ic_cooking, { choose(onCook) })
+        AromaMenuItem(stringResource(R.string.recipe_add_to_plan), R.drawable.ic_calendar_add, { choose(onPlan) })
+        AromaMenuItem(stringResource(R.string.recipe_add_to_list), R.drawable.ic_basket_add, { choose(onShop) })
+        AromaMenuItem(stringResource(R.string.recipe_add_to_cookbook), R.drawable.ic_book_add, { choose(onCookbook) })
+        AromaMenuItem(
+            stringResource(if (isFavorite) R.string.action_unfavorite else R.string.action_favorite),
+            if (isFavorite) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark,
+            { choose(onToggleFavorite) },
+        )
+        AromaMenuItem(stringResource(R.string.action_share), R.drawable.ic_share, { choose(onShare) })
     }
 }
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.4.0 – 2026-12-07
+
+**New**
+- Layouts for tablets, desktop windows and phones held sideways
+- Ingredients beside the steps on large screens, on recipe pages and in cook mode
+- The whole week at a glance in the meal plan on large screens
+- Cookbooks and shopping lists in a column of their own on large screens
+- Keyboard shortcuts and right-click menus
+
+**Better**
+- A few design improvements
+
 ## 1.3.0 – 2026-12-07
 
 **Better**

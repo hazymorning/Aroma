@@ -26,8 +26,10 @@
         android:theme="@style/Theme.Aroma"
         tools:targetApi="33">
 
+        <!-- Turning, resizing or attaching a keyboard only lays the pages out again, so open sheets and typed text stay. -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="true"
             android:launchMode="singleTop"
             android:theme="@style/Theme.Aroma.Starting"

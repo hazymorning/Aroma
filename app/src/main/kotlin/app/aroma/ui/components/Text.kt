@@ -146,6 +146,17 @@ fun Modifier.figuresCentred(fontSize: TextUnit): Modifier =
         layout(width, height) { placeable.place((width - placeable.width) / 2, (height / 2f - middle).roundToInt()) }
     }
 
+/**
+ * Moves a figure set in [fontSize] within its own line, so its digits stand in the line's middle: beside it, words
+ * and buttons that centre on the line then centre on the digits.
+ */
+fun Modifier.figuresCentredInLine(fontSize: TextUnit): Modifier =
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        val middle = placeable[FirstBaseline] - fontSize.toPx() * FIGURE_HEIGHT / 2
+        layout(placeable.width, placeable.height) { placeable.place(0, (placeable.height / 2f - middle).roundToInt()) }
+    }
+
 /** Digit height of the serif face as a fraction of the font size. */
 private const val FIGURE_HEIGHT = 0.7f
 

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.SnackbarHostState
@@ -25,19 +26,22 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination
@@ -49,13 +53,14 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.aroma.ui.appContainer
-import app.aroma.ui.components.ActionBarHeight
 import app.aroma.ui.components.AromaSnackbarHost
 import app.aroma.ui.components.LocalBottomBarInset
 import app.aroma.ui.components.LocalScrollToTop
 import app.aroma.ui.components.LocalTabBarLift
 import app.aroma.ui.components.TabBarLift
+import app.aroma.ui.components.actionBarInset
 import app.aroma.ui.components.reducedMotion
+import app.aroma.ui.theme.LocalWindowLayout
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.Space
 import kotlinx.coroutines.flow.Flow
@@ -121,6 +126,10 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
                 nav.navigateToTab(Tab.Recipes)
             }
 
+            is LaunchRequest.ShowTab -> {
+                nav.navigateToTab(launch.tab)
+            }
+
             is LaunchRequest.MealPlan -> {
                 launch.day?.let { planFocus.day = it }
                 nav.navigateToTab(Tab.MealPlan)
@@ -141,18 +150,31 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
     // The bar overlays the page, so showing or hiding it never resizes the content.
     val navigationInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val barInset = TabBarHeight + navigationInset
+    // From 600 dp the tabs stand at the side, and the pages beside them keep its width clear.
+    val atSide = LocalWindowLayout.current.tabsAtSide
+    val railInset = if (atSide) RailWidth else 0.dp
+    // The tab whose pages are on top: a tab page names it, and a pushed page keeps the tab it was opened from.
+    var lastTab by rememberSaveable { mutableStateOf(Tab.Home) }
+    SideEffect { if (tab != null) lastTab = tab }
+    val stackTab = tab ?: lastTab
     // In landscape the navigation bar or cutout sits at a side; padding once here covers every page.
     Box(
         modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
     ) {
-        // Pages report whether they are in view, and tab pages how far, so the bar can follow them.
+        // Pages report whether they are in view, and how far, so the bar and the rail can follow them.
         val presence = remember { PagesInView() }
         val underBar: @Composable AnimatedVisibilityScope.(NavBackStackEntry, Tab, @Composable () -> Unit) -> Unit = { entry, tab, page ->
-            TabPage(entry, tab, presence, reselected, barInset, page)
+            TabPage(entry, tab, presence, reselected, bottom = if (atSide) navigationInset else barInset, beside = railInset, page)
         }
-        val pushed: @Composable (NavBackStackEntry, @Composable () -> Unit) -> Unit = { entry, page -> PushedPage(entry, presence, page) }
+        val pushed: @Composable AnimatedVisibilityScope.(NavBackStackEntry, @Composable () -> Unit) -> Unit = { entry, page ->
+            PushedPage(entry, presence, beside = railInset, page)
+        }
+        // Cooking, shopping, editing and adding fill the window: the tabs would only lead away from them.
+        val task: @Composable AnimatedVisibilityScope.(NavBackStackEntry, @Composable () -> Unit) -> Unit = { entry, page ->
+            PushedPage(entry, presence, beside = null, page)
+        }
         val quiet = reducedMotion()
         NavHost(
             nav,
@@ -185,7 +207,7 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
                 }
             }
             composable<ShoppingModeRoute> { entry ->
-                pushed(entry) { ShoppingModeDestination(entry.toRoute<ShoppingModeRoute>().listId, nav) }
+                task(entry) { ShoppingModeDestination(entry.toRoute<ShoppingModeRoute>().listId, nav) }
             }
             composable<RecipeRoute> { entry ->
                 pushed(entry) {
@@ -195,14 +217,14 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
             }
             composable<CookRoute> { entry ->
                 val route = entry.toRoute<CookRoute>()
-                pushed(entry) { CookDestination(route.id, route.scale, nav) }
+                task(entry) { CookDestination(route.id, route.scale, nav) }
             }
             composable<CollectionRoute> { entry -> pushed(entry) { CollectionDestination(entry.toRoute(), nav, snackbar) } }
             composable<PantryRoute> { entry -> pushed(entry) { PantryDestination(nav, snackbar) } }
             composable<AddRecipeRoute> { entry ->
-                pushed(entry) { AddRecipeDestination(entry.toRoute(), nav, sharedRecipe.value) { sharedRecipe.value = null } }
+                task(entry) { AddRecipeDestination(entry.toRoute(), nav, sharedRecipe.value) { sharedRecipe.value = null } }
             }
-            composable<EditorRoute> { entry -> pushed(entry) { EditorDestination(entry.toRoute(), nav) } }
+            composable<EditorRoute> { entry -> task(entry) { EditorDestination(entry.toRoute(), nav) } }
             composable<SettingsRoute> { entry -> pushed(entry) { SettingsDestination(nav) } }
             composable<OrganizersRoute> { entry -> pushed(entry) { OrganizersDestination(nav, snackbar) } }
             composable<LicensesRoute> { entry -> pushed(entry) { LicensesDestination(nav) } }
@@ -211,50 +233,76 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
             composable<MealieRoute> { entry -> pushed(entry) { MealieDestination(nav) } }
             composable<PrivacyRoute> { entry -> pushed(entry) { PrivacyDestination(nav) } }
         }
-        // The bar fades with its tab page, also while the back gesture brings that page back.
-        val tabPage = presence.tabPages.values.firstOrNull()
-        if (tabPage != null) {
-            // Between tabs the bar stays; to and from a pushed page it follows the tab page.
-            val betweenTabs = presence.pushedPages.isEmpty()
-            val follow = if (betweenTabs) null else tabPage.shown
-            val barTab = if (betweenTabs) destination?.tab() else tabPage.tab
-            // Hidden while typing, so it never rides on the keyboard.
-            AnimatedVisibility(
-                visible = !WindowInsets.isImeVisible,
-                enter = fadeIn(Motion.edge()),
-                exit = fadeOut(Motion.edge()),
-                modifier = Modifier.align(Alignment.BottomCenter),
-            ) {
-                // Over the page of the tab it shows, which may still be fading in.
-                val lift = (presence.tabPages.values.firstOrNull { it.tab == barTab } ?: tabPage).lift
-                TabBar(
-                    selected = barTab,
+        val inView = presence.pages.values
+        if (atSide) {
+            // Between pages beside it the rail stays; to and from a page that fills the window it follows the page beside it.
+            val beside = inView.filter { it.beside }
+            if (beside.isNotEmpty()) {
+                val alone = beside.size == inView.size
+                TabRail(
+                    selected = stackTab,
                     onSelect = nav::navigateToTab,
-                    navigationInset = navigationInset,
-                    raised = { lift.raised },
-                    onReselect = { reselected.tryEmit(it) },
-                    modifier = Modifier.graphicsLayer { alpha = if (betweenTabs) 1f else follow?.value ?: 0f },
+                    onReselect = { tab ->
+                        // On the tab's own page this scrolls it to the top; above it, it goes back to the tab.
+                        if (destination?.tab() == tab) reselected.tryEmit(tab) else nav.popBackStack(tab.route::class, inclusive = false)
+                    },
+                    modifier = Modifier.graphicsLayer { alpha = if (alone) 1f else beside.maxOf { it.shown.value } },
                 )
+            }
+        } else {
+            // The bar fades with its tab page, also while the back gesture brings that page back.
+            val tabPage = inView.firstOrNull { it.tab != null }
+            if (tabPage != null) {
+                // Between tabs the bar stays; to and from a pushed page it follows the tab page.
+                val betweenTabs = inView.all { it.tab != null }
+                val follow = if (betweenTabs) null else tabPage.shown
+                val barTab = if (betweenTabs) destination?.tab() else tabPage.tab
+                // Hidden while typing, so it never rides on the keyboard.
+                AnimatedVisibility(
+                    visible = !WindowInsets.isImeVisible,
+                    enter = fadeIn(Motion.edge()),
+                    exit = fadeOut(Motion.edge()),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                ) {
+                    // Over the page of the tab it shows, which may still be fading in.
+                    val lift = (inView.firstOrNull { it.tab == barTab } ?: tabPage).lift
+                    TabBar(
+                        selected = barTab,
+                        onSelect = nav::navigateToTab,
+                        navigationInset = navigationInset,
+                        raised = { lift?.raised == true },
+                        onReselect = { reselected.tryEmit(it) },
+                        modifier = Modifier.graphicsLayer { alpha = if (betweenTabs) 1f else follow?.value ?: 0f },
+                    )
+                }
             }
         }
         UpdateMessages(appContainer().updates, snackbar)
         // Animated, so a snackbar still showing glides to its place on the new page.
+        val actionBar = actionBarInset()
         val snackbarLift by animateDpAsState(
             when {
-                showBar -> barInset + Space.s8
+                showBar && !atSide -> barInset + Space.s8
 
                 // Above the recipe's action bar.
-                destination?.hasRoute(RecipeRoute::class) == true -> navigationInset + ActionBarHeight + Space.s8
+                destination?.hasRoute(RecipeRoute::class) == true -> actionBar + Space.s8
 
                 else -> navigationInset + Space.s16
             },
             tween(Motion.STATE, easing = Motion.Decelerate),
             label = "snackbarLift",
         )
+        // Centred over the page, beside the rail where it stands.
+        val snackbarStart by animateDpAsState(
+            if (inView.any { it.beside }) railInset else 0.dp,
+            tween(Motion.STATE, easing = Motion.Decelerate),
+            label = "snackbarStart",
+        )
         AromaSnackbarHost(
             snackbar,
             Modifier
                 .align(Alignment.BottomCenter)
+                .padding(start = snackbarStart)
                 .offset { IntOffset(0, -snackbarLift.roundToPx()) },
         )
     }
@@ -264,54 +312,74 @@ private fun NavDestination.isTab(tab: Tab): Boolean = hasRoute(tab.route::class)
 
 private fun NavDestination.tab(): Tab? = Tab.entries.firstOrNull { isTab(it) }
 
-/** Reserves the bar's space, scrolls to top on reselect and reports its visibility and its list to [presence]. */
+/**
+ * Reserves the bar's space at the [bottom], or the rail's width at the start ([beside]), scrolls to top on reselect,
+ * and reports its visibility and its list to [presence].
+ */
 @Composable
 private fun AnimatedVisibilityScope.TabPage(
     entry: NavBackStackEntry,
     tab: Tab,
     presence: PagesInView,
     reselected: Flow<Tab>,
-    barInset: Dp,
+    bottom: Dp,
+    beside: Dp,
     page: @Composable () -> Unit,
 ) {
-    val shown =
-        transition.animateFloat(transitionSpec = { Transitions.barFade(this) }, label = "tabBar") { state ->
-            if (state == EnterExitState.Visible) 1f else 0f
-        }
+    val shown = pageShown()
     val lift = remember { TabBarLift() }
     DisposableEffect(presence, entry.id, tab, shown, lift) {
-        presence.tabPages[entry.id] = TabPageShown(tab, shown, lift)
-        onDispose { presence.tabPages.remove(entry.id) }
+        presence.pages[entry.id] = PageInView(tab, beside = true, shown, lift)
+        onDispose { presence.pages.remove(entry.id) }
     }
     val scrollToTop = remember(tab, reselected) { reselected.filter { it == tab }.map { } }
     CompositionLocalProvider(
-        LocalBottomBarInset provides barInset,
+        LocalBottomBarInset provides bottom,
         LocalScrollToTop provides scrollToTop,
         LocalTabBarLift provides lift,
-        content = page,
-    )
-}
-
-/** Reports to [presence] while in view. */
-@Composable
-private fun PushedPage(entry: NavBackStackEntry, presence: PagesInView, page: @Composable () -> Unit) {
-    DisposableEffect(presence, entry.id) {
-        presence.pushedPages += entry.id
-        onDispose { presence.pushedPages -= entry.id }
+    ) {
+        Box(Modifier.padding(start = beside)) { page() }
     }
-    page()
 }
 
-/** Pages the navigation draws, including transitions and back-gesture previews; the tab bar follows them. */
+/**
+ * Reports to [presence] while in view. [beside] is the rail's width for a page that keeps the rail beside it, and
+ * null for one that fills the window.
+ */
+@Composable
+private fun AnimatedVisibilityScope.PushedPage(entry: NavBackStackEntry, presence: PagesInView, beside: Dp?, page: @Composable () -> Unit) {
+    val shown = pageShown()
+    DisposableEffect(presence, entry.id, shown, beside) {
+        presence.pages[entry.id] = PageInView(tab = null, beside = beside != null, shown, lift = null)
+        onDispose { presence.pages.remove(entry.id) }
+    }
+    Box(Modifier.padding(start = beside ?: 0.dp)) { page() }
+}
+
+/** Runs from 0 to 1 as the page fades in and back as it fades out, under the back gesture too. */
+@Composable
+private fun AnimatedVisibilityScope.pageShown(): State<Float> =
+    transition.animateFloat(transitionSpec = { Transitions.barFade(this) }, label = "pageShown") { state ->
+        if (state == EnterExitState.Visible) 1f else 0f
+    }
+
+/** Pages the navigation draws, including transitions and back-gesture previews; the bar and the rail follow them. */
 @Stable
 private class PagesInView {
-    val tabPages = mutableStateMapOf<String, TabPageShown>()
-    val pushedPages = mutableStateSetOf<String>()
+    val pages = mutableStateMapOf<String, PageInView>()
 }
 
-/** [shown] runs from 0 to 1 as the page fades in; [lift] says whether it runs on beneath the bar. */
+/**
+ * A page in view: the [tab] a tab page shows, whether the page keeps the rail [beside] it, and how far it is [shown].
+ * [lift] says whether a tab page runs on beneath the bar.
+ */
 @Immutable
-private class TabPageShown(val tab: Tab, val shown: State<Float>, val lift: TabBarLift)
+private class PageInView(
+    val tab: Tab?,
+    val beside: Boolean,
+    val shown: State<Float>,
+    val lift: TabBarLift?,
+)
 
 /** One entry per tab, with state saved and restored across switches. */
 fun NavController.navigateToTab(tab: Tab) {

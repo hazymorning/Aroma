@@ -15,6 +15,9 @@ data class ShoppingListRows(
     val aisles: List<AisleEntity>,
 )
 
+/** Unchecked items on the list [listId]. */
+data class OpenCount(val listId: String, val open: Int)
+
 @Dao
 abstract class ShoppingDao {
     @Query("SELECT * FROM shopping_list ORDER BY createdAt, name")
@@ -47,6 +50,10 @@ abstract class ShoppingDao {
 
     @Query("SELECT COUNT(*) FROM shopping_item WHERE listId = :listId AND checked = 0")
     abstract suspend fun openCount(listId: String): Int
+
+    /** Lists without unchecked items are left out. */
+    @Query("SELECT listId, COUNT(*) AS open FROM shopping_item WHERE checked = 0 GROUP BY listId")
+    abstract suspend fun openCounts(): List<OpenCount>
 
     @Insert
     abstract suspend fun insertList(list: ShoppingListEntity)

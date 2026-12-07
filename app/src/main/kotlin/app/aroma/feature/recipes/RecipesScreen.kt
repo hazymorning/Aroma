@@ -33,6 +33,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntRect
 import app.aroma.R
 import app.aroma.core.model.Cookbook
 import app.aroma.core.model.CookbookCover
@@ -44,6 +45,7 @@ import app.aroma.core.model.RecipeSort
 import app.aroma.core.model.RecipeSummary
 import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.CarouselCardWidth
+import app.aroma.ui.components.CarouselPhotoMiddle
 import app.aroma.ui.components.ChoicePills
 import app.aroma.ui.components.CookbookCard
 import app.aroma.ui.components.EmptyState
@@ -63,6 +65,7 @@ import app.aroma.ui.components.SectionTitle
 import app.aroma.ui.components.Segment
 import app.aroma.ui.components.SheetGroup
 import app.aroma.ui.components.SheetGroups
+import app.aroma.ui.components.SideArrows
 import app.aroma.ui.components.SlotCard
 import app.aroma.ui.components.Subtitle
 import app.aroma.ui.components.Text
@@ -71,6 +74,7 @@ import app.aroma.ui.components.TopBar
 import app.aroma.ui.components.animateOpenRow
 import app.aroma.ui.components.hideThen
 import app.aroma.ui.components.mealLabel
+import app.aroma.ui.components.pageColumn
 import app.aroma.ui.components.recipeGridSkeletons
 import app.aroma.ui.components.rememberFullSheetState
 import app.aroma.ui.components.rememberHeaderState
@@ -79,13 +83,13 @@ import app.aroma.ui.components.requestWhenAttached
 import app.aroma.ui.components.scrolledBeneath
 import app.aroma.ui.components.shareTip
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.ContentMaxWidth
 import app.aroma.ui.theme.EndSpace
 import app.aroma.ui.theme.GridColumnGap
 import app.aroma.ui.theme.GridRowGap
 import app.aroma.ui.theme.HeaderGap
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.PageMaxWidth
 import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.SectionTitleGap
 import app.aroma.ui.theme.Space
@@ -167,7 +171,7 @@ data class RecipesActions(
     val onClearFilters: () -> Unit = {},
     val onResetFilters: () -> Unit = {},
     val onOpenRecipe: (RecipeSummary) -> Unit = {},
-    val onRecipeMenu: (RecipeSummary) -> Unit = {},
+    val onRecipeMenu: (RecipeSummary, IntRect?) -> Unit = { _, _ -> },
     val onOpenCookbook: (Cookbook) -> Unit = {},
     val onNewCookbook: () -> Unit = {},
     val onAddRecipe: () -> Unit = {},
@@ -176,6 +180,7 @@ data class RecipesActions(
 /** Every meal [Meal.at] returns for some hour of the day. */
 private val MealsOfTheDay: Set<Meal> = (0..23).mapTo(mutableSetOf()) { Meal.at(LocalTime.of(it, 0)) }
 
+/** [shelf] is false beside the collections, which list the cookbooks already. */
 @Composable
 fun RecipesScreen(
     state: RecipesUiState,
@@ -183,6 +188,7 @@ fun RecipesScreen(
     modifier: Modifier = Modifier,
     focusSearch: Boolean = false,
     onFocusSearchConsume: () -> Unit = {},
+    shelf: Boolean = true,
 ) {
     var filtering by rememberSaveable { mutableStateOf(false) }
     val list = rememberLazyListState()
@@ -226,9 +232,9 @@ fun RecipesScreen(
                 empty = if (state.isEmptyLibrary) ({ cardWidth -> FirstRecipe(cardWidth, actions.onAddRecipe) }) else null,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = barInset + EndSpace),
-                header = {
+                header = { columns ->
                     item(key = "header") { Header(state, actions, header, searchFocus, headActions) }
-                    if (state.showsCookbooks) {
+                    if (shelf && state.showsCookbooks) {
                         item(key = "cookbooks") {
                             CookbookShelf(state.cookbooks, actions.onOpenCookbook, actions.onNewCookbook, Modifier.animateOpenRow(this))
                         }
@@ -237,12 +243,12 @@ fun RecipesScreen(
                                 stringResource(R.string.recipes_all),
                                 Modifier
                                     .animateOpenRow(this)
-                                    .widthIn(max = ContentMaxWidth)
+                                    .pageColumn(PageMaxWidth)
                                     .padding(top = SectionGap, bottom = SectionTitleGap),
                             )
                         }
                     }
-                    body(state, actions)
+                    body(state, actions, columns)
                 },
             )
         }
@@ -250,6 +256,7 @@ fun RecipesScreen(
             title = stringResource(R.string.nav_recipes),
             collapsed = header.collapsed,
             raised = list.canScrollBackward,
+            columnWidth = PageMaxWidth,
             scrolled = list::scrolledBeneath,
             actions = { headActions() },
         )
@@ -257,10 +264,10 @@ fun RecipesScreen(
     if (filtering) FilterSheet(state = state, actions = actions, onDismiss = { filtering = false })
 }
 
-private fun LazyListScope.body(state: RecipesUiState, actions: RecipesActions) {
+private fun LazyListScope.body(state: RecipesUiState, actions: RecipesActions, columns: Int) {
     when {
         state.isLoading -> {
-            recipeGridSkeletons()
+            recipeGridSkeletons(columns)
         }
 
         state.recipes.isEmpty() && state.mealNames()?.isEmpty() == true -> {
@@ -269,7 +276,10 @@ private fun LazyListScope.body(state: RecipesUiState, actions: RecipesActions) {
                     text = stringResource(R.string.recipes_meal_empty_title),
                     actionLabel = stringResource(R.string.recipes_clear_filters),
                     onAction = actions.onClearFilters,
-                    modifier = Modifier.animateOpenRow(this),
+                    modifier =
+                        Modifier
+                            .animateOpenRow(this)
+                            .pageColumn(PageMaxWidth),
                 )
             }
         }
@@ -287,7 +297,10 @@ private fun LazyListScope.body(state: RecipesUiState, actions: RecipesActions) {
                         actions.onQueryChange("")
                         actions.onClearFilters()
                     },
-                    modifier = Modifier.animateOpenRow(this),
+                    modifier =
+                        Modifier
+                            .animateOpenRow(this)
+                            .pageColumn(PageMaxWidth),
                 )
             }
         }
@@ -329,7 +342,11 @@ private fun Header(
         }
     val narrowed = narrowedBy(state.filter).joinToString(", ").takeIf { it.isNotEmpty() }
     val subtitle = listOfNotNull(count, narrowed).joinToString(SEPARATOR).takeIf { it.isNotEmpty() }
-    Column(Modifier.padding(bottom = HeaderGap)) {
+    Column(
+        Modifier
+            .pageColumn(PageMaxWidth)
+            .padding(bottom = HeaderGap),
+    ) {
         LargeHeader(
             title = stringResource(R.string.nav_recipes),
             state = header,
@@ -342,7 +359,10 @@ private fun Header(
                 onValueChange = actions.onQueryChange,
                 placeholder = stringResource(R.string.search_recipes_hint),
                 focusRequester = searchFocus,
-                modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s16),
+                modifier =
+                    Modifier
+                        .pageColumn()
+                        .padding(start = PageMargin, end = PageMargin, top = Space.s16),
             )
         }
     }
@@ -362,7 +382,7 @@ private fun narrowedBy(filter: RecipeFilter): List<String> {
 
 @Composable
 private fun CookbookShelf(cookbooks: List<CookbookCover>, onOpen: (Cookbook) -> Unit, onNew: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.widthIn(max = ContentMaxWidth)) {
+    Column(modifier.pageColumn(PageMaxWidth)) {
         SectionTitle(
             stringResource(R.string.recipes_cookbooks),
             Modifier.padding(bottom = SectionTitleGap),
@@ -371,17 +391,21 @@ private fun CookbookShelf(cookbooks: List<CookbookCover>, onOpen: (Cookbook) -> 
         )
         // Names are usually short, so covers take only as many title lines as the longest needs.
         val lines = rememberTitleLines(cookbooks.map { it.cookbook.name }, CarouselCardWidth, least = 1)
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = PageMargin),
-            horizontalArrangement = Arrangement.spacedBy(GridColumnGap),
-        ) {
-            items(cookbooks, key = { it.cookbook.id }) { cover ->
-                CookbookCard(
-                    cover = cover,
-                    onClick = { onOpen(cover.cookbook) },
-                    titleLines = lines,
-                    modifier = Modifier.width(CarouselCardWidth),
-                )
+        val row = rememberLazyListState()
+        SideArrows(row, CarouselPhotoMiddle) {
+            LazyRow(
+                state = row,
+                contentPadding = PaddingValues(horizontal = PageMargin),
+                horizontalArrangement = Arrangement.spacedBy(GridColumnGap),
+            ) {
+                items(cookbooks, key = { it.cookbook.id }) { cover ->
+                    CookbookCard(
+                        cover = cover,
+                        onClick = { onOpen(cover.cookbook) },
+                        titleLines = lines,
+                        modifier = Modifier.width(CarouselCardWidth),
+                    )
+                }
             }
         }
     }

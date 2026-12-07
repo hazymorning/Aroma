@@ -33,6 +33,8 @@
     <string name="action_save">Save</string>
     <string name="action_share">Share</string>
     <string name="action_show_all">Show all</string>
+    <string name="action_scroll_left">Scroll left</string>
+    <string name="action_scroll_right">Scroll right</string>
     <string name="action_unfavorite">Remove from saved</string>
 
     <!-- Durations -->
@@ -220,7 +222,7 @@
     <string name="recipe_open_source">Open original</string>
     <string name="recipe_share_source">Source: %1$s</string>
     <string name="recipe_delete_title">Delete recipe?</string>
-    <string name="recipe_delete_message">“%1$s” and its photo will be deleted from this phone.</string>
+    <string name="recipe_delete_message">“%1$s” and its photo will be deleted from this device.</string>
     <string name="recipe_rework">Rework with AI</string>
     <string name="recipe_rework_hint">The AI reads the recipe again: it puts ingredients and sections in order, links each step to its ingredients and suggests categories and tags. Photo, rating and link stay, and you can undo it.</string>
     <string name="recipe_rework_start">Rework</string>
@@ -327,6 +329,8 @@
 
     <!-- Cooking mode -->
     <string name="cook_close">Leave cooking mode</string>
+    <!-- The group of cook mode's keys in Android's overview of keyboard shortcuts. -->
+    <string name="shortcuts_cook">Cook mode</string>
     <string name="cook_step_of">Step %1$d of %2$d</string>
     <string name="cook_of_count">of %1$d</string>
     <string name="cook_next_step">Up next</string>
@@ -565,7 +569,7 @@
     <string name="settings_name_add">Add your name</string>
     <string name="settings_name_title">Your name</string>
     <string name="settings_name_placeholder">First name</string>
-    <string name="settings_name_hint">Home greets you by it. It stays on this phone.</string>
+    <string name="settings_name_hint">Home greets you by it. It stays on this device.</string>
     <string name="settings_name_reason">Home greets you by it</string>
     <string name="settings_look">Look and language</string>
     <string name="settings_theme">Theme</string>
@@ -602,7 +606,7 @@
     <string name="settings_privacy">Privacy</string>
     <string name="settings_privacy_status">No account, no tracking</string>
     <string name="privacy_title">Privacy</string>
-    <string name="privacy_lead">Your recipes, plans and lists stay on your phone. Aroma works without an account or a server of its own.</string>
+    <string name="privacy_lead">Your recipes, plans and lists stay on your device. Aroma works without an account or a server of its own.</string>
     <string name="privacy_out">What goes online</string>
     <string name="privacy_imports">Imports</string>
     <string name="privacy_imports_text">Aroma only loads the page or post you import.</string>
@@ -617,7 +621,7 @@
     <string name="privacy_no_tracking_text">No ads, no analytics and no crash reports to anyone.</string>
     <string name="privacy_kept">How Aroma protects your data</string>
     <string name="privacy_keys">Keys and passwords</string>
-    <string name="privacy_keys_text">Stored encrypted on the phone and only sent to the service they belong to.</string>
+    <string name="privacy_keys_text">Stored encrypted on the device and only sent to the service they belong to.</string>
     <string name="privacy_photos">Photos</string>
     <string name="privacy_photos_text">Saved without location or camera details.</string>
     <string name="privacy_backups_text">Only into the folder you choose. Keys and passwords are never included.</string>
@@ -663,9 +667,9 @@
         <item quantity="other">%d recipes</item>
     </plurals>
     <string name="backup_merge">Merge</string>
-    <string name="backup_merge_hint">Keeps what is on the phone and adds the backup; of two versions of a thing, the newer one stays.</string>
+    <string name="backup_merge_hint">Keeps what is on the device and adds the backup; of two versions of a thing, the newer one stays.</string>
     <string name="backup_replace">Replace</string>
-    <string name="backup_replace_hint">Deletes what is on the phone now and takes over the backup, settings included.</string>
+    <string name="backup_replace_hint">Deletes what is on the device now and takes over the backup, settings included.</string>
     <string name="backup_channel">Backups</string>
     <string name="backup_channel_description">When a backup into your folder failed</string>
     <string name="backup_failed_title">Backup didn’t work</string>
@@ -687,7 +691,7 @@
     <string name="ai_key_saved">Saved</string>
     <string name="ai_key_missing">Missing</string>
     <string name="ai_key_optional">Optional</string>
-    <string name="ai_key_hint">Stays encrypted on your phone and goes to %1$s only.</string>
+    <string name="ai_key_hint">Stays encrypted on your device and goes to %1$s only.</string>
     <string name="ai_key_replace_hint">A new key replaces the saved one.</string>
     <string name="ai_key_show">Show key</string>
     <string name="ai_key_hide">Hide key</string>
@@ -703,7 +707,7 @@
     <string name="ai_test_works">Connection works, and the model is there.</string>
     <string name="ai_test_no_model">Connection works. Now choose a model.</string>
     <string name="ai_test_model_missing">Connection works, but the service doesn’t offer this model.</string>
-    <string name="ai_privacy">Aroma sends only what the AI is to read to this service. Your key stays encrypted on your phone.</string>
+    <string name="ai_privacy">Aroma sends only what the AI is to read to this service. Your key stays encrypted on your device.</string>
     <string name="ai_mealie">AI in Mealie</string>
     <string name="ai_mealie_disconnected">Not connected</string>
     <string name="ai_mealie_none">Not set up</string>
@@ -711,12 +715,12 @@
     <string name="ai_mealie_ready_no_photos">Without photos</string>
     <string name="ai_privacy_mealie">Aroma sends only what the AI is to read to your Mealie. You need no key of your own.</string>
     <string name="ai_disclose_title">What goes to the AI</string>
-    <string name="ai_disclose_message">For this, Aroma sends what the AI is to read to %1$s: a page’s link and text, the text you paste, your photos without location or other details, or the recipe to rework, along with the names of your categories and tags so it can file the recipe. Your key goes there only. Nothing else leaves your phone.</string>
+    <string name="ai_disclose_message">For this, Aroma sends what the AI is to read to %1$s: a page’s link and text, the text you paste, your photos without location or other details, or the recipe to rework, along with the names of your categories and tags so it can file the recipe. Your key goes there only. Nothing else leaves your device.</string>
     <string name="ai_disclose_message_mealie">For this, Aroma sends what the AI is to read to your Mealie at %1$s, which passes it on to the AI set up there: a page’s link, the text you paste, your photos without location or other details, or the recipe to rework.</string>
     <string name="ai_disclose_continue">Continue</string>
     <string name="settings_delete_all">Delete all data</string>
     <string name="settings_delete_all_title">Delete all data?</string>
-    <string name="settings_delete_all_message">All recipes, photos, plans and shopping lists are removed from this phone, along with your name, the AI and its key. A connected Mealie is disconnected first and keeps its data. Your settings for appearance and cooking stay.</string>
+    <string name="settings_delete_all_message">All recipes, photos, plans and shopping lists are removed from this device, along with your name, the AI and its key. A connected Mealie is disconnected first and keeps its data. Your settings for appearance and cooking stay.</string>
     <string name="settings_version">Version</string>
     <string name="settings_updates_checking">Looking for updates…</string>
     <string name="settings_updates_current">This is the newest version.</string>
@@ -824,10 +828,10 @@
         <item quantity="other">%d sections</item>
     </plurals>
     <plurals name="settings_recipes_here">
-        <item quantity="one">%d recipe on this phone</item>
-        <item quantity="other">%d recipes on this phone</item>
+        <item quantity="one">%d recipe on this device</item>
+        <item quantity="other">%d recipes on this device</item>
     </plurals>
-    <!-- The sync with Mealie: the timeline's line for a recipe cooked on the phone, and a version of a recipe kept beside it where both sides changed it, with the day. -->
+    <!-- The sync with Mealie: the timeline's line for a recipe cooked on the device, and a version of a recipe kept beside it where both sides changed it, with the day. -->
     <string name="sync_made_this">%1$s made this</string>
     <string name="sync_other_version">%1$s (other version, %2$s)</string>
     <!-- Mealie: connecting Aroma with the user's own Mealie server, and how keeping in step goes. -->
@@ -868,9 +872,9 @@
     <string name="mealie_read_links">Import links through Mealie</string>
     <string name="mealie_disconnect">Disconnect</string>
     <string name="mealie_disconnect_title">Disconnect from Mealie?</string>
-    <string name="mealie_disconnect_text">Aroma stops keeping in step with %1$s and revokes its token. Everything stays in Mealie. What should happen to the data from Mealie on this phone?</string>
-    <string name="mealie_keep">Keep on this phone</string>
-    <string name="mealie_keep_hint">Recipes, plan and lists stay on the phone, as your own.</string>
-    <string name="mealie_remove">Remove from this phone</string>
-    <string name="mealie_remove_hint">Removes from the phone everything that is in Mealie too. What’s only on the phone stays.</string>
+    <string name="mealie_disconnect_text">Aroma stops keeping in step with %1$s and revokes its token. Everything stays in Mealie. What should happen to the data from Mealie on this device?</string>
+    <string name="mealie_keep">Keep on this device</string>
+    <string name="mealie_keep_hint">Recipes, plan and lists stay on the device, as your own.</string>
+    <string name="mealie_remove">Remove from this device</string>
+    <string name="mealie_remove_hint">Removes from the device everything that is in Mealie too. What’s only on the device stays.</string>
 </resources>

@@ -83,6 +83,7 @@ import app.aroma.ui.components.TonalBoxPart
 import app.aroma.ui.components.animateRow
 import app.aroma.ui.components.currentLocale
 import app.aroma.ui.components.liftedShape
+import app.aroma.ui.components.pageColumn
 import app.aroma.ui.components.styledMeasure
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.BoxPadding
@@ -199,9 +200,9 @@ internal fun EmptyList(planned: Int, onAddFromPlan: () -> Unit, modifier: Modifi
 /** Includes the checked state, so a toggled row fades between groups instead of sliding. */
 internal fun rowKey(item: ShoppingItem): String = (if (item.checked) "done-" else "open-") + item.id
 
-/** Opaque full-width background, so heads cover the rows that animate out beneath them. */
+/** Opaque background across the page's column, so heads cover the rows that animate out beneath them. */
 @Composable
-private fun Modifier.paperGround(): Modifier = fillMaxWidth().background(AromaTheme.colors.background)
+private fun Modifier.paperGround(): Modifier = pageColumn().background(AromaTheme.colors.background)
 
 /** A lifted row floats with a shadow and rounding corners, and the separators beside its gap hide. */
 private fun LazyListScope.itemRows(
@@ -225,6 +226,7 @@ private fun LazyListScope.itemRows(
                 Modifier
                     .animateRow(this, glides = !lifted)
                     .zIndex(if (lifted) 1f else 0f)
+                    .pageColumn()
                     .padding(horizontal = PageMargin),
         ) {
             if (index > 0) Separator(start = TextEdge, modifier = Modifier.graphicsLayer { alpha = if (besideHeld) 0f else 1f })

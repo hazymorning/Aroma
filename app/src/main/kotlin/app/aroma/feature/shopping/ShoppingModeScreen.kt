@@ -24,8 +24,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -73,6 +74,8 @@ import app.aroma.ui.components.TonalBoxPart
 import app.aroma.ui.components.TopBarHeight
 import app.aroma.ui.components.actionBarInset
 import app.aroma.ui.components.currentLocale
+import app.aroma.ui.components.pageColumn
+import app.aroma.ui.components.pageTop
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.BoxPadding
 import app.aroma.ui.theme.EndSpace
@@ -116,6 +119,7 @@ fun ShoppingModeScreen(
             LazyColumn(
                 state = rememberLazyListState(),
                 contentPadding = PaddingValues(bottom = (if (finished) actionBarInset() else navigation) + EndSpace),
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier =
                     Modifier
                         .weight(1f)
@@ -128,7 +132,13 @@ fun ShoppingModeScreen(
                         item(key = "empty") {
                             // Nothing was open at the start: the list is empty or fully checked.
                             val words = if (list?.items.isNullOrEmpty()) R.string.shopping_empty_title else R.string.shopping_all_in_basket
-                            EmptyState(text = stringResource(words), modifier = Modifier.padding(top = Space.s24))
+                            EmptyState(
+                                text = stringResource(words),
+                                modifier =
+                                    Modifier
+                                        .pageColumn()
+                                        .padding(top = Space.s24),
+                            )
                         }
                     }
 
@@ -144,9 +154,7 @@ fun ShoppingModeScreen(
             exit = fadeOut(Motion.edge()),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            BottomActionBar {
-                PrimaryButton(stringResource(R.string.action_done), onClick = onClose, modifier = Modifier.weight(1f))
-            }
+            BottomActionBar(primary = { width -> PrimaryButton(stringResource(R.string.action_done), onClick = onClose, modifier = width) })
         }
         // As elsewhere: 8 dp above a bar, else 16 dp above the system navigation.
         AromaSnackbarHost(
@@ -167,13 +175,19 @@ private fun LazyListScope.modeAisles(aisles: List<ShoppingSection>, state: Shopp
                 text = aisle.aisle?.name ?: stringResource(R.string.shopping_other),
                 modifier =
                     Modifier
-                        .fillMaxWidth()
+                        .pageColumn()
                         .background(AromaTheme.colors.background)
                         .padding(start = PageMargin, end = PageMargin, top = Space.s24, bottom = Space.s12),
             )
         }
         itemsIndexed(aisle.items, key = { _, item -> item.id }, contentType = { _, _ -> "item" }) { index, item ->
-            TonalBoxPart(part = BoxPart.of(index, aisle.items.size), modifier = Modifier.padding(horizontal = PageMargin)) {
+            TonalBoxPart(
+                part = BoxPart.of(index, aisle.items.size),
+                modifier =
+                    Modifier
+                        .pageColumn()
+                        .padding(horizontal = PageMargin),
+            ) {
                 if (index > 0) Separator(start = ModeTextEdge)
                 ModeRow(item = item, checked = state.isChecked(item), onToggle = { onToggle(item) })
             }
@@ -193,7 +207,9 @@ private fun ModeHead(
     Column(
         Modifier
             .fillMaxWidth()
-            .statusBarsPadding(),
+            .windowInsetsPadding(WindowInsets.pageTop)
+            .wrapContentWidth()
+            .pageColumn(),
     ) {
         Row(
             Modifier

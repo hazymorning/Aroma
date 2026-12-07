@@ -53,7 +53,10 @@ import app.aroma.ui.theme.TouchTarget
 /** Compact fits inside a box; tall is for cook mode, easier to hit from across the counter. */
 val ButtonHeight: Dp = 48.dp
 val CompactButtonHeight: Dp = 36.dp
-private val TallButtonHeight: Dp = 56.dp
+
+/** How far a compact button's touch area reaches past its pill, above and below; spacing is measured from the pill. */
+val CompactButtonReach: Dp = (TouchTarget - CompactButtonHeight) / 2
+val TallButtonHeight: Dp = 56.dp
 
 /** Content alpha of a disabled control. */
 private const val DISABLED = 0.38f
@@ -302,8 +305,12 @@ fun IconButton(
     val fill =
         when (place) {
             IconButtonPlace.Content -> AromaTheme.tonalFill
+
             IconButtonPlace.Header -> Color.Transparent
-            IconButtonPlace.Bar, IconButtonPlace.TallBar -> colors.surfaceOnBar
+
+            // The bar sets it: a circle on a docked bar, none on a floating one.
+            IconButtonPlace.Bar, IconButtonPlace.TallBar -> AromaTheme.tonalFill
+
             IconButtonPlace.Photo -> colors.background.copy(alpha = ON_PHOTO)
         }
     val circle =

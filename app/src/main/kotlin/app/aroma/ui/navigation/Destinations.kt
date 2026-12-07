@@ -13,6 +13,10 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -25,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -76,6 +81,7 @@ import app.aroma.feature.recipe.IngredientsToBuy
 import app.aroma.feature.recipe.OrganizerSheet
 import app.aroma.feature.recipe.PlanSheet
 import app.aroma.feature.recipe.RecipeActions
+import app.aroma.feature.recipe.RecipeActionsMenu
 import app.aroma.feature.recipe.RecipeActionsSheet
 import app.aroma.feature.recipe.RecipeEvent
 import app.aroma.feature.recipe.RecipeMenuSheet
@@ -87,6 +93,8 @@ import app.aroma.feature.recipe.shareText
 import app.aroma.feature.recipes.CollectionActions
 import app.aroma.feature.recipes.CollectionKind
 import app.aroma.feature.recipes.CollectionScreen
+import app.aroma.feature.recipes.CollectionsPane
+import app.aroma.feature.recipes.CollectionsWidth
 import app.aroma.feature.recipes.CookbookEditorSheet
 import app.aroma.feature.recipes.CookbookEditorViewModel
 import app.aroma.feature.recipes.CookbookEvent
@@ -124,6 +132,7 @@ import app.aroma.ui.components.KeepScreenOn
 import app.aroma.ui.components.currentLocale
 import app.aroma.ui.components.messageRes
 import app.aroma.ui.components.titleRes
+import app.aroma.ui.theme.LocalWindowLayout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
@@ -185,47 +194,126 @@ fun HomeDestination(nav: NavController, snackbar: SnackbarHostState, planFocus: 
 
 /** [focusSearch] is a one-shot request to focus the search field. */
 @Composable
-fun RecipesDestination(nav: NavController, snackbar: SnackbarHostState, focusSearch: Boolean, onFocusSearchConsume: () -> Unit) {
+fun RecipesDestination(
+    nav: NavController,
+    snackbar: SnackbarHostState,
+    focusSearch: Boolean,
+    onFocusSearchConsume: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val menu = remember { RecipeMenuState() }
     val vm = aromaViewModel { RecipesViewModel(recipes, organizers, cookbooks) }
     val state by vm.state.collectAsStateWithLifecycle()
     var newCookbook by rememberSaveable { mutableStateOf(false) }
-    RecipesScreen(
-        state = state,
-        focusSearch = focusSearch,
-        onFocusSearchConsume = onFocusSearchConsume,
-        actions =
-            RecipesActions(
-                onQueryChange = vm::onQueryChange,
-                onToggleMeal = vm::toggleMeal,
-                onToggleQuick = vm::toggleQuick,
-                onToggleFavorites = vm::toggleFavorites,
-                onToggleLongAgo = vm::toggleLongAgo,
-                onToggleOrganizer = vm::toggleOrganizer,
-                onSortChange = vm::setSort,
-                onClearFilters = vm::clearFilters,
-                onResetFilters = vm::resetFilters,
-                onOpenRecipe = { nav.navigate(RecipeRoute(it.id)) },
-                onRecipeMenu = menu::open,
-                onOpenCookbook = { nav.navigate(CollectionRoute(CollectionKind.Cookbook, it.name, it.id, it.description)) },
+    // From 1200 dp a cookbook opens beside the collections, narrower as a page of its own.
+    val wide = LocalWindowLayout.current.wide
+    var besideId by rememberSaveable { mutableStateOf<String?>(null) }
+    // A deleted cookbook gives way to the whole library.
+    val beside = besideId?.let { id -> state.cookbooks.firstOrNull { it.cookbook.id == id }?.cookbook }
+    val openPage: (Cookbook) -> Unit = { nav.navigate(CollectionRoute(CollectionKind.Cookbook, it.name, it.id, it.description)) }
+    LaunchedEffect(wide) {
+        if (!wide) {
+            beside?.let(openPage)
+            besideId = null
+        }
+    }
+    // Home's search needs the library's field in view.
+    LaunchedEffect(focusSearch) { if (focusSearch) besideId = null }
+    val actions =
+        RecipesActions(
+            onQueryChange = vm::onQueryChange,
+            onToggleMeal = vm::toggleMeal,
+            onToggleQuick = vm::toggleQuick,
+            onToggleFavorites = vm::toggleFavorites,
+            onToggleLongAgo = vm::toggleLongAgo,
+            onToggleOrganizer = vm::toggleOrganizer,
+            onSortChange = vm::setSort,
+            onClearFilters = vm::clearFilters,
+            onResetFilters = vm::resetFilters,
+            onOpenRecipe = { nav.navigate(RecipeRoute(it.id)) },
+            onRecipeMenu = menu::open,
+            onOpenCookbook = { if (wide) besideId = it.id else openPage(it) },
+            onNewCookbook = { newCookbook = true },
+            onAddRecipe = { nav.navigate(AddRecipeRoute()) },
+        )
+    if (wide) {
+        BackHandler(enabled = beside != null) { besideId = null }
+        Row(modifier.fillMaxSize()) {
+            CollectionsPane(
+                cookbooks = state.cookbooks,
+                cookbook = beside?.id,
+                saved = state.filter.favoritesOnly,
+                onShowAll = {
+                    besideId = null
+                    if (state.filter.favoritesOnly) vm.toggleFavorites()
+                },
+                onShowFavorites = {
+                    besideId = null
+                    if (!state.filter.favoritesOnly) vm.toggleFavorites()
+                },
+                onShowCookbook = { besideId = it.id },
                 onNewCookbook = { newCookbook = true },
-                onAddRecipe = { nav.navigate(AddRecipeRoute()) },
-            ),
-    )
+                modifier = Modifier.width(CollectionsWidth),
+            )
+            Box(Modifier.weight(1f)) {
+                if (beside == null) {
+                    RecipesScreen(state, actions, focusSearch = focusSearch, onFocusSearchConsume = onFocusSearchConsume, shelf = false)
+                } else {
+                    CookbookBeside(beside, nav, snackbar, menu)
+                }
+            }
+        }
+    } else {
+        RecipesScreen(state, actions, modifier, focusSearch = focusSearch, onFocusSearchConsume = onFocusSearchConsume)
+    }
     RecipeMenu(menu, nav, snackbar)
     if (newCookbook) CookbookEditor(null, nav, snackbar, onClose = { newCookbook = false })
 }
 
-/** Creates a cookbook, or edits [cookbook]; deleting it also leaves its page. */
+/** A cookbook beside the collections, as its own page shows it but without the way back, since they stay in view. */
 @Composable
-private fun CookbookEditor(cookbook: Cookbook?, nav: NavController, snackbar: SnackbarHostState, onClose: () -> Unit) {
+private fun CookbookBeside(cookbook: Cookbook, nav: NavController, snackbar: SnackbarHostState, menu: RecipeMenuState) {
+    // One for whichever cookbook is shown, so going through them keeps no others loaded.
+    val vm = aromaViewModel(key = "cookbookBeside") { RecipesViewModel(recipes, organizers, cookbook = cookbook.id) }
+    LaunchedEffect(vm, cookbook.id) { vm.showCookbook(cookbook.id) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    var editing by rememberSaveable { mutableStateOf(false) }
+    CollectionScreen(
+        kind = CollectionKind.Cookbook,
+        name = cookbook.name,
+        description = cookbook.description,
+        state = state,
+        actions =
+            CollectionActions(
+                onBack = null,
+                onOpenRecipe = { nav.navigate(RecipeRoute(it.id)) },
+                onRecipeMenu = menu::open,
+                onEdit = { editing = true },
+            ),
+    )
+    if (editing) CookbookEditor(cookbook, nav, snackbar, onClose = { editing = false })
+}
+
+/**
+ * Creates a cookbook, or edits [cookbook]. Deleting it runs [onDelete], which leaves its page; beside the
+ * collections there is no page to leave.
+ */
+@Composable
+private fun CookbookEditor(
+    cookbook: Cookbook?,
+    nav: NavController,
+    snackbar: SnackbarHostState,
+    onClose: () -> Unit,
+    onDelete: () -> Unit = {},
+) {
     val vm = aromaViewModel(key = "cookbookEditor") { CookbookEditorViewModel(cookbooks, organizers) }
     val organizers by vm.organizers.collectAsStateWithLifecycle()
     val resources = LocalResources.current
+    val leave by rememberUpdatedState(onDelete)
     LaunchedEffect(vm) {
         vm.events.collect { event ->
             when (event) {
-                CookbookEvent.Deleted -> nav.popBackStack()
+                CookbookEvent.Deleted -> leave()
                 is CookbookEvent.Failed -> launch { snackbar.showSnackbar(resources.getString(event.error.titleRes())) }
             }
         }
@@ -289,7 +377,7 @@ fun CollectionDestination(route: CollectionRoute, nav: NavController, snackbar: 
     )
     RecipeMenu(menu, nav, snackbar)
     val book = cookbook
-    if (editing && book != null) CookbookEditor(book, nav, snackbar, onClose = { editing = false })
+    if (editing && book != null) CookbookEditor(book, nav, snackbar, onClose = { editing = false }, onDelete = { nav.popBackStack() })
 }
 
 @Composable
@@ -355,19 +443,39 @@ fun RecipeMenu(menu: RecipeMenuState, nav: NavController, snackbar: SnackbarHost
         },
         onFail = { if (menu.planning) menu.close() },
     )
+    // In a wider window the actions stand beside the held card; the menu stays composed so it can fade out.
+    val anchored = LocalWindowLayout.current.anchoredMenus && menu.anchor != null
+    val onShare = { state.recipe?.takeIf { it.id == target.id }?.let { share(context, shareText(it, resources)) } }
+    val onDismissActions = { if (menu.sheet == RecipeMenuSheet.Actions) menu.sheet = null }
+    if (anchored) {
+        RecipeActionsMenu(
+            expanded = menu.sheet == RecipeMenuSheet.Actions,
+            anchor = menu.anchor,
+            isFavorite = state.isFavorite,
+            onCook = { nav.navigate(CookRoute(target.id, 1.0)) },
+            onPlan = { menu.sheet = RecipeMenuSheet.Plan },
+            onShop = { menu.sheet = RecipeMenuSheet.Shop },
+            onCookbook = { menu.sheet = RecipeMenuSheet.Cookbooks },
+            onToggleFavorite = vm::toggleFavorite,
+            onShare = { onShare() },
+            onDismiss = onDismissActions,
+        )
+    }
     when (menu.sheet) {
         RecipeMenuSheet.Actions -> {
-            RecipeActionsSheet(
-                recipe = target,
-                isFavorite = state.isFavorite,
-                onCook = { nav.navigate(CookRoute(target.id, 1.0)) },
-                onPlan = { menu.sheet = RecipeMenuSheet.Plan },
-                onShop = { menu.sheet = RecipeMenuSheet.Shop },
-                onCookbook = { menu.sheet = RecipeMenuSheet.Cookbooks },
-                onToggleFavorite = vm::toggleFavorite,
-                onShare = { state.recipe?.takeIf { it.id == target.id }?.let { share(context, shareText(it, resources)) } },
-                onDismiss = { if (menu.sheet == RecipeMenuSheet.Actions) menu.sheet = null },
-            )
+            if (!anchored) {
+                RecipeActionsSheet(
+                    recipe = target,
+                    isFavorite = state.isFavorite,
+                    onCook = { nav.navigate(CookRoute(target.id, 1.0)) },
+                    onPlan = { menu.sheet = RecipeMenuSheet.Plan },
+                    onShop = { menu.sheet = RecipeMenuSheet.Shop },
+                    onCookbook = { menu.sheet = RecipeMenuSheet.Cookbooks },
+                    onToggleFavorite = vm::toggleFavorite,
+                    onShare = { onShare() },
+                    onDismiss = onDismissActions,
+                )
+            }
         }
 
         RecipeMenuSheet.Plan -> {

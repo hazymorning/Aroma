@@ -29,17 +29,33 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import kotlin.math.roundToInt
 
-/** Screenshot variant: locale, theme, font scale and window width in dp. */
+/** Screenshot variant: locale, theme, font scale and window size in dp. */
 data class Look(
     val locale: String,
     val dark: Boolean,
     val fontScale: Float = 1f,
     val width: Int = PHONE_WIDTH,
+    val height: Int = PHONE_HEIGHT,
 ) {
     val suffix =
         "${if (dark) "dark" else "light"}_$locale" +
             (if (fontScale == 1f) "" else "_${(fontScale * 100).roundToInt()}") +
-            (if (width == PHONE_WIDTH) "" else "_${width}dp")
+            when {
+                width == PHONE_WIDTH && height == PHONE_HEIGHT -> ""
+                height == PHONE_HEIGHT -> "_${width}dp"
+                else -> "_${width}x${height}dp"
+            }
+
+    /** A window wider than a phone held upright, rendered only for the screens that change there. */
+    val isWindow: Boolean get() = width > height || width >= TABLET_WIDTH
+
+    /** Robolectric qualifiers for this window; large windows render at 2x, so their images stay a reviewable size. */
+    val qualifiers: String
+        get() {
+            val orientation = if (width > height) "land" else "port"
+            val density = if (minOf(width, height) >= TABLET_WIDTH) "xhdpi" else "xxhdpi"
+            return "$locale-w${width}dp-h${height}dp-$orientation-$density"
+        }
 
     override fun toString() = suffix
 
@@ -47,8 +63,26 @@ data class Look(
         /** A typical phone window, in dp. */
         const val PHONE_WIDTH = 411
         const val PHONE_HEIGHT = 891
+
+        /** Where Material's medium windows begin. */
+        private const val TABLET_WIDTH = 600
+
+        /** The windows Aroma lays out differently from a phone held upright, in German and light. */
+        val windows =
+            listOf(
+                Look("de", dark = false, width = 891, height = 411),
+                Look("de", dark = false, width = 800, height = 1280),
+                Look("de", dark = false, width = 1024, height = 768),
+                Look("de", dark = false, width = 1280, height = 800),
+                Look("de", dark = false, width = 1600, height = 1000),
+            )
     }
 }
+
+/** Marks a screenshot test that also renders in the larger [Look.windows]. */
+@Target(AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.RUNTIME)
+annotation class InWindows
 
 /** Base for screen screenshots; stored recipe photos render as seeded gradients ([photo]) so runs match. */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

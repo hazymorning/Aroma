@@ -62,8 +62,11 @@ val GridColumnGap: Dp = Space.s16
 /** Off the scale on purpose: cards carry title and meta under the photo and need a bit more than 24 dp. */
 val GridRowGap: Dp = 28.dp
 
-/** Wider content is centred, keeping lines readable on tablets and in landscape. */
-val ContentMaxWidth: Dp = 600.dp
+/** The column for text, boxes and forms. Wider windows centre it, so lines stay 45 to 75 characters long. */
+val ReadingWidth: Dp = 600.dp
+
+/** The widest a page gets, for grids and columns side by side; wider windows centre it. */
+val PageMaxWidth: Dp = 1400.dp
 
 /** Minimum tap area, however small the visible control. */
 val TouchTarget: Dp = 48.dp

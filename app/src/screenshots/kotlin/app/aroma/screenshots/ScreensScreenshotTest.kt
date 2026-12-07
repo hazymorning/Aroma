@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -20,6 +22,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToKeyAction
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -32,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import app.aroma.core.format.MeasureSystem
 import app.aroma.core.format.Pantry
+import app.aroma.core.model.Cookbook
 import app.aroma.core.model.Filing
 import app.aroma.core.model.Meal
 import app.aroma.core.model.Organizer
@@ -104,6 +110,8 @@ import app.aroma.feature.recipe.ReworkSheet
 import app.aroma.feature.recipes.CollectionActions
 import app.aroma.feature.recipes.CollectionKind
 import app.aroma.feature.recipes.CollectionScreen
+import app.aroma.feature.recipes.CollectionsPane
+import app.aroma.feature.recipes.CollectionsWidth
 import app.aroma.feature.recipes.CookbookEditorSheet
 import app.aroma.feature.recipes.RecipeFilter
 import app.aroma.feature.recipes.RecipesActions
@@ -139,12 +147,19 @@ import app.aroma.ui.components.AromaSnackbarHost
 import app.aroma.ui.components.LocalBottomBarInset
 import app.aroma.ui.components.LocalTabBarLift
 import app.aroma.ui.components.TabBarLift
+import app.aroma.ui.navigation.RailWidth
 import app.aroma.ui.navigation.Tab
 import app.aroma.ui.navigation.TabBar
 import app.aroma.ui.navigation.TabBarHeight
+import app.aroma.ui.navigation.TabRail
+import app.aroma.ui.theme.LocalWindowLayout
+import org.junit.Assume.assumeTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestRule
 import org.junit.runner.RunWith
+import org.junit.runners.model.Statement
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -162,11 +177,23 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     private val german = look.locale == "de"
     private val sample = SampleData(german)
 
+    /** In the larger windows, only the tests marked [InWindows] render; the others are skipped. */
+    @get:Rule
+    val windows =
+        TestRule { base, description ->
+            object : Statement() {
+                override fun evaluate() {
+                    assumeTrue(!look.isWindow || description.getAnnotation(InWindows::class.java) != null)
+                    base.evaluate()
+                }
+            }
+        }
+
     private fun t(de: String, en: String) = if (german) de else en
 
     @Before
     fun applyLook() {
-        RuntimeEnvironment.setQualifiers("${look.locale}-w${look.width}dp-h${Look.PHONE_HEIGHT}dp-xxhdpi")
+        RuntimeEnvironment.setQualifiers(look.qualifiers)
         RuntimeEnvironment.setFontScale(look.fontScale)
         // The add screen offers the camera only when the device has one.
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -182,7 +209,19 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
         shoot("${name}_whole", content = content)
     }
 
-    private fun scrollTo(key: String): () -> Unit = { composeRule.onNode(hasScrollToKeyAction()).performScrollToKey(key) }
+    /** Scrolls the list that holds [key]; with two panes, each has a list of its own. */
+    private fun scrollTo(key: String): () -> Unit =
+        {
+            val holdsKey =
+                SemanticsMatcher("holds the key $key") { node ->
+                    (
+                        node.config.getOrNull(SemanticsProperties.IndexForKey)?.invoke(key)
+                            ?: -1
+                    ) >=
+                        0
+                }
+            composeRule.onNode(hasScrollToKeyAction() and holdsKey).performScrollToKey(key)
+        }
 
     /** Scrolls a non-lazy page to its end. */
     private fun scrollToEnd() {
@@ -210,6 +249,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             )
 
     @Test
+    @InWindows
     fun home() = shoot("home") { TabFrame(Tab.Home) { HomeScreen(homeFull, HomeActions()) } }
 
     /** The "nothing planned" card aligns to the page edge like every other card. */
@@ -246,6 +286,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     /** First launch without recipes: the greeting and the prompt to add one. */
     @Test
+    @InWindows
     fun homeFirst() =
         shoot("home_first") {
             val state = HomeUiState(greeting = Greeting.Morning, date = sample.today, hasRecipes = false, isLoading = false)
@@ -342,10 +383,11 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                 isLoaded = true,
             )
 
-    private fun pantry(state: PantryUiState): @Composable () -> Unit = { PantryScreen(state, PantryActions()) }
+    private fun pantry(state: PantryUiState): @Composable () -> Unit = { PushedFrame(Tab.Home) { PantryScreen(state, PantryActions()) } }
 
     /** Nothing picked yet: recipe foods to tap, and the staples. */
     @Test
+    @InWindows
     fun pantry() =
         shoot(
             "pantry",
@@ -361,6 +403,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
         )
 
     @Test
+    @InWindows
     fun pantryFound() = shoot("pantry_found", content = pantry(pantryFound))
 
     @Test
@@ -443,7 +486,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             )
         }
 
-    private fun recipe(state: RecipeUiState): @Composable () -> Unit = { RecipeScreen(state, RecipeActions()) }
+    private fun recipe(state: RecipeUiState): @Composable () -> Unit = { PushedFrame(Tab.Recipes) { RecipeScreen(state, RecipeActions()) } }
 
     private fun recipeState(recipe: Recipe) = RecipeUiState(recipe = recipe, isLoading = false)
 
@@ -451,10 +494,12 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     private val pancakes get() = recipeState(sample.recipe).copy(isFavorite = true, checkedIngredients = setOf(1))
 
     @Test
+    @InWindows
     fun recipe() = shoot("recipe", content = recipe(pancakes))
 
     /** Scrolled to the facts, under the collapsed header. */
     @Test
+    @InWindows
     fun recipeScrolled() = shoot("recipe_scrolled", scrollTo("facts"), recipe(pancakes))
 
     /** Every field filled, favorited, with 30 grouped ingredients and a titled step. */
@@ -465,9 +510,11 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     fun recipeExtreme() = shoot("recipe_extreme", content = recipe(recipeState(Extremes.longTitle)))
 
     @Test
+    @InWindows
     fun recipeBare() = shoot("recipe_bare", content = recipe(recipeState(Extremes.bare)))
 
     @Test
+    @InWindows
     fun recipeLoading() = shoot("recipe_loading", content = recipe(RecipeUiState(isLoading = true)))
 
     /** Amounts in steps at six servings instead of four, e.g. "375 g Mehl" and "¾ Banane". */
@@ -529,6 +576,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     /** Plan sheet: a day of the coming week and the meal. */
     @Test
+    @InWindows
     fun recipePlan() =
         shoot("recipe_plan") {
             RecipeScreen(recipeState(sample.recipe), RecipeActions())
@@ -597,6 +645,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     /** The long-press menu of a recipe in the list. */
     @Test
+    @InWindows
     fun recipeMenu() =
         shoot("recipe_menu") {
             TabFrame(Tab.Recipes) { RecipesScreen(RecipesUiState(recipes = sample.recipes, isLoading = false), RecipesActions()) }
@@ -618,6 +667,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     /** Library: search, cookbook shelf, then all recipes. */
     @Test
+    @InWindows
     fun recipes() =
         shoot(
             "recipes",
@@ -633,8 +683,64 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                 ),
         )
 
+    /** From 1200 dp the collections stand beside the library, [cookbook] shown beside them if chosen. */
+    private fun library(cookbook: Cookbook? = null): @Composable () -> Unit =
+        {
+            TabFrame(Tab.Recipes) {
+                Row(Modifier.fillMaxSize()) {
+                    CollectionsPane(
+                        cookbooks = sample.cookbookCovers,
+                        cookbook = cookbook?.id,
+                        saved = false,
+                        onShowAll = {},
+                        onShowFavorites = {},
+                        onShowCookbook = {},
+                        onNewCookbook = {},
+                        modifier = Modifier.width(CollectionsWidth),
+                    )
+                    Box(Modifier.weight(1f)) {
+                        if (cookbook == null) {
+                            val state =
+                                RecipesUiState(
+                                    recipes = sample.recipes,
+                                    isLoading = false,
+                                    categories = sample.categories,
+                                    tags = sample.tags,
+                                    cookbooks = sample.cookbookCovers,
+                                )
+                            RecipesScreen(state, RecipesActions(), shelf = false)
+                        } else {
+                            CollectionScreen(
+                                kind = CollectionKind.Cookbook,
+                                name = cookbook.name,
+                                description = cookbook.description,
+                                state = RecipesUiState(recipes = sample.recipes.take(4), isLoading = false),
+                                actions = CollectionActions(onBack = null, onEdit = {}),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+    /** Only windows from 1200 dp show the collections beside the library. */
+    @Test
+    @InWindows
+    fun recipesBesideCollections() {
+        assumeTrue(look.width >= WIDE)
+        shoot("recipes_collections", content = library())
+    }
+
+    @Test
+    @InWindows
+    fun cookbookBesideCollections() {
+        assumeTrue(look.width >= WIDE)
+        shoot("cookbook_collections", content = library(sample.cookbooks.first()))
+    }
+
     /** Filtered to quick dinners: the subtitle says so, and matches replace the cookbooks. */
     @Test
+    @InWindows
     fun recipesFiltered() =
         shoot(
             "recipes_filtered",
@@ -653,6 +759,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     /** The filter sublevel: dish kind, quick and saved toggles, categories, tags, order and match count. */
     @Test
+    @InWindows
     fun recipesFilter() =
         shoot("recipes_filter", interact = { composeRule.onNodeWithContentDescription("Filter").performClick() }) {
             TabFrame(Tab.Recipes) {
@@ -705,6 +812,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     /** Search results as rows. */
     @Test
+    @InWindows
     fun recipesSearch() =
         shoot(
             "recipes_search",
@@ -716,6 +824,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     /** First launch: no recipes yet. */
     @Test
+    @InWindows
     fun recipesFirst() = shoot("recipes_first", content = recipes(RecipesUiState(isLoading = false)))
 
     /** The library with its first recipe. */
@@ -734,16 +843,19 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     private fun cookbookPage(): @Composable () -> Unit =
         {
             val book = sample.cookbooks.first()
-            CollectionScreen(
-                kind = CollectionKind.Cookbook,
-                name = book.name,
-                description = book.description,
-                state = RecipesUiState(recipes = sample.recipes.take(4), isLoading = false),
-                actions = CollectionActions(onEdit = {}),
-            )
+            PushedFrame(Tab.Recipes) {
+                CollectionScreen(
+                    kind = CollectionKind.Cookbook,
+                    name = book.name,
+                    description = book.description,
+                    state = RecipesUiState(recipes = sample.recipes.take(4), isLoading = false),
+                    actions = CollectionActions(onEdit = {}),
+                )
+            }
         }
 
     @Test
+    @InWindows
     fun cookbook() = shoot("cookbook", content = cookbookPage())
 
     /** Editing a cookbook: name, description, and the categories and tags it collects. */
@@ -764,6 +876,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
         { TabFrame(Tab.MealPlan) { MealPlanScreen(state, MealPlanActions()) } }
 
     @Test
+    @InWindows
     fun mealPlan() =
         shoot(
             "mealplan",
@@ -787,6 +900,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
         )
 
     @Test
+    @InWindows
     fun mealPlanEmpty() =
         shoot(
             "mealplan_empty",
@@ -812,6 +926,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     /** Adding to a day: meal, recipe or note, and tappable recipes on the margin, 12 dp apart. */
     @Test
+    @InWindows
     fun mealPlanAdd() =
         shoot("mealplan_add") {
             AddMealSheet(
@@ -868,6 +983,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                         list = list,
                         isLoading = false,
                         settlingChecks = settling,
+                        openCounts = mapOf("2" to 3),
                     ),
                     ShoppingActions(),
                 )
@@ -891,10 +1007,12 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     /** One item just checked, struck through a moment before it moves to the basket. */
     @Test
+    @InWindows
     fun shopping() = shoot("shopping", content = shopping(sample.shoppingList, mapOf(sample.shoppingList.items[1].id to true)))
 
     /** List menu: whole-list actions first, then the lists. */
     @Test
+    @InWindows
     fun shoppingMenu() =
         shoot(
             "shopping_menu",
@@ -904,10 +1022,12 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     /** Three items checked and struck through in place, the progress bar a third full. */
     @Test
+    @InWindows
     fun shoppingMode() = shoot("shopping_mode") { ShoppingModeFrame(sample.shoppingList, tick = setOf("i1", "i2", "i5")) }
 
     /** Everything checked: the header says so and "Done" sits at the bottom. */
     @Test
+    @InWindows
     fun shoppingModeDone() =
         shoot("shopping_mode_done") {
             ShoppingModeFrame(
@@ -929,6 +1049,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     /** Item sheet: text and aisle, with the hint that Aroma remembers the aisle. */
     @Test
+    @InWindows
     fun shoppingItem() =
         shoot("shopping_item") {
             shopping(sample.shoppingList)()
@@ -962,6 +1083,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     fun shoppingExtreme() = shootWhole("shopping_extreme", shopping(Extremes.longList))
 
     @Test
+    @InWindows
     fun shoppingEmptyList() = shoot("shopping_empty", content = shopping(sample.shoppingList.copy(items = emptyList())))
 
     /** First launch: the one list made on demand, still empty. */
@@ -983,6 +1105,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     /** The curry's nine-ingredient step with inline amounts, two checked, and a running timer. */
     @Test
+    @InWindows
     fun cook() =
         shoot("cook") {
             val timer = CookTimerUi(1, t("Schritt 2", "Step 2"), remainingSeconds = 432, isRunning = true, totalSeconds = 600)
@@ -999,6 +1122,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     /** All ingredients by section in the step's box. */
     @Test
+    @InWindows
     fun cookAllIngredients() =
         shoot("cook_all_ingredients") {
             val state =
@@ -1023,6 +1147,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     }
 
     @Test
+    @InWindows
     fun cookDone() =
         shoot("cook_done") {
             CookScreen(
@@ -1062,25 +1187,32 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             )
 
     @Test
-    fun settings() = shoot("settings") { SettingsScreen(settingsState, SettingsActions()) }
+    @InWindows
+    fun settings() = shoot("settings") { PushedFrame(Tab.Home) { SettingsScreen(settingsState, SettingsActions()) } }
 
     /** The page top with no name set, Mealie unconnected and no backup made. */
     @Test
     fun settingsFirst() =
-        shoot("settings_first") { SettingsScreen(SettingsUiState(dynamicColorAvailable = true, version = "1.2.0"), SettingsActions()) }
+        shoot("settings_first") {
+            PushedFrame(Tab.Home) { SettingsScreen(SettingsUiState(dynamicColorAvailable = true, version = "1.2.0"), SettingsActions()) }
+        }
 
     /** The page end: the signature, with room below it. */
     @Test
-    fun settingsEnd() = shoot("settings_end", interact = ::scrollToEnd) { SettingsScreen(settingsState, SettingsActions()) }
+    fun settingsEnd() =
+        shoot("settings_end", interact = ::scrollToEnd) {
+            PushedFrame(Tab.Home) { SettingsScreen(settingsState, SettingsActions()) }
+        }
 
     /** The cooking settings sheet. */
     @Test
+    @InWindows
     fun settingsCooking() =
         shoot(
             "settings_cooking",
             interact = { composeRule.onNodeWithWords(t("Kochmodus und Mengen", "Cook mode and amounts")).performScrollTo().performClick() },
         ) {
-            SettingsScreen(settingsState, SettingsActions())
+            PushedFrame(Tab.Home) { SettingsScreen(settingsState, SettingsActions()) }
         }
 
     /** An AI on the local network, named by its long host, whole page. */
@@ -1088,7 +1220,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     fun settingsExtreme() =
         shootWhole("settings_extreme") {
             val ai = AiSetup(AiProvider.OpenAiCompatible, "http://server.familie-berger-schoenfeld.fritz.box:8080/v1", model = "")
-            SettingsScreen(settingsState.copy(ai = ownAi.copy(setup = ai, hasKey = false)), SettingsActions())
+            PushedFrame(Tab.Home) { SettingsScreen(settingsState.copy(ai = ownAi.copy(setup = ai, hasKey = false)), SettingsActions()) }
         }
 
     @Test
@@ -1098,23 +1230,29 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             interact = { composeRule.onNodeWithWords(t("Open-Source-Lizenzen", "Open source licenses")).performScrollTo() },
         ) {
             val state = settingsState.copy(update = UpdateState.Available("1.2.1", "", 1), checkUpdatesAtStart = true)
-            SettingsScreen(state, SettingsActions())
+            PushedFrame(Tab.Home) { SettingsScreen(state, SettingsActions()) }
         }
 
     /** What leaves the phone with AI and Mealie on, what never happens, and how the rest is kept. */
     @Test
+    @InWindows
     fun privacy() =
-        shootWhole("privacy") { PrivacyScreen(settingsState.copy(checkUpdatesAtStart = true), mealieReadsLinks = true, PrivacyActions()) }
+        shootWhole("privacy") {
+            PushedFrame(
+                Tab.Home,
+            ) { PrivacyScreen(settingsState.copy(checkUpdatesAtStart = true), mealieReadsLinks = true, PrivacyActions()) }
+        }
 
     /** Nothing set up yet: only imports leave the phone. */
     @Test
     fun privacyFirst() =
         shoot("privacy_first") {
-            PrivacyScreen(SettingsUiState(version = "1.2.0"), mealieReadsLinks = false, PrivacyActions())
+            PushedFrame(Tab.Home) { PrivacyScreen(SettingsUiState(version = "1.2.0"), mealieReadsLinks = false, PrivacyActions()) }
         }
 
     /** Categories and tags with recipe counts, and rows to add new ones. */
     @Test
+    @InWindows
     fun organizers() =
         shoot("organizers") {
             val state =
@@ -1122,28 +1260,34 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                     categories = sample.categories.zip(listOf(14, 23, 6, 9), ::OrganizerUse),
                     tags = sample.tags.zip(listOf(31, 7), ::OrganizerUse),
                 )
-            OrganizersScreen(state, OrganizersActions())
+            PushedFrame(Tab.Home) { OrganizersScreen(state, OrganizersActions()) }
         }
 
     /** The built-in AI service on: key saved, model chosen, test passed. */
     @Test
+    @InWindows
     fun aiSettings() =
         shoot("ai") {
-            AiSettingsScreen(AiSettingsUiState(ai = ownAi, test = ConnectionTest.Answered(listOf(ownAi.setup.model))), AiSettingsActions())
+            PushedFrame(Tab.Home) {
+                AiSettingsScreen(
+                    AiSettingsUiState(ai = ownAi, test = ConnectionTest.Answered(listOf(ownAi.setup.model))),
+                    AiSettingsActions(),
+                )
+            }
         }
 
     /** The key's sheet: its title names the field, which says the rest inside it. */
     @Test
     fun aiKey() =
         shoot("ai_key", interact = { composeRule.onNodeWithWords(t("Schlüssel", "Key")).performClick() }) {
-            AiSettingsScreen(AiSettingsUiState(ai = ownAi), AiSettingsActions())
+            PushedFrame(Tab.Home) { AiSettingsScreen(AiSettingsUiState(ai = ownAi), AiSettingsActions()) }
         }
 
     /** The model's sheet, named the same way. */
     @Test
     fun aiModel() =
         shoot("ai_model", interact = { composeRule.onNodeWithWords(t("Modell", "Model")).performClick() }) {
-            AiSettingsScreen(AiSettingsUiState(ai = ownAi), AiSettingsActions())
+            PushedFrame(Tab.Home) { AiSettingsScreen(AiSettingsUiState(ai = ownAi), AiSettingsActions()) }
         }
 
     /** Mealie's AI chosen: ready for text, links and photos without a key in Aroma. */
@@ -1151,12 +1295,13 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     fun aiSettingsMealie() =
         shoot("ai_mealie") {
             val ai = ownAi.copy(setup = AiSetup(AiProvider.Mealie, MEALIE, model = ""), hasKey = false)
-            AiSettingsScreen(AiSettingsUiState(ai = ai), AiSettingsActions())
+            PushedFrame(Tab.Home) { AiSettingsScreen(AiSettingsUiState(ai = ai), AiSettingsActions()) }
         }
 
     /** Not connected: what Mealie adds, with an address typed in to search. */
     @Test
-    fun mealie() = shoot("mealie") { MealieScreen(MealieUiState(address = MEALIE_TYPED), MealieActions()) }
+    @InWindows
+    fun mealie() = shoot("mealie") { PushedFrame(Tab.Home) { MealieScreen(MealieUiState(address = MEALIE_TYPED), MealieActions()) } }
 
     /** Mealie found: its version, and sign-in by password or token. */
     @Test
@@ -1168,7 +1313,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                     server = FoundServer(MEALIE, MEALIE_VERSION, passwordSignIn = true),
                     username = "mara@example.com",
                 )
-            MealieScreen(state, MealieActions())
+            PushedFrame(Tab.Home) { MealieScreen(state, MealieActions()) }
         }
 
     /** A Mealie typed with http:// on the internet: the sign-in warns that it is not encrypted. */
@@ -1181,7 +1326,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                     server = FoundServer("http://mealie.example.com", MEALIE_VERSION, passwordSignIn = true, inTheClear = true),
                     username = "mara@example.com",
                 )
-            MealieScreen(state, MealieActions())
+            PushedFrame(Tab.Home) { MealieScreen(state, MealieActions()) }
         }
 
     /** Connected: account, last sync, all photos kept on the device, and Mealie reading links. */
@@ -1198,14 +1343,15 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
             )
 
     @Test
-    fun mealieConnected() = shoot("mealie_connected") { MealieScreen(connectedMealie, MealieActions()) }
+    fun mealieConnected() = shoot("mealie_connected") { PushedFrame(Tab.Home) { MealieScreen(connectedMealie, MealieActions()) } }
 
     @Test
-    fun mealieConnectedWhole() = shootWhole("mealie_connected") { MealieScreen(connectedMealie, MealieActions()) }
+    fun mealieConnectedWhole() = shootWhole("mealie_connected") { PushedFrame(Tab.Home) { MealieScreen(connectedMealie, MealieActions()) } }
 
     /** Manual backup, and weekly automatic backups with the last run time. */
     @Test
-    fun backup() = shoot("backup") { BackupScreen(BackupUiState(auto = autoBackup), BackupActions()) }
+    @InWindows
+    fun backup() = shoot("backup") { PushedFrame(Tab.Home) { BackupScreen(BackupUiState(auto = autoBackup), BackupActions()) } }
 
     /** A backup to restore: contents, creation time and app version, and both restore modes. */
     @Test
@@ -1220,11 +1366,11 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                     meals = 12,
                     shoppingLists = 2,
                 )
-            BackupScreen(BackupUiState(auto = autoBackup, preview = preview), BackupActions())
+            PushedFrame(Tab.Home) { BackupScreen(BackupUiState(auto = autoBackup, preview = preview), BackupActions()) }
         }
 
     @Test
-    fun licenses() = shoot("licenses") { LicensesScreen(onBack = {}) }
+    fun licenses() = shoot("licenses") { PushedFrame(Tab.Home) { LicensesScreen(onBack = {}) } }
 
     private fun add(state: AddRecipeUiState): @Composable () -> Unit = { AddRecipeScreen(state, AddRecipeActions()) }
 
@@ -1232,6 +1378,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     /** The opened add screen: one field, the AI options as pills, and the non-link sources below. */
     @Test
+    @InWindows
     fun addRecipe() = shoot("add", content = add(addReady))
 
     /** As a new user first sees it: no AI set up yet, so photos ask for one. */
@@ -1271,6 +1418,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     /** A post importing on the device: the import button becomes its progress, and the rest hides. */
     @Test
+    @InWindows
     fun addRecipeImporting() {
         val job =
             ImportJob(
@@ -1337,6 +1485,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
         }
 
     @Test
+    @InWindows
     fun editor() = shoot("editor") { EditorScreen(editorState, EditorActions()) }
 
     /** The whole editor: facts, dish kind, ingredient and step rows, categories and tags. */
@@ -1345,6 +1494,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     /** A snackbar with its action, in inverted colours readable in both themes. */
     @Test
+    @InWindows
     fun snackbar() =
         shoot("snackbar") {
             val state = remember { SnackbarHostState() }
@@ -1361,6 +1511,10 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     /** A tab page with the tab bar at the bottom, above typical gesture navigation. */
     @Composable
     private fun TabFrame(tab: Tab, page: @Composable () -> Unit) {
+        if (LocalWindowLayout.current.tabsAtSide) {
+            RailFrame(tab, page)
+            return
+        }
         val lift = remember { TabBarLift() }
         Box(Modifier.fillMaxSize()) {
             CompositionLocalProvider(
@@ -1378,8 +1532,27 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
         }
     }
 
+    /** A page pushed on [tab]'s stack: beside the rail in a window from 600 dp, alone on a phone. */
+    @Composable
+    private fun PushedFrame(tab: Tab, page: @Composable () -> Unit) {
+        if (LocalWindowLayout.current.tabsAtSide) RailFrame(tab, page) else page()
+    }
+
+    @Composable
+    private fun RailFrame(tab: Tab, page: @Composable () -> Unit) {
+        Box(Modifier.fillMaxSize()) {
+            CompositionLocalProvider(LocalBottomBarInset provides GESTURE_NAVIGATION) {
+                Box(Modifier.padding(start = RailWidth)) { page() }
+            }
+            TabRail(selected = tab, onSelect = {})
+        }
+    }
+
     companion object {
         private const val WHOLE_PAGE = 4200
+
+        /** Where the collections stand beside the library. */
+        private const val WIDE = 1200
 
         /** Longer than a long press, so a row is held. */
         private const val HOLD_MILLIS = 700L
@@ -1398,7 +1571,8 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
         /**
          * German light and dark for the longest words, English, and the narrowest supported phone (360 dp)
-         * at 130 %, Android's largest font scale before 14.
+         * at 130 %, Android's largest font scale before 14. Then the larger [Look.windows], for the tests marked
+         * [InWindows].
          */
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
@@ -1408,6 +1582,6 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                 Look("de", dark = true),
                 Look("en", dark = false),
                 Look("de", dark = false, fontScale = 1.3f, width = 360),
-            )
+            ) + Look.windows
     }
 }

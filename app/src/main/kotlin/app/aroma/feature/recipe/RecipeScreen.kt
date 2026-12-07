@@ -9,22 +9,26 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -73,6 +77,7 @@ import app.aroma.core.format.ingredientsByStep
 import app.aroma.core.model.NutritionKind
 import app.aroma.core.model.NutritionValue
 import app.aroma.core.model.Organizer
+import app.aroma.core.model.Photo
 import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeNote
@@ -94,6 +99,7 @@ import app.aroma.ui.components.IconButtonPlace
 import app.aroma.ui.components.IconButtonReach
 import app.aroma.ui.components.IngredientList
 import app.aroma.ui.components.NARROW_NO_BREAK_SPACE
+import app.aroma.ui.components.Panes
 import app.aroma.ui.components.PrimaryButton
 import app.aroma.ui.components.RatingStars
 import app.aroma.ui.components.RecipeImage
@@ -112,9 +118,13 @@ import app.aroma.ui.components.TextAction
 import app.aroma.ui.components.TonalBox
 import app.aroma.ui.components.TopBar
 import app.aroma.ui.components.TopBarHeight
+import app.aroma.ui.components.TwoPanes
 import app.aroma.ui.components.actionBarInset
 import app.aroma.ui.components.currentLocale
 import app.aroma.ui.components.labelRes
+import app.aroma.ui.components.pageColumn
+import app.aroma.ui.components.pageTop
+import app.aroma.ui.components.photoSize
 import app.aroma.ui.components.ratingDescription
 import app.aroma.ui.components.recipeTimeText
 import app.aroma.ui.components.reducedMotion
@@ -125,14 +135,15 @@ import app.aroma.ui.components.rememberStepTexts
 import app.aroma.ui.components.scrolledBeneath
 import app.aroma.ui.components.totalTime
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.ContentMaxWidth
 import app.aroma.ui.theme.EndSpace
 import app.aroma.ui.theme.EyebrowGap
 import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.HeaderTop
+import app.aroma.ui.theme.LocalWindowLayout
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.NavigationGap
 import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.ReadingWidth
 import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.SectionTitleGap
 import app.aroma.ui.theme.Space
@@ -188,8 +199,10 @@ data class RecipeActions(
 
 private const val HERO_KEY = "hero"
 private const val TITLE_KEY = "title"
+private const val PHOTO_KEY = "photo"
+private const val INGREDIENTS_KEY = "ingredients"
 
-/** In landscape the hero takes at most [HERO_MAX_SHARE] of the screen height. */
+/** Across a wide window the hero takes at most [HERO_MAX_SHARE] of the window's height. */
 private const val HERO_RATIO = 4f / 3f
 private const val HERO_MAX_SHARE = 0.6f
 
@@ -202,25 +215,37 @@ private val PhotoShadeHeight = 120.dp
 /** Shade alpha at the top edge, fading out by [PhotoShadeHeight]. */
 private const val PHOTO_SHADE = 0.45f
 
+/** About as tall as a title of two lines with its byline. */
+private val TitlePhotoWidth = 120.dp
+
 /** [onTop] is false while another page transitions in, which then owns the status bar style. */
 @Composable
 fun RecipeScreen(state: RecipeUiState, actions: RecipeActions, modifier: Modifier = Modifier, onTop: Boolean = true) {
-    val listState = rememberLazyListState()
+    val window = LocalWindowLayout.current
     val recipe = state.recipe
+    // Ingredients beside the steps, where there are ingredients to show.
+    val twoPanes = window.twoPanes && recipe?.ingredients?.isEmpty() != true
+    // A short window has no height for the photo across the page, so it stands small beside the title.
+    val photoBesideTitle = window.shortHeight
+    val heroLayout = !twoPanes && !photoBesideTitle
+    val hero = heroLayout && recipe?.photo != null
+    // What is read: the whole page in one column, or the pane beside the ingredients. The two lists key their
+    // items alike, so the part being read stays in view when the window changes from one layout to the other.
+    val reading = rememberLazyListState()
+    val ingredients = rememberLazyListState()
     var rateOpen by rememberSaveable { mutableStateOf(false) }
     var reworkOpen by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val density = LocalDensity.current
-    val barBottom = WindowInsets.statusBars.getTop(density) + with(density) { TopBarHeight.roundToPx() }
+    val barBottom = WindowInsets.pageTop.getTop(density) + with(density) { TopBarHeight.roundToPx() }
     // Without a photo the title leads the page, as on any pushed page.
-    val hasPhoto = recipe?.photo != null
-    val leadKey = if (hasPhoto) HERO_KEY else TITLE_KEY
+    val leadKey = if (hero) HERO_KEY else TITLE_KEY
     // Collapse the head once the lead item has scrolled under it.
-    val scrolledAway by remember(listState, barBottom, leadKey) {
-        derivedStateOf { listState.bottomOf(leadKey)?.let { it <= barBottom } ?: (listState.firstVisibleItemIndex > 0) }
+    val scrolledAway by remember(reading, barBottom, leadKey) {
+        derivedStateOf { reading.bottomOf(leadKey)?.let { it <= barBottom } ?: (reading.firstVisibleItemIndex > 0) }
     }
     val collapsed = if (recipe != null) scrolledAway else !state.isLoading
-    val overPhoto = if (recipe != null) hasPhoto && !scrolledAway else state.isLoading
+    val overPhoto = if (recipe != null) hero && !scrolledAway else state.isLoading && heroLayout
     val menu =
         PageMenu(
             // One rework at a time; the next is offered only after the last outcome was shown.
@@ -229,34 +254,79 @@ fun RecipeScreen(state: RecipeUiState, actions: RecipeActions, modifier: Modifie
             onDelete = { confirmDelete = true },
         )
     val steps = rememberSteps(recipe, state)
-    Box(modifier.fillMaxSize()) {
+    val heroMaxHeight = LocalWindowInfo.current.containerDpSize.height * HERO_MAX_SHARE
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        // Two panes take their widths from the page's; one column keeps to the reading width.
+        val panes = if (twoPanes) Panes.of(maxWidth) else null
         Crossfade(pageShown(state), animationSpec = Motion.state(), label = "recipePage") { shown ->
             when {
                 shown == PageShown.Recipe && recipe != null -> {
-                    LazyColumn(
-                        state = listState,
-                        contentPadding = PaddingValues(bottom = actionBarInset() + EndSpace),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        item(key = HERO_KEY) {
-                            if (hasPhoto) {
-                                Hero(
-                                    recipe,
-                                    saved = state.isFavorite,
-                                    onUnsave = actions.onToggleFavorite,
-                                    scrolled = { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset else 0 },
-                                )
-                            } else {
-                                PageButtons(state.isFavorite, actions, menu)
+                    if (panes != null) {
+                        TwoPanes(
+                            panes,
+                            start = {
+                                IngredientsPane(recipe, state, actions, ingredients, photo = recipe.photo.takeUnless { photoBesideTitle })
+                            },
+                            end = {
+                                LazyColumn(
+                                    state = reading,
+                                    contentPadding = PaddingValues(bottom = actionBarInset() + EndSpace),
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    // The head's room, keyed as the photo that leads one column, so a page at
+                                    // its top stays at its top when the window changes between the layouts.
+                                    item(key = HERO_KEY) { Spacer(Modifier.windowInsetsPadding(WindowInsets.pageTop).height(TopBarHeight)) }
+                                    recipeBody(
+                                        recipe,
+                                        state,
+                                        actions,
+                                        steps,
+                                        titleTop = NavigationGap,
+                                        titlePhoto = recipe.photo.takeIf { photoBesideTitle },
+                                        withIngredients = false,
+                                    )
+                                }
+                            },
+                        )
+                    } else {
+                        LazyColumn(
+                            state = reading,
+                            contentPadding = PaddingValues(bottom = actionBarInset() + EndSpace),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            item(key = HERO_KEY) {
+                                if (hero) {
+                                    Hero(
+                                        recipe,
+                                        saved = state.isFavorite,
+                                        onUnsave = actions.onToggleFavorite,
+                                        maxHeight = heroMaxHeight,
+                                        scrolled = { if (reading.firstVisibleItemIndex == 0) reading.firstVisibleItemScrollOffset else 0 },
+                                    )
+                                } else {
+                                    PageButtons(actions.onBack) {
+                                        SaveButton(state.isFavorite, actions.onToggleFavorite, IconButtonPlace.Header)
+                                        MoreMenu(actions, menu, IconButtonPlace.Header)
+                                    }
+                                }
                             }
+                            recipeBody(
+                                recipe,
+                                state,
+                                actions,
+                                steps,
+                                // Without a photo, right under the buttons as on any pushed page.
+                                titleTop = if (hero) Space.s24 else NavigationGap,
+                                titlePhoto = recipe.photo.takeIf { photoBesideTitle },
+                                withIngredients = true,
+                            )
                         }
-                        recipeBody(recipe, state, actions, steps, underPhoto = hasPhoto)
                     }
                 }
 
                 shown == PageShown.Outline -> {
-                    RecipeLoading()
+                    RecipeLoading(panes, photo = !photoBesideTitle, heroMaxHeight = heroMaxHeight, onBack = actions.onBack)
                 }
 
                 shown == PageShown.Error && state.error != null -> {
@@ -264,13 +334,25 @@ fun RecipeScreen(state: RecipeUiState, actions: RecipeActions, modifier: Modifie
                         state.error,
                         modifier =
                             Modifier
-                                .statusBarsPadding()
+                                .windowInsetsPadding(WindowInsets.pageTop)
                                 .padding(top = TopBarHeight + HeaderTop),
                     )
                 }
             }
         }
-        RecipeHead(recipe, collapsed, overPhoto, state.isFavorite, actions, menu, scrolled = listState::scrolledBeneath)
+        if (panes != null) {
+            PanesHead(
+                recipe,
+                titleShown = recipe != null && scrolledAway,
+                raised = ingredients.canScrollBackward || reading.canScrollBackward,
+                saved = state.isFavorite,
+                actions = actions,
+                menu = menu,
+                width = panes.total,
+            )
+        } else {
+            RecipeHead(recipe, collapsed, overPhoto, state.isFavorite, actions, menu, scrolled = reading::scrolledBeneath)
+        }
         if (recipe != null) {
             RecipeActionBar(
                 canShop = recipe.ingredients.isNotEmpty(),
@@ -345,9 +427,6 @@ private fun rememberSteps(recipe: Recipe?, state: RecipeUiState): Steps {
     return remember(texts, uses) { Steps(texts, uses) }
 }
 
-/** Caps the text width on wide screens for readability, centred under the photo. */
-private fun Modifier.measure(): Modifier = widthIn(max = ContentMaxWidth).fillMaxWidth()
-
 /** Buttons float over the photo, where the saved ribbon replaces the save button, until the head collapses. */
 @Composable
 private fun RecipeHead(
@@ -378,9 +457,11 @@ private fun RecipeHead(
         Row(
             Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
-                // Same height as the collapsed head, so the buttons stay put when it appears.
+                .windowInsetsPadding(WindowInsets.pageTop)
+                // Same height and column as the collapsed head, so the buttons stay put when it appears.
                 .height(TopBarHeight)
+                .wrapContentWidth()
+                .pageColumn()
                 .padding(horizontal = PageMargin - IconButtonReach),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -396,21 +477,94 @@ private fun RecipeHead(
     }
 }
 
-/** Back, save and more for a recipe without a photo, laid out like a pushed page's header. */
+/** Over both panes from the start: back, save and more stay in reach, and the title shows once the page's own has gone. */
 @Composable
-private fun PageButtons(saved: Boolean, actions: RecipeActions, menu: PageMenu) {
+private fun PanesHead(
+    recipe: Recipe?,
+    titleShown: Boolean,
+    raised: Boolean,
+    saved: Boolean,
+    actions: RecipeActions,
+    menu: PageMenu,
+    width: Dp,
+) {
+    TopBar(
+        title = recipe?.name.orEmpty(),
+        collapsed = true,
+        raised = raised,
+        columnWidth = width,
+        titleShown = titleShown,
+        navigation = { BackButton(actions.onBack) },
+    ) {
+        if (recipe != null) {
+            SaveButton(saved, actions.onToggleFavorite, IconButtonPlace.Header)
+            MoreMenu(actions, menu, IconButtonPlace.Header)
+        }
+    }
+}
+
+/** The [photo] and the ingredients, scrolling on their own, so they stay in view while the steps are read. */
+@Composable
+private fun IngredientsPane(
+    recipe: Recipe,
+    state: RecipeUiState,
+    actions: RecipeActions,
+    list: LazyListState,
+    photo: Photo?,
+) {
+    val head = WindowInsets.pageTop.asPaddingValues().calculateTopPadding() + TopBarHeight
+    val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    LazyColumn(
+        state = list,
+        contentPadding = PaddingValues(top = head, bottom = navigation + EndSpace),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        if (photo != null) {
+            item(key = PHOTO_KEY) {
+                RecipeImage(
+                    image = photo,
+                    size = PhotoSize.Full,
+                    placeholder = PhotoSize.Small,
+                    shape = AromaTheme.shapes.box,
+                    fallbackIconSize = HeroPlateSize,
+                    modifier =
+                        Modifier
+                            .padding(start = PageMargin, end = PageMargin, top = NavigationGap)
+                            .fillMaxWidth()
+                            .aspectRatio(HERO_RATIO),
+                )
+            }
+        }
+        item(key = INGREDIENTS_KEY) {
+            Ingredients(
+                recipe,
+                state,
+                actions,
+                Modifier.padding(start = PageMargin, end = PageMargin, top = if (photo != null) Space.s24 else NavigationGap),
+            )
+        }
+    }
+}
+
+/**
+ * Back, then the [trailing] save and more, for a recipe without a photo across the page, laid out like a pushed
+ * page's header and in the column of the collapsed head.
+ */
+@Composable
+private fun PageButtons(onBack: () -> Unit, trailing: @Composable RowScope.() -> Unit = {}) {
     Row(
         Modifier
             .fillMaxWidth()
-            .statusBarsPadding()
+            .windowInsetsPadding(WindowInsets.pageTop)
             .height(TopBarHeight)
+            .wrapContentWidth()
+            .pageColumn()
             .padding(horizontal = PageMargin - IconButtonReach),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BackButton(actions.onBack)
+        BackButton(onBack)
         Spacer(Modifier.weight(1f))
-        SaveButton(saved, actions.onToggleFavorite, IconButtonPlace.Header)
-        MoreMenu(actions, menu, IconButtonPlace.Header)
+        trailing()
     }
 }
 
@@ -464,38 +618,36 @@ private fun RecipeActionBar(
     LaunchedEffect(confirmed) {
         if (confirmed != null) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
     }
-    BottomActionBar(modifier) {
-        IconButton(
-            icon = R.drawable.ic_calendar_add,
-            contentDescription = stringResource(R.string.recipe_action_plan),
-            onClick = actions.onAddToMealPlan,
-            place = IconButtonPlace.Bar,
-            confirmed = confirmed == QuickAction.Plan,
-        )
-        if (canShop) {
-            IconButton(
-                icon = R.drawable.ic_basket,
-                contentDescription = stringResource(R.string.recipe_action_shop),
-                onClick = actions.onAddToShoppingList,
-                place = IconButtonPlace.Bar,
-                confirmed = confirmed == QuickAction.Shop,
+    BottomActionBar(
+        primary = { width ->
+            PrimaryButton(
+                text = stringResource(R.string.recipe_start_cooking),
+                onClick = actions.onStartCooking,
+                icon = R.drawable.ic_cooking,
+                enabled = canCook,
+                modifier = width,
             )
-        }
-        PrimaryButton(
-            text = stringResource(R.string.recipe_start_cooking),
-            onClick = actions.onStartCooking,
-            icon = R.drawable.ic_cooking,
-            enabled = canCook,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-/** 4:3 at full width, capped at [HERO_MAX_SHARE] of the window height for landscape. */
-@Composable
-private fun heroHeight(): Dp {
-    val window = LocalWindowInfo.current.containerSize
-    return with(LocalDensity.current) { minOf(window.width.toDp() / HERO_RATIO, window.height.toDp() * HERO_MAX_SHARE) }
+        },
+        modifier = modifier,
+        leading = {
+            IconButton(
+                icon = R.drawable.ic_calendar_add,
+                contentDescription = stringResource(R.string.recipe_action_plan),
+                onClick = actions.onAddToMealPlan,
+                place = IconButtonPlace.Bar,
+                confirmed = confirmed == QuickAction.Plan,
+            )
+            if (canShop) {
+                IconButton(
+                    icon = R.drawable.ic_basket,
+                    contentDescription = stringResource(R.string.recipe_action_shop),
+                    onClick = actions.onAddToShoppingList,
+                    place = IconButtonPlace.Bar,
+                    confirmed = confirmed == QuickAction.Shop,
+                )
+            }
+        },
+    )
 }
 
 /**
@@ -503,13 +655,18 @@ private fun heroHeight(): Dp {
  * [scrolled] is read in the draw phase to avoid recomposition, and reduced motion turns parallax off.
  */
 @Composable
-private fun Hero(recipe: Recipe, saved: Boolean, onUnsave: () -> Unit, scrolled: () -> Int) {
-    val statusBar = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
+private fun Hero(
+    recipe: Recipe,
+    saved: Boolean,
+    onUnsave: () -> Unit,
+    maxHeight: Dp,
+    scrolled: () -> Int,
+) {
+    val statusBar = with(LocalDensity.current) { WindowInsets.pageTop.getTop(this).toDp() }
     val parallax = if (reducedMotion()) 0f else Motion.PARALLAX
     Box(
         Modifier
-            .fillMaxWidth()
-            .height(heroHeight())
+            .photoSize(HERO_RATIO, maxHeight)
             .clipToBounds(),
     ) {
         RecipeImage(
@@ -529,49 +686,63 @@ private fun Hero(recipe: Recipe, saved: Boolean, onUnsave: () -> Unit, scrolled:
                 .height(PhotoShadeHeight)
                 .background(Brush.verticalGradient(listOf(scrim.copy(alpha = PHOTO_SHADE), Color.Transparent))),
         )
-        Ribbon(
-            saved = saved,
-            size = RibbonSize.Hero,
-            animated = true,
-            // Extends through the status bar to the photo's edge, keeping the hero length below it.
-            hang = statusBar,
-            onClick = onUnsave,
-            onClickLabel = stringResource(R.string.action_unfavorite),
-            modifier =
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(end = RibbonEnd),
-        )
+        // In the column the head keeps to, so the ribbon takes the save button's place.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .wrapContentWidth()
+                .pageColumn(),
+        ) {
+            Ribbon(
+                saved = saved,
+                size = RibbonSize.Hero,
+                animated = true,
+                // Extends through the status bar to the photo's edge, keeping the hero length below it.
+                hang = statusBar,
+                onClick = onUnsave,
+                onClickLabel = stringResource(R.string.action_unfavorite),
+                modifier =
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = RibbonEnd),
+            )
+        }
     }
 }
 
 /** Centres the ribbon on the save button's slot, left of the menu button. */
 private val RibbonEnd = PageMargin - IconButtonReach + TouchTarget + (TouchTarget - RibbonSize.Hero.size.width) / 2
 
+/**
+ * The page from the title on, [titleTop] under what leads it, with [titlePhoto] beside the title. The ingredients
+ * come in this list [withIngredients]; beside it, they have their own pane.
+ */
 private fun LazyListScope.recipeBody(
     recipe: Recipe,
     state: RecipeUiState,
     actions: RecipeActions,
     steps: Steps,
-    underPhoto: Boolean,
+    titleTop: Dp,
+    titlePhoto: Photo?,
+    withIngredients: Boolean,
 ) {
     item(key = TITLE_KEY) {
         TitleBlock(
             recipe = recipe,
             rating = state.userRating,
             onOpenUrl = actions.onOpenUrl,
+            photo = titlePhoto,
             modifier =
                 Modifier
-                    .measure()
-                    // Without a photo, sit right under the buttons as on any pushed page.
-                    .padding(top = if (underPhoto) Space.s24 else NavigationGap),
+                    .pageColumn()
+                    .padding(top = titleTop),
         )
     }
     state.rework?.takeIf { it.outcome == null }?.let { job ->
         item(key = "rework") {
             Column(
                 Modifier
-                    .measure()
+                    .pageColumn()
                     .padding(start = PageMargin, end = PageMargin, top = Space.s24),
             ) {
                 WorkProgress(job.steps, job.startedAt, stringResource(R.string.recipe_rework_running), Modifier.fillMaxWidth())
@@ -590,7 +761,7 @@ private fun LazyListScope.recipeBody(
                 style = AromaTheme.type.headnote,
                 modifier =
                     Modifier
-                        .measure()
+                        .pageColumn()
                         .padding(start = PageMargin, end = PageMargin, top = Space.s16),
             )
         }
@@ -599,18 +770,18 @@ private fun LazyListScope.recipeBody(
         Facts(
             recipe,
             Modifier
-                .measure()
+                .pageColumn()
                 .padding(start = PageMargin, end = PageMargin, top = Space.s24),
         )
     }
-    if (recipe.ingredients.isNotEmpty()) {
-        item(key = "ingredients") {
+    if (withIngredients && recipe.ingredients.isNotEmpty()) {
+        item(key = INGREDIENTS_KEY) {
             Ingredients(
                 recipe,
                 state,
                 actions,
                 Modifier
-                    .measure()
+                    .pageColumn()
                     .padding(start = PageMargin, end = PageMargin, top = SectionGap),
             )
         }
@@ -620,7 +791,7 @@ private fun LazyListScope.recipeBody(
             SectionTitle(
                 stringResource(R.string.recipe_steps),
                 Modifier
-                    .measure()
+                    .pageColumn()
                     .padding(top = SectionGap, bottom = SectionTitleGap),
             )
         }
@@ -636,29 +807,50 @@ private fun LazyListScope.recipeBody(
                 onToggle = actions.onToggleIngredient,
                 modifier =
                     Modifier
-                        .measure()
+                        .pageColumn()
                         .padding(top = if (index == 0) 0.dp else Space.s24),
             )
         }
     }
     if (recipe.notes.isNotEmpty()) {
-        item(key = "notes") { Notes(recipe.notes, Modifier.measure()) }
+        item(key = "notes") { Notes(recipe.notes, Modifier.pageColumn()) }
     }
     if (recipe.nutrition.isNotEmpty()) {
-        item(key = "nutrition") { Nutrition(recipe.nutrition, Modifier.measure()) }
+        item(key = "nutrition") { Nutrition(recipe.nutrition, Modifier.pageColumn()) }
     }
 }
 
+/** Name, byline and the user's stars; a short window puts the [photo] small beside them. */
 @Composable
-private fun TitleBlock(recipe: Recipe, rating: Double?, onOpenUrl: (String) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.padding(horizontal = PageMargin)) {
-        Text(
-            recipe.name,
-            style = AromaTheme.type.recipeTitle,
-            modifier = Modifier.semantics { heading() },
-        )
-        Byline(recipe.categories, recipe.tags, recipe.sourceUrl, onOpenUrl, Modifier.padding(top = SubtitleGap))
-        if (rating != null) Stars(rating, Modifier.padding(top = Space.s8))
+private fun TitleBlock(
+    recipe: Recipe,
+    rating: Double?,
+    onOpenUrl: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    photo: Photo? = null,
+) {
+    Row(modifier.padding(horizontal = PageMargin)) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                recipe.name,
+                style = AromaTheme.type.recipeTitle,
+                modifier = Modifier.semantics { heading() },
+            )
+            Byline(recipe.categories, recipe.tags, recipe.sourceUrl, onOpenUrl, Modifier.padding(top = SubtitleGap))
+            if (rating != null) Stars(rating, Modifier.padding(top = Space.s8))
+        }
+        if (photo != null) {
+            RecipeImage(
+                image = photo,
+                size = PhotoSize.Small,
+                shape = AromaTheme.shapes.cardImage,
+                modifier =
+                    Modifier
+                        .padding(start = Space.s16)
+                        .width(TitlePhotoWidth)
+                        .aspectRatio(HERO_RATIO),
+            )
+        }
     }
 }
 
@@ -987,37 +1179,85 @@ private val FactsSkeletonHeight = 96.dp
 private const val TITLE_SHARE = 0.8f
 private const val BYLINE_SHARE = 0.5f
 
+/**
+ * The page's shape while it loads: in one column the [photo] across the page, or the back button where a page
+ * without one has it; in two [panes] the photo and the ingredients beside the text, under the head.
+ */
 @Composable
-private fun RecipeLoading() {
-    Column {
-        Skeleton(
+private fun RecipeLoading(panes: Panes?, photo: Boolean, heroMaxHeight: Dp, onBack: () -> Unit) {
+    if (panes != null) {
+        val underHead =
             Modifier
-                .fillMaxWidth()
-                .height(heroHeight()),
+                .windowInsetsPadding(WindowInsets.pageTop)
+                .padding(top = TopBarHeight + NavigationGap)
+        TwoPanes(
+            panes,
+            start = {
+                Column(underHead.padding(horizontal = PageMargin)) {
+                    if (photo) {
+                        Skeleton(
+                            Modifier
+                                .padding(bottom = Space.s24)
+                                .fillMaxWidth()
+                                .aspectRatio(HERO_RATIO),
+                            shape = AromaTheme.shapes.box,
+                        )
+                    }
+                    LinesSkeleton()
+                }
+            },
+            end = { TextSkeleton(underHead) },
         )
-        Column(Modifier.padding(horizontal = PageMargin)) {
-            Skeleton(
-                Modifier
-                    .padding(top = Space.s24)
-                    .fillMaxWidth(TITLE_SHARE)
-                    .height(TitleSkeletonHeight),
-                shape = AromaTheme.shapes.round,
-            )
-            SkeletonLine(
-                Modifier
-                    .padding(top = Space.s12)
-                    .fillMaxWidth(BYLINE_SHARE),
-            )
-            Skeleton(
-                Modifier
-                    .padding(top = Space.s24)
-                    .fillMaxWidth()
-                    .height(FactsSkeletonHeight),
-                shape = AromaTheme.shapes.box,
-            )
-            Column(Modifier.padding(top = Space.s24), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
-                listOf(1f, 1f, TITLE_SHARE).forEach { width -> SkeletonLine(Modifier.fillMaxWidth(width)) }
+    } else {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (photo) {
+                Skeleton(Modifier.photoSize(HERO_RATIO, heroMaxHeight))
+                TextSkeleton(
+                    Modifier
+                        .pageColumn()
+                        .padding(top = Space.s24),
+                )
+            } else {
+                PageButtons(onBack)
+                TextSkeleton(
+                    Modifier
+                        .pageColumn()
+                        .padding(top = NavigationGap),
+                )
             }
         }
+    }
+}
+
+/** Title, byline, times and the first lines, as the page sets them. */
+@Composable
+private fun TextSkeleton(modifier: Modifier = Modifier) {
+    Column(modifier.padding(horizontal = PageMargin)) {
+        Skeleton(
+            Modifier
+                .fillMaxWidth(TITLE_SHARE)
+                .height(TitleSkeletonHeight),
+            shape = AromaTheme.shapes.round,
+        )
+        SkeletonLine(
+            Modifier
+                .padding(top = Space.s12)
+                .fillMaxWidth(BYLINE_SHARE),
+        )
+        Skeleton(
+            Modifier
+                .padding(top = Space.s24)
+                .fillMaxWidth()
+                .height(FactsSkeletonHeight),
+            shape = AromaTheme.shapes.box,
+        )
+        LinesSkeleton(Modifier.padding(top = Space.s24))
+    }
+}
+
+@Composable
+private fun LinesSkeleton(modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s16)) {
+        listOf(1f, 1f, TITLE_SHARE).forEach { width -> SkeletonLine(Modifier.fillMaxWidth(width)) }
     }
 }
