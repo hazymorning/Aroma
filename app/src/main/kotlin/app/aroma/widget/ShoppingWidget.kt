@@ -1,7 +1,6 @@
 package app.aroma.widget
 
 import android.content.Context
-import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
@@ -25,7 +24,6 @@ import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.lazy.items
-import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.currentState
@@ -46,6 +44,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextDecoration
 import app.aroma.AppContainer
 import app.aroma.R
+import app.aroma.appContainer
 import app.aroma.core.model.Aisle
 import app.aroma.core.model.ShoppingItem
 import app.aroma.core.model.ShoppingList
@@ -56,10 +55,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -85,10 +82,8 @@ class ShoppingWidget : GlanceAppWidget(errorUiLayout = R.layout.widget_error) {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val container = context.appContainer
         val chosen = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)[ChosenList]
-        val firstLook = container.widgetLooks.first()
         val firstState = shoppingStates(container, chosen).firstShown(ShoppingState.Loading)
-        provideContent {
-            val look by container.widgetLooks.collectAsState(firstLook)
+        provideThemedContent(context) {
             val chosenNow = currentState(ChosenList)
             val state by remember(chosenNow) { shoppingStates(container, chosenNow) }.collectAsState(firstState)
             // Checked items keep their place, struck through, until checking pauses for LINGER.
@@ -98,30 +93,21 @@ class ShoppingWidget : GlanceAppWidget(errorUiLayout = R.layout.widget_error) {
                 delay(LINGER)
                 lingering = emptySet()
             }
-            WidgetTheme(look) {
-                ShoppingContent(
-                    state = state,
-                    lingering = lingering,
-                    onToggle = { item ->
-                        lingering = if (item.checked) lingering - item.id else lingering + item.id
-                        // App scope, so the change is saved even if the widget's session ends.
-                        container.scope.launch { attempt { container.shopping.toggle(item.listId, item.id) } }
-                    },
-                )
-            }
+            ShoppingContent(
+                state = state,
+                lingering = lingering,
+                onToggle = { item ->
+                    lingering = if (item.checked) lingering - item.id else lingering + item.id
+                    // App scope, so the change is saved even if the widget's session ends.
+                    container.scope.launch { attempt { container.shopping.toggle(item.listId, item.id) } }
+                },
+            )
         }
     }
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
-        val look = context.appContainer.widgetLooks.first()
-        provideContent {
-            WidgetTheme(look) {
-                ShoppingContent(
-                    ShoppingState.Ready(previewShoppingList(LocalContext.current)),
-                    lingering = emptySet(),
-                    onToggle = {},
-                )
-            }
+        provideThemedPreview(context) {
+            ShoppingContent(ShoppingState.Ready(previewShoppingList(LocalContext.current)), lingering = emptySet(), onToggle = {})
         }
     }
 }
@@ -195,9 +181,9 @@ private fun Count(list: ShoppingList, openList: Action) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (left == 0) {
-                Glyph(R.drawable.ic_done_all, WidgetColors.primary)
+                WidgetGlyph(R.drawable.ic_done_all, WidgetColors.primary)
             } else {
-                Glyph(R.drawable.ic_basket, WidgetColors.onSurfaceVariant, size = 20.dp)
+                WidgetGlyph(R.drawable.ic_basket, WidgetColors.onSurfaceVariant, size = 20.dp)
                 Spacer(GlanceModifier.height(4.dp))
                 SerifText(
                     NumberFormat.getInstance(context.resources.configuration.locales[0]).format(left),
@@ -233,27 +219,27 @@ private fun Items(
     val rows = shoppingRows(list, lingering).filter { aisles || it is ShoppingRow.Item }
     WidgetSurface {
         Column(GlanceModifier.fillMaxSize()) {
-            Header(list, openList, addToList, GlanceModifier.padding(top = HeaderTop))
+            Header(list, openList, addToList, GlanceModifier.padding(top = WidgetHeaderTop))
             if (list.items.any { it.checked }) BasketBar(list)
             when {
                 rows.isNotEmpty() -> {
-                    LazyColumn(GlanceModifier.defaultWeight().padding(horizontal = WidgetPadding - ROW_INSET)) {
+                    LazyColumn(GlanceModifier.defaultWeight().padding(horizontal = WidgetPadding - RowInset)) {
                         items(rows, itemId = { it.id }) { row ->
                             when (row) {
                                 is ShoppingRow.Heading -> AisleName(row.aisle)
                                 is ShoppingRow.Item -> ItemRow(row.item, onToggle)
                             }
                         }
-                        item { Spacer(GlanceModifier.height(ROW_INSET * 2)) }
+                        item { Spacer(GlanceModifier.height(RowInset * 2)) }
                     }
                 }
 
                 list.items.isEmpty() -> {
-                    ListMessage(R.drawable.ic_basket, context.getString(R.string.widget_list_empty), GlanceModifier.defaultWeight())
+                    MessageColumn(R.drawable.ic_basket, context.getString(R.string.widget_list_empty), GlanceModifier.defaultWeight())
                 }
 
                 else -> {
-                    ListMessage(R.drawable.ic_done_all, context.getString(R.string.widget_list_done), GlanceModifier.defaultWeight())
+                    MessageColumn(R.drawable.ic_done_all, context.getString(R.string.widget_list_done), GlanceModifier.defaultWeight())
                 }
             }
         }
@@ -296,27 +282,9 @@ private fun BasketBar(list: ShoppingList) {
     val width = LocalSize.current.width - WidgetPadding * 2
     val share = list.items.count { it.checked } / list.items.size.toFloat()
     Box(GlanceModifier.padding(start = WidgetPadding, end = WidgetPadding, top = 4.dp, bottom = 8.dp)) {
-        Box(GlanceModifier.width(width).height(BASKET_BAR).fill(WidgetColors.pressed, R.drawable.widget_line)) {
-            Box(GlanceModifier.width(width * share).height(BASKET_BAR).fill(WidgetColors.primary, R.drawable.widget_line)) {}
+        Box(GlanceModifier.width(width).height(BasketBarHeight).fill(WidgetColors.pressed, R.drawable.widget_line)) {
+            Box(GlanceModifier.width(width * share).height(BasketBarHeight).fill(WidgetColors.primary, R.drawable.widget_line)) {}
         }
-    }
-}
-
-/** An empty or finished list: its glyph over a line in the serif, centred where the items would be. */
-@Composable
-private fun ListMessage(
-    @DrawableRes icon: Int,
-    text: String,
-    modifier: GlanceModifier = GlanceModifier,
-) {
-    Column(
-        modifier.fillMaxWidth().padding(horizontal = WidgetPadding),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Glyph(icon, WidgetColors.onSurfaceVariant)
-        Spacer(GlanceModifier.height(8.dp))
-        SerifText(text, Serif.CardTitle, LocalSize.current.width - WidgetPadding * 2, maxLines = 2, centred = true)
     }
 }
 
@@ -326,7 +294,7 @@ private fun AisleName(aisle: Aisle?) {
         text = aisle?.name ?: LocalContext.current.getString(R.string.widget_aisle_other),
         style = WidgetType.label.copy(color = WidgetColors.onSurfaceVariant),
         maxLines = 2,
-        modifier = GlanceModifier.fillMaxWidth().padding(start = ROW_INSET, end = ROW_INSET, top = 16.dp, bottom = 2.dp),
+        modifier = GlanceModifier.fillMaxWidth().padding(start = RowInset, end = RowInset, top = 16.dp, bottom = 2.dp),
     )
 }
 
@@ -341,7 +309,7 @@ private fun ItemRow(item: ShoppingItem, onToggle: (ShoppingItem) -> Unit) {
             .fillMaxWidth()
             .clickable { onToggle(item) }
             .semantics { contentDescription = description }
-            .padding(horizontal = ROW_INSET, vertical = 12.dp),
+            .padding(horizontal = RowInset, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Check(item.checked)
@@ -363,6 +331,6 @@ private fun ItemRow(item: ShoppingItem, onToggle: (ShoppingItem) -> Unit) {
 private val LINGER = 3.seconds
 
 /** Lets a row's press highlight reach past the edge of its check and words. */
-private val ROW_INSET = 4.dp
+private val RowInset = 4.dp
 
-private val BASKET_BAR = 3.dp
+private val BasketBarHeight = 3.dp

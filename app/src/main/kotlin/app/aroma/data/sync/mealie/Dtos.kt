@@ -3,6 +3,7 @@ package app.aroma.data.sync.mealie
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 /*
  * Mealie API wire formats (v2 and v3). Response fields have defaults where servers may omit them;
@@ -18,23 +19,16 @@ data class TokenDto(
 )
 
 @Serializable
-data class UserDto(
-    val id: String,
-    val username: String = "",
-    val fullName: String? = null,
-    val email: String = "",
-    val groupSlug: String? = null,
-)
+data class UserDto(val id: String, val username: String = "", val fullName: String? = null)
 
 @Serializable
 data class ApiTokenRequest(val name: String)
 
 @Serializable
-data class ApiTokenDto(val id: Int, val name: String = "", val token: String)
+data class ApiTokenDto(val id: Int, val token: String)
 
 @Serializable
 data class PageDto<T>(
-    val total: Int = 0,
     @SerialName("total_pages") val totalPages: Int = 0,
     val items: List<T> = emptyList(),
 )
@@ -63,7 +57,6 @@ data class RecipeSummaryDto(
     val totalTimeSeconds: Int? = null,
     val prepTimeSeconds: Int? = null,
     val performTimeSeconds: Int? = null,
-    val rating: Double? = null,
     val recipeCategory: List<OrganizerDto> = emptyList(),
     val tags: List<OrganizerDto> = emptyList(),
     val tools: List<OrganizerDto> = emptyList(),
@@ -90,7 +83,6 @@ data class RecipeDto(
     val totalTimeSeconds: Int? = null,
     val prepTimeSeconds: Int? = null,
     val performTimeSeconds: Int? = null,
-    val rating: Double? = null,
     val recipeCategory: List<OrganizerDto> = emptyList(),
     val tags: List<OrganizerDto> = emptyList(),
     val tools: List<OrganizerDto> = emptyList(),
@@ -102,7 +94,7 @@ data class RecipeDto(
     val recipeIngredient: List<IngredientDto> = emptyList(),
     val recipeInstructions: List<StepDto>? = null,
     val notes: List<NoteDto>? = null,
-    val nutrition: NutritionDto? = null,
+    val nutrition: JsonObject? = null,
 )
 
 @Serializable
@@ -120,7 +112,6 @@ data class IngredientDto(
 
 @Serializable
 data class UnitDto(
-    val id: String? = null,
     val name: String = "",
     val pluralName: String? = null,
     val abbreviation: String? = null,
@@ -133,15 +124,10 @@ data class UnitDto(
 )
 
 @Serializable
-data class FoodDto(
-    val id: String? = null,
-    val name: String = "",
-    val pluralName: String? = null,
-    val label: LabelDto? = null,
-)
+data class FoodDto(val name: String = "", val pluralName: String? = null, val label: LabelDto? = null)
 
 @Serializable
-data class LinkedRecipeDto(val slug: String? = null, val name: String? = null)
+data class LinkedRecipeDto(val name: String? = null)
 
 @Serializable
 data class StepDto(
@@ -157,19 +143,6 @@ data class IngredientReferenceDto(val referenceId: String? = null)
 
 @Serializable
 data class NoteDto(val title: String? = null, val text: String? = null)
-
-@Serializable
-data class NutritionDto(
-    val calories: String? = null,
-    val proteinContent: String? = null,
-    val fatContent: String? = null,
-    val saturatedFatContent: String? = null,
-    val carbohydrateContent: String? = null,
-    val sugarContent: String? = null,
-    val fiberContent: String? = null,
-    val sodiumContent: String? = null,
-    val cholesterolContent: String? = null,
-)
 
 @Serializable
 data class RatingsDto(val ratings: List<RatingDto> = emptyList())
@@ -204,15 +177,8 @@ data class CreateTimelineEventDto(
     val timestamp: String,
 )
 
-/** Mealie writes "system" events itself; other types mean the recipe was made. */
 @Serializable
-data class TimelineEventDto(
-    val id: String,
-    val recipeId: String,
-    val subject: String = "",
-    val eventType: String = "",
-    val timestamp: String? = null,
-)
+data class TimelineEventDto(val id: String, val recipeId: String, val timestamp: String? = null)
 
 /** [image] is a key that changes with each photo. */
 @Serializable
@@ -222,7 +188,6 @@ data class ImageDto(val image: String? = null)
 data class CookbookDto(
     val id: String,
     val name: String = "",
-    val slug: String? = null,
     val description: String? = null,
     val position: Int = 0,
     /** Empty means all recipes. */
@@ -237,8 +202,6 @@ data class QueryFilterDto(val parts: List<QueryFilterPartDto> = emptyList())
 /** [logicalOperator] joins this part to the previous one. */
 @Serializable
 data class QueryFilterPartDto(
-    val leftParenthesis: String? = null,
-    val rightParenthesis: String? = null,
     val logicalOperator: String? = null,
     val attributeName: String? = null,
     val relationalOperator: String? = null,
@@ -270,11 +233,10 @@ data class CreateMealPlanDto(
 data class ShoppingListSummaryDto(val id: String, val name: String? = null)
 
 @Serializable
-data class LabelDto(val id: String, val name: String = "", val color: String? = null)
+data class LabelDto(val id: String, val name: String = "")
 
-/** Defaults to the grey Mealie's own UI gives new labels. */
 @Serializable
-data class CreateLabelDto(val name: String, val color: String = "#959595")
+data class CreateLabelDto(val name: String)
 
 @Serializable
 data class LabelSettingDto(val labelId: String? = null, val position: Int = 0, val label: LabelDto? = null)

@@ -2,6 +2,7 @@ package app.aroma.data.sync.mealie
 
 import app.aroma.core.format.IngredientLines
 import app.aroma.core.model.Ingredient
+import app.aroma.core.model.NutritionKind
 import app.aroma.core.model.Organizer
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeTime
@@ -10,10 +11,12 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import java.util.Locale
 import java.util.UUID
@@ -172,7 +175,8 @@ private fun RecipeTime?.said(): String? {
 /** The yield as one text, for servers without a servings field. */
 private fun Recipe.yieldLine(): String? = yieldText?.trim()?.takeIf { it.isNotEmpty() } ?: servings.takeIf { it > 0 }?.let(::number)
 
-private fun number(value: Double): String = if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
+/** Whole numbers without a decimal point. */
+internal fun number(value: Double): String = if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
 
 /**
  * Builds a patch of [parts] onto Mealie's [base]. Lines that match [base] go back as Mealie has them;
@@ -203,7 +207,7 @@ internal class RecipePatch(
             }
         }
 
-    private fun kotlinx.serialization.json.JsonObjectBuilder.times(recipe: Recipe) {
+    private fun JsonObjectBuilder.times(recipe: Recipe) {
         for ((field, time) in listOf("prepTime" to recipe.prepTime, "performTime" to recipe.cookTime, "totalTime" to recipe.totalTime)) {
             val minutes = time?.minutes?.takeIf { it > 0 }
             val text = minutes?.let { durationText(it * SECONDS_PER_MINUTE) } ?: time?.text?.trim()?.takeIf { it.isNotEmpty() }
@@ -212,7 +216,7 @@ internal class RecipePatch(
         }
     }
 
-    private fun kotlinx.serialization.json.JsonObjectBuilder.yield(recipe: Recipe) {
+    private fun JsonObjectBuilder.yield(recipe: Recipe) {
         val text = recipe.yieldText?.trim()?.takeIf { it.isNotEmpty() }
         if (keeps.servings) {
             put("recipeServings", recipe.servings.coerceAtLeast(0.0))
@@ -226,7 +230,7 @@ internal class RecipePatch(
     private fun organizers(part: RecipePart, chosen: List<Organizer>): JsonArray =
         buildJsonArray { chosen.mapNotNull { organizer(part, it) }.forEach { add(it) } }
 
-    private fun kotlinx.serialization.json.JsonObjectBuilder.method(recipe: Recipe, base: JsonObject) {
+    private fun JsonObjectBuilder.method(recipe: Recipe, base: JsonObject) {
         val unused =
             base["recipeIngredient"]
                 .objects()
@@ -307,13 +311,9 @@ internal class RecipePatch(
 
     /** Sets the known nutrition fields and keeps Mealie's others. */
     private fun nutrition(recipe: Recipe, base: JsonObject): JsonObject {
-        val values = recipe.nutrition.filter { it.value.isNotBlank() }.associate { nutritionField(it.kind) to it.value.trim() }
-        val kept = (base["nutrition"] as? JsonObject).orEmpty().filterKeys { it !in NutritionFields }
-        return JsonObject(kept + NutritionFields.associateWith { field -> values[field]?.let(::JsonPrimitive) ?: JsonNull })
-    }
-
-    private companion object {
-        const val SECONDS_PER_MINUTE = 60
+        val values = recipe.nutrition.filter { it.value.isNotBlank() }.associate { it.kind to it.value.trim() }
+        val known = NutritionKind.entries.associate { kind -> kind.schemaName to (values[kind]?.let(::JsonPrimitive) ?: JsonNull) }
+        return JsonObject((base["nutrition"] as? JsonObject).orEmpty() + known)
     }
 }
 
@@ -327,6 +327,9 @@ internal fun isUuid4(id: String): Boolean =
 internal fun JsonElement?.objects(): List<JsonObject> = (this as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
 
 internal fun JsonObject.text(field: String): String? = (this[field] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull
+
+/** Parses a stored base or payload. */
+internal fun String.json(): JsonObject = MealieJson.parseToJsonElement(this).jsonObject
 
 private fun JsonObject?.orEmpty(): JsonObject = this ?: JsonObject(emptyMap())
 

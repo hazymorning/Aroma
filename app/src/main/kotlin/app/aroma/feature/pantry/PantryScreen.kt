@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.exclude
@@ -27,7 +26,6 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -107,7 +105,6 @@ import app.aroma.ui.theme.NavigationGap
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.ReadingWidth
 import app.aroma.ui.theme.SectionGap
-import app.aroma.ui.theme.SectionTitleGap
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.ThumbnailSize
 import app.aroma.ui.theme.TouchTarget
@@ -128,7 +125,6 @@ data class PantryUiState(
     val meal: Meal? = null,
     val matches: List<PantryMatch> = emptyList(),
     val staples: Set<Staple> = Staple.DEFAULT,
-    val recipes: Int = 0,
     val read: Int = 0,
     val total: Int = 0,
     val isLoaded: Boolean = false,
@@ -312,11 +308,11 @@ private enum class Cloud { Offered, Gathering, Typed }
 /** Only offered words animate to make room for new ones; typed results just change. */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun WordCloud(cloud: Cloud, words: List<OfferedFood>, onToggle: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun WordCloud(cloud: Cloud, words: List<OfferedFood>, onToggle: (String) -> Unit) {
     val haptics = LocalHapticFeedback.current
     val glide = BoundsTransform { _, _ -> Motion.state() }
     LookaheadScope {
-        FlowRow(modifier.padding(horizontal = PageMargin), horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+        FlowRow(Modifier.padding(horizontal = PageMargin), horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             words.forEach { word ->
                 key(word.name) {
                     Segment(
@@ -408,15 +404,15 @@ private fun Meals(state: PantryUiState, actions: PantryActions, modifier: Modifi
 private fun LazyListScope.results(state: PantryUiState, actions: PantryActions) {
     when {
         !state.isLoaded -> loading()
-        state.recipes == 0 && !state.isReading -> status(state)
+        state.total == 0 && !state.isReading -> status(state)
         state.matches.isEmpty() -> if (state.isReading) loading() else nothing(state, actions)
         else -> groups(state, actions)
     }
 }
 
-/** Empty state for a collection without recipes. */
+/** Empty state while there are no recipes at all. */
 private fun LazyListScope.status(state: PantryUiState) {
-    if (state.isLoaded && state.recipes == 0 && !state.isReading) {
+    if (state.isLoaded && state.total == 0 && !state.isReading) {
         item(key = "empty") {
             EmptyState(stringResource(R.string.recipes_empty_title), Modifier.animateOpenRow(this).padding(top = HeaderGap))
         }
@@ -436,7 +432,7 @@ private fun LazyListScope.groups(state: PantryUiState, actions: PantryActions) {
                 Modifier
                     .animateOpenRow(this)
                     .pageColumn()
-                    .padding(top = top, bottom = SectionTitleGap),
+                    .padding(top = top),
             )
         }
         itemsIndexed(rows, key = { _, match -> "recipe-${match.recipe.id}" }) { index, match ->
@@ -537,7 +533,7 @@ private const val META_SHARE = 0.4f
 private fun StaplesSheet(staples: Set<Staple>, actions: PantryActions, onDismiss: () -> Unit) {
     val locale = currentLocale()
     AromaBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismiss = onDismiss,
         title = stringResource(R.string.pantry_staples_title),
         sheetState = rememberFullSheetState(),
         titleAction = {

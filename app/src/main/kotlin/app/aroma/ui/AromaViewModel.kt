@@ -7,10 +7,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.aroma.AppContainer
-import app.aroma.AromaApplication
+import app.aroma.appContainer
 
 @Composable
-fun appContainer(): AppContainer = (LocalContext.current.applicationContext as AromaApplication).container
+fun appContainer(): AppContainer = LocalContext.current.appContainer
 
 @Composable
 inline fun <reified VM : ViewModel> aromaViewModel(key: String? = null, crossinline create: AppContainer.(SavedStateHandle) -> VM): VM {

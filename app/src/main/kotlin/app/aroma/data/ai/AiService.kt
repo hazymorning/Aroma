@@ -1,8 +1,12 @@
 package app.aroma.data.ai
 
 import app.aroma.data.AromaError.AiFailed.Reason
+import java.io.Closeable
 
-internal interface AiService : RecipeAi {
+/** Closed after use, as a service may hold its own connections. */
+internal interface AiService :
+    RecipeAi,
+    Closeable {
     /** Model ids as the API expects them. */
     suspend fun models(): List<String>
 
@@ -18,8 +22,8 @@ internal interface AiService : RecipeAi {
             when (status) {
                 UNAUTHORIZED, FORBIDDEN -> Reason.KeyRejected
                 PAYMENT_REQUIRED, TOO_MANY_REQUESTS -> Reason.Limit
-                in SERVER_ERRORS -> Reason.Busy
-                in CLIENT_ERRORS, in REDIRECTS -> Reason.BadRequest
+                in ServerErrors -> Reason.Busy
+                in ClientErrors, in Redirects -> Reason.BadRequest
                 else -> Reason.Unreadable
             }
 
@@ -27,8 +31,8 @@ internal interface AiService : RecipeAi {
         private const val PAYMENT_REQUIRED = 402
         private const val FORBIDDEN = 403
         private const val TOO_MANY_REQUESTS = 429
-        private val REDIRECTS = 300..399
-        private val CLIENT_ERRORS = 400..499
-        private val SERVER_ERRORS = 500..599
+        private val Redirects = 300..399
+        private val ClientErrors = 400..499
+        private val ServerErrors = 500..599
     }
 }

@@ -20,10 +20,12 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import app.aroma.AromaApplication
+import app.aroma.appContainer
 import app.aroma.core.model.Photo
 import app.aroma.core.model.PhotoSize
+import app.aroma.core.model.enumOrNull
 import app.aroma.data.AromaError
+import app.aroma.data.attempt
 import app.aroma.data.local.AromaDatabase
 import app.aroma.data.photo.PhotoStore
 import app.aroma.data.photo.RemotePhotos
@@ -39,14 +41,18 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -66,7 +72,7 @@ class MealieSync(
     private val database: AromaDatabase,
     private val recipes: RecipeRepository,
     private val photos: PhotoStore,
-    private val words: () -> SyncWords,
+    private val words: SyncWords,
     /** App scope, so a run can be requested from anywhere. */
     private val scope: CoroutineScope,
     private val clock: Clock = Clock.systemUTC(),
@@ -84,56 +90,68 @@ class MealieSync(
     /** One run at a time, also when a requested and a periodic run start together. */
     private val running = Mutex()
 
+    /** Tables changed on the phone since a run last took them; all at first, as a new process can't know. */
+    private val changes = MutableStateFlow(SyncedTables.toSet())
+
+    /** When the last run refreshed the connection; zero to refresh at the next run. */
+    @Volatile
+    private var refreshedAt = 0L
+
     override val status: Flow<SyncStatus> by lazy {
         combine(connection.session, dataStore.data, work.getWorkInfosForUniqueWorkFlow(WORK)) { session, prefs, runs ->
             SyncStatus(
                 account = session?.let { SyncAccount(it.serverUrl, it.fullName.ifBlank { it.username }, it.serverVersion) },
                 running = runs.any { it.state == WorkInfo.State.RUNNING },
                 lastSynced = prefs[Keys.lastSync]?.let(Instant::ofEpochMilli),
-                failure = prefs[Keys.failure]?.let { name -> SyncFailure.entries.firstOrNull { it.name == name } },
+                failure = enumOrNull<SyncFailure>(prefs[Keys.failure]),
                 photosOffline = prefs[Keys.photosOffline] == true,
             )
         }
     }
 
-    override suspend fun find(address: String): FoundServer =
-        connection.probe(address).let { found ->
-            FoundServer(found.url, found.version, found.allowPasswordLogin, inTheClear = ServerAddress.inTheClear(found.url))
-        }
+    override suspend fun find(address: String): FoundServer = connection.probe(address)
 
     override suspend fun connect(server: FoundServer, username: String, password: String) {
-        connection.signIn(ServerInfo(server.address, server.version, server.passwordSignIn), username, password)
+        connection.signIn(server, username, password)
         connected()
     }
 
     override suspend fun connectWithToken(server: FoundServer, token: String) {
-        connection.signInWithToken(ServerInfo(server.address, server.version, server.passwordSignIn), token)
+        connection.signInWithToken(server, token)
         connected()
     }
 
     /** Starts an immediate full run to merge local data with Mealie's. */
     private suspend fun connected() {
+        refreshedAt = 0L
         dataStore.edit { prefs -> listOf(Keys.lastSync, Keys.lastFull, Keys.failure).forEach { prefs.remove(it) } }
         schedule()
         syncNow()
     }
 
-    override suspend fun disconnect(data: AfterDisconnect) {
-        stop()
-        work.cancelUniqueWork(PERIODIC)
-        running.withLock {
-            database.withTransaction {
-                if (data == AfterDisconnect.RemoveData) removeMealiesData()
-                database.mealie().forgetAll()
-            }
-        }
-        if (data == AfterDisconnect.RemoveData) photos.keepOnly(recipes.photoIds())
-        dataStore.edit { prefs -> listOf(Keys.lastSync, Keys.lastFull, Keys.failure, Keys.photosOffline).forEach { prefs.remove(it) } }
-        connection.end()
-    }
+    /** Finishes in the app's scope, so leaving the page while photos load never leaves Aroma half connected. */
+    override suspend fun disconnect(data: AfterDisconnect) =
+        scope
+            .async {
+                stop()
+                work.cancelUniqueWork(PERIODIC)
+                running.withLock {
+                    // Photos never shown can't be loaded once the links are gone, so kept recipes get theirs now, if Mealie answers.
+                    if (data == AfterDisconnect.KeepData && attempt { connection.api().about() }.isSuccess) loadAllPhotos()
+                    database.withTransaction {
+                        if (data == AfterDisconnect.RemoveData) removeSyncedData()
+                        database.mealie().forgetAll()
+                    }
+                }
+                if (data == AfterDisconnect.RemoveData) photos.keepOnly(recipes.photoIds())
+                dataStore.edit { prefs ->
+                    listOf(Keys.lastSync, Keys.lastFull, Keys.failure, Keys.photosOffline).forEach { prefs.remove(it) }
+                }
+                if (!connection.end()) revokeLater()
+            }.await()
 
     /** Deletes local data linked to Mealie, except what changed since the last sync, which would otherwise be lost. */
-    private suspend fun removeMealiesData() {
+    private suspend fun removeSyncedData() {
         val links = database.mealie()
         val recipes = database.recipes()
         for (link in links.recipeLinks()) {
@@ -141,7 +159,7 @@ class MealieSync(
             if (row.updatedAt == link.localVersion && row.photoId == link.photoId) recipes.delete(row.id)
         }
         val organizers = database.organizers()
-        for (kind in OrganizerKinds) {
+        for (kind in MealieOrganizerKinds) {
             val byId = organizers.all(kind.organizerType()).associateBy { it.id }
             links.links(kind).filter { byId[it.localId]?.updatedAt == it.localVersion }.forEach { organizers.delete(it.localId) }
         }
@@ -180,7 +198,10 @@ class MealieSync(
         if (offline) syncNow()
     }
 
-    /** Schedules periodic runs, runs once now, and again after local changes settle. */
+    /**
+     * Schedules periodic runs, runs once now, and again after local changes settle. Revokes the tokens of sessions
+     * that ended while Mealie was out of reach.
+     */
     @OptIn(FlowPreview::class)
     fun start(): Job =
         scope.launch {
@@ -191,10 +212,12 @@ class MealieSync(
             }
             // Watch even while disconnected, so a later connection also sends changes.
             database.invalidationTracker
-                .createFlow(*WATCHED, emitInitialState = false)
+                .createFlow(*SyncedTables.toTypedArray(), emitInitialState = false)
+                .onEach { tables -> changes.update { it + tables } }
                 .debounce(SETTLE_MILLIS)
-                .onEach { if (connection.session.value != null) enqueue(full = false) }
+                .onEach { if (connection.session.value != null) enqueue(full = false, local = true) }
                 .launchIn(this)
+            if (!connection.revokeEndedTokens()) revokeLater()
         }
 
     private fun schedule() {
@@ -207,40 +230,61 @@ class MealieSync(
     }
 
     /**
-     * Enqueues a run for when online. A waiting run absorbs a non-full request; otherwise another run is appended,
-     * for changes made meanwhile.
+     * Enqueues a run for when online; a [local] one syncs only the steps whose tables changed. A waiting run absorbs a
+     * local request, as it takes all changes when it starts; otherwise another run is appended, for changes made meanwhile.
      */
-    private suspend fun enqueue(full: Boolean) {
+    private suspend fun enqueue(full: Boolean, local: Boolean = false) {
         val request =
             OneTimeWorkRequestBuilder<MealieSyncWorker>()
                 .setConstraints(online())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_SECONDS, TimeUnit.SECONDS)
-                .setInputData(workDataOf(FULL to full))
+                .setInputData(workDataOf(FULL to full, LOCAL to local))
                 .build()
         val waiting = work.getWorkInfosForUniqueWorkFlow(WORK).first()
-        if (!full && waiting.any { it.state == WorkInfo.State.ENQUEUED }) return
+        if (local && waiting.any { it.state == WorkInfo.State.ENQUEUED }) return
         work.enqueueUniqueWork(WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 
+    /** Retries revoking whenever online, until every server of an ended session has answered. */
+    private fun revokeLater() {
+        val request =
+            OneTimeWorkRequestBuilder<MealieRevokeWorker>()
+                .setConstraints(online())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_SECONDS, TimeUnit.SECONDS)
+                .build()
+        work.enqueueUniqueWork(REVOKE, ExistingWorkPolicy.KEEP, request)
+    }
+
+    /** Revokes the tokens of ended sessions; false while one waits for its server. */
+    internal suspend fun revokeEndedTokens(): Boolean = connection.revokeEndedTokens()
+
     private fun online() = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
-    /** One sync, full if asked or overdue; a failure is stored for the settings screen. */
-    suspend fun run(full: Boolean): Outcome =
+    /**
+     * One sync, full if asked or overdue; a [local] run that is not full syncs only the steps whose tables changed.
+     * A failure is stored for the settings screen.
+     */
+    suspend fun run(full: Boolean, local: Boolean = false): Outcome =
         running.withLock {
             val session = connection.session.value ?: return Outcome.Done
             val prefs = dataStore.data.first()
-            val stale = (prefs[Keys.lastFull] ?: 0L) < clock.millis() - FULL_AFTER.toMillis()
-            val round = SyncRound(connection.api(), session, database, recipes, photos, words(), clock, full || stale)
+            val stale = (prefs[Keys.lastFull] ?: 0L) < clock.millis() - FullAfter.toMillis()
+            val round = SyncRound(connection.api(), session, database, recipes, photos, words, clock, full || stale)
+            val changed = changes.getAndUpdate { emptySet() }
+            val steps = if (local && !round.full) Step.entries.filter { step -> step.tables.any(changed::contains) } else Step.entries
             try {
-                connection.revokeEndedTokens()
-                connection.refresh()
-                OrganizerSync(round).run()
-                RecipeSync(round).run()
-                HistorySync(round).run()
-                CookbookSync(round).run()
-                PlanSync(round).run()
-                ShoppingSync(round).run()
-                if (prefs[Keys.photosOffline] == true) loadAllPhotos()
+                // Picks up renames, upgrades and a newly set up AI, which are rare.
+                if (clock.millis() - refreshedAt >= RefreshEvery.toMillis()) {
+                    connection.refresh()
+                    refreshedAt = clock.millis()
+                }
+                if (Step.Organizers in steps) OrganizerSync(round).run() else round.organizers = OrganizerLinks.read(round)
+                if (Step.Recipes in steps) RecipeSync(round).run()
+                if (Step.History in steps) HistorySync(round).run()
+                if (Step.Cookbooks in steps) CookbookSync(round).run()
+                if (Step.Plan in steps) PlanSync(round).run()
+                if (Step.Shopping in steps) ShoppingSync(round).run()
+                if (Step.Recipes in steps && prefs[Keys.photosOffline] == true) loadAllPhotos()
                 val now = clock.millis()
                 dataStore.edit {
                     it[Keys.lastSync] = now
@@ -249,26 +293,37 @@ class MealieSync(
                 }
                 Outcome.Done
             } catch (error: CancellationException) {
+                changes.update { it + changed }
                 throw error
             } catch (error: Throwable) {
+                changes.update { it + changed }
                 val failure = failureOf(error)
                 dataStore.edit { it[Keys.failure] = failure.name }
                 if (failure == SyncFailure.SignedOut) Outcome.Done else Outcome.TryAgain
             }
         }
 
+    /** The steps of a run in order, as each refers to the ones before, with the tables whose changes they send. */
+    private enum class Step(vararg val tables: String) {
+        Organizers("organizer"),
+        Recipes("recipe", "recipe_organizer"),
+        History("cooked"),
+        Cookbooks("cookbook", "cookbook_recipe"),
+        Plan("meal_plan"),
+        Shopping("shopping_list", "shopping_list_aisle", "shopping_item", "aisle"),
+    }
+
     enum class Outcome { Done, TryAgain }
 
     /** Runs [block] with no sync running, e.g. so an import and a run can't both take the same recipe. */
     internal suspend fun <T> exclusive(block: suspend () -> T): T = running.withLock { block() }
 
-    private fun failureOf(error: Throwable): SyncFailure {
-        if (signedOut(error)) return SyncFailure.SignedOut
-        return when (error.toAromaError()) {
+    private fun failureOf(error: Throwable): SyncFailure =
+        when (error.toAromaError()) {
+            is AromaError.Unauthorized -> SyncFailure.SignedOut
             is AromaError.Offline, is AromaError.HostNotFound, is AromaError.Certificate, is AromaError.NotMealie -> SyncFailure.Unreachable
             else -> SyncFailure.ServerError
         }
-    }
 
     /** Downloads missing Mealie photos in both sizes. */
     private suspend fun loadAllPhotos() {
@@ -287,7 +342,7 @@ class MealieSync(
         return try {
             connection
                 .api()
-                .recipePhoto(link.mealieId, if (size == PhotoSize.Full) ORIGINAL else SMALL)
+                .recipePhoto(link.mealieId, if (size == PhotoSize.Full) ORIGINAL_PHOTO else SMALL_PHOTO)
                 .use { it.bytes() }
         } catch (error: CancellationException) {
             throw error
@@ -300,7 +355,9 @@ class MealieSync(
     companion object {
         const val WORK = "mealie-sync"
         private const val PERIODIC = "mealie-sync-periodic"
+        private const val REVOKE = "mealie-revoke"
         const val FULL = "full"
+        const val LOCAL = "local"
         private const val PERIOD_HOURS = 6L
         private const val BACKOFF_SECONDS = 30L
 
@@ -308,35 +365,32 @@ class MealieSync(
         private const val SETTLE_MILLIS = 5_000L
 
         /** Max time between full runs. */
-        private val FULL_AFTER: Duration = Duration.ofHours(6)
-        private const val ORIGINAL = "original.webp"
-        private const val SMALL = "min-original.webp"
+        private val FullAfter: Duration = Duration.ofHours(6)
 
-        /** Tables whose changes trigger a run. */
-        private val WATCHED =
-            arrayOf(
-                "recipe",
-                "organizer",
-                "recipe_organizer",
-                "cooked",
-                "cookbook",
-                "cookbook_recipe",
-                "meal_plan",
-                "shopping_list",
-                "shopping_list_aisle",
-                "shopping_item",
-                "aisle",
-            )
+        private val RefreshEvery: Duration = Duration.ofHours(1)
+
+        private val SyncedTables = Step.entries.flatMap { it.tables.asList() }
     }
 }
 
 class MealieSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val container = (applicationContext as AromaApplication).container
+        val container = applicationContext.appContainer
         container.ready()
-        return when (container.mealieSync.run(full = inputData.getBoolean(MealieSync.FULL, false))) {
+        val full = inputData.getBoolean(MealieSync.FULL, false)
+        val local = inputData.getBoolean(MealieSync.LOCAL, false)
+        return when (container.mealieSync.run(full, local)) {
             MealieSync.Outcome.Done -> Result.success()
             MealieSync.Outcome.TryAgain -> Result.retry()
         }
+    }
+}
+
+/** Revokes the tokens of sessions that ended while Mealie was out of reach. */
+class MealieRevokeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val container = applicationContext.appContainer
+        container.ready()
+        return if (container.mealieSync.revokeEndedTokens()) Result.success() else Result.retry()
     }
 }

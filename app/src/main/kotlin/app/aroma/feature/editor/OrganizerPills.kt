@@ -25,7 +25,7 @@ import app.aroma.ui.theme.Space
 
 /** [onToggle] also gets the localized label, which names the category created for the meal. */
 @Composable
-fun MealChips(chosen: Set<Meal>, onToggle: (Meal, String) -> Unit, modifier: Modifier = Modifier) {
+fun MealPills(chosen: Set<Meal>, onToggle: (Meal, String) -> Unit, modifier: Modifier = Modifier) {
     Pills(modifier) {
         Meal.entries.forEach { meal ->
             val label = mealLabel(meal)
@@ -35,11 +35,11 @@ fun MealChips(chosen: Set<Meal>, onToggle: (Meal, String) -> Unit, modifier: Mod
 }
 
 /**
- * Chips for [options] plus a field for a new organizer, which is selected at once but created only on save.
- * Meal-named organizers are left to [MealChips] so none shows twice.
+ * Pills for [options] plus a field for a new organizer, which is selected at once but created only on save.
+ * Meal-named organizers are left to [MealPills] so none shows twice.
  */
 @Composable
-fun OrganizerChips(
+fun OrganizerPills(
     options: List<Organizer>,
     selected: List<Organizer>,
     onChange: (List<Organizer>) -> Unit,

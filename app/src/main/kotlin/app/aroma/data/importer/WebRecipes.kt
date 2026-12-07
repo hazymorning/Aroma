@@ -31,17 +31,18 @@ import java.util.UUID
 internal object WebRecipes {
     private val Lenient = Json { isLenient = true }
 
-    fun find(page: WebPage): FoundRecipe? {
+    fun find(page: WebPage): FoundRecipe? = find(parse(page))
+
+    /** The recipe as [find] has it, if any, and for the AI the visible text without navigation and scripts. */
+    fun findWithText(page: WebPage): Pair<FoundRecipe?, String> {
         val document = parse(page)
-        return jsonLd(document) ?: microdata(document)
+        // The data comes first, as taking the text removes the scripts that hold it.
+        val found = find(document)
+        document.select("script, style, noscript, nav, header, footer, aside, form, svg, iframe").remove()
+        return found to lines(document.selectFirst("article, main, [role=main]") ?: document.body())
     }
 
-    /** Visible text without navigation and scripts, as input for the AI. */
-    fun text(page: WebPage): String {
-        val document = parse(page)
-        document.select("script, style, noscript, nav, header, footer, aside, form, svg, iframe").remove()
-        return lines(document.selectFirst("article, main, [role=main]") ?: document.body())
-    }
+    private fun find(document: Document): FoundRecipe? = jsonLd(document) ?: microdata(document)
 
     /** One line per block element, as a browser lays it out, without blank lines. */
     private fun lines(element: Element): String {
@@ -291,20 +292,10 @@ internal object WebRecipes {
 
     private fun nutrition(json: JsonObject?): List<NutritionValue> {
         json ?: return emptyList()
-        val fields =
-            mapOf(
-                NutritionKind.Calories to "calories",
-                NutritionKind.Protein to "proteinContent",
-                NutritionKind.Fat to "fatContent",
-                NutritionKind.SaturatedFat to "saturatedFatContent",
-                NutritionKind.Carbohydrates to "carbohydrateContent",
-                NutritionKind.Sugar to "sugarContent",
-                NutritionKind.Fiber to "fiberContent",
-                NutritionKind.Sodium to "sodiumContent",
-                NutritionKind.Cholesterol to "cholesterolContent",
-            )
         // Some sites write zeros for unknown values.
-        return fields.mapNotNull { (kind, field) -> text(json[field])?.takeUnless(Nought::matches)?.let { NutritionValue(kind, it) } }
+        return NutritionKind.entries.mapNotNull { kind ->
+            text(json[kind.schemaName])?.takeUnless(Nought::matches)?.let { NutritionValue(kind, it) }
+        }
     }
 
     /** The first image URL, also from a list or an ImageObject; http(s) only. */

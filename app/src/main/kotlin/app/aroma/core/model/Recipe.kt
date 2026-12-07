@@ -140,16 +140,17 @@ data class Step(
 
 data class RecipeNote(val title: String, val text: String)
 
-enum class NutritionKind(val defaultUnit: String) {
-    Calories("kcal"),
-    Protein("g"),
-    Fat("g"),
-    SaturatedFat("g"),
-    Carbohydrates("g"),
-    Sugar("g"),
-    Fiber("g"),
-    Sodium("mg"),
-    Cholesterol("mg"),
+/** [schemaName] is the property in schema.org's NutritionInformation, which Mealie uses too. */
+enum class NutritionKind(val defaultUnit: String, val schemaName: String) {
+    Calories("kcal", "calories"),
+    Protein("g", "proteinContent"),
+    Fat("g", "fatContent"),
+    SaturatedFat("g", "saturatedFatContent"),
+    Carbohydrates("g", "carbohydrateContent"),
+    Sugar("g", "sugarContent"),
+    Fiber("g", "fiberContent"),
+    Sodium("mg", "sodiumContent"),
+    Cholesterol("mg", "cholesterolContent"),
 }
 
 data class NutritionValue(val kind: NutritionKind, val value: String)

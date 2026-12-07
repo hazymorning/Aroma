@@ -1,11 +1,11 @@
 package app.aroma.core.format
 
-/** A duration in step text, e.g. "1 hour and 15 minutes"; [upperSeconds] ends a range like "10-15 min". */
+/** A duration in step text, e.g. "1 hour and 15 minutes"; [upTo] ends a range like "10-15 min", also in seconds. */
 data class DetectedDuration(
     val start: Int,
     val end: Int,
     val seconds: Int,
-    val upperSeconds: Int?,
+    val upTo: Int?,
 )
 
 /** Finds durations in German and English instruction text. */
@@ -17,15 +17,15 @@ object DurationDetector {
     private const val UNIT = """$HOURS|$MINUTES|sekunden|sekunde|sek\.?|seconds|second|secs\.?|sec\.?"""
 
     // "1:20 h" is 80 minutes and "1:30 min" 90 seconds, so a number after a colon never starts its own match.
-    private val single =
+    private val Single =
         Regex(
             """(?<![\p{L}\d]|\d:)(?:(\d{1,2}):([0-5]\d)\s*($HOURS|$MINUTES)(?![\p{L}])|""" +
                 """($NUMBER)\s*(?:(?:-|–|bis|to)\s*($NUMBER)\s*)?($UNIT)(?![\p{L}])|(halbe[nr]?\s+stunde|half\s+an\s+hour))""",
             RegexOption.IGNORE_CASE,
         )
-    private val joiner = Regex("""^\s*(?:,|und|and)?\s*$""", RegexOption.IGNORE_CASE)
+    private val Joiner = Regex("""^\s*(?:,|und|and)?\s*$""", RegexOption.IGNORE_CASE)
 
-    private val words =
+    private val Words =
         mapOf(
             "ein" to 1.0,
             "eine" to 1.0,
@@ -53,22 +53,22 @@ object DurationDetector {
         )
 
     /** Includes articles such as "a" and "eine", which count as 1. */
-    val numberWords: Set<String> = words.keys
+    val NumberWords: Set<String> = Words.keys
 
     fun detect(text: String): List<DetectedDuration> {
         // Not every regex engine counts UnitSpacing's no-break spaces as `\s`; a same-length swap keeps the offsets.
         val spaced = text.replace(NO_BREAK_SPACE, ' ').replace(NARROW_NO_BREAK_SPACE, ' ')
-        val parts = single.findAll(spaced).mapNotNull { match -> toDuration(match) }.toList()
+        val parts = Single.findAll(spaced).mapNotNull { match -> toDuration(match) }.toList()
         if (parts.isEmpty()) return emptyList()
         val merged = mutableListOf<DetectedDuration>()
         for (part in parts) {
             val previous = merged.lastOrNull()
             val canMerge =
                 previous != null &&
-                    previous.upperSeconds == null &&
-                    part.upperSeconds == null &&
+                    previous.upTo == null &&
+                    part.upTo == null &&
                     previous.seconds > part.seconds &&
-                    joiner.matches(spaced.substring(previous.end, part.start))
+                    Joiner.matches(spaced.substring(previous.end, part.start))
             if (canMerge) {
                 merged[merged.lastIndex] = previous.copy(end = part.end, seconds = previous.seconds + part.seconds)
             } else {
@@ -90,17 +90,17 @@ object DurationDetector {
         val upper = groups[5].takeIf { it.isNotEmpty() }?.let(::number)
         val factor = unitSeconds(groups[6]) ?: return null
         val seconds = (amount * factor).toInt()
-        val upperSeconds = upper?.let { (it * factor).toInt() }?.takeIf { it > seconds }
-        return DetectedDuration(range.first, range.last + 1, seconds, upperSeconds)
+        val upTo = upper?.let { (it * factor).toInt() }?.takeIf { it > seconds }
+        return DetectedDuration(range.first, range.last + 1, seconds, upTo)
     }
 
     private fun number(raw: String): Double? {
-        if (raw.length == 1) GLYPH_VALUES[raw[0]]?.let { return it }
+        if (raw.length == 1) GlyphValues[raw[0]]?.let { return it }
         if ('/' in raw) {
             val (numerator, denominator) = raw.split('/').map { it.toDoubleOrNull() ?: return null }
             return if (denominator == 0.0) null else numerator / denominator
         }
-        return raw.replace(',', '.').toDoubleOrNull() ?: words[raw.lowercase()]
+        return raw.replace(',', '.').toDoubleOrNull() ?: Words[raw.lowercase()]
     }
 
     private fun unitSeconds(raw: String): Int? {
@@ -112,7 +112,4 @@ object DurationDetector {
             else -> null
         }
     }
-
-    private const val NO_BREAK_SPACE = '\u00A0'
-    private const val NARROW_NO_BREAK_SPACE = '\u202F'
 }

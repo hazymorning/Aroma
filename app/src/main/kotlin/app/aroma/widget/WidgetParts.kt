@@ -24,6 +24,7 @@ import androidx.glance.layout.Column
 import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
@@ -44,8 +45,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
-
-internal val Context.appContainer: AppContainer get() = (applicationContext as AromaApplication).container
 
 /** Waits up to [FIRST_FRAME] for real content so the first frame is complete, else returns [loading]. */
 internal suspend fun <T> Flow<T>.firstShown(loading: T): T =
@@ -74,7 +73,7 @@ private fun paper(color: ColorProvider): GlanceModifier =
     }
 
 @Composable
-internal fun Glyph(
+internal fun WidgetGlyph(
     @DrawableRes icon: Int,
     color: ColorProvider,
     size: Dp = GlyphSize,
@@ -84,7 +83,7 @@ internal fun Glyph(
 
 /** Corners set through [modifier] only clip from Android 12 on. */
 @Composable
-internal fun Photo(bitmap: Bitmap, modifier: GlanceModifier = GlanceModifier) {
+internal fun WidgetPhoto(bitmap: Bitmap, modifier: GlanceModifier = GlanceModifier) {
     Image(ImageProvider(bitmap), contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
 }
 
@@ -130,7 +129,7 @@ internal fun WidgetHeader(
     val lines = context.serifLines(title, serif, width, maxLines = if (room >= context.linesHeight(serif, 2)) 2 else 1)
     val subtitle =
         subtitles
-            .takeIf { lines == 1 && room >= context.linesHeight(serif) + context.spHeight(SUBTITLE_LINE) }
+            .takeIf { lines == 1 && room >= context.linesHeight(serif) + context.spHeight(TEXT_LINE) }
             ?.let { all -> all.firstOrNull { context.fitsLine(it, WidgetType.small, width) } ?: all.lastOrNull() }
     Row(
         modifier.fillMaxWidth().padding(start = WidgetPadding, end = end),
@@ -153,11 +152,8 @@ private val LargeTitleWidth = 160.dp
 /** Above and below the header's words, so a name over its subtitle makes a touch target's height. */
 private val HeaderInset = 4.dp
 
-/** The subtitle's line at 14 sp in the system's sans. */
-private const val SUBTITLE_LINE = 20f
-
 /** With the header's 48 dp, matches the app's 56 dp rows. */
-internal val HeaderTop = 8.dp
+internal val WidgetHeaderTop = 8.dp
 
 /**
  * A bare glyph, as the app's header buttons, in line with the content's edge; the circle shows only while pressed.
@@ -173,7 +169,7 @@ internal fun AddButton(description: String, onClick: Action) {
             .padding(end = WidgetPadding),
         contentAlignment = Alignment.CenterEnd,
     ) {
-        Glyph(R.drawable.ic_add, WidgetColors.onSurface)
+        WidgetGlyph(R.drawable.ic_add, WidgetColors.onSurface)
     }
 }
 
@@ -181,10 +177,10 @@ internal fun AddButton(description: String, onClick: Action) {
 internal fun Check(checked: Boolean) {
     if (checked) {
         Box(GlanceModifier.size(GlyphSize).fill(WidgetColors.primary, R.drawable.widget_circle), contentAlignment = Alignment.Center) {
-            Glyph(R.drawable.widget_check_mark, WidgetColors.onPrimary)
+            WidgetGlyph(R.drawable.widget_check_mark, WidgetColors.onPrimary)
         }
     } else {
-        Glyph(R.drawable.widget_check_off, WidgetColors.outline)
+        WidgetGlyph(R.drawable.widget_check_off, WidgetColors.outline)
     }
 }
 
@@ -205,7 +201,7 @@ internal fun WidgetMessage(
         when {
             size.width < WidgetSizes.Narrow -> {
                 Box(GlanceModifier.fillMaxSize().semantics { contentDescription = title }, contentAlignment = Alignment.Center) {
-                    Glyph(icon, WidgetColors.onSurfaceVariant)
+                    WidgetGlyph(icon, WidgetColors.onSurfaceVariant)
                 }
             }
 
@@ -214,14 +210,7 @@ internal fun WidgetMessage(
             }
 
             else -> {
-                Column(
-                    GlanceModifier.fillMaxSize().padding(WidgetPadding),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Glyph(icon, WidgetColors.onSurfaceVariant)
-                    Spacer(GlanceModifier.height(8.dp))
-                    SerifText(title, Serif.CardTitle, size.width - WidgetPadding * 2, maxLines = 2, centred = true)
+                MessageColumn(icon, title, GlanceModifier.fillMaxHeight().padding(vertical = WidgetPadding)) {
                     if (body != null && size.height >= MessageWithBodyHeight) {
                         Spacer(GlanceModifier.height(4.dp))
                         Text(body, style = WidgetType.small.copy(textAlign = TextAlign.Center), maxLines = 3)
@@ -236,6 +225,26 @@ internal fun WidgetMessage(
     }
 }
 
+/** An [icon] over a [title] in the serif, centred in the message's room, with what goes [below] after them. */
+@Composable
+internal fun MessageColumn(
+    @DrawableRes icon: Int,
+    title: String,
+    modifier: GlanceModifier = GlanceModifier,
+    below: @Composable () -> Unit = {},
+) {
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = WidgetPadding),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        WidgetGlyph(icon, WidgetColors.onSurfaceVariant)
+        Spacer(GlanceModifier.height(8.dp))
+        SerifText(title, Serif.CardTitle, LocalSize.current.width - WidgetPadding * 2, maxLines = 2, centred = true)
+        below()
+    }
+}
+
 @Composable
 internal fun MessageLine(
     @DrawableRes icon: Int,
@@ -243,7 +252,7 @@ internal fun MessageLine(
     modifier: GlanceModifier = GlanceModifier,
 ) {
     Row(modifier.fillMaxWidth().padding(horizontal = WidgetPadding), verticalAlignment = Alignment.CenterVertically) {
-        Glyph(icon, WidgetColors.onSurfaceVariant)
+        WidgetGlyph(icon, WidgetColors.onSurfaceVariant)
         Spacer(GlanceModifier.width(12.dp))
         Text(text, style = WidgetType.body, maxLines = 2)
     }

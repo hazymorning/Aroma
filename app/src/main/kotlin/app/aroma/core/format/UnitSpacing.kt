@@ -1,5 +1,8 @@
 package app.aroma.core.format
 
+const val NO_BREAK_SPACE = '\u00A0'
+const val NARROW_NO_BREAK_SPACE = '\u202F'
+
 /**
  * Joins a number and its unit with a narrow no-break space so they never split across lines.
  * The length stays the same, so offsets found in the text stay valid.
@@ -66,7 +69,10 @@ object UnitSpacing {
         )
 
     private val Between =
-        Regex("""(?<=\d)[  ](?=(?:${Units.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }})(?![\p{L}\p{N}]))""")
+        Units
+            .sortedByDescending { it.length }
+            .joinToString("|") { Regex.escape(it) }
+            .let { units -> Regex("""(?<=\d)[ $NO_BREAK_SPACE](?=(?:$units)(?![\p{L}\p{N}]))""") }
 
-    fun apply(text: String): String = text.replace(Between, " ")
+    fun apply(text: String): String = text.replace(Between, NARROW_NO_BREAK_SPACE.toString())
 }

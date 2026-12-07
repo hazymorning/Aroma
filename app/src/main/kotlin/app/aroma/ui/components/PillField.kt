@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -70,7 +69,6 @@ fun PillField(
 ) {
     val colors = AromaTheme.colors
     val focusManager = LocalFocusManager.current
-    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier =
             modifier
@@ -91,7 +89,6 @@ fun PillField(
                 textStyle = AromaTheme.type.body.copy(color = colors.ink),
                 cursorBrush = SolidColor(colors.accent),
                 keyboardOptions = KeyboardOptions(capitalization = capitalization, imeAction = imeAction),
-                interactionSource = interaction,
                 onKeyboardAction = {
                     onSubmit?.invoke()
                     if (imeAction == ImeAction.Search) focusManager.clearFocus()

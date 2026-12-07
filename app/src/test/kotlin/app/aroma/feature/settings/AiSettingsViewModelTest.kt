@@ -122,7 +122,7 @@ class AiSettingsViewModelTest {
         vm.setKey("sk-ant-1")
         app.until { vm.shown.ai.hasKey }
 
-        vm.removeKey()
+        vm.setKey("")
         app.until { !vm.shown.ai.hasKey }
 
         vm.setKey("sk-ant-2")

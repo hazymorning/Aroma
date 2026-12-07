@@ -6,6 +6,7 @@ import app.aroma.core.model.PantryNeed
 import app.aroma.core.model.PantryRecipe
 import app.aroma.core.model.RecipeQuery
 import app.aroma.core.model.Staple
+import app.aroma.core.model.enumOrNull
 import app.aroma.data.local.AromaDatabase
 import app.aroma.data.local.PantryNeedsEntity
 import app.aroma.data.local.observe
@@ -35,21 +36,21 @@ class PantryRepository(private val database: AromaDatabase, private val recipes:
     /** Decoded needs by recipe id and version, so unchanged rows are not decoded on every emission. */
     private val decoded = ConcurrentHashMap<String, Pair<Long, List<PantryNeed>>>()
 
-    val index: Flow<PantryIndex> = database.observe("recipe", "pantry_needs", "recipe_organizer", "organizer") { read() }
+    val index: Flow<PantryIndex> = database.observe("recipe", "pantry_needs", "recipe_organizer", "organizer") { load() }
 
-    private suspend fun read(): PantryIndex {
+    private suspend fun load(): PantryIndex {
         val summaries = recipes.read(RecipeQuery())
         val stored = dao.pantryNeeds().associateBy { it.recipeId }
         val versions = dao.versions().associate { it.id to it.updatedAt }
         return withContext(Dispatchers.Default) {
-            val read =
+            val parsed =
                 summaries.mapNotNull { summary ->
                     val row =
                         stored[summary.id]?.takeIf { it.format == FORMAT && it.recipeVersion == versions[summary.id] }
                             ?: return@mapNotNull null
                     PantryRecipe(summary, needsOf(row))
                 }
-            PantryIndex(read, read = read.size, total = summaries.size)
+            PantryIndex(parsed, read = parsed.size, total = summaries.size)
         }
     }
 
@@ -84,19 +85,19 @@ class PantryRepository(private val database: AromaDatabase, private val recipes:
 
         private const val CHUNK = 100
 
-        private val json = Json { ignoreUnknownKeys = true }
+        private val NeedsJson = Json { ignoreUnknownKeys = true }
         private val Needs = ListSerializer(NeedRecord.serializer())
 
         /** JSON for [PantryNeedsEntity.needs]. */
-        fun write(needs: List<PantryNeed>): String = json.encodeToString(Needs, needs.map(NeedRecord::of))
+        fun write(needs: List<PantryNeed>): String = NeedsJson.encodeToString(Needs, needs.map(NeedRecord::of))
 
         /** Parses [write]'s output; empty if unreadable. */
         fun read(text: String): List<PantryNeed> =
-            runCatching { json.decodeFromString(Needs, text).map { it.toNeed() } }.getOrDefault(emptyList())
+            runCatching { NeedsJson.decodeFromString(Needs, text).map { it.toNeed() } }.getOrDefault(emptyList())
     }
 
     @Serializable
-    private data class NeedRecord(val label: String, val options: List<FoodRecord>, val optional: Boolean = false) {
+    internal data class NeedRecord(val label: String, val options: List<FoodRecord>, val optional: Boolean = false) {
         fun toNeed() = PantryNeed(label, options.map { it.toFood() }, optional)
 
         companion object {
@@ -105,7 +106,7 @@ class PantryRepository(private val database: AromaDatabase, private val recipes:
     }
 
     @Serializable
-    private data class FoodRecord(
+    internal data class FoodRecord(
         val label: String,
         val words: List<String>,
         val identity: List<String>,
@@ -116,7 +117,7 @@ class PantryRepository(private val database: AromaDatabase, private val recipes:
                 label,
                 words,
                 identity,
-                staples.mapNotNullTo(mutableSetOf()) { name -> Staple.entries.firstOrNull { it.name == name } },
+                staples.mapNotNullTo(mutableSetOf()) { enumOrNull<Staple>(it) },
             )
 
         companion object {

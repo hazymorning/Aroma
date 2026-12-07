@@ -17,7 +17,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -30,7 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -44,13 +42,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,13 +53,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -78,13 +70,11 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
@@ -109,13 +99,14 @@ import app.aroma.ui.theme.HeaderGap
 import app.aroma.ui.theme.LocalTonalFill
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.RowHeight
 import app.aroma.ui.theme.SectionTitleGap
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.SubtitleGap
+import app.aroma.ui.theme.TouchTarget
 import app.aroma.ui.theme.layeredShadow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -125,7 +116,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AromaBottomSheet(
-    onDismissRequest: () -> Unit,
+    onDismiss: () -> Unit,
     title: String,
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberFullSheetState(),
@@ -139,7 +130,7 @@ fun AromaBottomSheet(
     // With animations off, the sheet ignores the gesture's progress and only hides on release.
     val follow = if (reducedMotion()) 0.dp else Motion.SheetBack
     ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = onDismiss,
         modifier =
             modifier
                 .graphicsLayer { translationY = back.value * follow.toPx() }
@@ -163,7 +154,7 @@ fun AromaBottomSheet(
             )
         },
     ) {
-        SheetBackHandler(sheetState, back, onDismissRequest)
+        SheetBackHandler(sheetState, back, onDismiss)
         CompositionLocalProvider(LocalTonalFill provides colors.surfaceOnBar) {
             Row(Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s4, bottom = SheetHeadGap)) {
                 Column(Modifier.weight(1f)) {
@@ -186,16 +177,7 @@ fun AromaBottomSheet(
                     }
                     if (meta != null) Box(Modifier.padding(top = Space.s4)) { meta() }
                 }
-                if (titleAction != null) {
-                    // The action's 48 dp target overhangs the title line without making the header taller.
-                    val line = with(LocalDensity.current) { titleStyle.lineHeight.toDp() }
-                    Box(
-                        Modifier
-                            .padding(start = Space.s16)
-                            .height(line)
-                            .wrapContentHeight(unbounded = true),
-                    ) { titleAction() }
-                }
+                if (titleAction != null) Box(Modifier.padding(start = Space.s16).onFirstLine(titleStyle)) { titleAction() }
             }
             content()
         }
@@ -247,9 +229,9 @@ private val AromaColors.scrimAlpha: Float get() = if (isDark) 0.6f else 0.32f
 /** Predictive back: [back] tracks progress 0 to 1; release hides the sheet, cancel restores it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SheetBackHandler(sheetState: SheetState, back: Animatable<Float, AnimationVector1D>, onDismissRequest: () -> Unit) {
+private fun SheetBackHandler(sheetState: SheetState, back: Animatable<Float, AnimationVector1D>, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val dismiss by rememberUpdatedState(onDismissRequest)
+    val dismiss by rememberUpdatedState(onDismiss)
     PredictiveBackHandler(enabled = sheetState.targetValue != SheetValue.Hidden) { gesture ->
         try {
             gesture.collect { event -> back.snapTo(event.progress) }
@@ -269,7 +251,7 @@ fun rememberFullSheetState(): SheetState = rememberBottomSheetState(SheetValue.H
 /** A sheet's buttons, 24 from what is above them, from its sides and from its bottom edge. */
 @Composable
 fun SheetFooter(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.padding(SheetEdge)) { content() }
+    Column(modifier.padding(PageMargin)) { content() }
 }
 
 /**
@@ -286,7 +268,7 @@ fun ColumnScope.SheetGroups(
         modifier
             .weight(1f, fill = false)
             .verticalScroll(rememberScrollState())
-            .padding(top = HeaderGap - SheetHeadGap, bottom = if (button == null) SheetEdge else 0.dp),
+            .padding(top = HeaderGap - SheetHeadGap, bottom = if (button == null) PageMargin else 0.dp),
         verticalArrangement = Arrangement.spacedBy(GroupGap),
         content = content,
     )
@@ -315,28 +297,16 @@ fun SheetGroup(
                     .semantics(mergeDescendants = true) {},
             ) {
                 GroupHead(title)
-                if (description != null) {
-                    Text(
-                        description,
-                        style = type.bodySmall,
-                        color = AromaTheme.colors.inkSecondary,
-                        modifier = Modifier.padding(top = SubtitleGap),
-                    )
-                }
+                if (description != null) Text(description, style = type.bodySmall, modifier = Modifier.padding(top = SubtitleGap))
             }
             if (actionLabel != null && onAction != null) {
-                val line = with(LocalDensity.current) { type.label.lineHeight.toDp() }
                 Spacer(Modifier.width(Space.s16))
-                // The action's 48 dp target overhangs the title's line without pushing the content down.
-                Box(Modifier.height(line).wrapContentHeight(unbounded = true)) { TextAction(actionLabel, onAction) }
+                Box(Modifier.onFirstLine(type.label)) { TextAction(actionLabel, onAction) }
             }
         }
         content()
     }
 }
-
-/** A sheet's margin on every side, the page's: its title, groups and buttons keep this far from its edges. */
-private val SheetEdge = PageMargin
 
 /** Between a sheet's groups: closer than a page's sections, as a sheet holds the parts of one choice. */
 private val GroupGap = Space.s24
@@ -365,7 +335,7 @@ fun SheetAction(
         modifier =
             modifier
                 .fillMaxWidth()
-                .heightIn(min = ChoiceHeight)
+                .heightIn(min = RowHeight.oneLine)
                 .clickable(role = Role.Button, onClick = onClick)
                 .padding(horizontal = PageMargin),
         verticalAlignment = Alignment.CenterVertically,
@@ -389,7 +359,7 @@ fun ChoiceRow(label: String, chosen: Boolean, modifier: Modifier = Modifier, des
         modifier =
             modifier
                 .fillMaxWidth()
-                .heightIn(min = ChoiceHeight)
+                .heightIn(min = RowHeight.oneLine)
                 .padding(horizontal = PageMargin, vertical = Space.s8),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -410,8 +380,6 @@ fun ChoiceRow(label: String, chosen: Boolean, modifier: Modifier = Modifier, des
     }
 }
 
-private val ChoiceHeight = 56.dp
-
 /** Single-choice sheet; selecting applies at once and hides the sheet. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -426,7 +394,7 @@ fun <T> ChoiceSheet(
 ) {
     val sheetState = rememberFullSheetState()
     val scope = rememberCoroutineScope()
-    AromaBottomSheet(onDismissRequest = onDismiss, title = title, modifier = modifier, sheetState = sheetState) {
+    AromaBottomSheet(onDismiss = onDismiss, title = title, modifier = modifier, sheetState = sheetState) {
         Column(
             Modifier
                 .selectableGroup()
@@ -506,7 +474,7 @@ private class RightClickNode(var onOpen: (IntRect) -> Unit) :
 @Composable
 fun AromaDropdownMenu(
     expanded: Boolean,
-    onDismissRequest: () -> Unit,
+    onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     anchor: IntRect? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -523,7 +491,7 @@ fun AromaDropdownMenu(
             MenuPosition(with(density) { ShadowRoom.roundToPx() }, with(density) { MenuMargin.roundToPx() }, anchor) { below.value = it }
         }
     val drift = if (reducedMotion()) 0.dp else Motion.Drift
-    Popup(popupPositionProvider = position, onDismissRequest = onDismissRequest, properties = PopupProperties(focusable = true)) {
+    Popup(popupPositionProvider = position, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
         val transition = rememberTransition(shown, label = "menu")
         val alpha = transition.animateFloat({ Motion.edge() }, label = "menuAlpha") { if (it) 1f else 0f }
         Column(
@@ -578,8 +546,10 @@ private class MenuPosition(
     }
 }
 
-/** Shadow reach around a menu, its min width, and its distance from the window edges. */
-private val ShadowRoom = 24.dp
+/** Reach of the menu shadow around a menu or a snackbar, so the shadow is not clipped. */
+internal val ShadowRoom = Space.s24
+
+/** A menu's min width, and its distance from the window edges. */
 private val MenuWidth = 200.dp
 private val MenuMargin = Space.s8
 
@@ -590,7 +560,6 @@ fun AromaMenuItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     destructive: Boolean = false,
-    selected: Boolean = false,
 ) {
     val colors = AromaTheme.colors
     val color = if (destructive) colors.error else colors.ink
@@ -598,9 +567,8 @@ fun AromaMenuItem(
         modifier =
             modifier
                 .fillMaxWidth()
-                .heightIn(min = MenuRowHeight)
+                .heightIn(min = TouchTarget)
                 .clickable(role = Role.Button, onClick = onClick)
-                .then(if (selected) Modifier.semantics { this.selected = true } else Modifier)
                 .padding(horizontal = Space.s16),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -621,24 +589,13 @@ fun AromaMenuItem(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (selected) {
-            Spacer(Modifier.width(Space.s12))
-            Icon(
-                painterResource(R.drawable.ic_check),
-                contentDescription = null,
-                tint = colors.accent,
-                modifier = Modifier.size(Glyph.control),
-            )
-        }
     }
 }
-
-private val MenuRowHeight = 48.dp
 
 /** Its fade-and-rise entrance comes from the theme's dialog window animation, not from Compose. */
 @Composable
 fun AromaAlertDialog(
-    onDismissRequest: () -> Unit,
+    onDismiss: () -> Unit,
     title: String,
     confirmLabel: String,
     onConfirm: () -> Unit,
@@ -651,7 +608,7 @@ fun AromaAlertDialog(
 ) {
     val colors = AromaTheme.colors
     AlertDialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = onDismiss,
         modifier = modifier,
         properties = DialogProperties(scrimAlpha = colors.scrimAlpha),
         shape = AromaTheme.shapes.box,
@@ -664,7 +621,7 @@ fun AromaAlertDialog(
             content?.let { body -> { CompositionLocalProvider(LocalTonalFill provides colors.surfaceOnBar) { body() } } }
                 ?: text?.let { { Text(it, style = AromaTheme.type.body, color = colors.inkSecondary) } },
         confirmButton = { DialogAction(confirmLabel, onConfirm, if (destructive) colors.error else colors.accent, confirmEnabled) },
-        dismissButton = dismissLabel?.let { { DialogAction(it, onDismissRequest, colors.accent, enabled = true) } },
+        dismissButton = dismissLabel?.let { { DialogAction(it, onDismiss, colors.accent, enabled = true) } },
     )
 }
 
@@ -680,7 +637,7 @@ fun NameDialog(
     var text by rememberSaveable { mutableStateOf(initial) }
     val confirm = { if (text.isNotBlank()) onConfirm(text.trim()) }
     AromaAlertDialog(
-        onDismissRequest = onDismiss,
+        onDismiss = onDismiss,
         title = title,
         confirmLabel = confirmLabel,
         onConfirm = confirm,
@@ -702,12 +659,12 @@ fun NameDialog(
 private fun DialogAction(text: String, onClick: () -> Unit, color: Color, enabled: Boolean) {
     Box(
         Modifier
-            .heightIn(min = 48.dp)
+            .heightIn(min = TouchTarget)
             .clip(AromaTheme.shapes.round)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = Space.s12),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = AromaTheme.type.label, color = if (enabled) color else color.copy(alpha = 0.38f))
+        Text(text, style = AromaTheme.type.label, color = if (enabled) color else color.copy(alpha = DISABLED))
     }
 }

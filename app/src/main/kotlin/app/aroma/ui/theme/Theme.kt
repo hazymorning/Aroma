@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.intl.LocaleList
@@ -40,7 +41,7 @@ import app.aroma.ui.components.PressTint
 import java.util.Locale
 
 @Immutable
-class AromaShapes {
+object AromaShapes {
     val box = RoundedCornerShape(Radius.box)
     val cardImage = RoundedCornerShape(Radius.cardImage)
     val thumbnail = RoundedCornerShape(Radius.thumbnail)
@@ -62,7 +63,6 @@ private val MaterialShapes =
 
 val LocalAromaColors = staticCompositionLocalOf { LightColors }
 val LocalAromaTypography = staticCompositionLocalOf { AromaTypography(LightColors, LocaleList("de-DE")) }
-val LocalAromaShapes = staticCompositionLocalOf { AromaShapes() }
 val LocalAromaShadows = staticCompositionLocalOf { AromaShadows(dark = false) }
 
 /**
@@ -81,9 +81,7 @@ object AromaTheme {
         @Composable @ReadOnlyComposable
         get() = LocalAromaTypography.current
 
-    val shapes: AromaShapes
-        @Composable @ReadOnlyComposable
-        get() = LocalAromaShapes.current
+    val shapes = AromaShapes
 
     val shadows: AromaShadows
         @Composable @ReadOnlyComposable
@@ -94,8 +92,6 @@ object AromaTheme {
         @Composable @ReadOnlyComposable
         get() = LocalTonalFill.current.takeOrElse { colors.surface }
 }
-
-private inline fun Color.takeOrElse(block: () -> Color): Color = if (this != Color.Unspecified) this else block()
 
 /** [dynamicColor] takes only the accents from the wallpaper; text breaks lines by the app's language. */
 @Composable

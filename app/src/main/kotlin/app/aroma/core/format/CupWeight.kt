@@ -3,7 +3,8 @@ package app.aroma.core.format
 import java.util.Locale
 
 /**
- * Grams per level US cup. Liquids are left out (metric recipes use ml too), as are foods whose weight varies, like kosher salt.
+ * Grams per level US cup. Oils and syrups are in, but thin liquids like milk or stock are left out (metric recipes use ml for
+ * them too), as are foods whose weight varies, like kosher salt.
  * Dry goods follow King Arthur's ingredient weight chart, fats, syrups and dairy USDA FoodData Central (SR Legacy).
  */
 internal enum class CupWeight(val grams: Double, private vararg val names: String) {
@@ -73,9 +74,9 @@ internal enum class CupWeight(val grams: Double, private vararg val names: Strin
 
     companion object {
         /** Cut words that change the weight per cup; other words after a comma or in a note are prep. */
-        private val forms = listOf("chopped", "sliced", "slivered", "grated", "ground", "gehackt", "gehobelt", "gerieben", "gemahlen")
+        private val Forms = listOf("chopped", "sliced", "slivered", "grated", "ground", "gehackt", "gehobelt", "gerieben", "gemahlen")
 
-        private val neutral =
+        private val Neutral =
             setOf(
                 "packed",
                 "firmly",
@@ -158,16 +159,16 @@ internal enum class CupWeight(val grams: Double, private vararg val names: Strin
                 "blanchierte",
             )
 
-        private val parentheses = Regex("""\([^)]*\)""")
-        private val nonLetters = Regex("""\P{L}+""")
+        private val Parentheses = Regex("""\([^)]*\)""")
+        private val NonLetters = Regex("""\P{L}+""")
 
-        private val byWords: Map<Set<String>, CupWeight> = entries.flatMap { weight -> weight.names.map { words(it) to weight } }.toMap()
+        private val ByWords: Map<Set<String>, CupWeight> = entries.flatMap { weight -> weight.names.map { words(it) to weight } }.toMap()
 
         /** Text after a comma and [note] only add the cut, as for Mealie's food "walnuts" with note "chopped". */
         fun of(food: String, note: String = ""): CupWeight? {
-            val main = food.replace(parentheses, " ").substringBefore(',')
-            val cut = words("${food.substringAfter(',', "")} $note").filter { it in forms }
-            return (words(main) + cut).takeIf { it.isNotEmpty() }?.let { byWords[it] }
+            val main = food.replace(Parentheses, " ").substringBefore(',')
+            val cut = words("${food.substringAfter(',', "")} $note").filter { it in Forms }
+            return (words(main) + cut).takeIf { it.isNotEmpty() }?.let { ByWords[it] }
         }
 
         private fun words(text: String): Set<String> =
@@ -175,11 +176,11 @@ internal enum class CupWeight(val grams: Double, private vararg val names: Strin
                 .lowercase(Locale.ROOT)
                 .replace("'", "")
                 .replace("’", "")
-                .split(nonLetters)
-                .filter { it.isNotEmpty() && it !in neutral }
+                .split(NonLetters)
+                .filter { it.isNotEmpty() && it !in Neutral }
                 .mapTo(mutableSetOf(), ::canonical)
 
         /** Folds "shredded" into "grated" and German inflections into their stem, "geriebener" into "gerieben". */
-        private fun canonical(word: String) = if (word == "shredded") "grated" else forms.firstOrNull { word.startsWith(it) } ?: word
+        private fun canonical(word: String) = if (word == "shredded") "grated" else Forms.firstOrNull { word.startsWith(it) } ?: word
     }
 }

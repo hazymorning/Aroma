@@ -8,7 +8,6 @@ import app.aroma.testing.TestApp
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -107,7 +106,7 @@ class PantryScreenTest {
                 .map { it.name }
         // Three more onion recipes would make onions the most used if the words were recomputed.
         repeat(3) { screen.addRecipe("Zwiebelkuchen $it", ingredients = listOf("4 Zwiebeln", "200 g Speck")) }
-        screen.awaitState(pantry.state) { it.recipes == 7 && !it.isReading }
+        screen.awaitState(pantry.state) { it.total == 7 && !it.isReading }
 
         assertEquals(
             offered,

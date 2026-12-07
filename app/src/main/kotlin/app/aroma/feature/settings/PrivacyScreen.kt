@@ -3,23 +3,19 @@ package app.aroma.feature.settings
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import app.aroma.R
 import app.aroma.ui.components.DetailPage
-import app.aroma.ui.components.GroupHead
 import app.aroma.ui.components.Separator
 import app.aroma.ui.components.SettingsRow
 import app.aroma.ui.components.SettingsTextEdge
+import app.aroma.ui.components.SwitchRow
 import app.aroma.ui.components.Text
-import app.aroma.ui.components.TonalBox
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.PageMargin
-import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.Space
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -107,10 +103,4 @@ private fun Fact(
     onClick: (() -> Unit)? = null,
 ) {
     SettingsRow(title = stringResource(title), icon = icon, description = text, onClick = onClick)
-}
-
-@Composable
-private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
-    GroupHead(title, Modifier.padding(top = SectionGap, bottom = Space.s12))
-    TonalBox(contentPadding = PaddingValues(), content = content)
 }

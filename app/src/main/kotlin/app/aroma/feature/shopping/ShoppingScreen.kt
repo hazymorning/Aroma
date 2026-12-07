@@ -1,9 +1,5 @@
 package app.aroma.feature.shopping
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -15,9 +11,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
@@ -30,13 +24,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,40 +39,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.core.model.Aisle
 import app.aroma.core.model.ShoppingItem
 import app.aroma.core.model.ShoppingList
 import app.aroma.core.model.ShoppingListInfo
-import app.aroma.ui.components.AromaAlertDialog
+import app.aroma.feature.settings.Edit
+import app.aroma.feature.settings.EditDialog
 import app.aroma.ui.components.AromaDropdownMenu
 import app.aroma.ui.components.AromaMenuItem
 import app.aroma.ui.components.AromaSnackbarHost
 import app.aroma.ui.components.CheckSize
 import app.aroma.ui.components.ChoiceSheet
-import app.aroma.ui.components.EmptyState
 import app.aroma.ui.components.HeaderState
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.IconButtonPlace
-import app.aroma.ui.components.LabeledTextField
 import app.aroma.ui.components.LargeHeader
 import app.aroma.ui.components.ListReorder
 import app.aroma.ui.components.LocalBottomBarInset
-import app.aroma.ui.components.NameDialog
 import app.aroma.ui.components.PaneAddRow
 import app.aroma.ui.components.PaneRow
 import app.aroma.ui.components.Panes
@@ -95,7 +77,6 @@ import app.aroma.ui.components.Skeleton
 import app.aroma.ui.components.SkeletonLine
 import app.aroma.ui.components.StatusBarEdge
 import app.aroma.ui.components.Subtitle
-import app.aroma.ui.components.Text
 import app.aroma.ui.components.TonalBox
 import app.aroma.ui.components.TopBar
 import app.aroma.ui.components.TopBarHeight
@@ -109,16 +90,10 @@ import app.aroma.ui.components.rememberListReorder
 import app.aroma.ui.components.requestWhenAttached
 import app.aroma.ui.components.scrolledBeneath
 import app.aroma.ui.components.skeletonRow
-import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.BoxPadding
 import app.aroma.ui.theme.EndSpace
-import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.HeaderGap
 import app.aroma.ui.theme.LocalWindowLayout
-import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
-import app.aroma.ui.theme.Radius
-import app.aroma.ui.theme.RowHeight
 import app.aroma.ui.theme.Space
 import kotlinx.coroutines.flow.first
 
@@ -165,7 +140,14 @@ data class ShoppingActions(
     val onAddFromPlan: () -> Unit = {},
 )
 
-private enum class ShoppingDialog { Create, Rename, Delete, Lists, Aisles }
+/** The list's sheets, and the dialogs that [edit] it. */
+private enum class ShoppingDialog(val edit: Edit.Kind? = null) {
+    Create(Edit.Kind.Create),
+    Rename(Edit.Kind.Rename),
+    Delete(Edit.Kind.Delete),
+    Lists,
+    Aisles,
+}
 
 /**
  * Open items boxed by aisle, checked ones folded under "Done"; holding an item drags it within its aisle.
@@ -217,11 +199,9 @@ fun ShoppingScreen(
         rememberListReorder(
             list = listState,
             onMove = { from, to ->
-                val section = groups?.sections?.firstOrNull { section -> section.items.any { rowKey(it) == from } }
-                if (section != null) {
-                    val ids = section.items.map { it.id }
-                    val moved = ids.moved(ids.indexOf((from as String).removePrefix(OPEN)), ids.indexOf((to as String).removePrefix(OPEN)))
-                    dragged = moved
+                val items = groups?.sections?.firstOrNull { section -> section.items.any { rowKey(it) == from } }?.items
+                if (items != null) {
+                    dragged = items.map { it.id }.moved(items.indexOfFirst { rowKey(it) == from }, items.indexOfFirst { rowKey(it) == to })
                     haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 }
             },
@@ -276,7 +256,6 @@ fun ShoppingScreen(
                         canCreate = !besideLists,
                         canCheckAll = groups?.sections?.isNotEmpty() == true,
                         canPutBack = groups?.checked?.isNotEmpty() == true,
-                        canOrderAisles = true,
                     ),
                 onCheckAll = actions.onCheckAll,
                 onPutBack = actions.onPutAllBack,
@@ -388,9 +367,6 @@ fun ShoppingScreen(
     }
 }
 
-/** Must match the prefix [rowKey] gives open items. */
-private const val OPEN = "open-"
-
 /** Rows only move past open items of the same aisle. */
 private fun ShoppingGroups.sameAisle(from: Any, to: Any): Boolean {
     val aisle = sections.firstOrNull { section -> section.items.any { rowKey(it) == from } } ?: return false
@@ -421,46 +397,24 @@ private fun ShoppingGroups.inOrder(order: List<String>?): ShoppingGroups {
 
 @Composable
 private fun ShoppingDialogs(dialog: ShoppingDialog?, state: ShoppingUiState, actions: ShoppingActions, onDismiss: () -> Unit) {
+    val edit = dialog?.edit
+    if (edit != null) {
+        val name = state.list?.name.orEmpty()
+        EditDialog(
+            kind = edit,
+            name = name,
+            createTitle = stringResource(R.string.shopping_create_list),
+            renameTitle = stringResource(R.string.shopping_rename_list),
+            deleteTitle = stringResource(R.string.shopping_delete_list_title),
+            deleteText = stringResource(R.string.shopping_delete_list_message, name),
+            onCreate = actions.onCreateList,
+            onRename = actions.onRenameList,
+            onDelete = actions.onDeleteList,
+            onDismiss = onDismiss,
+            createLabel = stringResource(R.string.action_save),
+        )
+    }
     when (dialog) {
-        ShoppingDialog.Create -> {
-            NameDialog(
-                title = stringResource(R.string.shopping_create_list),
-                initial = "",
-                onConfirm = {
-                    actions.onCreateList(it)
-                    onDismiss()
-                },
-                onDismiss = onDismiss,
-            )
-        }
-
-        ShoppingDialog.Rename -> {
-            NameDialog(
-                title = stringResource(R.string.shopping_rename_list),
-                initial = state.list?.name.orEmpty(),
-                onConfirm = {
-                    actions.onRenameList(it)
-                    onDismiss()
-                },
-                onDismiss = onDismiss,
-            )
-        }
-
-        ShoppingDialog.Delete -> {
-            AromaAlertDialog(
-                onDismissRequest = onDismiss,
-                title = stringResource(R.string.shopping_delete_list_title),
-                text = stringResource(R.string.shopping_delete_list_message, state.list?.name.orEmpty()),
-                confirmLabel = stringResource(R.string.action_delete),
-                onConfirm = {
-                    actions.onDeleteList()
-                    onDismiss()
-                },
-                dismissLabel = stringResource(R.string.action_cancel),
-                destructive = true,
-            )
-        }
-
         ShoppingDialog.Lists -> {
             ChoiceSheet(
                 title = stringResource(R.string.shopping_switch_list),
@@ -483,7 +437,7 @@ private fun ShoppingDialogs(dialog: ShoppingDialog?, state: ShoppingUiState, act
             )
         }
 
-        null -> {}
+        else -> {}
     }
 }
 
@@ -602,7 +556,6 @@ private data class MenuChoices(
     val canCreate: Boolean,
     val canCheckAll: Boolean,
     val canPutBack: Boolean,
-    val canOrderAisles: Boolean,
 )
 
 /** Whole-list actions first, then list management. */
@@ -627,7 +580,7 @@ private fun ListMenu(
             onClick = { open = true },
             place = IconButtonPlace.Header,
         )
-        AromaDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        AromaDropdownMenu(expanded = open, onDismiss = { open = false }) {
             if (choices.canCheckAll) {
                 AromaMenuItem(stringResource(R.string.shopping_check_all), R.drawable.ic_done_all, onClick = {
                     choose(onCheckAll)
@@ -637,11 +590,9 @@ private fun ListMenu(
                 AromaMenuItem(stringResource(R.string.shopping_put_back_all), R.drawable.ic_put_back, onClick = { choose(onPutBack) })
                 AromaMenuItem(stringResource(R.string.shopping_clear_done), R.drawable.ic_delete, onClick = { choose(onClear) })
             }
-            if (choices.canOrderAisles) {
-                AromaMenuItem(stringResource(R.string.shopping_order_aisles), R.drawable.ic_reorder, onClick = {
-                    choose { openDialog(ShoppingDialog.Aisles) }
-                })
-            }
+            AromaMenuItem(stringResource(R.string.shopping_order_aisles), R.drawable.ic_reorder, onClick = {
+                choose { openDialog(ShoppingDialog.Aisles) }
+            })
             if (choices.canCheckAll) {
                 AromaMenuItem(
                     stringResource(R.string.shopping_share),

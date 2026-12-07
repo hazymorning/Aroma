@@ -47,7 +47,7 @@ import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.ThumbnailSize
 
 /** Card photo aspect ratio; portrait, like a cookbook page. */
-private const val CARD_PHOTO = 4f / 5f
+internal const val CARD_PHOTO = 4f / 5f
 
 const val MIN_TITLE_LINES = 2
 private const val MAX_TITLE_LINES = 3
@@ -66,22 +66,7 @@ fun RecipeCard(
     titleLines: Int = MIN_TITLE_LINES,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val anchor = rememberMenuAnchor()
-    Column(
-        modifier =
-            modifier
-                .menuAnchor(anchor)
-                .then(if (onLongClick != null) Modifier.onRightClick(onLongClick) else Modifier)
-                .pressScale(interaction)
-                .combinedClickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                    onLongClickLabel = onLongClick?.let { stringResource(R.string.action_more) },
-                    onLongClick = onLongClick?.let { open -> { open(anchor.bounds()) } },
-                    onClick = onClick,
-                ),
-    ) {
+    Column(modifier.clickableWithMenu(interaction, onClick, onLongClick, scales = true)) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -197,22 +182,7 @@ fun MealCard(
 ) {
     val colors = AromaTheme.colors
     val interaction = remember { MutableInteractionSource() }
-    val anchor = rememberMenuAnchor()
-    Column(
-        modifier =
-            modifier
-                .menuAnchor(anchor)
-                .then(if (onLongClick != null) Modifier.onRightClick(onLongClick) else Modifier)
-                .pressScale(interaction)
-                .combinedClickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                    onLongClickLabel = onLongClick?.let { stringResource(R.string.action_more) },
-                    onLongClick = onLongClick?.let { open -> { open(anchor.bounds()) } },
-                    onClick = onClick,
-                ),
-    ) {
+    Column(modifier.clickableWithMenu(interaction, onClick, onLongClick, scales = true)) {
         RecipeImage(
             image = image,
             size = PhotoSize.Small,
@@ -242,7 +212,8 @@ fun MealCard(
     }
 }
 
-private const val MEAL_PHOTO = 4f / 3f
+/** Photo aspect ratio of a [MealCard], wider than a card's. */
+const val MEAL_PHOTO = 4f / 3f
 
 /** Card width in a horizontal row; the third card is cut off at the edge to hint at more. */
 val CarouselCardWidth: Dp = 148.dp
@@ -286,23 +257,7 @@ fun RecipeRow(
 ) {
     val colors = AromaTheme.colors
     val interaction = remember { MutableInteractionSource() }
-    val anchor = rememberMenuAnchor()
-    val tap =
-        if (onClick != null) {
-            Modifier
-                .menuAnchor(anchor)
-                .then(if (onLongClick != null) Modifier.onRightClick(onLongClick) else Modifier)
-                .combinedClickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                    onLongClickLabel = onLongClick?.let { stringResource(R.string.action_more) },
-                    onLongClick = onLongClick?.let { open -> { open(anchor.bounds()) } },
-                    onClick = onClick,
-                )
-        } else {
-            Modifier
-        }
+    val tap = if (onClick != null) Modifier.clickableWithMenu(interaction, onClick, onLongClick, scales = false) else Modifier
     val fontScale = LocalDensity.current.fontScale
     Layout(
         contents =
@@ -313,7 +268,7 @@ fun RecipeRow(
                         size = PhotoSize.Small,
                         shape = AromaTheme.shapes.thumbnail,
                         fallbackIcon = fallbackIcon,
-                        fallbackIconSize = FallbackGlyph,
+                        fallbackIconSize = Glyph.control,
                         modifier =
                             Modifier
                                 .size(thumbnail)
@@ -365,7 +320,7 @@ fun RecipeRow(
             if (below) {
                 picture.place(0, 0)
                 text.place(x, 0)
-                end?.place(x, text.height)
+                end.place(x, text.height)
             } else {
                 picture.place(0, (height - picture.height) / 2)
                 text.place(x, (height - text.height) / 2)
@@ -384,13 +339,13 @@ fun RecipeRow(
     onLongClick: ((IntRect?) -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val time = recipeTime(recipe)
+    val (meta, icon) = recipeMeta(recipe)
     RecipeRow(
         title = recipe.name,
         image = recipe.photo,
         onClick = onClick,
-        meta = listOfNotNull(time ?: recipe.categories.firstOrNull()?.name),
-        metaIcon = if (time != null) R.drawable.ic_clock else null,
+        meta = meta,
+        metaIcon = icon,
         onLongClick = onLongClick,
         modifier = modifier,
         trailing = trailing,
@@ -400,12 +355,15 @@ fun RecipeRow(
 /** The recipe's time, or else its first category; renders nothing if neither exists. */
 @Composable
 fun RecipeMetaLine(recipe: RecipeSummary, modifier: Modifier = Modifier) {
+    val (meta, icon) = recipeMeta(recipe)
+    MetaLine(items = meta, icon = icon, modifier = modifier)
+}
+
+/** The recipe's time with a clock, or else its first category. */
+@Composable
+private fun recipeMeta(recipe: RecipeSummary): Pair<List<String>, Int?> {
     val time = recipeTime(recipe)
-    MetaLine(
-        items = listOfNotNull(time ?: recipe.categories.firstOrNull()?.name),
-        icon = if (time != null) R.drawable.ic_clock else null,
-        modifier = modifier,
-    )
+    return listOfNotNull(time ?: recipe.categories.firstOrNull()?.name) to if (time != null) R.drawable.ic_clock else null
 }
 
 /** Total time, or prep plus cook, or whichever of the two exists. */
@@ -420,7 +378,30 @@ fun Resources.recipeTime(recipe: RecipeSummary): String? =
         ?: recipeTimeText(recipe.cookTime)
         ?: recipeTimeText(recipe.prepTime)
 
-private val FallbackGlyph = 20.dp
+/**
+ * [onClick] on a tap; holding the item, or a right click, opens its menu through [onLongClick], with the item's
+ * bounds in the window or the point clicked. With [scales], the item gives way to a press, as a card does.
+ */
+@Composable
+private fun Modifier.clickableWithMenu(
+    interaction: MutableInteractionSource,
+    onClick: () -> Unit,
+    onLongClick: ((IntRect?) -> Unit)?,
+    scales: Boolean,
+): Modifier {
+    val anchor = rememberMenuAnchor()
+    return menuAnchor(anchor)
+        .then(if (onLongClick != null) Modifier.onRightClick(onLongClick) else Modifier)
+        .then(if (scales) Modifier.pressScale(interaction) else Modifier)
+        .combinedClickable(
+            interactionSource = interaction,
+            indication = null,
+            role = Role.Button,
+            onLongClickLabel = onLongClick?.let { stringResource(R.string.action_more) },
+            onLongClick = onLongClick?.let { open -> { open(anchor.bounds()) } },
+            onClick = onClick,
+        )
+}
 
 /** Photo alpha of a dimmed row. */
 private const val DIMMED_PHOTO = 0.6f

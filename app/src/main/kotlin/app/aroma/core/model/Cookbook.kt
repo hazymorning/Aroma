@@ -7,5 +7,5 @@ data class Cookbook(
     val rule: CookbookRule = CookbookRule.Everything,
 )
 
-/** [photo] is the newest recipe's. */
+/** [photo] is that of the newest recipe that has one. */
 data class CookbookCover(val cookbook: Cookbook, val recipeCount: Int, val photo: Photo?)

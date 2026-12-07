@@ -25,11 +25,7 @@ class RatingReminder(private val dataStore: DataStore<Preferences>, private val 
     private val key = stringPreferencesKey("rating_reminder")
 
     val pending: Flow<CookedRecipe?> =
-        dataStore.data.map { prefs ->
-            prefs[key]
-                ?.let { runCatching { ReminderJson.decodeFromString(CookedRecipe.serializer(), it) }.getOrNull() }
-                ?.takeIf { now() - it.cookedAt < KEEP.inWholeMilliseconds }
-        }
+        dataStore.data.map { prefs -> stored(prefs)?.takeIf { now() - it.cookedAt < KEEP.inWholeMilliseconds } }
 
     suspend fun cooked(recipe: Recipe) {
         val cooked = CookedRecipe(recipe.id, recipe.name, recipe.photo?.id, now())
@@ -39,10 +35,13 @@ class RatingReminder(private val dataStore: DataStore<Preferences>, private val 
     /** With [recipeId], clears only that recipe's reminder, so rating one leaves another's alone. */
     suspend fun clear(recipeId: String? = null) {
         dataStore.edit { prefs ->
-            val current = prefs[key]?.let { runCatching { ReminderJson.decodeFromString(CookedRecipe.serializer(), it) }.getOrNull() }
+            val current = stored(prefs)
             if (recipeId == null || current == null || current.recipeId == recipeId) prefs.remove(key)
         }
     }
+
+    private fun stored(prefs: Preferences): CookedRecipe? =
+        prefs[key]?.let { runCatching { ReminderJson.decodeFromString(CookedRecipe.serializer(), it) }.getOrNull() }
 
     private companion object {
         /** After a few days nobody remembers how it tasted. */

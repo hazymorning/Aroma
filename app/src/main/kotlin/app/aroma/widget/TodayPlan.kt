@@ -19,12 +19,12 @@ internal data class TodayPlan(val today: LocalDate, val days: List<PlanDay>, val
 }
 
 /** Shows today until dinner is over, then tomorrow, led by the first meal not yet over, else the last. */
-internal fun todayPlan(entries: List<MealPlanEntry>, now: LocalDateTime, dayCount: Int = SHOWN_DAYS): TodayPlan {
+internal fun todayPlan(entries: List<MealPlanEntry>, now: LocalDateTime): TodayPlan {
     val time = now.toLocalTime()
     val today = now.toLocalDate()
     val first = if (time < DINNER_OVER) today else today.plusDays(1)
     val byDay = entries.groupBy { it.date }
-    val days = (0 until dayCount).map { first.plusDays(it.toLong()) }.map { PlanDay(it, byDay[it].orEmpty().sortedWith(ByTimeOfDay)) }
+    val days = (0 until SHOWN_DAYS).map { first.plusDays(it.toLong()) }.map { PlanDay(it, byDay[it].orEmpty().sortedWith(ByTimeOfDay)) }
     val meals = days.first().meals
     val next = if (first == today) meals.firstOrNull { time < it.type.over } ?: meals.lastOrNull() else meals.firstOrNull()
     return TodayPlan(today, days, next)

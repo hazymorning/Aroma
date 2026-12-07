@@ -35,6 +35,7 @@ import app.aroma.core.format.IngredientLine
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.Space
+import app.aroma.ui.theme.TouchTarget
 import app.aroma.ui.theme.tabular
 
 /** An ingredient line; a non-blank [section] starts a new group above it. */
@@ -80,7 +81,7 @@ fun IngredientList(
                     rolls = rolls,
                     checked = index in checked,
                     onToggle = onToggle?.let { { it(index) } },
-                    check = checks,
+                    checks = checks,
                 )
             }
         }
@@ -99,7 +100,7 @@ private fun IngredientLineRow(
     rolls: Boolean,
     checked: Boolean,
     onToggle: (() -> Unit)?,
-    check: Boolean,
+    checks: Boolean,
 ) {
     val colors = AromaTheme.colors
     val haptics = LocalHapticFeedback.current
@@ -118,12 +119,12 @@ private fun IngredientLineRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = if (check) RowTarget else RowHeight)
+                .heightIn(min = if (checks) TouchTarget else IngredientRowHeight)
                 .then(tap)
                 .padding(vertical = Space.s8),
-        verticalAlignment = if (check) Alignment.CenterVertically else Alignment.Top,
+        verticalAlignment = if (checks) Alignment.CenterVertically else Alignment.Top,
     ) {
-        if (check) {
+        if (checks) {
             CheckCircle(checked)
             Spacer(Modifier.width(Space.s12))
         }
@@ -145,7 +146,7 @@ private fun IngredientLineRow(
             Spacer(Modifier.width(Space.s16))
         }
         Text(
-            text = ingredientText(row, colors.inkSecondary.takeIf { !checked } ?: colors.inkTertiary),
+            text = ingredientText(row, if (checked) colors.inkTertiary else colors.inkSecondary),
             style = AromaTheme.type.body,
             color = textColor,
             modifier = Modifier.weight(1f),
@@ -153,9 +154,8 @@ private fun IngredientLineRow(
     }
 }
 
-/** Min row height; rows with a tick are a full touch target tall. */
-private val RowHeight = 40.dp
-private val RowTarget = 48.dp
+/** Min height of an ingredient's row, as a cookbook sets its list; a row with a tick is a full touch target tall. */
+val IngredientRowHeight: Dp = 40.dp
 
 private fun ingredientText(row: IngredientRow, noteColor: Color): AnnotatedString =
     buildAnnotatedString {

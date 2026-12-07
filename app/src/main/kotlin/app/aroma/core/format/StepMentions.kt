@@ -11,7 +11,7 @@ data class StepMention(val start: Int, val end: Int, val ingredient: Int)
  * Otherwise they name nothing, as a wrong tick is worse than none.
  */
 fun Recipe.stepMentions(steps: List<String>, locale: Locale): List<List<StepMention>> {
-    val names = ingredients.map { StepLinks.nameWords(IngredientFormatter.format(it, 1.0, locale).toPlainText()) }
+    val names = ingredients.map { StepLinks.nameWords(IngredientLines.line(it, locale)) }
     val linked = linkedIngredients()
     // Whole names as one stem, "vanillezuck" for "Vanille-Zucker", to match a word naming all of it.
     val wholes = names.map { StepLinks.stem(it.joinToString("")) }

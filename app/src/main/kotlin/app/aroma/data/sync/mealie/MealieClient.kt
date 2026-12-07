@@ -1,11 +1,11 @@
 package app.aroma.data.sync.mealie
 
+import app.aroma.data.JsonMediaType
 import app.aroma.data.settings.appLocales
 import app.aroma.data.toAromaError
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import retrofit2.Retrofit
@@ -29,7 +29,7 @@ data class Credentials(val server: HttpUrl, val token: String)
 class MealieClientFactory(
     private val userAgent: String,
     /** Read and write timeout; tests lower it so a silent server doesn't block for a minute. */
-    answerTimeout: Duration = ANSWER_TIMEOUT,
+    answerTimeout: Duration = AnswerTimeout,
     /** Mealie's language tag (see [mealieLanguage]); read per request, as the user may change it. */
     private val language: () -> String = { mealieLanguage(appLocales()) },
     private val credentials: () -> Credentials?,
@@ -50,7 +50,7 @@ class MealieClientFactory(
             .Builder()
             .baseUrl(baseUrl)
             .client(httpClient)
-            .addConverterFactory(MealieJson.asConverterFactory("application/json".toMediaType()))
+            .addConverterFactory(MealieJson.asConverterFactory(JsonMediaType))
             .build()
             .create(MealieApi::class.java)
 
@@ -71,7 +71,7 @@ class MealieClientFactory(
     }
 
     companion object {
-        val ANSWER_TIMEOUT = 60.seconds
+        val AnswerTimeout = 60.seconds
     }
 }
 

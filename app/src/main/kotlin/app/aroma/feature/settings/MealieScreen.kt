@@ -1,6 +1,5 @@
 package app.aroma.feature.settings
 
-import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,7 +20,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -29,15 +27,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import app.aroma.R
-import app.aroma.data.AromaError
 import app.aroma.data.sync.AfterDisconnect
 import app.aroma.data.sync.SyncAccount
 import app.aroma.data.sync.SyncFailure
-import app.aroma.data.sync.SyncStatus
 import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.DetailPage
 import app.aroma.ui.components.ErrorNote
-import app.aroma.ui.components.GroupHead
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.LabeledSecureTextField
 import app.aroma.ui.components.LabeledTextField
@@ -45,17 +40,16 @@ import app.aroma.ui.components.PrimaryButton
 import app.aroma.ui.components.Separator
 import app.aroma.ui.components.SettingsRow
 import app.aroma.ui.components.SheetAction
+import app.aroma.ui.components.SwitchRow
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.TextAction
 import app.aroma.ui.components.TonalBox
 import app.aroma.ui.components.hideThen
 import app.aroma.ui.components.rememberFullSheetState
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.Space
-import java.time.Instant
 
 data class MealieActions(
     val onBack: () -> Unit = {},
@@ -130,6 +124,8 @@ private fun ColumnScope.ConnectForm(state: MealieUiState, actions: MealieActions
             message = stringResource(R.string.mealie_in_clear),
             modifier = Modifier.padding(top = Space.s16),
         )
+    } else if (server.address.startsWith("http://", ignoreCase = true)) {
+        Note(stringResource(R.string.mealie_home_in_clear))
     }
     val secret = remember(state.useToken) { TextFieldState() }
     var shown by remember(state.useToken) { mutableStateOf(false) }
@@ -202,7 +198,7 @@ private fun ColumnScope.Connected(account: SyncAccount, state: MealieUiState, ac
             value =
                 when {
                     status.running -> stringResource(R.string.mealie_running)
-                    status.lastSynced != null -> syncedAt(status.lastSynced)
+                    status.lastSynced != null -> dateTime(status.lastSynced)
                     else -> stringResource(R.string.mealie_never)
                 },
             description = status.failure?.let { stringResource(it.messageRes()) },
@@ -244,14 +240,6 @@ private fun SyncFailure.messageRes(): Int =
         SyncFailure.ServerError -> R.string.mealie_failed_server
     }
 
-@Composable
-private fun syncedAt(at: Instant): String =
-    DateUtils.formatDateTime(
-        LocalContext.current,
-        at.toEpochMilli(),
-        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
-    )
-
 /** Asks whether Mealie's data stays on the device after disconnecting. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -259,7 +247,7 @@ private fun DisconnectSheet(address: String, onDisconnect: (AfterDisconnect) -> 
     val sheetState = rememberFullSheetState()
     val scope = rememberCoroutineScope()
     val choose = { data: AfterDisconnect -> scope.hideThen(sheetState) { onDisconnect(data) } }
-    AromaBottomSheet(onDismissRequest = onDismiss, title = stringResource(R.string.mealie_disconnect_title), sheetState = sheetState) {
+    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.mealie_disconnect_title), sheetState = sheetState) {
         Text(
             text = stringResource(R.string.mealie_disconnect_text, address),
             style = AromaTheme.type.body,
@@ -281,30 +269,4 @@ private fun DisconnectSheet(address: String, onDisconnect: (AfterDisconnect) -> 
         Hint(stringResource(R.string.mealie_remove_hint))
         Spacer(Modifier.height(Space.s16))
     }
-}
-
-@Composable
-private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
-    GroupHead(title, Modifier.padding(top = SectionGap, bottom = Space.s12))
-    TonalBox(contentPadding = PaddingValues(), content = content)
-}
-
-@Composable
-private fun Note(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = AromaTheme.type.bodySmall,
-        color = AromaTheme.colors.inkSecondary,
-        modifier = modifier.padding(top = Space.s12, start = Space.s4, end = Space.s4),
-    )
-}
-
-@Composable
-private fun Hint(text: String) {
-    Text(
-        text = text,
-        style = AromaTheme.type.bodySmall,
-        color = AromaTheme.colors.inkSecondary,
-        modifier = Modifier.padding(start = PageMargin + Glyph.control + Space.s16, end = PageMargin, bottom = Space.s12),
-    )
 }

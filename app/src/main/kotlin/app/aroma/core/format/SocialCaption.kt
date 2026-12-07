@@ -111,7 +111,7 @@ private class CaptionParser(caption: String) {
 
                 // A section title, only after a break from the previous step.
                 part == Part.Steps && !continuesStep && isSubHeader(text, bullet) -> {
-                    steps += "# " + plain(text)
+                    steps += IngredientLines.SECTION_PREFIX + plain(text)
                 }
 
                 part == Part.Steps && numberedSteps && continuesStep -> {
@@ -129,7 +129,12 @@ private class CaptionParser(caption: String) {
                 }
 
                 part == Part.Ingredients -> {
-                    ingredients += if (isSubHeader(text, bullet)) "# " + plain(text) else withoutLeadingSymbols(bullet ?: line)
+                    ingredients +=
+                        if (isSubHeader(text, bullet)) {
+                            IngredientLines.SECTION_PREFIX + plain(text)
+                        } else {
+                            withoutLeadingSymbols(bullet ?: line)
+                        }
                 }
 
                 part == Part.Notes -> {
@@ -155,8 +160,8 @@ private class CaptionParser(caption: String) {
         return CaptionRecipe(
             name = name,
             description = description.joinToString("\n").trim(),
-            ingredients = ingredients.filter { it.isNotBlank() }.dropLastWhile { it.startsWith("# ") },
-            steps = steps.filter { it.isNotBlank() }.dropLastWhile { it.startsWith("# ") },
+            ingredients = ingredients.filter { it.isNotBlank() }.dropLastWhile { it.startsWith(IngredientLines.SECTION_PREFIX) },
+            steps = steps.filter { it.isNotBlank() }.dropLastWhile { it.startsWith(IngredientLines.SECTION_PREFIX) },
             notes = notes.filter { it.isNotBlank() },
             servings = facts?.servings ?: servings ?: lines.firstNotNullOfOrNull(::servingsIn),
             yieldText = facts?.yieldText,

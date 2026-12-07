@@ -22,11 +22,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -36,9 +36,12 @@ import java.time.Clock
 import java.time.DayOfWeek
 import java.time.LocalDate
 
-/** Recipe search inside the "plan a meal" sheet; without [hasRecipes] there is nothing to search yet. */
+/**
+ * Recipe search inside the "plan a meal" sheet, with no [query] while the sheet is closed; without [hasRecipes]
+ * there is nothing to search yet.
+ */
 data class PlanSearchState(
-    val query: String = "",
+    val query: String? = null,
     val results: List<RecipeSummary> = emptyList(),
     val isLoading: Boolean = false,
     val hasRecipes: Boolean = true,
@@ -70,9 +73,7 @@ class MealPlanViewModel(
 ) : ViewModel() {
     private val today get() = LocalDate.now(clock)
 
-    private val weekStart = MutableStateFlow(mondayOf(today))
-
-    private val mutableState = MutableStateFlow(MealPlanUiState(today = today, weekStart = weekStart.value))
+    private val mutableState = MutableStateFlow(MealPlanUiState(today = today, weekStart = mondayOf(today)))
     val state: StateFlow<MealPlanUiState> = mutableState.asStateFlow()
 
     private val mutableSearch = MutableStateFlow(PlanSearchState())
@@ -81,24 +82,16 @@ class MealPlanViewModel(
     private val outbox = Channel<MealPlanEvent>(Channel.BUFFERED)
     val events: Flow<MealPlanEvent> = outbox.receiveAsFlow()
 
-    private val searchQuery = MutableStateFlow("")
-
     init {
         viewModelScope.launch {
-            weekStart
+            mutableState
+                .map { it.weekStart }
+                .distinctUntilChanged()
                 .flatMapLatest { start ->
-                    mealPlans.range(start, DAYS_OF_WEEK).map { entries -> week(start, entries) }
-                }.collect { week ->
-                    mutableState.update {
-                        it.copy(
-                            weekStart = week.start,
-                            today = today,
-                            days = week.days,
-                            isLoading = false,
-                            weekItems = week.items,
-                        )
-                    }
+                    mealPlans.range(start, DayOfWeek.entries.size.toLong()).map { entries -> week(start, entries) }
                 }
+                // The result for a week turned away from while loading is dropped.
+                .collect { week -> mutableState.update { if (it.weekStart == week.weekStart) week else it } }
         }
         observeSearch()
         viewModelScope.launch {
@@ -110,19 +103,18 @@ class MealPlanViewModel(
         }
     }
 
-    private data class Week(val start: LocalDate, val days: List<MealPlanDay>, val items: Int?)
-
-    /** Also counts the ingredients of the week's recipes, or null without any. */
-    private suspend fun week(start: LocalDate, entries: List<MealPlanEntry>): Week {
+    /** Also counts the ingredients of the week's recipes, or leaves [MealPlanUiState.weekItems] null without any. */
+    private suspend fun week(start: LocalDate, entries: List<MealPlanEntry>): MealPlanUiState {
         val byDay = entries.groupBy { it.date }
-        val days = (0L until DAYS_OF_WEEK).map { start.plusDays(it) }.map { MealPlanDay(it, byDay[it].orEmpty()) }
-        val planned = entries.mapNotNull { it.recipe?.id }.distinct()
-        return Week(start, days, if (planned.isEmpty()) null else recipes.ingredientCount(planned))
+        val days = DayOfWeek.entries.map { start.with(it) }.map { MealPlanDay(it, byDay[it].orEmpty()) }
+        val week = MealPlanUiState(today = today, weekStart = start, days = days, isLoading = false)
+        val planned = week.weekRecipeIds
+        return if (planned.isEmpty()) week else week.copy(weekItems = recipes.ingredientCount(planned))
     }
 
-    fun previousWeek() = showWeek(state.value.weekStart.minusDays(DAYS_OF_WEEK))
+    fun previousWeek() = showWeek(state.value.weekStart.minusWeeks(1))
 
-    fun nextWeek() = showWeek(state.value.weekStart.plusDays(DAYS_OF_WEEK))
+    fun nextWeek() = showWeek(state.value.weekStart.plusWeeks(1))
 
     fun thisWeek() = showWeek(mondayOf(today))
 
@@ -133,11 +125,10 @@ class MealPlanViewModel(
     }
 
     private fun showWeek(start: LocalDate) {
-        mutableState.update { it.copy(weekStart = start, today = today, isLoading = true, days = emptyList(), weekItems = null) }
-        weekStart.value = start
+        mutableState.value = MealPlanUiState(today = today, weekStart = start)
     }
 
-    fun delete(entry: MealPlanEntry) =
+    fun remove(entry: MealPlanEntry) =
         viewModelScope.launch {
             attempt { mealPlans.delete(entry.id) }
                 .onSuccess { outbox.send(MealPlanEvent.Removed(entry)) }
@@ -185,10 +176,7 @@ class MealPlanViewModel(
     /** Adds the shown week's recipes to the shopping list used last. */
     fun shopWeek() =
         viewModelScope.launch {
-            val planned =
-                state.value.days
-                    .flatMap { day -> day.entries.mapNotNull { it.recipe?.id } }
-                    .distinct()
+            val planned = state.value.weekRecipeIds
             if (planned.isEmpty()) return@launch
             attempt {
                 val list = shoppingList()
@@ -201,27 +189,32 @@ class MealPlanViewModel(
 
     private suspend fun shoppingList(): ShoppingListInfo = shopping.listToFill(settings.settings.first().lastShoppingList)
 
-    fun onSearchChange(text: String) {
-        mutableSearch.update { it.copy(query = text) }
-        searchQuery.value = text
-    }
+    /** [text] is null once the sheet closes, which stops the search until the sheet opens again. */
+    fun onSearchChange(text: String?) = mutableSearch.update { it.copy(query = text) }
 
     /**
      * Follows the collection as well as the query, so a recipe added since the plan opened is there to pick. A newer
-     * query replaces an older one, so a slow search never delays the current one.
+     * query replaces an older one, so a slow search never delays the current one. A query waits to settle unless it
+     * is empty, as when the sheet opens.
      */
     @OptIn(FlowPreview::class)
     private fun observeSearch() =
         viewModelScope.launch {
-            searchQuery
-                .debounce(SEARCH_SETTLE_MILLIS)
-                .onEach { mutableSearch.update { it.copy(isLoading = true) } }
-                .flatMapLatest { text -> recipes.recipes(RecipeQuery(search = text), limit = SEARCH_RESULTS).catch { emit(emptyList()) } }
-                .collect { results -> mutableSearch.update { it.copy(results = results, isLoading = false) } }
+            mutableSearch
+                .map { it.query }
+                .distinctUntilChanged()
+                .debounce { if (it.isNullOrEmpty()) 0L else SEARCH_SETTLE_MILLIS }
+                .onEach { query -> mutableSearch.update { it.copy(isLoading = query != null) } }
+                .flatMapLatest { query ->
+                    if (query == null) {
+                        flowOf(emptyList())
+                    } else {
+                        recipes.recipes(RecipeQuery(search = query), limit = SEARCH_RESULTS).catch { emit(emptyList()) }
+                    }
+                }.collect { results -> mutableSearch.update { it.copy(results = results, isLoading = false) } }
         }
 
     private companion object {
-        const val DAYS_OF_WEEK = 7L
         const val SEARCH_SETTLE_MILLIS = 150L
         const val SEARCH_RESULTS = 20
     }

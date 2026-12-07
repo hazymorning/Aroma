@@ -16,18 +16,15 @@ import androidx.glance.LocalContext
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.provideContent
-import androidx.glance.layout.size
-import androidx.glance.layout.width
 import app.aroma.AppContainer
 import app.aroma.R
+import app.aroma.appContainer
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -51,19 +48,16 @@ class TodayWidget : GlanceAppWidget(errorUiLayout = R.layout.widget_error) {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val container = context.appContainer
         val clock = Clock.systemDefaultZone()
-        val firstLook = container.widgetLooks.first()
         val firstState = todayStates(context, container, clock).firstShown(TodayState.Loading)
         TodayRollover.schedule(context, clock)
-        provideContent {
-            val look by container.widgetLooks.collectAsState(firstLook)
+        provideThemedContent(context) {
             val state by remember { todayStates(context, container, clock) }.collectAsState(firstState)
-            WidgetTheme(look) { TodayContent(state) }
+            TodayContent(state)
         }
     }
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
-        val look = context.appContainer.widgetLooks.first()
-        provideContent { WidgetTheme(look) { TodayContent(previewToday(LocalContext.current)) } }
+        provideThemedPreview(context) { TodayContent(previewToday(LocalContext.current)) }
     }
 }
 
@@ -134,15 +128,15 @@ private suspend fun Context.withPhotos(plan: TodayPlan): TodayState.Ready =
             plan.next
                 ?.recipe
                 ?.photo
-                ?.let { async { recipePhoto(it, HERO_SIZE) } }
+                ?.let { async { recipePhoto(it, HeroSize) } }
         val thumbnails =
             plan.days
                 .flatMap { it.meals }
                 .mapNotNull { it.recipe }
                 .distinctBy { it.id }
-                .mapNotNull { recipe -> recipe.photo?.let { recipe.id to async { recipePhoto(it, THUMBNAIL_SIZE) } } }
+                .mapNotNull { recipe -> recipe.photo?.let { recipe.id to async { recipePhoto(it, ThumbnailSize) } } }
         TodayState.Ready(plan, hero?.await(), thumbnails.mapNotNull { (id, photo) -> photo.await()?.let { id to it } }.toMap())
     }
 
 /** Sharp enough for a three-cell cover and for the photo beside the name. */
-private val HERO_SIZE = 200.dp
+private val HeroSize = 200.dp

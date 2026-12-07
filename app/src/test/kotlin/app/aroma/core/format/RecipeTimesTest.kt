@@ -1,7 +1,6 @@
 package app.aroma.core.format
 
 import app.aroma.core.model.Recipe
-import app.aroma.core.model.RecipeSummary
 import app.aroma.core.model.RecipeTime
 import app.aroma.feature.editor.RecipeForms
 import org.junit.Assert.assertEquals
@@ -25,7 +24,7 @@ class RecipeTimesTest {
             assertEquals(text, onThePage, TimeText.read(text))
             // A range counts as its upper bound, also in the quick filter and the editor's single figure.
             val minutes = onThePage.upTo ?: onThePage.minutes
-            assertEquals(text, minutes, summary(text).readyMinutes())
+            assertEquals(text, minutes, readyMinutes(RecipeTime(text = text), null, null))
             assertEquals(
                 text,
                 minutes.toString(),
@@ -33,6 +32,4 @@ class RecipeTimesTest {
             )
         }
     }
-
-    private fun summary(total: String) = RecipeSummary("id", "Name", totalTime = RecipeTime(text = total), servings = 2.0)
 }

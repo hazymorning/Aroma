@@ -19,7 +19,7 @@ object StepMeasures {
     private const val OVEN_FAHRENHEIT = 250
 
     /** Groups: low, optional high, what precedes the scale ("°", "degrees ", "Grad "), and the scale. */
-    private val temperature =
+    private val Temperature =
         Regex(
             """(?<![\d.,])($DEGREES)(?:\s*(?:-|–|to|bis)\s*($DEGREES))?\s*([°º˚]\s*|(?:degrees?|grad)\s+)?""" +
                 """(celsius|fahrenheit|grad|[CF℃℉])(?!\p{L})""",
@@ -27,21 +27,21 @@ object StepMeasures {
         )
 
     /** One to three numbers ("9 x 13", "2-3") and a metric unit, which is empty for inches. */
-    private val length =
+    private val Length =
         Regex(
             """(?<![\d.,/])((?:$NUMBER)(?:\s*(?:-\s*by|x|×|by|-|–|to|bis)\s*(?:$NUMBER)){0,2})""" +
                 """(?:\s*-?\s*(?:inch(?:es)?|zoll)|-in\.|″|\s*-?\s*(cm|mm))(?!\p{L})""",
             RegexOption.IGNORE_CASE,
         )
-    private val number = Regex(NUMBER)
-    private val link = Regex("""https?://\S+""")
+    private val Number = Regex(NUMBER)
+    private val Link = Regex("""https?://\S+""")
 
     /** A temperature or length written in [system], with its conversion. */
     private class Mention(val range: IntRange, val system: MeasureSystem, val converted: String)
 
     fun convert(text: String, system: MeasureSystem, locale: Locale): String {
         if (system == MeasureSystem.AsWritten) return text
-        val links = link.findAll(text).map { it.range }.toList()
+        val links = Link.findAll(text).map { it.range }.toList()
         val changes =
             listOf(temperatures(text), lengths(text, locale))
                 .filter { mentions -> mentions.distinctBy { it.system }.size == 1 }
@@ -58,7 +58,7 @@ object StepMeasures {
     }
 
     private fun temperatures(text: String): List<Mention> =
-        temperature
+        Temperature
             .findAll(text)
             .mapNotNull { match ->
                 val (low, high, before, scale) = match.destructured
@@ -77,10 +77,10 @@ object StepMeasures {
     /** A bare "Grad" is an angle when something turns by it: "Das Blech um 180 Grad drehen". */
     private fun isAngle(text: String, range: IntRange, scale: String): Boolean =
         scale.equals("grad", ignoreCase = true) &&
-            (turnedBy.containsMatchIn(text.substring(0, range.first)) || turning.containsMatchIn(text.substring(range.last + 1)))
+            (TurnedBy.containsMatchIn(text.substring(0, range.first)) || Turning.containsMatchIn(text.substring(range.last + 1)))
 
-    private val turnedBy = Regex("""\bum\s+$""", RegexOption.IGNORE_CASE)
-    private val turning = Regex("""^\s*(?:drehen|wenden|gedreht|gewendet)""", RegexOption.IGNORE_CASE)
+    private val TurnedBy = Regex("""\bum\s+$""", RegexOption.IGNORE_CASE)
+    private val Turning = Regex("""^\s*(?:drehen|wenden|gedreht|gewendet)""", RegexOption.IGNORE_CASE)
 
     /** "-18 °C" in a freezer, while "180 °C-200 °C" is a range. */
     private fun isNegative(text: String, start: Int): Boolean {
@@ -95,11 +95,11 @@ object StepMeasures {
     private fun rounded(value: Double, step: Int) = (value / step).roundToInt() * step
 
     private fun lengths(text: String, locale: Locale): List<Mention> =
-        length
+        Length
             .findAll(text)
             .mapNotNull { match ->
                 val (numbers, metricUnit) = match.destructured
-                val sizes = number.findAll(numbers).toList().map { LeadingQuantityParser.amount(it.value) ?: return@mapNotNull null }
+                val sizes = Number.findAll(numbers).toList().map { LeadingQuantityParser.amount(it.value) ?: return@mapNotNull null }
                 val (converted, unit) =
                     when {
                         metricUnit.isEmpty() -> metricLengths(sizes.map { it * CM_PER_INCH }, locale)
@@ -108,7 +108,7 @@ object StepMeasures {
                     }
                 val system = if (metricUnit.isEmpty()) MeasureSystem.US else MeasureSystem.Metric
                 val each = converted.iterator()
-                Mention(match.range, system, numbers.replace(number) { each.next() } + " $unit")
+                Mention(match.range, system, numbers.replace(Number) { each.next() } + " $unit")
             }.toList()
 
     /** Millimetres for thin slices, half centimetres for pieces, whole ones for pans: 9 inch is 23 cm. */

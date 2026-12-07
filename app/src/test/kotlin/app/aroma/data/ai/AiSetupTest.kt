@@ -23,6 +23,8 @@ class AiSetupTest {
             "http://ollama.local:11434/v1",
             "http://server.lan/v1",
             "http://server.home.arpa/v1",
+            "http://ollama:11434/v1",
+            "http://kitchen.tail1234.ts.net/v1",
             "http://[fd12:3456::1]:11434/v1",
             "http://[fe80::1]/v1",
         ).forEach { assertFalse(it, compatible(it).sendsKeyInTheClear) }

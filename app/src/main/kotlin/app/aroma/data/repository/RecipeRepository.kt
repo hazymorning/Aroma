@@ -3,7 +3,6 @@ package app.aroma.data.repository
 import androidx.room.withTransaction
 import app.aroma.core.model.Filing
 import app.aroma.core.model.Organizer
-import app.aroma.core.model.Photo
 import app.aroma.core.model.QUICK_MINUTES
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeQuery
@@ -49,30 +48,30 @@ class RecipeRepository(private val database: AromaDatabase, private val clock: C
     suspend fun read(query: RecipeQuery, limit: Int? = null): List<RecipeSummary> {
         val cookbook = query.cookbook?.let { id -> cookbooks.get(id) ?: return emptyList() }
         val rule = cookbook?.let { CookbookRules.read(it.rule) }
-        val rows = dao.recipes(RecipeQueries.of(query, rule))
-        val filings = filingsOf(rows)
-        return withContext(Dispatchers.Default) {
-            val summaries = rows.map { it.summaryWith(filings[it.id].orEmpty()) }
-            val sorted =
-                when (query.sort) {
-                    RecipeSort.Name -> summaries.sortedWith(compareBy(Collator.getInstance()) { it.name })
+        return when (query.sort) {
+            RecipeSort.Name -> {
+                val all = summariesOf(dao.recipes(RecipeQueries.of(query, rule)))
+                val sorted = withContext(Dispatchers.Default) { all.sortedWith(compareBy(Collator.getInstance()) { it.name }) }
+                if (limit != null) sorted.take(limit) else sorted
+            }
 
-                    // The SQL order is deterministic, so the same seed gives the same shuffle.
-                    RecipeSort.Random -> summaries.shuffled(Random(query.seed.hashCode()))
+            // The SQL order is deterministic, so the same seed gives the same shuffle; only the rows picked are loaded.
+            RecipeSort.Random -> {
+                val ids = dao.ids(RecipeQueries.of(query, rule, idsOnly = true)).shuffled(Random(query.seed.hashCode()))
+                val picked = if (limit != null) ids.take(limit) else ids
+                val byId = summaries(picked)
+                picked.mapNotNull { byId[it] }
+            }
 
-                    RecipeSort.Newest, RecipeSort.Rating, RecipeSort.LastMade -> summaries
-                }
-            if (limit != null) sorted.take(limit) else sorted
+            RecipeSort.Newest, RecipeSort.Rating, RecipeSort.LastMade -> {
+                summariesOf(dao.recipes(RecipeQueries.of(query, rule, limit = limit)))
+            }
         }
     }
 
     /** Summaries by id; missing ids are left out. */
-    suspend fun summaries(ids: Collection<String>): Map<String, RecipeSummary> {
-        if (ids.isEmpty()) return emptyMap()
-        val rows = ids.distinct().chunked(MAX_IDS).flatMap { dao.recipesOf(it) }
-        val filings = filingsOf(rows)
-        return withContext(Dispatchers.Default) { rows.associate { it.id to it.summaryWith(filings[it.id].orEmpty()) } }
-    }
+    suspend fun summaries(ids: Collection<String>): Map<String, RecipeSummary> =
+        summariesOf(ids.distinct().chunked(MAX_IDS).flatMap { dao.recipesOf(it) }).associateBy { it.id }
 
     suspend fun ingredientCount(ids: Collection<String>): Int = ids.distinct().chunked(MAX_IDS).sumOf { dao.ingredientCount(it) }
 
@@ -124,21 +123,10 @@ class RecipeRepository(private val database: AromaDatabase, private val clock: C
     suspend fun file(id: String, filing: Filing): Filing =
         database.withTransaction {
             val stored = dao.rows(id) ?: throw AromaError.NotFound()
-            val now = clock.millis()
-            val recipe =
-                stored.toRecipe().copy(
-                    categories = organizers.resolve(OrganizerType.Category, filing.categories, now).map { it.toOrganizer() },
-                    tags = organizers.resolve(OrganizerType.Tag, filing.tags, now).map { it.toOrganizer() },
-                    updatedAt = Instant.ofEpochMilli(now),
-                )
-            write(recipe, stored.recipe.userUpdatedAt)
-            Filing(recipe.categories, recipe.tags)
+            val recipe = stored.toRecipe().copy(categories = filing.categories, tags = filing.tags, updatedAt = clock.instant())
+            val saved = write(recipe, stored.recipe.userUpdatedAt)
+            Filing(saved.categories, saved.tags)
         }
-
-    /** The old photo file is left for the photo store's cleanup. */
-    suspend fun setPhoto(id: String, photo: Photo?) {
-        if (dao.setPhoto(id, photo?.id, clock.millis()) == 0) throw AromaError.NotFound()
-    }
 
     suspend fun setFavorite(id: String, favorite: Boolean) {
         if (dao.setFavorite(id, favorite, clock.millis()) == 0) throw AromaError.NotFound()
@@ -159,8 +147,8 @@ class RecipeRepository(private val database: AromaDatabase, private val clock: C
     /** Writes [recipe] as given, ids and timestamps included; call within the restore's transaction. */
     internal suspend fun restore(recipe: Recipe, userUpdatedAt: Long) = write(recipe, userUpdatedAt)
 
-    /** Call within a transaction; resolves the organizers, creating missing ones. */
-    private suspend fun write(recipe: Recipe, userUpdatedAt: Long) {
+    /** Call within a transaction; resolves the organizers, creating missing ones, and returns the recipe as saved. */
+    private suspend fun write(recipe: Recipe, userUpdatedAt: Long): Recipe {
         val now = clock.millis()
         val filed =
             organizers.resolve(OrganizerType.Category, recipe.categories, now) +
@@ -174,13 +162,17 @@ class RecipeRepository(private val database: AromaDatabase, private val clock: C
                 tools = byType[OrganizerType.Tool].orEmpty().map { it.toOrganizer() },
             )
         dao.write(rowsOf(saved, filed, userUpdatedAt), searchRow(saved))
+        return saved
     }
 
-    /** Long lists load all filings, since an id list is capped at [MAX_IDS]. */
-    private suspend fun filingsOf(rows: List<RecipeEntity>): Map<String, List<FilingRow>> {
-        if (rows.isEmpty()) return emptyMap()
+    /** In the order of [rows]. Long lists load all filings, since an id list is capped at [MAX_IDS]. */
+    private suspend fun summariesOf(rows: List<RecipeEntity>): List<RecipeSummary> {
+        if (rows.isEmpty()) return emptyList()
         val filings = if (rows.size <= MAX_IDS) dao.filingsOf(rows.map { it.id }) else dao.filings()
-        return filings.groupBy { it.recipeId }
+        return withContext(Dispatchers.Default) {
+            val byRecipe = filings.groupBy { it.recipeId }
+            rows.map { it.summaryWith(byRecipe[it.id].orEmpty()) }
+        }
     }
 
     private fun RecipeEntity.summaryWith(filing: List<FilingRow>): RecipeSummary =

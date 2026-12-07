@@ -2,12 +2,13 @@ package app.aroma.data.repository
 
 import app.aroma.core.model.MealPlanEntry
 import app.aroma.core.model.MealType
+import app.aroma.core.model.enumOrNull
 import app.aroma.data.AromaError
 import app.aroma.data.local.AromaDatabase
 import app.aroma.data.local.MealPlanEntity
+import app.aroma.data.local.changes
 import app.aroma.data.local.observe
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
 import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID
@@ -21,7 +22,7 @@ class MealPlanRepository(
     private val dao = database.mealPlan()
 
     /** Emits on each later change to the plan or its recipes, not on collection. */
-    fun changes(): Flow<Unit> = database.invalidationTracker.createFlow(*TABLES, emitInitialState = false).map { }
+    fun changes(): Flow<Unit> = database.changes(*TABLES)
 
     /** Entries of [days] days from [start], sorted by day and meal. */
     fun range(start: LocalDate, days: Long): Flow<List<MealPlanEntry>> = database.observe(*TABLES) { read(start, days) }
@@ -34,7 +35,7 @@ class MealPlanRepository(
                 MealPlanEntry(
                     id = row.id,
                     date = LocalDate.parse(row.day),
-                    type = MealType.entries.firstOrNull { it.name == row.meal } ?: MealType.Dinner,
+                    type = enumOrNull<MealType>(row.meal) ?: MealType.Dinner,
                     title = row.title,
                     note = row.note,
                     recipe = row.recipeId?.let { planned[it] ?: return@mapNotNull null },

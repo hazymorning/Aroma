@@ -3,6 +3,7 @@ package app.aroma.data.ai
 import app.aroma.core.model.Recipe
 import app.aroma.data.AromaError
 import app.aroma.data.AromaError.AiFailed.Reason
+import app.aroma.data.abortOnCancel
 import com.anthropic.client.AnthropicClient
 import com.anthropic.client.okhttp.AnthropicOkHttpClient
 import com.anthropic.core.JsonValue
@@ -22,11 +23,8 @@ import com.anthropic.models.messages.OutputConfig
 import com.anthropic.models.messages.StopReason
 import com.anthropic.models.messages.TextBlockParam
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -47,7 +45,7 @@ internal class AnthropicAi(
     private val prompt: AiPrompt,
     private val timeoutSeconds: Long = AiService.TIMEOUT_SECONDS,
 ) : AiService {
-    private val client: AnthropicClient by lazy {
+    private val client: AnthropicClient =
         AnthropicOkHttpClient
             .builder()
             .apiKey(key)
@@ -57,9 +55,8 @@ internal class AnthropicAi(
             // No request tracing, even if another library installed a tracer.
             .openTelemetry(false)
             .build()
-    }
 
-    /** No redirects: the key goes only to the address it was entered for, as [AiService] promises. */
+    /** No redirects, so the key goes only to the address it was entered for. */
     private val noRedirects = RequestOptions.builder().followRedirects(false).build()
 
     override suspend fun read(request: AiRequest): Recipe? {
@@ -105,25 +102,23 @@ internal class AnthropicAi(
                 .map { it.id() }
         }
 
+    /** Closes the SDK client, which keeps its own connections. */
+    override fun close() = client.close()
+
     /**
      * Streams, since mobile networks may drop a connection that is idle for minutes. Cancelling the
      * coroutine closes the stream to abort the request.
      */
-    private suspend fun create(params: MessageCreateParams): Message =
-        coroutineScope {
-            val stream = call { client.messages().createStreaming(params, noRedirects) }
-            val watch = launch { awaitCancellation() }
-            watch.invokeOnCompletion { stream.close() }
-            try {
-                val accumulator = MessageAccumulator.create()
-                call {
-                    stream.stream().forEach { accumulator.accumulate(it) }
-                    accumulator.message()
-                }
-            } finally {
-                watch.cancel()
+    private suspend fun create(params: MessageCreateParams): Message {
+        val stream = call { client.messages().createStreaming(params, noRedirects) }
+        return abortOnCancel(stream::close) {
+            val accumulator = MessageAccumulator.create()
+            call {
+                stream.stream().forEach { accumulator.accumulate(it) }
+                accumulator.message()
             }
         }
+    }
 
     /** Runs [block] on IO, mapping SDK errors to [AromaError] but letting cancellation through. */
     private suspend fun <T> call(block: () -> T): T =

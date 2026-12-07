@@ -36,23 +36,26 @@ class CookViewModel(
 
     private val base = MutableStateFlow(CookUiState(scale = scale))
 
+    /** The recipe's timers as they count down, kept out of [state] so that it does not change every second. */
+    val ticking: StateFlow<List<CookTimerUi>> =
+        combine(base, timers.timers, timers.now) { state, all, now ->
+            all.filter { it.recipeName == state.recipe?.name }.map { it.toUi(now) }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val state: StateFlow<CookUiState> =
         combine(
             base,
             timers.timers,
-            timers.now,
             settings.settings,
-            saved.getStateFlow(CHECKED, IntArray(0)),
-        ) { state, all, now, prefs, checked ->
-            val ownTimers = all.filter { it.recipeName == state.recipe?.name }
+            saved.getStateFlow(CHECKED, IntArray(0)).map { it.toSet() },
+        ) { state, all, prefs, checked ->
             state.copy(
-                timers = ownTimers.map { it.toUi(now) },
-                exactAlarmHint = ownTimers.any { it.isRunning } && !timers.canUseExactAlarms,
+                exactAlarmHint = all.any { it.isRunning && it.recipeName == state.recipe?.name } && !timers.canUseExactAlarms,
                 ingredientsInSteps = prefs.ingredientsInSteps,
                 amountsInSteps = prefs.amountsInSteps,
                 showNextStep = prefs.showNextStep,
                 measures = prefs.measureSystem,
-                checkedIngredients = checked.toSet(),
+                checkedIngredients = checked,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), base.value)
 
@@ -62,7 +65,6 @@ class CookViewModel(
                 base.update {
                     it.copy(
                         recipe = recipe ?: it.recipe,
-                        userRating = recipe?.rating,
                         isLoading = false,
                         error = if (recipe == null && it.recipe == null) AromaError.NotFound() else null,
                     )
@@ -122,12 +124,4 @@ class CookViewModel(
 private const val CHECKED = "checked"
 
 /** Seconds are rounded up so a timer shows 0:01 until it is really done. */
-private fun CookingTimer.toUi(now: Long) =
-    CookTimerUi(
-        id,
-        label,
-        (remaining(now) + 999) / 1000,
-        isRunning,
-        totalSeconds =
-            durationMillis / 1000,
-    )
+private fun CookingTimer.toUi(now: Long) = CookTimerUi(id, label, (remaining(now) + 999) / 1000, isRunning, durationMillis / 1000)

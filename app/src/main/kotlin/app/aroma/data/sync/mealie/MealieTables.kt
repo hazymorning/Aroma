@@ -37,6 +37,19 @@ data class MealieRecipeLink(
     val favorite: Boolean,
 )
 
+/** A [MealieRecipeLink] without its base, which is large: enough to tell what changed, or to map ids. */
+data class RecipeLinkState(
+    val localId: String,
+    val mealieId: String,
+    val serverVersion: String?,
+    val localVersion: Long,
+    val complete: Boolean,
+    val photoVersion: String?,
+    val photoId: String?,
+    val rating: Double?,
+    val favorite: Boolean,
+)
+
 /** What a [MealieLink] links. */
 enum class MealieKind { Category, Tag, Tool, Cookbook, Plan, List, Aisle, Cooked }
 
@@ -125,14 +138,12 @@ abstract class MealieDao {
     @Upsert
     abstract suspend fun upsertClaim(claim: MealieClaim)
 
-    @Query("SELECT * FROM mealie_recipe")
-    abstract suspend fun recipeLinks(): List<MealieRecipeLink>
+    /** Without their bases, which are large; [recipeLink] reads one with its base. */
+    @Query("SELECT localId, mealieId, serverVersion, localVersion, complete, photoVersion, photoId, rating, favorite FROM mealie_recipe")
+    abstract suspend fun recipeLinks(): List<RecipeLinkState>
 
     @Query("SELECT * FROM mealie_link WHERE kind = :kind")
     abstract suspend fun links(kind: MealieKind): List<MealieLink>
-
-    @Query("SELECT * FROM mealie_item")
-    abstract suspend fun itemLinks(): List<MealieItemLink>
 
     @Query("SELECT * FROM mealie_queue ORDER BY id")
     abstract suspend fun queued(): List<MealieQueuedChange>
@@ -157,6 +168,9 @@ abstract class MealieDao {
 
     @Query("DELETE FROM mealie_recipe WHERE localId = :localId")
     abstract suspend fun deleteRecipeLink(localId: String)
+
+    @Query("UPDATE mealie_recipe SET rating = :rating, favorite = :favorite WHERE localId = :localId")
+    abstract suspend fun setAgreedRating(localId: String, rating: Double?, favorite: Boolean)
 
     @Query("SELECT id FROM recipe WHERE id NOT IN (SELECT localId FROM mealie_recipe) ORDER BY createdAt")
     abstract suspend fun unlinkedRecipes(): List<String>

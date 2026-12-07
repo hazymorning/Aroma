@@ -1,7 +1,5 @@
 package app.aroma.feature.recipes
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,7 +34,6 @@ import app.aroma.ui.components.hideThen
 import app.aroma.ui.components.rememberFullSheetState
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.PageMargin
-import app.aroma.ui.theme.Space
 
 /** Creates a cookbook or edits [cookbook]; a Mealie rule the editor cannot express is kept as is. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -60,7 +57,7 @@ fun CookbookEditorSheet(
     var tags by rememberSaveable { mutableStateOf(initial?.tagIds.orEmpty()) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     AromaBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismiss = onDismiss,
         title = stringResource(if (cookbook == null) R.string.cookbook_new else R.string.cookbook_edit),
         modifier = modifier,
         sheetState = sheetState,
@@ -135,7 +132,7 @@ fun CookbookEditorSheet(
     }
     if (confirmDelete && onDelete != null) {
         AromaAlertDialog(
-            onDismissRequest = { confirmDelete = false },
+            onDismiss = { confirmDelete = false },
             title = stringResource(R.string.cookbook_delete_title),
             text = stringResource(R.string.cookbook_delete_message),
             confirmLabel = stringResource(R.string.action_delete),
@@ -170,10 +167,5 @@ private fun Choices(title: String, options: List<Organizer>, chosen: List<String
 
 @Composable
 private fun Hint(text: String) {
-    Text(
-        text,
-        style = AromaTheme.type.bodySmall,
-        color = AromaTheme.colors.inkSecondary,
-        modifier = Modifier.padding(horizontal = PageMargin),
-    )
+    Text(text, style = AromaTheme.type.bodySmall, modifier = Modifier.padding(horizontal = PageMargin))
 }

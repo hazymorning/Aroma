@@ -1,20 +1,19 @@
 package app.aroma.data.ai
 
-import android.util.Base64
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import app.aroma.core.model.enumOrNull
 import app.aroma.data.secret.SecretCipher
+import app.aroma.data.secret.open
+import app.aroma.data.secret.seal
 import app.aroma.data.sync.ServerReading
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 /**
  * [disclosed] means the user saw what goes to this server; [configured] is false for the built-in default.
@@ -94,12 +93,12 @@ class AiSettings(
     suspend fun keyFor(address: String): String? {
         val sealed = dataStore.data.first()[Keys.key] ?: return null
         val server = AiSetup.serverOf(address) ?: return null
-        return decrypt(sealed)?.takeIf { AiSetup.serverOf(it.address) == server }?.value
+        return cipher.open(sealed, StoredKey.serializer())?.takeIf { AiSetup.serverOf(it.address) == server }?.value
     }
 
     /** A null [key] keeps the stored key while the server stays the same; a blank key removes it. */
     suspend fun save(setup: AiSetup, key: String? = null) {
-        val sealed = key?.trim()?.takeIf { it.isNotEmpty() }?.let { encrypt(StoredKey(setup.address, it)) }
+        val sealed = key?.trim()?.takeIf { it.isNotEmpty() }?.let { cipher.seal(StoredKey(setup.address, it), StoredKey.serializer()) }
         dataStore.edit { prefs ->
             val moved = prefs[Keys.address]?.let(AiSetup::serverOf) != setup.server
             prefs[Keys.provider] = setup.provider.name
@@ -124,32 +123,13 @@ class AiSettings(
         }
 
     private fun setupOf(prefs: Preferences, server: ServerReading): AiSetup {
-        val provider = AiProvider.entries.firstOrNull { it.name == prefs[Keys.provider] } ?: AiProvider.Anthropic
+        val provider = enumOrNull<AiProvider>(prefs[Keys.provider]) ?: AiProvider.Anthropic
         if (provider == AiProvider.Mealie) return AiSetup(provider, server.address.orEmpty(), model = "")
         val fallback = AiSetup()
         return AiSetup(provider, prefs[Keys.address] ?: fallback.address, prefs[Keys.model] ?: fallback.model)
     }
 
-    private suspend fun encrypt(key: StoredKey): String =
-        withContext(Dispatchers.IO) {
-            Base64.encodeToString(cipher.encrypt(Stored.encodeToString(StoredKey.serializer(), key).encodeToByteArray()), Base64.NO_WRAP)
-        }
-
-    private suspend fun decrypt(sealed: String): StoredKey? =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                Stored.decodeFromString(
-                    StoredKey.serializer(),
-                    cipher.decrypt(Base64.decode(sealed, Base64.NO_WRAP)).decodeToString(),
-                )
-            }.getOrNull()
-        }
-
     /** The address binds the key to the server it was entered for. */
     @Serializable
     private data class StoredKey(val address: String, val value: String)
-
-    private companion object {
-        val Stored = Json { ignoreUnknownKeys = true }
-    }
 }

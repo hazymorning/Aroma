@@ -215,8 +215,8 @@ class WebRecipesTest {
     fun `a page that describes no recipe has none, and its words are read as a person sees them`() {
         val page = page("no-recipe")
 
-        assertNull(WebRecipes.find(page))
-        val text = WebRecipes.text(page)
+        val (found, text) = WebRecipes.findWithText(page)
+        assertNull(found)
         assertEquals(
             listOf(
                 "Zehn Tipps für den Wochenmarkt",

@@ -3,12 +3,11 @@ package app.aroma.feature.recipe
 import android.content.res.Resources
 import app.aroma.R
 import app.aroma.core.format.IngredientFormatter
+import app.aroma.core.format.IngredientLine
 import app.aroma.core.format.Quantities
-import app.aroma.core.model.Ingredient
 import app.aroma.core.model.Recipe
 import app.aroma.ui.components.recipeTimeText
 import app.aroma.ui.components.totalTime
-import java.util.Locale
 
 /**
  * Plain text that reads the same in any messenger and parses back into the recipe when shared to Aroma.
@@ -31,7 +30,7 @@ fun shareText(recipe: Recipe, resources: Resources): String {
                         ?.let(::titleLine)
                         ?.let { listOf("", it) }
                         .orEmpty()
-                title + "- ${line(ingredient, locale)}"
+                title + "- ${ingredientText(IngredientFormatter.format(ingredient, 1.0, locale))}"
             }
     }
     if (recipe.steps.isNotEmpty()) {
@@ -80,10 +79,9 @@ private fun facts(recipe: Recipe, resources: Resources): String? {
     return facts.joinToString(" · ").takeIf { it.isNotEmpty() }
 }
 
-/** Formatted like the recipe page: amount, unit and food, then the note after a comma. */
-private fun line(ingredient: Ingredient, locale: Locale): String {
-    val line = IngredientFormatter.format(ingredient, 1.0, locale)
-    val named = listOf(line.measureText(), line.text).filter { it.isNotBlank() }.joinToString(" ")
+/** As the recipe page lists it: amount, unit and food, then the note after a comma; [separator] joins amount and unit. */
+internal fun ingredientText(line: IngredientLine, separator: String = " "): String {
+    val named = listOf(line.measureText(separator), line.text).filter { it.isNotBlank() }.joinToString(" ")
     return listOfNotNull(named.ifEmpty { null }, line.note).joinToString(", ")
 }
 

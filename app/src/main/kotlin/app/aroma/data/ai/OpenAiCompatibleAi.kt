@@ -3,6 +3,7 @@ package app.aroma.data.ai
 import app.aroma.core.model.Recipe
 import app.aroma.data.AromaError
 import app.aroma.data.AromaError.AiFailed.Reason
+import app.aroma.data.JsonMediaType
 import app.aroma.data.await
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -16,7 +17,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -69,6 +69,9 @@ internal class OpenAiCompatibleAi(
         }.getOrElse { throw AromaError.AiFailed(Reason.Unreadable, it) }
     }
 
+    /** Nothing to close: requests share the app's client and its connections. */
+    override fun close() = Unit
+
     private suspend fun completion(request: AiRequest, schema: Boolean): Reply {
         val content =
             buildJsonArray {
@@ -113,7 +116,7 @@ internal class OpenAiCompatibleAi(
                 .addPathSegment("chat")
                 .addPathSegment("completions")
                 .build()
-        return send(Request.Builder().url(url).post(body.toString().toRequestBody(JSON)))
+        return send(Request.Builder().url(url).post(body.toString().toRequestBody(JsonMediaType)))
     }
 
     private fun jsonSchema(): JsonObject =
@@ -148,7 +151,7 @@ internal class OpenAiCompatibleAi(
     }
 
     private class Reply(val code: Int, val body: String) {
-        val isSuccessful: Boolean get() = code in SUCCESS
+        val isSuccessful: Boolean get() = code in Success
 
         fun failure(): AromaError = AromaError.AiFailed(AiService.failure(code))
 
@@ -172,9 +175,8 @@ internal class OpenAiCompatibleAi(
     }
 
     private companion object {
-        val JSON = "application/json".toMediaType()
         const val MAX_ANSWER_BYTES = 2L * 1024 * 1024
         const val BAD_REQUEST = 400
-        val SUCCESS = 200..299
+        val Success = 200..299
     }
 }

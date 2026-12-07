@@ -1,8 +1,6 @@
 package app.aroma.feature.mealplan
 
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.snap
@@ -32,13 +30,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -68,6 +64,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import app.aroma.R
@@ -75,15 +72,15 @@ import app.aroma.core.model.MealPlanEntry
 import app.aroma.core.model.MealType
 import app.aroma.feature.recipe.PlanSheet
 import app.aroma.ui.components.AromaAlertDialog
-import app.aroma.ui.components.AromaBottomSheet
-import app.aroma.ui.components.AromaDropdownMenu
-import app.aroma.ui.components.AromaMenuItem
 import app.aroma.ui.components.CompactButtonReach
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.IconButtonPlace
 import app.aroma.ui.components.IconButtonReach
+import app.aroma.ui.components.ItemAction
+import app.aroma.ui.components.ItemActions
 import app.aroma.ui.components.LargeHeader
 import app.aroma.ui.components.LocalBottomBarInset
+import app.aroma.ui.components.MEAL_PHOTO
 import app.aroma.ui.components.MealCard
 import app.aroma.ui.components.PressTint
 import app.aroma.ui.components.RaiseTabBarOver
@@ -92,7 +89,6 @@ import app.aroma.ui.components.RowsInMotion
 import app.aroma.ui.components.SEPARATOR
 import app.aroma.ui.components.ScrollToTopOnReselect
 import app.aroma.ui.components.SecondaryButton
-import app.aroma.ui.components.SheetAction
 import app.aroma.ui.components.Skeleton
 import app.aroma.ui.components.SkeletonLine
 import app.aroma.ui.components.StatusBarEdge
@@ -103,14 +99,12 @@ import app.aroma.ui.components.TonalBox
 import app.aroma.ui.components.animateOpenRow
 import app.aroma.ui.components.animateRow
 import app.aroma.ui.components.currentLocale
-import app.aroma.ui.components.hideThen
 import app.aroma.ui.components.mealTypeLabel
 import app.aroma.ui.components.menuAnchor
 import app.aroma.ui.components.pageColumn
 import app.aroma.ui.components.pressScale
 import app.aroma.ui.components.recipeTime
 import app.aroma.ui.components.reducedMotion
-import app.aroma.ui.components.rememberFullSheetState
 import app.aroma.ui.components.rememberMenuAnchor
 import app.aroma.ui.components.scrolledBeneath
 import app.aroma.ui.components.skeletonRow
@@ -127,12 +121,14 @@ import app.aroma.ui.theme.LocalWindowLayout
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.PageMaxWidth
+import app.aroma.ui.theme.ReadingWidth
 import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.TouchTarget
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.IsoFields
@@ -153,17 +149,20 @@ data class MealPlanUiState(
 
     val showsToday: Boolean get() = today in weekStart..weekEnd
 
-    /** Distinct recipes planned in the week. */
-    val weekRecipes: Int get() = days.flatMap { day -> day.entries.mapNotNull { it.recipe?.id } }.distinct().size
+    /** The recipes planned in the week, each once. */
+    val weekRecipeIds: List<String> get() = days.flatMap { day -> day.entries.mapNotNull { it.recipe?.id } }.distinct()
+
+    /** The first day to come with nothing planned; only its slot says what it is for. */
+    val invitedDay: LocalDate? get() = days.firstOrNull { it.date >= today && it.entries.isEmpty() }?.date
 }
 
 data class MealPlanActions(
     val onPreviousWeek: () -> Unit = {},
     val onNextWeek: () -> Unit = {},
-    val onToday: () -> Unit = {},
+    val onThisWeek: () -> Unit = {},
     val onAdd: (LocalDate) -> Unit = {},
     val onOpenEntry: (MealPlanEntry) -> Unit = {},
-    val onDeleteEntry: (MealPlanEntry) -> Unit = {},
+    val onRemoveEntry: (MealPlanEntry) -> Unit = {},
     val onShopEntry: (MealPlanEntry) -> Unit = {},
     val onShopWeek: () -> Unit = {},
     val onMoveEntry: (MealPlanEntry, LocalDate, MealType) -> Unit = { _, _, _ -> },
@@ -184,7 +183,7 @@ fun MealPlanScreen(
     onOpenPast: () -> Unit = {},
 ) {
     // By id, so the sheets survive rotation and close once their entry is gone.
-    var sheetEntryId by rememberSaveable { mutableStateOf<String?>(null) }
+    var actionsEntryId by rememberSaveable { mutableStateOf<String?>(null) }
     // The entry a wider window shows its actions for, beside it, kept while that menu fades out.
     var menuEntryId by remember { mutableStateOf<String?>(null) }
     var entryAnchor by remember { mutableStateOf<IntRect?>(null) }
@@ -258,8 +257,8 @@ fun MealPlanScreen(
                 onFocusConsume,
                 pastOpen,
                 onOpenPast,
-                onMore = { entry, anchor ->
-                    sheetEntryId = entry.id
+                onEntryMenu = { entry, anchor ->
+                    actionsEntryId = entry.id
                     menuEntryId = entry.id
                     entryAnchor = anchor
                 },
@@ -268,27 +267,27 @@ fun MealPlanScreen(
             )
         }
     }
-    val sheetEntry = state.entry(sheetEntryId)
-    val menuEntry = state.entry(menuEntryId)
-    if (LocalWindowLayout.current.anchoredMenus && entryAnchor != null) {
-        if (menuEntry != null) {
-            EntryMenu(
-                expanded = sheetEntry != null,
-                entry = menuEntry,
-                anchor = entryAnchor,
-                onShop = { actions.onShopEntry(menuEntry) },
-                onMove = { movingEntryId = menuEntry.id },
-                onRemove = { actions.onDeleteEntry(menuEntry) },
-                onDismiss = { sheetEntryId = null },
-            )
-        }
-    } else if (sheetEntry != null) {
-        EntrySheet(
-            entry = sheetEntry,
-            onShop = { actions.onShopEntry(sheetEntry) },
-            onMove = { movingEntryId = sheetEntry.id },
-            onRemove = { actions.onDeleteEntry(sheetEntry) },
-            onDismiss = { sheetEntryId = null },
+    // A menu beside the entry keeps it while it fades out; only the open entry is saved across rotation.
+    val actionsEntry = state.entry(actionsEntryId)
+    val entry = actionsEntry ?: state.entry(menuEntryId)
+    if (entry != null) {
+        val locale = currentLocale()
+        ItemActions(
+            open = actionsEntry != null,
+            title = entry.recipe?.name ?: entry.title,
+            anchor = entryAnchor,
+            actions =
+                listOfNotNull(
+                    ItemAction(R.drawable.ic_basket_add, stringResource(R.string.recipe_add_to_list)) {
+                        actions.onShopEntry(entry)
+                    }.takeIf { entry.recipe != null },
+                    ItemAction(R.drawable.ic_plan, stringResource(R.string.plan_move)) { movingEntryId = entry.id },
+                    ItemAction(R.drawable.ic_delete, stringResource(R.string.plan_remove), destructive = true) {
+                        actions.onRemoveEntry(entry)
+                    },
+                ),
+            onDismiss = { actionsEntryId = null },
+            meta = { Text("${weekday(entry.date, locale)}$SEPARATOR${mealTypeLabel(entry.type)}", style = AromaTheme.type.bodySmall) },
         )
     }
     val movingEntry = state.entry(movingEntryId)
@@ -307,9 +306,9 @@ fun MealPlanScreen(
         )
     }
     if (confirmShopping) {
-        val recipes = state.weekRecipes
+        val recipes = state.weekRecipeIds.size
         AromaAlertDialog(
-            onDismissRequest = { confirmShopping = false },
+            onDismiss = { confirmShopping = false },
             title = stringResource(R.string.plan_week_ingredients),
             text = pluralStringResource(R.plurals.plan_shop_week_message, recipes, recipes),
             confirmLabel = stringResource(R.string.plan_shop_week_confirm),
@@ -367,7 +366,7 @@ private fun WeekPage(
     onFocusConsume: () -> Unit,
     pastOpen: Boolean,
     onOpenPast: () -> Unit,
-    onMore: (MealPlanEntry, IntRect?) -> Unit,
+    onEntryMenu: (MealPlanEntry, IntRect?) -> Unit,
     onShopWeek: () -> Unit,
     pulled: () -> Float,
 ) {
@@ -399,73 +398,30 @@ private fun WeekPage(
     }
     // Inside the week page, so the status bar edge moves with the week.
     Box(Modifier.fillMaxSize()) {
-        if (wide) {
-            WeekGrid(state, listState, actions, onMore, onShopWeek, pulled)
-        } else {
-            WeekList(state, listState, actions, past, folded, shown, onOpenPast, onMore, onShopWeek, pulled)
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(bottom = LocalBottomBarInset.current + EndSpace),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { translationX = pulled() },
+        ) {
+            item(key = "header") {
+                Header(
+                    state,
+                    actions,
+                    Modifier.pageColumn(if (wide) PageMaxWidth else ReadingWidth),
+                    onShopWeek = onShopWeek.takeIf { wide && state.weekRecipeIds.isNotEmpty() },
+                )
+            }
+            if (wide) {
+                weekGrid(state, actions, onEntryMenu)
+            } else {
+                agenda(state, past, folded, shown, actions, onOpenPast, onEntryMenu, onShopWeek)
+            }
         }
         StatusBarEdge(scrolled = listState::scrolledBeneath)
-    }
-}
-
-@Composable
-private fun WeekList(
-    state: MealPlanUiState,
-    listState: LazyListState,
-    actions: MealPlanActions,
-    past: List<MealPlanDay>,
-    folded: Boolean,
-    shown: List<MealPlanDay>,
-    onOpenPast: () -> Unit,
-    onMore: (MealPlanEntry, IntRect?) -> Unit,
-    onShopWeek: () -> Unit,
-    pulled: () -> Float,
-) {
-    LazyColumn(
-        state = listState,
-        contentPadding = PaddingValues(bottom = LocalBottomBarInset.current + EndSpace),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer { translationX = pulled() },
-    ) {
-        item(key = "header") { Header(state, actions, Modifier.pageColumn()) }
-        when {
-            state.isLoading -> {
-                item(key = "loading") { Loading(Modifier.skeletonRow(this).pageColumn()) }
-            }
-
-            else -> {
-                if (folded) {
-                    item(key = "past") {
-                        PastDays(
-                            past,
-                            onOpen = onOpenPast,
-                            modifier =
-                                Modifier
-                                    .animateOpenRow(this)
-                                    .pageColumn(),
-                        )
-                    }
-                }
-                agenda(shown, state.today, actions, onMore)
-                if (state.weekRecipes > 0) {
-                    item(key = "shop") {
-                        WeekIngredients(
-                            recipes = state.weekRecipes,
-                            items = state.weekItems,
-                            onShop = onShopWeek,
-                            modifier =
-                                Modifier
-                                    .animateRow(this)
-                                    .pageColumn()
-                                    .padding(start = PageMargin, end = PageMargin, top = SectionGap),
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -473,49 +429,25 @@ private fun WeekList(
  * The whole week side by side, a column a day, as a wall calendar sets it. Past days stay in their place, dimmed;
  * the week's ingredients go to the list from the head.
  */
-@Composable
-private fun WeekGrid(
-    state: MealPlanUiState,
-    listState: LazyListState,
-    actions: MealPlanActions,
-    onMore: (MealPlanEntry, IntRect?) -> Unit,
-    onShopWeek: () -> Unit,
-    pulled: () -> Float,
-) {
-    LazyColumn(
-        state = listState,
-        contentPadding = PaddingValues(bottom = LocalBottomBarInset.current + EndSpace),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier =
+private fun LazyListScope.weekGrid(state: MealPlanUiState, actions: MealPlanActions, onEntryMenu: (MealPlanEntry, IntRect?) -> Unit) {
+    item(key = "week") {
+        Row(
             Modifier
-                .fillMaxSize()
-                .graphicsLayer { translationX = pulled() },
-    ) {
-        item(key = "header") {
-            Header(state, actions, Modifier.pageColumn(PageMaxWidth), onShopWeek = onShopWeek.takeIf { state.weekRecipes > 0 })
-        }
-        item(key = "week") {
-            Row(
-                Modifier
-                    .pageColumn(PageMaxWidth)
-                    .padding(horizontal = PageMargin),
-                horizontalArrangement = Arrangement.spacedBy(GridColumnGap),
-            ) {
-                if (state.isLoading) {
-                    repeat(DAYS) { DaySkeleton(Modifier.weight(1f)) }
-                } else {
-                    // The first free day to come asks in words; the others keep their slot, quietly.
-                    val invited = state.days.firstOrNull { it.date >= state.today && it.entries.isEmpty() }?.date
-                    state.days.forEach { day ->
-                        DayColumn(day, state.today, invited = day.date == invited, actions, onMore, Modifier.weight(1f))
-                    }
+                .pageColumn(PageMaxWidth)
+                .padding(horizontal = PageMargin),
+            horizontalArrangement = Arrangement.spacedBy(GridColumnGap),
+        ) {
+            if (state.isLoading) {
+                repeat(DayOfWeek.entries.size) { DaySkeleton(Modifier.weight(1f)) }
+            } else {
+                val invited = state.invitedDay
+                state.days.forEach { day ->
+                    DayColumn(day, state.today, invited = day.date == invited, actions, onEntryMenu, Modifier.weight(1f))
                 }
             }
         }
     }
 }
-
-private const val DAYS = 7
 
 /** A day's mark over its meals; a day to come ends with a way to plan one more, or, while empty, a meal's place. */
 @Composable
@@ -524,7 +456,7 @@ private fun DayColumn(
     today: LocalDate,
     invited: Boolean,
     actions: MealPlanActions,
-    onMore: (MealPlanEntry, IntRect?) -> Unit,
+    onEntryMenu: (MealPlanEntry, IntRect?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val locale = currentLocale()
@@ -533,7 +465,7 @@ private fun DayColumn(
     Column(modifier) {
         DayMark(day.date, day.date == today, past, locale)
         RowsInMotion(day.entries, key = { it.id }, modifier = Modifier.padding(top = Space.s12)) { entry ->
-            MealEntryCard(entry, past, actions, onMore, Modifier.padding(bottom = GridRowGap))
+            EntryItem(entry, past, asCard = true, actions, onEntryMenu, Modifier.padding(bottom = GridRowGap))
         }
         if (!past) {
             if (day.entries.isEmpty()) {
@@ -551,53 +483,77 @@ private fun DayColumn(
     }
 }
 
-/** As on the agenda: a tap opens the recipe, holding it its actions, which screen readers find on the card itself. */
+/**
+ * A card in the week's columns or a row on the agenda: a tap opens the recipe, holding it its actions, which screen
+ * readers find on the entry itself.
+ */
 @Composable
-private fun MealEntryCard(
+private fun EntryItem(
     entry: MealPlanEntry,
     past: Boolean,
+    asCard: Boolean,
     actions: MealPlanActions,
-    onMore: (MealPlanEntry, IntRect?) -> Unit,
+    onEntryMenu: (MealPlanEntry, IntRect?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val recipe = entry.recipe
+    val title = recipe?.name ?: entry.title
+    val meta = listOfNotNull(mealTypeLabel(entry.type), recipe?.let { recipeTime(it) } ?: entry.note.takeIf { it.isNotBlank() })
+    val fallbackIcon = if (recipe == null) R.drawable.ic_notes else R.drawable.ic_plate
     val shopLabel = stringResource(R.string.recipe_add_to_list)
     val removeLabel = stringResource(R.string.plan_remove)
     val anchor = rememberMenuAnchor()
-    MealCard(
-        title = recipe?.name ?: entry.title,
-        image = recipe?.photo,
-        meta = listOfNotNull(mealTypeLabel(entry.type), recipe?.let { recipeTime(it) } ?: entry.note.takeIf { it.isNotBlank() }),
-        onClick = { if (recipe != null) actions.onOpenEntry(entry) else onMore(entry, anchor.bounds()) },
-        onLongClick = { onMore(entry, it) },
-        dimmed = past,
-        fallbackIcon = if (recipe == null) R.drawable.ic_notes else R.drawable.ic_plate,
-        modifier =
-            modifier.menuAnchor(anchor).semantics {
-                customActions =
-                    listOfNotNull(
-                        recipe?.let {
-                            CustomAccessibilityAction(shopLabel) {
-                                actions.onShopEntry(entry)
-                                true
-                            }
-                        },
-                        CustomAccessibilityAction(removeLabel) {
-                            actions.onDeleteEntry(entry)
+    val onClick = { if (recipe != null) actions.onOpenEntry(entry) else onEntryMenu(entry, anchor.bounds()) }
+    val onLongClick = { bounds: IntRect? -> onEntryMenu(entry, bounds) }
+    val anchored =
+        modifier.menuAnchor(anchor).semantics {
+            customActions =
+                listOfNotNull(
+                    recipe?.let {
+                        CustomAccessibilityAction(shopLabel) {
+                            actions.onShopEntry(entry)
                             true
-                        },
-                    )
-            },
-    )
+                        }
+                    },
+                    CustomAccessibilityAction(removeLabel) {
+                        actions.onRemoveEntry(entry)
+                        true
+                    },
+                )
+        }
+    if (asCard) {
+        MealCard(
+            title = title,
+            image = recipe?.photo,
+            meta = meta,
+            onClick = onClick,
+            onLongClick = onLongClick,
+            dimmed = past,
+            fallbackIcon = fallbackIcon,
+            modifier = anchored,
+        )
+    } else {
+        RecipeRow(
+            title = title,
+            image = recipe?.photo,
+            onClick = onClick,
+            onLongClick = onLongClick,
+            meta = meta,
+            dimmed = past,
+            thumbnail = SlotSize,
+            fallbackIcon = fallbackIcon,
+            modifier = anchored,
+        )
+    }
 }
 
 /** Where a free day's first meal will stand, shaped like its photo; only the [invited] day says what it is for. */
 @Composable
-private fun MealPlace(label: String, invited: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun MealPlace(label: String, invited: Boolean, onClick: () -> Unit) {
     val colors = AromaTheme.colors
     val interaction = remember { MutableInteractionSource() }
     Column(
-        modifier
+        Modifier
             .pressScale(interaction)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { this.contentDescription = label },
@@ -605,7 +561,7 @@ private fun MealPlace(label: String, invited: Boolean, onClick: () -> Unit, modi
         Box(
             Modifier
                 .fillMaxWidth()
-                .aspectRatio(MEAL_PLACE)
+                .aspectRatio(MEAL_PHOTO)
                 .clip(AromaTheme.shapes.cardImage)
                 .background(AromaTheme.tonalFill)
                 .indication(interaction, PressTint),
@@ -629,9 +585,6 @@ private fun MealPlace(label: String, invited: Boolean, onClick: () -> Unit, modi
     }
 }
 
-/** As [MealCard]'s photo. */
-private const val MEAL_PLACE = 4f / 3f
-
 @Composable
 private fun DaySkeleton(modifier: Modifier = Modifier) {
     Column(modifier) {
@@ -640,7 +593,7 @@ private fun DaySkeleton(modifier: Modifier = Modifier) {
             Modifier
                 .padding(top = Space.s16)
                 .fillMaxWidth()
-                .aspectRatio(MEAL_PLACE),
+                .aspectRatio(MEAL_PHOTO),
             shape = AromaTheme.shapes.cardImage,
         )
         SkeletonLine(
@@ -656,7 +609,7 @@ private const val DAY_SHARE = 0.4f
 /** Fewer past days than this stay unfolded. */
 private const val FOLD_FROM = 2
 
-/** Must mirror [WeekList]'s items: the header, the folded past, then a row per meal or empty day. */
+/** Must mirror the page's items: the header, then [agenda]'s folded past and a row per meal or empty day. */
 private fun shownIndex(shown: List<MealPlanDay>, day: LocalDate, folded: Boolean): Int? {
     if (shown.none { it.date == day }) return null
     val before = shown.takeWhile { it.date < day }.sumOf { maxOf(1, it.entries.size) }
@@ -678,7 +631,7 @@ private fun Header(state: MealPlanUiState, actions: MealPlanActions, modifier: M
             subtitle = {
                 Column {
                     Subtitle(range + SEPARATOR + week)
-                    if (!state.showsToday) TextAction(stringResource(R.string.plan_this_week), actions.onToday)
+                    if (!state.showsToday) TextAction(stringResource(R.string.plan_this_week), actions.onThisWeek)
                 }
             },
         ) {
@@ -686,16 +639,19 @@ private fun Header(state: MealPlanUiState, actions: MealPlanActions, modifier: M
                 SecondaryButton(stringResource(R.string.plan_week_ingredients), onShopWeek, compact = true, icon = R.drawable.ic_basket)
                 Spacer(Modifier.width(Space.s16))
             }
-            WeekSwitcher(actions.onPreviousWeek, actions.onNextWeek)
+            IconButton(
+                R.drawable.ic_chevron_left,
+                stringResource(R.string.plan_previous_week),
+                actions.onPreviousWeek,
+                place = IconButtonPlace.Header,
+            )
+            IconButton(
+                R.drawable.ic_chevron_right,
+                stringResource(R.string.plan_next_week),
+                actions.onNextWeek,
+                place = IconButtonPlace.Header,
+            )
         }
-    }
-}
-
-@Composable
-private fun WeekSwitcher(onPrevious: () -> Unit, onNext: () -> Unit) {
-    Row {
-        IconButton(R.drawable.ic_chevron_left, stringResource(R.string.plan_previous_week), onPrevious, place = IconButtonPlace.Header)
-        IconButton(R.drawable.ic_chevron_right, stringResource(R.string.plan_next_week), onNext, place = IconButtonPlace.Header)
     }
 }
 
@@ -724,25 +680,45 @@ internal fun formatRange(start: LocalDate, end: LocalDate, locale: Locale): Stri
 }
 
 /**
- * Each further meal is its own list item, so adds and removals animate in place.
- * Keys include the date, so a moved meal fades between days instead of sliding across them.
+ * The week down the page: the folded [past], a line per meal or free day, then the week's ingredients. Each further
+ * meal is its own list item, so adds and removals animate in place. Keys include the date, so a moved meal fades
+ * between days instead of sliding across them.
  */
 private fun LazyListScope.agenda(
-    days: List<MealPlanDay>,
-    today: LocalDate,
+    state: MealPlanUiState,
+    past: List<MealPlanDay>,
+    folded: Boolean,
+    shown: List<MealPlanDay>,
     actions: MealPlanActions,
-    onMore: (MealPlanEntry, IntRect?) -> Unit,
+    onOpenPast: () -> Unit,
+    onEntryMenu: (MealPlanEntry, IntRect?) -> Unit,
+    onShopWeek: () -> Unit,
 ) {
-    // The first free day to come asks in words; the others keep their slot, quietly.
-    val invited = days.firstOrNull { it.date >= today && it.entries.isEmpty() }?.date
-    days.forEachIndexed { index, day ->
+    if (state.isLoading) {
+        item(key = "loading") { Loading(Modifier.skeletonRow(this).pageColumn()) }
+        return
+    }
+    if (folded) {
+        item(key = "past") {
+            PastDays(
+                past,
+                onOpen = onOpenPast,
+                modifier =
+                    Modifier
+                        .animateOpenRow(this)
+                        .pageColumn(),
+            )
+        }
+    }
+    val invited = state.invitedDay
+    shown.forEachIndexed { index, day ->
         item(key = "day-${day.date}", contentType = "day") {
             DayLine(
                 day = day,
-                today = today,
+                today = state.today,
                 invited = day.date == invited,
                 actions = actions,
-                onMore = onMore,
+                onEntryMenu = onEntryMenu,
                 modifier =
                     Modifier
                         .animateOpenRow(this)
@@ -754,9 +730,9 @@ private fun LazyListScope.agenda(
             item(key = "meal-${day.date}-${entry.id}", contentType = "meal") {
                 MealLine(
                     entry = entry,
-                    past = day.date < today,
+                    past = day.date < state.today,
                     actions = actions,
-                    onMore = onMore,
+                    onEntryMenu = onEntryMenu,
                     modifier =
                         Modifier
                             .animateOpenRow(this)
@@ -764,6 +740,21 @@ private fun LazyListScope.agenda(
                             .padding(top = MealGap),
                 )
             }
+        }
+    }
+    val recipes = state.weekRecipeIds.size
+    if (recipes > 0) {
+        item(key = "shop") {
+            WeekIngredients(
+                recipes = recipes,
+                items = state.weekItems,
+                onShop = onShopWeek,
+                modifier =
+                    Modifier
+                        .animateRow(this)
+                        .pageColumn()
+                        .padding(start = PageMargin, end = PageMargin, top = SectionGap),
+            )
         }
     }
 }
@@ -775,15 +766,14 @@ private fun DayLine(
     today: LocalDate,
     invited: Boolean,
     actions: MealPlanActions,
-    onMore: (MealPlanEntry, IntRect?) -> Unit,
+    onEntryMenu: (MealPlanEntry, IntRect?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val locale = currentLocale()
     val past = day.date < today
-    val markWidth = DayColumn * LocalDensity.current.fontScale.coerceAtLeast(1f)
     val addLabel = stringResource(R.string.plan_add_for, remember(day.date, locale) { weekday(day.date, locale) })
     Row(modifier.padding(start = PageMargin), verticalAlignment = Alignment.CenterVertically) {
-        DayMark(day.date, day.date == today, past, locale, Modifier.width(markWidth))
+        DayMark(day.date, day.date == today, past, locale, Modifier.width(markWidth()))
         Spacer(Modifier.width(MarkGap))
         // Animated as one unit, so the line keeps its width during the fade.
         AnimatedContent(
@@ -814,14 +804,8 @@ private fun DayLine(
                     )
                 }
 
-                past -> {
-                    Box(Modifier.padding(end = PageMargin)) { EntryRow(first, past = true, actions, onMore) }
-                }
-
                 else -> {
-                    Row(Modifier.padding(end = PageMargin - IconButtonReach), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { EntryRow(first, past = false, actions, onMore) }
-                        Spacer(Modifier.width(Space.s8))
+                    AgendaEntry(first, past, actions, onEntryMenu) {
                         IconButton(R.drawable.ic_add, addLabel, { actions.onAdd(day.date) })
                     }
                 }
@@ -836,19 +820,47 @@ private fun MealLine(
     entry: MealPlanEntry,
     past: Boolean,
     actions: MealPlanActions,
-    onMore: (MealPlanEntry, IntRect?) -> Unit,
+    onEntryMenu: (MealPlanEntry, IntRect?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val markWidth = DayColumn * LocalDensity.current.fontScale.coerceAtLeast(1f)
-    Row(
-        modifier.padding(start = PageMargin, end = if (past) PageMargin else PageMargin - IconButtonReach),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Spacer(Modifier.width(markWidth + MarkGap))
-        Box(Modifier.weight(1f)) { EntryRow(entry, past, actions, onMore) }
-        if (!past) Spacer(Modifier.width(Space.s8 + TouchTarget))
+    Row(modifier.padding(start = PageMargin), verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.width(markWidth() + MarkGap))
+        AgendaEntry(entry, past, actions, onEntryMenu, Modifier.weight(1f))
     }
 }
+
+/**
+ * A meal on the agenda. A day to come keeps the room of its add button beside each of its meals and shows the
+ * button, [add], beside the first, so the meals line up.
+ */
+@Composable
+private fun AgendaEntry(
+    entry: MealPlanEntry,
+    past: Boolean,
+    actions: MealPlanActions,
+    onEntryMenu: (MealPlanEntry, IntRect?) -> Unit,
+    modifier: Modifier = Modifier,
+    add: @Composable () -> Unit = {},
+) {
+    Row(
+        modifier.padding(end = if (past) PageMargin else PageMargin - IconButtonReach),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f)) { EntryItem(entry, past, asCard = false, actions, onEntryMenu) }
+        if (!past) {
+            Box(
+                Modifier
+                    .padding(start = Space.s8)
+                    .size(TouchTarget),
+            ) { add() }
+        }
+    }
+}
+
+/** The day mark's column, widened for larger text. */
+@Composable
+@ReadOnlyComposable
+private fun markWidth(): Dp = DayMarkWidth * LocalDensity.current.fontScale.coerceAtLeast(1f)
 
 /** Same size for every day so the column stays aligned; colour alone marks today and past days. */
 @Composable
@@ -927,7 +939,7 @@ private fun NothingPlanned(modifier: Modifier = Modifier) {
 }
 
 /** The day mark's column and its gap to the meals. */
-private val DayColumn = 44.dp
+private val DayMarkWidth = 44.dp
 private val MarkGap = Space.s12
 
 /** Shared by meal pictures and plan slots, so every day's first row has the same height. */
@@ -938,42 +950,6 @@ private val SlotTextGap = Space.s16
 
 private val DayGap = Space.s24
 private val MealGap = Space.s12
-
-/** Long press opens the entry sheet; screen readers get its actions on the row itself. */
-@Composable
-private fun EntryRow(entry: MealPlanEntry, past: Boolean, actions: MealPlanActions, onMore: (MealPlanEntry, IntRect?) -> Unit) {
-    val recipe = entry.recipe
-    val shopLabel = stringResource(R.string.recipe_add_to_list)
-    val removeLabel = stringResource(R.string.plan_remove)
-    val time = recipe?.let { recipeTime(it) }
-    val anchor = rememberMenuAnchor()
-    RecipeRow(
-        title = recipe?.name ?: entry.title,
-        image = recipe?.photo,
-        onClick = { if (recipe != null) actions.onOpenEntry(entry) else onMore(entry, anchor.bounds()) },
-        onLongClick = { onMore(entry, it) },
-        meta = listOfNotNull(mealTypeLabel(entry.type), time ?: entry.note.takeIf { it.isNotBlank() }),
-        dimmed = past,
-        thumbnail = SlotSize,
-        fallbackIcon = if (recipe == null) R.drawable.ic_notes else R.drawable.ic_plate,
-        modifier =
-            Modifier.menuAnchor(anchor).semantics {
-                customActions =
-                    listOfNotNull(
-                        recipe?.let {
-                            CustomAccessibilityAction(shopLabel) {
-                                actions.onShopEntry(entry)
-                                true
-                            }
-                        },
-                        CustomAccessibilityAction(removeLabel) {
-                            actions.onDeleteEntry(entry)
-                            true
-                        },
-                    )
-            },
-    )
-}
 
 /** Folded past days, e.g. "Mo–Mi · 2 Gerichte"; a tap unfolds them. */
 @Composable
@@ -1049,76 +1025,12 @@ private fun WeekIngredients(recipes: Int, items: Int?, onShop: () -> Unit, modif
     }
 }
 
-/** [EntrySheet]'s actions as a menu beside the entry, at the [anchor] bounds in the window. */
-@Composable
-private fun EntryMenu(
-    expanded: Boolean,
-    entry: MealPlanEntry,
-    anchor: IntRect?,
-    onShop: () -> Unit,
-    onMove: () -> Unit,
-    onRemove: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val choose = { action: () -> Unit ->
-        onDismiss()
-        action()
-    }
-    AromaDropdownMenu(expanded = expanded, onDismissRequest = onDismiss, anchor = anchor) {
-        if (entry.recipe != null) {
-            AromaMenuItem(stringResource(R.string.recipe_add_to_list), R.drawable.ic_basket_add, { choose(onShop) })
-        }
-        AromaMenuItem(stringResource(R.string.plan_move), R.drawable.ic_plan, { choose(onMove) })
-        AromaMenuItem(stringResource(R.string.plan_remove), R.drawable.ic_delete, { choose(onRemove) }, destructive = true)
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun EntrySheet(
-    entry: MealPlanEntry,
-    onShop: () -> Unit,
-    onMove: () -> Unit,
-    onRemove: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val sheetState = rememberFullSheetState()
-    val scope = rememberCoroutineScope()
-    val locale = currentLocale()
-    val choose = { action: () -> Unit ->
-        scope.hideThen(sheetState) {
-            onDismiss()
-            action()
-        }
-    }
-    AromaBottomSheet(
-        onDismissRequest = onDismiss,
-        title = entry.recipe?.name ?: entry.title,
-        titleStyle = AromaTheme.type.cardTitle,
-        sheetState = sheetState,
-        meta = {
-            Text(
-                text = "${weekday(entry.date, locale)}$SEPARATOR${mealTypeLabel(entry.type)}",
-                style = AromaTheme.type.bodySmall,
-            )
-        },
-    ) {
-        Column(Modifier.padding(bottom = Space.s16)) {
-            if (entry.recipe != null) {
-                SheetAction(R.drawable.ic_basket_add, stringResource(R.string.recipe_add_to_list), onClick = { choose(onShop) })
-            }
-            SheetAction(R.drawable.ic_plan, stringResource(R.string.plan_move), onClick = { choose(onMove) })
-            SheetAction(R.drawable.ic_delete, stringResource(R.string.plan_remove), onClick = { choose(onRemove) }, destructive = true)
-        }
-    }
-}
-
 @Composable
 private fun Loading(modifier: Modifier = Modifier) {
     Column(modifier.padding(horizontal = PageMargin), verticalArrangement = Arrangement.spacedBy(DayGap)) {
         repeat(LOADING_DAYS) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.width(DayColumn), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
+                Column(Modifier.width(DayMarkWidth), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
                     SkeletonLine(Modifier.width(Space.s20))
                     SkeletonLine(Modifier.width(Space.s24))
                 }

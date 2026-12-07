@@ -11,7 +11,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import java.time.LocalDate
 import java.util.UUID
@@ -69,9 +68,7 @@ internal class CookbookSync(private val round: SyncRound) {
                 ?.parts
                 .orEmpty()
                 .map { it.toPart() }
-        return cookbookRule(parts, dto.queryFilterString) { kind, key, value ->
-            round.organizers.find(if (kind == OrganizerKind.Category) MealieKind.Category else MealieKind.Tag, key, value)
-        }
+        return cookbookRule(parts, dto.queryFilterString) { kind, key, value -> round.organizers.find(kind.mealieKind(), key, value) }
     }
 
     /**
@@ -176,8 +173,7 @@ internal class CookbookSync(private val round: SyncRound) {
     /** Keeps Mealie's version as a separate, renamed cookbook. */
     private suspend fun keepBeside(book: JsonObject) {
         val name = round.words.otherVersion(book.text("name").orEmpty(), LocalDate.now(round.clock))
-        val now = round.now()
-        round.transaction { dao.upsert(entityOf(UUID.randomUUID().toString(), book, dao.nextPosition(), now).copy(name = name)) }
+        dao.upsert(entityOf(UUID.randomUUID().toString(), book, dao.nextPosition(), round.now()).copy(name = name))
     }
 
     /** Fetches the members of cookbooks whose filter has no local rule. */
@@ -237,12 +233,7 @@ internal class CookbookSync(private val round: SyncRound) {
             }
         }
 
-    private fun String.json(): JsonObject = MealieJson.parseToJsonElement(this).jsonObject
-
     private companion object {
         const val PAGE_SIZE = 200
-
-        /** Matches no real version, so the cookbook counts as changed locally. */
-        const val NOT_AGREED = -1L
     }
 }

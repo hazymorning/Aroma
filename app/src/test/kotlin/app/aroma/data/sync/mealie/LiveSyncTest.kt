@@ -1,6 +1,7 @@
 package app.aroma.data.sync.mealie
 
 import app.aroma.core.format.IngredientLines
+import app.aroma.core.format.slug
 import app.aroma.core.model.Organizer
 import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.Recipe
@@ -152,8 +153,8 @@ class LiveSyncTest {
         val rating = runBlocking { phone.api.ratings() }.ratings.single { it.recipeId == mealieId }
         assertEquals(4.0, rating.rating!!, 0.0)
         assertTrue(rating.isFavorite)
-        val events = runBlocking { phone.api.timelineEvents(1, PAGE, """recipeId = "$mealieId"""") }.items
-        assertTrue(events.any { it.eventType == "comment" })
+        val events = runBlocking { phone.api.timelineEvents(1, PAGE, """recipeId = "$mealieId" AND eventType IN ["comment"]""") }.items
+        assertTrue(events.isNotEmpty())
 
         val other = phone()
         assertEquals(MealieSync.Outcome.Done, other.run())
@@ -314,7 +315,7 @@ class LiveSyncTest {
             }
         removeRecipe(ownOnMealie.mealieId)
         assertEquals("Vom Handy", runBlocking { other.api.recipeJson(mealieId) }.text("description"))
-        assertNull("nothing was made twice", runBlocking { orMissing { other.api.recipeJson("${mealieSlug(name)}-1") } })
+        assertNull("nothing was made twice", runBlocking { orMissing { other.api.recipeJson("${slug(name)}-1") } })
     }
 
     private companion object {

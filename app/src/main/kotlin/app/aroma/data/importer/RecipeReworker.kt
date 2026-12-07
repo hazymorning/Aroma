@@ -19,17 +19,9 @@ class RecipeReworker(
     /** Returns the original recipe so [undo] can restore it. */
     suspend fun rework(id: String, translateTo: String?, onStep: (ImportStep) -> Unit): Recipe {
         val recipe = recipes.get(id) ?: throw AromaError.NotFound()
-        val reader = ai() ?: throw AromaError.AiFailed(Reason.Off)
-        val known = organizers.organizers().first()
+        val reader = AiReader(ai() ?: throw AromaError.AiFailed(Reason.Off), translateTo, organizers.organizers().first())
         onStep(if (translateTo != null) ImportStep.Translating else ImportStep.ReadingRecipe)
-        val request =
-            AiRequest(
-                recipe = recipe,
-                language = translateTo,
-                categories = known.categories.map { it.name },
-                tags = known.tags.map { it.name },
-            )
-        val draft = reader.read(request) ?: throw AromaError.AiFailed(Reason.Unreadable)
+        val draft = reader.read(AiRequest(recipe = recipe)) ?: throw AromaError.AiFailed(Reason.Unreadable)
         onStep(ImportStep.Saving)
         recipes.update(adopt(recipe, tidy(draft, source = ""), translated = translateTo != null))
         return recipe

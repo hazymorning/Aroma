@@ -3,16 +3,11 @@ package app.aroma.data.importer
 import app.aroma.core.format.InstagramEmbed
 import app.aroma.core.format.LinkPreview
 import app.aroma.core.format.SocialCaption
-import app.aroma.data.await
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.io.IOException
-import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 data class SocialPost(val caption: String, val image: String?)
 
@@ -21,11 +16,7 @@ data class SocialPost(val caption: String, val image: String?)
  * link preview as the browser ([userAgent]) sees it. [appAgent] makes the embed serve the caption in its HTML.
  */
 class SocialPosts(client: OkHttpClient, private val appAgent: String = "Aroma", private val userAgent: () -> String) {
-    private val http =
-        client
-            .newBuilder()
-            .callTimeout(READ_SECONDS, TimeUnit.SECONDS)
-            .build()
+    private val web = WebPages(client, READ_SECONDS, userAgent)
 
     /** Null when the platform requires sign-in. */
     suspend fun read(url: String): SocialPost? {
@@ -53,13 +44,9 @@ class SocialPosts(client: OkHttpClient, private val appAgent: String = "Aroma", 
     /** Resolves instagram.com/share/... links, also via the sign-in page's "next" parameter. */
     private suspend fun shared(address: HttpUrl): String? {
         if (address.pathSegments.firstOrNull() != "share") return null
-        return try {
-            http.newCall(request(address, appAgent)).await { response ->
-                val end = response.request.url
-                end.queryParameter("next") ?: end.encodedPath
-            }
-        } catch (_: IOException) {
-            null
+        return web.fetch(address, appAgent) { response ->
+            val end = response.request.url
+            end.queryParameter("next") ?: end.encodedPath
         }
     }
 
@@ -73,25 +60,12 @@ class SocialPosts(client: OkHttpClient, private val appAgent: String = "Aroma", 
 
     /** Null on failure or a redirect to a login page; reads at most [MAX_PAGE_BYTES]. */
     private suspend fun page(address: HttpUrl, agent: String): String? =
-        try {
-            http.newCall(request(address, agent)).await { response ->
-                if (!response.isSuccessful || "login" in response.request.url.encodedPath) return@await null
-                val source = response.body.source()
-                source.request(MAX_PAGE_BYTES)
-                source.buffer.readUtf8(minOf(source.buffer.size, MAX_PAGE_BYTES))
-            }
-        } catch (_: IOException) {
-            null
+        web.fetch(address, agent) { response ->
+            if (!response.isSuccessful || "login" in response.request.url.encodedPath) return@fetch null
+            val source = response.body.source()
+            source.request(MAX_PAGE_BYTES)
+            source.buffer.readUtf8(minOf(source.buffer.size, MAX_PAGE_BYTES))
         }
-
-    private fun request(address: HttpUrl, agent: String): Request =
-        Request
-            .Builder()
-            .url(address)
-            // Non-ASCII characters, e.g. from the device name, make the header invalid.
-            .header("User-Agent", agent.filter { it in ' '..'~' })
-            .header("Accept-Language", Locale.getDefault().toLanguageTag())
-            .build()
 
     companion object {
         private const val READ_SECONDS = 15L

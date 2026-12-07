@@ -27,10 +27,10 @@ class RecipeScreenTest {
         val soup = screen.addRecipe("Linsensuppe", rating = 4.0)
         val page = screen.recipe(soup.id)
         val shown = screen.awaitState(page.state) { it.recipe != null }
-        assertEquals(4.0, shown.userRating)
+        assertEquals(4.0, shown.recipe?.rating)
 
         page.rate(0)
-        val unrated = screen.awaitState(page.state) { it.userRating == null }
+        val unrated = screen.awaitState(page.state) { it.recipe?.rating == null }
         assertNull(unrated.recipe?.rating)
         assertNull(kept(soup.id)?.rating)
 

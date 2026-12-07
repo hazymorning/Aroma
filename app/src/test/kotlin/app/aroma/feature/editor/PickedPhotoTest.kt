@@ -54,13 +54,12 @@ class PickedPhotoTest {
         }
 
     @Test
-    fun `a large photo is scaled down to 2048 pixels on its longest side, as the editor uploads it`() =
+    fun `a large photo is scaled down to 2048 pixels on its longest side, as the editor stores it`() =
         runBlocking {
             // Large enough to be decoded at half size, narrow enough to generate quickly.
             val picked = readPickedPhoto(context, Uri.fromFile(photo(4400, 1100, orientation = ExifInterface.ORIENTATION_ROTATE_270)))!!
 
-            val decoded = BitmapFactory.decodeByteArray(picked.bytes, 0, picked.bytes.size)
-            assertEquals("jpg", picked.extension)
+            val decoded = BitmapFactory.decodeByteArray(picked, 0, picked.size)
             assertEquals(512, decoded.width)
             assertEquals(2048, decoded.height)
         }

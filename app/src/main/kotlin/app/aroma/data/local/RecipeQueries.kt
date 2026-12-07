@@ -4,6 +4,7 @@ import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.sqlite.db.SupportSQLiteQuery
 import app.aroma.core.model.CookbookRule
 import app.aroma.core.model.FilingCondition
+import app.aroma.core.model.OrganizerKind
 import app.aroma.core.model.RecipeQuery
 import app.aroma.core.model.RecipeSort
 import java.time.ZoneId
@@ -13,8 +14,17 @@ import java.time.ZoneId
  * the caller, which uses a collator and the query's seed.
  */
 internal object RecipeQueries {
-    /** [rule] belongs to the cookbook [query] names, if any; [zone] turns dates into times. */
-    fun of(query: RecipeQuery, rule: CookbookRule?, zone: ZoneId = ZoneId.systemDefault()): SupportSQLiteQuery {
+    /**
+     * [rule] belongs to the cookbook [query] names, if any; [zone] turns dates into times.
+     * Selects only the ids with [idsOnly], and at most [limit] recipes.
+     */
+    fun of(
+        query: RecipeQuery,
+        rule: CookbookRule?,
+        idsOnly: Boolean = false,
+        limit: Int? = null,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): SupportSQLiteQuery {
         val where = mutableListOf<String>()
         val args = mutableListOf<Any>()
         if (query.favoritesOnly) where += "r.favorite = 1"
@@ -37,10 +47,10 @@ internal object RecipeQueries {
             args += "%${nameKey(word).likeEscaped()}%"
         }
         if (query.categories.isNotEmpty()) {
-            where += filedUnder(query.categories, args)
+            where += condition(FilingCondition(OrganizerKind.Category, FilingCondition.Match.AnyOf, query.categories), args)
         }
         if (query.tags.isNotEmpty()) {
-            where += filedUnder(query.tags, args)
+            where += condition(FilingCondition(OrganizerKind.Tag, FilingCondition.Match.AnyOf, query.tags), args)
         }
         if (query.mealNames.isNotEmpty()) {
             val keys = query.mealNames.map(::nameKey).distinct()
@@ -70,9 +80,10 @@ internal object RecipeQueries {
             }
         val sql =
             buildString {
-                append("SELECT r.* FROM recipe r")
+                append(if (idsOnly) "SELECT r.id FROM recipe r" else "SELECT r.* FROM recipe r")
                 if (where.isNotEmpty()) append(where.joinToString(" AND ", prefix = " WHERE ") { "($it)" })
                 append(" ORDER BY ").append(order).append(", r.id")
+                if (limit != null) append(" LIMIT ").append(limit)
             }
         return SimpleSQLiteQuery(sql, args.toTypedArray())
     }
@@ -84,11 +95,6 @@ internal object RecipeQueries {
             .split(NonWord)
             .filter { it.isNotEmpty() }
             .distinct()
-
-    private fun filedUnder(ids: List<String>, args: MutableList<Any>): String {
-        args.addAll(ids)
-        return "EXISTS (SELECT 1 FROM recipe_organizer ro WHERE ro.recipeId = r.id AND ro.organizerId IN (${marks(ids.size)}))"
-    }
 
     private fun condition(condition: FilingCondition, args: MutableList<Any>): String {
         val ids = condition.organizerIds

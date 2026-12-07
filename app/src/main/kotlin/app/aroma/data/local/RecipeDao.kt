@@ -59,6 +59,10 @@ abstract class RecipeDao {
     @RawQuery
     abstract suspend fun recipes(query: SupportSQLiteQuery): List<RecipeEntity>
 
+    /** Runs an id query built by [RecipeQueries]. */
+    @RawQuery
+    abstract suspend fun ids(query: SupportSQLiteQuery): List<String>
+
     /** Categories and tags of all recipes, in filing order. */
     @Query(
         """SELECT ro.recipeId, o.id, o.type, o.name FROM recipe_organizer ro JOIN organizer o ON o.id = ro.organizerId
@@ -87,14 +91,18 @@ abstract class RecipeDao {
     @Query("SELECT photoId FROM recipe WHERE photoId IS NOT NULL")
     abstract suspend fun photoIds(): List<String>
 
-    @Query("SELECT id, name FROM recipe")
-    abstract suspend fun names(): List<RecipeName>
-
     @Upsert
     abstract suspend fun upsert(recipe: RecipeEntity)
 
     @Query("DELETE FROM recipe WHERE id = :id")
-    abstract suspend fun delete(id: String)
+    protected abstract suspend fun deleteRecipe(id: String)
+
+    /** Deletes the search row too, which has no foreign key to cascade. */
+    @Transaction
+    open suspend fun delete(id: String) {
+        deleteRecipe(id)
+        clearSearch(id)
+    }
 
     @Query("DELETE FROM ingredient WHERE recipeId = :id")
     abstract suspend fun clearIngredients(id: String)
@@ -160,9 +168,6 @@ abstract class RecipeDao {
     @Query("UPDATE recipe SET lastCooked = :cookedAt, userUpdatedAt = :at WHERE id = :id")
     abstract suspend fun setLastCooked(id: String, cookedAt: Long?, at: Long): Int
 
-    @Query("UPDATE recipe SET photoId = :photoId, updatedAt = :at WHERE id = :id")
-    abstract suspend fun setPhoto(id: String, photoId: String?, at: Long): Int
-
     /** Bumps updatedAt, e.g. after re-filing, so the sync sends the change. */
     @Query("UPDATE recipe SET updatedAt = :at WHERE id IN (:ids)")
     abstract suspend fun touch(ids: List<String>, at: Long)
@@ -193,7 +198,5 @@ abstract class RecipeDao {
     @Query("SELECT id, updatedAt FROM recipe")
     abstract suspend fun versions(): List<RecipeVersion>
 }
-
-data class RecipeName(val id: String, val name: String)
 
 data class RecipeVersion(val id: String, val updatedAt: Long)

@@ -3,10 +3,10 @@ package app.aroma.core.format
 import kotlin.math.pow
 
 /** The amount leading free text such as "2 1/2 EL Olivenöl" or "3-4 Kartoffeln", so unparsed ingredients still scale. */
-data class LeadingQuantity(val value: Double, val upper: Double?, val rest: String)
+data class LeadingQuantity(val value: Double, val upTo: Double?, val rest: String)
 
 object LeadingQuantityParser {
-    private val rangeWords = listOf("bis", "to")
+    private val RangeWords = listOf("bis", "to")
 
     fun parse(text: String): LeadingQuantity? {
         val reader = Reader(text)
@@ -14,12 +14,12 @@ object LeadingQuantityParser {
         val value = reader.readAmount() ?: return null
         val afterValue = reader.position
         reader.skipSpaces()
-        var upper: Double? = null
+        var upTo: Double? = null
         if (reader.skipRangeSign()) {
             reader.skipSpaces()
-            upper = reader.readAmount()
-            if (upper == null || upper <= value) {
-                upper = null
+            upTo = reader.readAmount()
+            if (upTo == null || upTo <= value) {
+                upTo = null
                 reader.position = afterValue
             }
         } else {
@@ -27,7 +27,7 @@ object LeadingQuantityParser {
         }
         val rest = text.substring(reader.position).trim()
         if (rest.isEmpty() || rest.first() == '.' || rest.first() == ')') return null
-        return LeadingQuantity(value, upper, rest)
+        return LeadingQuantity(value, upTo, rest)
     }
 
     /** Null unless all of [text] is one amount, such as "1 1/2", "½" or "2,5". */
@@ -55,16 +55,15 @@ object LeadingQuantityParser {
                 advance()
                 return true
             }
-            val word = rangeWords.firstOrNull { text.startsWith("$it ", position, ignoreCase = true) } ?: return false
+            val word = RangeWords.firstOrNull { text.startsWith("$it ", position, ignoreCase = true) } ?: return false
             position += word.length
             return true
         }
 
         /** Reads "1", "1.5", "1,5", "1/2", "½", "1 1/2" or "1½". */
         fun readAmount(): Double? {
-            val start = position
             peek()?.let { glyph ->
-                GLYPH_VALUES[glyph]?.let {
+                GlyphValues[glyph]?.let {
                     advance()
                     return it
                 }
@@ -87,7 +86,7 @@ object LeadingQuantityParser {
             }
             val afterWhole = position
             skipSpaces()
-            GLYPH_VALUES[peek() ?: ' ']?.let {
+            GlyphValues[peek() ?: ' ']?.let {
                 advance()
                 return whole.toDouble() + it
             }
@@ -100,7 +99,7 @@ object LeadingQuantityParser {
                 }
             }
             position = afterWhole
-            return if (position > start) whole.toDouble() else null
+            return whole.toDouble()
         }
 
         private fun readDigits(): Long? {

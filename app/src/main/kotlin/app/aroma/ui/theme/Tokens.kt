@@ -120,7 +120,7 @@ object Motion {
 
     fun <T> edge() = tween<T>(EDGE, easing = Decelerate)
 
-    fun <T> state() = tween<T>(STATE, easing = Decelerate)
+    fun <T> state(delayMillis: Int = 0) = tween<T>(STATE, delayMillis, Decelerate)
 
     fun <T> page() = tween<T>(PAGE, easing = Decelerate)
 

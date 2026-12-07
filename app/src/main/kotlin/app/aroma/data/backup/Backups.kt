@@ -29,6 +29,7 @@ import app.aroma.data.local.nameKey
 import app.aroma.data.local.toColumns
 import app.aroma.data.photo.PhotoStore
 import app.aroma.data.repository.RecipeRepository
+import app.aroma.data.repository.type
 import app.aroma.data.settings.AppLanguage
 import app.aroma.data.settings.HomeSection
 import app.aroma.data.settings.IngredientsInSteps
@@ -221,7 +222,7 @@ class Backups(
         val found = mutableMapOf<Pair<OrganizerType, String>, Organizer>()
         val changed = mutableListOf<OrganizerEntity>()
         for (organizer in backup) {
-            val type = organizerType(organizer.type) ?: continue
+            val type = named(organizer.type, OrganizerType.entries) ?: continue
             val name = organizer.name.trim().takeIf { it.isNotEmpty() } ?: continue
             val key = nameKey(name)
             val updatedAt = millisOf(organizer.updatedAt) ?: clock.millis()
@@ -302,14 +303,9 @@ class Backups(
             BackupRule.FILED -> {
                 CookbookRule.Filed(
                     rule.conditions.mapNotNull { condition ->
-                        val kind =
-                            OrganizerKind.entries.firstOrNull { it.name.equals(condition.kind, ignoreCase = true) }
-                                ?: return@mapNotNull null
-                        val match =
-                            FilingCondition.Match.entries.firstOrNull { it.name.equals(condition.match, ignoreCase = true) }
-                                ?: return@mapNotNull null
-                        val type = if (kind == OrganizerKind.Category) OrganizerType.Category else OrganizerType.Tag
-                        FilingCondition(kind, match, condition.names.mapNotNull { organizers.id(type, it) })
+                        val kind = named(condition.kind, OrganizerKind.entries) ?: return@mapNotNull null
+                        val match = named(condition.match, FilingCondition.Match.entries) ?: return@mapNotNull null
+                        FilingCondition(kind, match, condition.names.mapNotNull { organizers.id(kind.type, it) })
                     },
                 )
             }
@@ -478,8 +474,6 @@ class Backups(
         }
         return backup.language?.let { named(it, AppLanguage.entries) }
     }
-
-    private fun organizerType(name: String): OrganizerType? = OrganizerType.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
 
     private fun <T : Enum<T>> named(name: String, entries: List<T>): T? =
         entries.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }

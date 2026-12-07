@@ -15,13 +15,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -46,32 +44,28 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import app.aroma.R
 import app.aroma.data.AromaError
 import app.aroma.data.ai.AiSetup
+import app.aroma.feature.settings.Group
 import app.aroma.ui.components.AromaAlertDialog
 import app.aroma.ui.components.ButtonHeight
 import app.aroma.ui.components.DetailPage
 import app.aroma.ui.components.ErrorNote
 import app.aroma.ui.components.FieldInset
-import app.aroma.ui.components.GroupHead
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.KeepScreenOn
 import app.aroma.ui.components.LabeledTextField
 import app.aroma.ui.components.PillGap
 import app.aroma.ui.components.PrimaryButton
 import app.aroma.ui.components.Segment
-import app.aroma.ui.components.SegmentGap
 import app.aroma.ui.components.Separator
 import app.aroma.ui.components.SettingsRow
 import app.aroma.ui.components.SettingsTextEdge
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.TextAction
-import app.aroma.ui.components.TonalBox
 import app.aroma.ui.components.aiDisclosure
 import app.aroma.ui.components.shareTip
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
-import app.aroma.ui.theme.SectionGap
-import app.aroma.ui.theme.SectionTitleGap
 import app.aroma.ui.theme.Space
 import java.io.File
 import java.util.UUID
@@ -158,18 +152,12 @@ fun AddRecipeScreen(state: AddRecipeUiState, actions: AddRecipeActions, modifier
     DetailPage(title = stringResource(R.string.recipes_add), onBack = actions.onBack, modifier = modifier) {
         ImportForm(state, actions, photoSources)
         AnimatedVisibility(visible = !state.isImporting, enter = Unfold, exit = Fold) {
-            OtherWays(
-                state,
-                photoSources,
-                onWrite = { naming = true },
-                onSetUpAi = actions.onSetUpAi,
-                modifier = Modifier.padding(top = SectionGap),
-            )
+            OtherWays(state, photoSources, onWrite = { naming = true }, onSetUpAi = actions.onSetUpAi)
         }
     }
     state.sendsTo?.let { setup ->
         AromaAlertDialog(
-            onDismissRequest = actions.onAiDeclined,
+            onDismiss = actions.onAiDeclined,
             title = stringResource(R.string.ai_disclose_title),
             text = aiDisclosure(setup),
             confirmLabel = stringResource(R.string.ai_disclose_continue),
@@ -210,7 +198,7 @@ private fun ImportForm(state: AddRecipeUiState, actions: AddRecipeActions, photo
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                 modifier = Modifier.padding(horizontal = PageMargin),
             )
-            PasteLink(state.pasteOffer, actions.onPaste)
+            PasteAction(state.pasteOffer, actions.onPaste)
             if (state.photos.isNotEmpty()) {
                 PhotoStrip(
                     photos = state.photos,
@@ -228,23 +216,22 @@ private fun ImportForm(state: AddRecipeUiState, actions: AddRecipeActions, photo
         Spacer(Modifier.height(Space.s24))
         // Until there is something to import, the button's place says how most recipes come in instead of standing
         // there greyed out; it takes the same height, so nothing below moves as the button comes.
-        val step =
+        val underField =
             when {
-                importing -> ImportStep.Running
-                state.input.isBlank() && state.photos.isEmpty() -> ImportStep.Waiting
-                else -> ImportStep.Ready
+                importing -> UnderField.Running
+                state.input.isBlank() && state.photos.isEmpty() -> UnderField.Waiting
+                else -> UnderField.Ready
             }
-        Crossfade(step, Modifier.padding(horizontal = PageMargin), Motion.state(), label = "importAction") { shown ->
+        Crossfade(underField, Modifier.padding(horizontal = PageMargin), Motion.state(), label = "importAction") { shown ->
             when (shown) {
-                ImportStep.Running -> {
-                    ImportProgress(job, Modifier.fillMaxWidth())
+                UnderField.Running -> {
+                    WorkProgress(job?.steps.orEmpty(), job?.startedAt, stringResource(R.string.import_running), Modifier.fillMaxWidth())
                 }
 
-                ImportStep.Waiting -> {
+                UnderField.Waiting -> {
                     Text(
                         shareTip(),
                         style = AromaTheme.type.bodySmall,
-                        color = AromaTheme.colors.inkSecondary,
                         modifier =
                             Modifier
                                 .fillMaxWidth()
@@ -252,7 +239,7 @@ private fun ImportForm(state: AddRecipeUiState, actions: AddRecipeActions, photo
                     )
                 }
 
-                ImportStep.Ready -> {
+                UnderField.Ready -> {
                     PrimaryButton(
                         text = stringResource(R.string.add_import),
                         onClick = actions.onImport,
@@ -270,7 +257,6 @@ private fun ImportForm(state: AddRecipeUiState, actions: AddRecipeActions, photo
                 Text(
                     text = stringResource(if (withAi) R.string.add_progress_ai_hint else R.string.add_progress_hint),
                     style = AromaTheme.type.bodySmall,
-                    color = AromaTheme.colors.inkSecondary,
                     modifier = Modifier.padding(start = NoteEdge, end = NoteEdge, top = Space.s12),
                 )
                 if (job != null) {
@@ -294,7 +280,7 @@ private fun ImportForm(state: AddRecipeUiState, actions: AddRecipeActions, photo
 }
 
 @Composable
-private fun PasteLink(offer: PasteOffer?, onPaste: () -> Unit) {
+private fun PasteAction(offer: PasteOffer?, onPaste: () -> Unit) {
     AnimatedContent(
         targetState = offer,
         transitionSpec = {
@@ -323,7 +309,6 @@ private fun PhotosNoteText(note: PhotosNote) {
                 PhotosNote.FirstOnly -> pluralStringResource(R.plurals.add_photos_first, MAX_IMPORT_PHOTOS, MAX_IMPORT_PHOTOS)
             },
         style = AromaTheme.type.bodySmall,
-        color = AromaTheme.colors.inkSecondary,
         modifier =
             Modifier
                 .padding(start = NoteEdge, end = NoteEdge, top = Space.s8)
@@ -359,7 +344,7 @@ private fun AiOptions(state: AddRecipeUiState, actions: AddRecipeActions) {
 }
 
 /** What stands under the field: the way in from other apps, the import button, or the import's progress. */
-private enum class ImportStep { Waiting, Ready, Running }
+private enum class UnderField { Waiting, Ready, Running }
 
 /** Retry hint for a no-recipe failure without its own detail: try AI, or add the recipe's text. */
 @StringRes
@@ -375,16 +360,9 @@ private fun AddRecipeUiState.nextStep(error: AromaError): Int? {
 
 /** Photo and manual entry; without a photo-reading AI, the photo row opens the AI settings. */
 @Composable
-private fun OtherWays(
-    state: AddRecipeUiState,
-    photoSources: PhotoSources,
-    onWrite: () -> Unit,
-    onSetUpAi: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier.padding(horizontal = PageMargin)) {
-        GroupHead(stringResource(R.string.add_other_ways), Modifier.padding(bottom = SectionTitleGap))
-        TonalBox(contentPadding = PaddingValues()) {
+private fun OtherWays(state: AddRecipeUiState, photoSources: PhotoSources, onWrite: () -> Unit, onSetUpAi: () -> Unit) {
+    Column(Modifier.padding(horizontal = PageMargin)) {
+        Group(stringResource(R.string.add_other_ways)) {
             if (state.photos.isEmpty()) {
                 val take = photoSources.take.takeIf { state.photosAvailable }
                 SettingsRow(
@@ -414,7 +392,7 @@ private fun OtherWays(
 private fun NameDialog(name: String, onNameChange: (String) -> Unit, onCreate: () -> Unit, onDismiss: () -> Unit) {
     val focus = remember { FocusRequester() }
     AromaAlertDialog(
-        onDismissRequest = onDismiss,
+        onDismiss = onDismiss,
         title = stringResource(R.string.add_manual),
         confirmLabel = stringResource(R.string.add_create),
         onConfirm = onCreate,

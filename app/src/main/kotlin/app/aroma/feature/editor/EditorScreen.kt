@@ -33,7 +33,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -99,10 +98,8 @@ import app.aroma.ui.theme.HeaderGap
 import app.aroma.ui.theme.LocalWindowLayout
 import app.aroma.ui.theme.NavigationGap
 import app.aroma.ui.theme.PageMargin
-import app.aroma.ui.theme.ReadingWidth
 import app.aroma.ui.theme.RowHeight
 import app.aroma.ui.theme.SectionGap
-import app.aroma.ui.theme.SectionTitleGap
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.tabular
 import coil3.compose.AsyncImage
@@ -118,7 +115,10 @@ data class EditorUiState(
     val error: AromaError? = null,
     /** Just started by name on the add page, so titled as new. */
     val isNew: Boolean = false,
-)
+) {
+    /** The error of a recipe that could not be loaded; a failed save keeps the form and shows its error above it. */
+    val loadError: AromaError? get() = error?.takeIf { form.name.isEmpty() }
+}
 
 data class EditorActions(
     val onBack: () -> Unit = {},
@@ -158,14 +158,15 @@ fun EditorScreen(state: EditorUiState, actions: EditorActions, modifier: Modifie
         scroll = scroll,
         bottomBar = { save() },
     ) {
+        val loadError = state.loadError
         when {
             state.isLoading -> {
                 PhotoSkeleton()
                 LinesSkeleton(Modifier.padding(top = Space.s24))
             }
 
-            state.error != null && state.form.name.isEmpty() -> {
-                ErrorState(state.error, onRetry = actions.onRetry)
+            loadError != null -> {
+                ErrorState(loadError, onRetry = actions.onRetry)
             }
 
             else -> {
@@ -197,6 +198,7 @@ private fun EditorPanes(
 ) {
     val header = rememberHeaderState()
     val rest = rememberScrollState()
+    val loadError = state.loadError
     val density = LocalDensity.current
     // The first field on the right stands level with the title on the left.
     val besideTitle = with(density) { WindowInsets.pageTop.getTop(this).toDp() } + TopBarHeight + NavigationGap
@@ -220,8 +222,8 @@ private fun EditorPanes(
                             PhotoSkeleton()
                         }
 
-                        state.error != null && state.form.name.isEmpty() -> {
-                            ErrorState(state.error, onRetry = actions.onRetry)
+                        loadError != null -> {
+                            ErrorState(loadError, onRetry = actions.onRetry)
                         }
 
                         else -> {
@@ -249,7 +251,7 @@ private fun EditorPanes(
                             LinesSkeleton()
                         }
 
-                        state.error != null && state.form.name.isEmpty() -> {}
+                        loadError != null -> {}
 
                         else -> {
                             Basics(state.form, actions.onChange)
@@ -302,25 +304,56 @@ private fun SaveError(error: AromaError?) {
 
 @Composable
 private fun Photo(state: EditorUiState, actions: EditorActions) {
-    PhotoChoice(
-        newImage = state.newImage,
-        current = state.currentImage,
-        onPick = actions.onPickImage,
-        modifier = Modifier.padding(horizontal = PageMargin),
-    )
+    Box(
+        Modifier
+            .padding(horizontal = PageMargin)
+            .fillMaxWidth()
+            .aspectRatio(PHOTO_RATIO)
+            .clip(AromaTheme.shapes.cardImage),
+    ) {
+        when {
+            state.newImage != null -> {
+                AsyncImage(
+                    model = state.newImage,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            state.currentImage != null -> {
+                RecipeImage(state.currentImage, PhotoSize.Small, modifier = Modifier.fillMaxSize(), shape = AromaTheme.shapes.cardImage)
+            }
+
+            else -> {
+                NoPhoto(actions.onPickImage)
+            }
+        }
+        if (state.newImage != null || state.currentImage != null) {
+            IconButton(
+                icon = R.drawable.ic_add_photo_alternate,
+                contentDescription = stringResource(R.string.editor_change_photo),
+                onClick = actions.onPickImage,
+                place = IconButtonPlace.Photo,
+                modifier =
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(Space.s8),
+            )
+        }
+    }
 }
 
 @Composable
-private fun MealSection(state: EditorUiState, change: ((EditorForm) -> EditorForm) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier) {
-        SectionTitle(stringResource(R.string.organizers_meal), Modifier.padding(top = SectionGap, bottom = SectionTitleGap))
+private fun MealSection(state: EditorUiState, change: ((EditorForm) -> EditorForm) -> Unit) {
+    Column {
+        SectionTitle(stringResource(R.string.organizers_meal), Modifier.padding(top = SectionGap))
         Text(
             text = stringResource(R.string.organizers_meal_hint),
             style = AromaTheme.type.bodySmall,
-            color = AromaTheme.colors.inkSecondary,
             modifier = Modifier.padding(start = PageMargin, end = PageMargin, bottom = Space.s4),
         )
-        MealChips(
+        MealPills(
             chosen = Filing(state.form.categories, state.form.tags).meals,
             onToggle = { meal, label ->
                 change { it.filedAs(Filing(it.categories, it.tags).toggle(meal, state.allCategories, label)) }
@@ -331,18 +364,12 @@ private fun MealSection(state: EditorUiState, change: ((EditorForm) -> EditorFor
 
 /** [top] is the room above the section: a section's beneath the form, less beneath the photo. */
 @Composable
-private fun IngredientsSection(
-    form: EditorForm,
-    change: ((EditorForm) -> EditorForm) -> Unit,
-    modifier: Modifier = Modifier,
-    top: Dp = SectionGap,
-) {
-    Column(modifier) {
-        SectionTitle(stringResource(R.string.recipe_ingredients), Modifier.padding(top = top, bottom = SectionTitleGap))
+private fun IngredientsSection(form: EditorForm, change: ((EditorForm) -> EditorForm) -> Unit, top: Dp = SectionGap) {
+    Column {
+        SectionTitle(stringResource(R.string.recipe_ingredients), Modifier.padding(top = top))
         Text(
             text = stringResource(R.string.editor_ingredients_hint),
             style = AromaTheme.type.bodySmall,
-            color = AromaTheme.colors.inkSecondary,
             modifier = Modifier.padding(start = PageMargin, end = PageMargin, bottom = Space.s12),
         )
         EditableRows(
@@ -357,9 +384,9 @@ private fun IngredientsSection(
 }
 
 @Composable
-private fun StepsSection(form: EditorForm, change: ((EditorForm) -> EditorForm) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier) {
-        SectionTitle(stringResource(R.string.recipe_steps), Modifier.padding(top = SectionGap, bottom = SectionTitleGap))
+private fun StepsSection(form: EditorForm, change: ((EditorForm) -> EditorForm) -> Unit) {
+    Column {
+        SectionTitle(stringResource(R.string.recipe_steps), Modifier.padding(top = SectionGap))
         EditableRows(
             rows = form.steps,
             onChange = { steps -> change { it.copy(steps = steps) } },
@@ -372,17 +399,17 @@ private fun StepsSection(form: EditorForm, change: ((EditorForm) -> EditorForm) 
 }
 
 @Composable
-private fun OrganizerSections(state: EditorUiState, change: ((EditorForm) -> EditorForm) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier) {
-        SectionTitle(stringResource(R.string.recipes_categories), Modifier.padding(top = SectionGap, bottom = SectionTitleGap))
-        OrganizerChips(
+private fun OrganizerSections(state: EditorUiState, change: ((EditorForm) -> EditorForm) -> Unit) {
+    Column {
+        SectionTitle(stringResource(R.string.recipes_categories), Modifier.padding(top = SectionGap))
+        OrganizerPills(
             options = state.allCategories,
             selected = state.form.categories,
             onChange = { picked -> change { it.copy(categories = picked) } },
             newLabel = stringResource(R.string.organizers_new_category),
         )
-        SectionTitle(stringResource(R.string.recipes_tags), Modifier.padding(top = SectionGap, bottom = SectionTitleGap))
-        OrganizerChips(
+        SectionTitle(stringResource(R.string.recipes_tags), Modifier.padding(top = SectionGap))
+        OrganizerPills(
             options = state.allTags,
             selected = state.form.tags,
             onChange = { picked -> change { it.copy(tags = picked) } },
@@ -423,7 +450,6 @@ private fun Basics(form: EditorForm, change: ((EditorForm) -> EditorForm) -> Uni
                 modifier = Modifier.weight(1f),
             )
         }
-        // Bottom-aligned so the fields stay level when a label wraps at large font sizes.
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s16), verticalAlignment = Alignment.Bottom) {
             NumberField(
                 label = stringResource(R.string.editor_cook_minutes),
@@ -450,42 +476,6 @@ private fun NumberField(label: String, value: String, onValueChange: (String) ->
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
         modifier = modifier,
     )
-}
-
-@Composable
-private fun PhotoChoice(newImage: Uri?, current: Photo?, onPick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .fillMaxWidth()
-            .aspectRatio(PHOTO_RATIO)
-            .clip(AromaTheme.shapes.cardImage),
-    ) {
-        when {
-            newImage != null -> {
-                AsyncImage(model = newImage, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            }
-
-            current != null -> {
-                RecipeImage(current, PhotoSize.Small, modifier = Modifier.fillMaxSize(), shape = AromaTheme.shapes.cardImage)
-            }
-
-            else -> {
-                NoPhoto(onPick)
-            }
-        }
-        if (newImage != null || current != null) {
-            IconButton(
-                icon = R.drawable.ic_add_photo_alternate,
-                contentDescription = stringResource(R.string.editor_change_photo),
-                onClick = onPick,
-                place = IconButtonPlace.Photo,
-                modifier =
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(Space.s8),
-            )
-        }
-    }
 }
 
 /** Uses the app-wide missing-photo plate; the whole area is tappable. */

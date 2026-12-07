@@ -2,15 +2,12 @@ package app.aroma.feature.shopping
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,7 +18,6 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -44,23 +40,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.core.model.ShoppingItem
 import app.aroma.ui.components.AromaSnackbarHost
 import app.aroma.ui.components.BottomActionBar
 import app.aroma.ui.components.BoxPart
-import app.aroma.ui.components.CheckCircle
 import app.aroma.ui.components.EmptyState
 import app.aroma.ui.components.GroupHead
 import app.aroma.ui.components.IconButton
@@ -73,11 +60,9 @@ import app.aroma.ui.components.Text
 import app.aroma.ui.components.TonalBoxPart
 import app.aroma.ui.components.TopBarHeight
 import app.aroma.ui.components.actionBarInset
-import app.aroma.ui.components.currentLocale
 import app.aroma.ui.components.pageColumn
 import app.aroma.ui.components.pageTop
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.BoxPadding
 import app.aroma.ui.theme.EndSpace
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
@@ -188,8 +173,8 @@ private fun LazyListScope.modeAisles(aisles: List<ShoppingSection>, state: Shopp
                         .pageColumn()
                         .padding(horizontal = PageMargin),
             ) {
-                if (index > 0) Separator(start = ModeTextEdge)
-                ModeRow(item = item, checked = state.isChecked(item), onToggle = { onToggle(item) })
+                if (index > 0) Separator(start = ItemSize.Large.textEdge)
+                ItemRow(item = item, checked = state.isChecked(item), onToggle = { onToggle(item) }, size = ItemSize.Large)
             }
         }
     }
@@ -257,53 +242,3 @@ private fun BasketBar(share: Float) {
 }
 
 private val BasketBarHeight = 3.dp
-
-/** Set in cook mode's large type; checking strikes the row through in place. */
-@Composable
-private fun ModeRow(item: ShoppingItem, checked: Boolean, onToggle: () -> Unit) {
-    val colors = AromaTheme.colors
-    val locale = currentLocale()
-    val line = remember(item, locale) { itemLine(item, locale) }
-    val amount by animateColorAsState(if (checked) colors.inkTertiary else colors.accent, Motion.state(), label = "modeAmount")
-    val ink by animateColorAsState(if (checked) colors.inkTertiary else colors.ink, Motion.state(), label = "modeInk")
-    val text = remember(line, amount) { itemText(line, amount) }
-    val strike = remember { Animatable(if (checked) 1f else 0f) }
-    LaunchedEffect(checked) { strike.animateTo(if (checked) 1f else 0f, Motion.state()) }
-    val haptics = LocalHapticFeedback.current
-    val stateLabel = stringResource(if (checked) R.string.shopping_checked else R.string.shopping_unchecked)
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clickable(role = Role.Checkbox) {
-                    haptics.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
-                    onToggle()
-                }.semantics(mergeDescendants = true) {
-                    toggleableState = ToggleableState(checked)
-                    stateDescription = stateLabel
-                }.heightIn(min = ModeRowMin)
-                .padding(horizontal = BoxPadding, vertical = Space.s16),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CheckCircle(checked, size = ModeCheckSize)
-        Spacer(Modifier.width(Space.s12))
-        Column(Modifier.weight(1f)) {
-            StruckText(text = text, style = AromaTheme.type.cookStep, color = ink, progress = { strike.value })
-            if (item.recipeNames.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.shopping_for_recipe, item.recipeNames.joinToString(", ")),
-                    style = AromaTheme.type.bodySmall,
-                    color = if (checked) colors.inkTertiary else colors.inkSecondary,
-                )
-            }
-        }
-    }
-}
-
-/** Large enough to find at a glance. */
-private val ModeCheckSize: Dp = 32.dp
-
-private val ModeRowMin: Dp = 64.dp
-
-/** Where the text starts, and the separators with it. */
-private val ModeTextEdge: Dp = BoxPadding + ModeCheckSize + Space.s12

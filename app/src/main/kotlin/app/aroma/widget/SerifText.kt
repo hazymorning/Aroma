@@ -20,7 +20,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
 import androidx.glance.ColorFilter
-import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
@@ -66,7 +65,6 @@ internal fun SerifText(
     text: String,
     serif: Serif,
     width: Dp,
-    modifier: GlanceModifier = GlanceModifier,
     color: ColorProvider = WidgetColors.onSurface,
     maxLines: Int = 1,
     centred: Boolean = false,
@@ -77,7 +75,7 @@ internal fun SerifText(
         remember(context, text, serif, width, maxLines, centred, inked) {
             Setting(context, serif, width, maxLines, centred).draw(text, inked)
         }
-    Image(ImageProvider(words), contentDescription = text, colorFilter = ColorFilter.tint(color), modifier = modifier)
+    Image(ImageProvider(words), contentDescription = text, colorFilter = ColorFilter.tint(color))
 }
 
 /** How many lines [text] takes in [serif] within [width], at most [maxLines]. */

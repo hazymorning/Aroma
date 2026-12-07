@@ -6,22 +6,21 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import app.aroma.core.format.DisplayQuantity
 import app.aroma.core.format.IngredientLine
+import app.aroma.core.format.NARROW_NO_BREAK_SPACE
+import app.aroma.ui.theme.TABULAR
 
-private val tabularStyle = SpanStyle(fontFeatureSettings = "tnum")
-
-/** Joins a number to its unit, e.g. "500 g". */
-const val NARROW_NO_BREAK_SPACE = "\u202F"
+private val TabularStyle = SpanStyle(fontFeatureSettings = TABULAR)
 
 /** Tabular figures with Unicode fractions, which the app's fonts include, e.g. "2 ½". */
 fun AnnotatedString.Builder.appendQuantity(quantity: DisplayQuantity) {
-    withStyle(tabularStyle) { append(quantity.toPlainText().replace(" ", NARROW_NO_BREAK_SPACE)) }
+    withStyle(TabularStyle) { append(quantity.toPlainText().replace(' ', NARROW_NO_BREAK_SPACE)) }
 }
 
 /** Amount and unit of [line], e.g. "250 g" or "1–2 EL". */
 fun styledMeasure(line: IngredientLine): AnnotatedString =
     buildAnnotatedString {
         line.amount?.let { appendQuantity(it) }
-        line.amountUpper?.let {
+        line.upTo?.let {
             append('–')
             appendQuantity(it)
         }

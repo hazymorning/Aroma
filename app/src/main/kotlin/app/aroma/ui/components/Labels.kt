@@ -1,5 +1,6 @@
 package app.aroma.ui.components
 
+import android.content.res.Resources
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -11,22 +12,30 @@ import app.aroma.core.model.MealType
 import app.aroma.core.model.Staple
 import app.aroma.data.settings.IngredientsInSteps
 
-@get:StringRes
-val MealType.labelRes: Int
-    get() =
-        when (this) {
-            MealType.Breakfast -> R.string.meal_breakfast
-            MealType.Lunch -> R.string.meal_lunch
-            MealType.Dinner -> R.string.meal_dinner
-            MealType.Side -> R.string.meal_side
-            MealType.Snack -> R.string.meal_snack
-            MealType.Drink -> R.string.meal_drink
-            MealType.Dessert -> R.string.meal_dessert
-        }
+@StringRes
+fun MealType.labelRes(): Int =
+    when (this) {
+        MealType.Breakfast -> R.string.meal_breakfast
+        MealType.Lunch -> R.string.meal_lunch
+        MealType.Dinner -> R.string.meal_dinner
+        MealType.Side -> R.string.meal_side
+        MealType.Snack -> R.string.meal_snack
+        MealType.Drink -> R.string.meal_drink
+        MealType.Dessert -> R.string.meal_dessert
+    }
 
 @Composable
 @ReadOnlyComposable
-fun mealTypeLabel(type: MealType): String = stringResource(type.labelRes)
+fun mealTypeLabel(type: MealType): String = stringResource(type.labelRes())
+
+/** Today's meal as Home's Today box and the Today widget name it, e.g. "Heute Abend". */
+fun Resources.todayMealLabel(type: MealType): String =
+    when (type) {
+        MealType.Breakfast -> getString(R.string.home_today_breakfast)
+        MealType.Lunch -> getString(R.string.home_today_lunch)
+        MealType.Dinner -> getString(R.string.home_today_dinner)
+        else -> getString(R.string.home_today_other, getString(type.labelRes()))
+    }
 
 /** Same label the meal plan uses, which also names the category created for it. */
 @Composable

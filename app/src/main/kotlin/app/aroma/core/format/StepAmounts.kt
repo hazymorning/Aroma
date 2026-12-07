@@ -186,7 +186,7 @@ private class Food(
     /** Whether [word] before a naming belongs to the line's name, like "weiße" in "Weiße Schokolade". */
     fun describes(word: String): Boolean {
         val key = word.lowercase(Locale.ROOT)
-        return key.length >= MIN_WORD && capitalised(key) != null && !isUnit(key) && key !in ARTICLES && key !in JOINERS && !gives(key)
+        return key.length >= MIN_WORD && capitalised(key) != null && !isUnit(key) && key !in Articles && key !in Joiners && !gives(key)
     }
 
     /** Maps an index into [names] to the index of its part in [parts]. */
@@ -254,7 +254,7 @@ private class Part(
         nameAt.firstOrNull()?.let { first ->
             var last = first
             while (last + 1 in nameAt &&
-                text.substring(words[last].range.last + 1, words[last + 1].range.first).all { it in JOINING }
+                text.substring(words[last].range.last + 1, words[last + 1].range.first).all { it in Joining }
             ) {
                 last++
             }
@@ -314,8 +314,6 @@ private class StepText(val text: String) {
     private val startingAt = words.indices.associateBy { words[it].range.first }
     private val endingAt = words.indices.associateBy { words[it].range.last + 1 }
     private val durations = DurationDetector.detect(text)
-
-    val stems = words.map { StepLinks.stem(it.value.lowercase(Locale.ROOT)) }.toSet()
 
     /** Namings of [foods] in this step, limited to [uses] unless null. */
     fun namings(
@@ -476,7 +474,7 @@ private class StepText(val text: String) {
 
             is Side.Word -> {
                 if (before.word.value.lowercase(Locale.ROOT) in
-                    ARTICLES
+                    Articles
                 ) {
                     article(before.word, first, german)
                 } else {
@@ -493,7 +491,7 @@ private class StepText(val text: String) {
 
             gives(key) -> Lead.Gives(share(word))
 
-            key in JOINERS || durations.any { it.end == word.range.last + 1 } -> open
+            key in Joiners || durations.any { it.end == word.range.last + 1 } -> open
 
             // Mid-sentence German nouns are measures ("einen Schuss Milch") unless they end a place ("In einer Schüssel Mehl").
             german && word.value.first().isUpperCase() && !opensSentence(word) -> if (endsPlace(word)) open else Lead.Gives(share(word))
@@ -555,7 +553,7 @@ private class StepText(val text: String) {
                     // A German noun right after another makes one name with it: "Tomaten Mozzarella".
                     german -> if (word.first().isUpperCase()) Follow.Longer(word) else Follow.Open
 
-                    key in FOLLOWERS || (key.length > MIN_WORD && key.endsWith("ly")) -> Follow.Open
+                    key in Followers || (key.length > MIN_WORD && key.endsWith("ly")) -> Follow.Open
 
                     else -> Follow.Longer(word)
                 }
@@ -572,12 +570,12 @@ private class StepText(val text: String) {
         while (index >= 0 && spaced(index)) {
             val key = words[index].value.lowercase(Locale.ROOT)
             when {
-                key in PLACED -> {
+                key in Placed -> {
                     return true
                 }
 
-                key in ARTICLES || key in DurationDetector.numberWords || key == "einem" -> {
-                    return index > 0 && spaced(index - 1) && words[index - 1].value.lowercase(Locale.ROOT) in PLACES
+                key in Articles || key in DurationDetector.NumberWords || key == "einem" -> {
+                    return index > 0 && spaced(index - 1) && words[index - 1].value.lowercase(Locale.ROOT) in Places
                 }
 
                 // An adjective between, as in "In einer zweiten Schüssel".
@@ -593,11 +591,11 @@ private class StepText(val text: String) {
         return false
     }
 
-    /** Looks back up to [SHARE_WORDS] words from [word] for a [WHOLE] word; anything else is a [Share.Part]. */
+    /** Looks back up to [SHARE_WORDS] words from [word] for a [WholeWords] word; anything else is a [Share.Part]. */
     private fun share(word: MatchResult): Share {
         var index = startingAt.getValue(word.range.first)
         repeat(SHARE_WORDS) {
-            if (StepLinks.stem(words[index].value.lowercase(Locale.ROOT)) in WHOLE) return Share.Whole
+            if (StepLinks.stem(words[index].value.lowercase(Locale.ROOT)) in WholeWords) return Share.Whole
             if (index == 0 || !spaced(index - 1)) return Share.Part
             index--
         }
@@ -609,15 +607,15 @@ private class StepText(val text: String) {
     /** Whether only spaces separate word [index] from the next. */
     private fun spaced(index: Int): Boolean {
         val gap = text.substring(words[index].range.last + 1, words[index + 1].range.first)
-        return gap.isNotEmpty() && gap.all { it in SPACES }
+        return gap.isNotEmpty() && gap.all { it in Spaces }
     }
 
     private fun before(position: Int): Side {
-        if (text.getOrNull(position - 1).isAny(HYPHENS) && text.getOrNull(position - 2)?.isLetter() == true) {
+        if (text.getOrNull(position - 1) in Hyphens && text.getOrNull(position - 2)?.isLetter() == true) {
             return Side.Joined(words[endingAt.getValue(position - 1)])
         }
         var index = position - 1
-        while (index >= 0 && text[index] in SPACES) index--
+        while (index >= 0 && text[index] in Spaces) index--
         val char = text.getOrNull(index) ?: return Side.Edge
         return when {
             char.isLetter() -> Side.Word(words[endingAt.getValue(index + 1)])
@@ -628,18 +626,18 @@ private class StepText(val text: String) {
             char == '.' && text.getOrNull(index - 1)?.isLetter() == true &&
                 isUnit(words[endingAt.getValue(index)].value.lowercase(Locale.ROOT)) -> Side.Number
 
-            char in SENTENCE_ENDS -> Side.Edge
+            char in SentenceEnds -> Side.Edge
 
             else -> Side.Mark
         }
     }
 
     private fun after(position: Int): Side {
-        if (text.getOrNull(position).isAny(HYPHENS) && text.getOrNull(position + 1)?.isLetter() == true) {
+        if (text.getOrNull(position) in Hyphens && text.getOrNull(position + 1)?.isLetter() == true) {
             return Side.Joined(words[startingAt.getValue(position + 1)])
         }
         var index = position
-        while (index < text.length && text[index] in SPACES) index++
+        while (index < text.length && text[index] in Spaces) index++
         val char = text.getOrNull(index) ?: return Side.Edge
         return when {
             char.isLetter() -> Side.Word(words[startingAt.getValue(index)])
@@ -653,7 +651,7 @@ private class StepText(val text: String) {
                 .firstOrNull()
                 ?.let(::isNumber) == true -> Side.Number
 
-            char in SENTENCE_ENDS -> Side.Edge
+            char in SentenceEnds -> Side.Edge
 
             else -> Side.Mark
         }
@@ -661,9 +659,9 @@ private class StepText(val text: String) {
 }
 
 /** Whether [key] gives an amount or share: a number word, "etwas", "remaining", "ohne". */
-private fun gives(key: String) = key in DurationDetector.numberWords || StepLinks.stem(key) in GIVES
+private fun gives(key: String) = key in DurationDetector.NumberWords || StepLinks.stem(key) in GivingWords
 
-private fun isUnit(key: String) = key.trimEnd('.') in IngredientFormatter.KNOWN_UNITS || Measures.named(key, null) != null
+private fun isUnit(key: String) = key.trimEnd('.') in IngredientFormatter.KnownUnits || Measures.named(key, null) != null
 
 /** Whether an English word describes rather than acts, like "fresh", "melted" or "boiling". */
 private fun describing(key: String) = StepLinks.describes(key) || (key.length > LONG_WORD && (key.endsWith("ed") || key.endsWith("ing")))
@@ -671,13 +669,11 @@ private fun describing(key: String) = StepLinks.describes(key) || (key.length > 
 /** German adjective or pronoun endings before a noun: "kalte", "gehackten", "diese". */
 private fun inflected(key: String) = key.length > MIN_WORD && (key.endsWith("e") || (key.dropLast(1).endsWith("e") && key.last() in "nrsm"))
 
-private fun isNumber(char: Char) = char.isDigit() || char in GLYPH_VALUES
-
-private fun Char?.isAny(chars: Set<Char>) = this != null && this in chars
+private fun isNumber(char: Char) = char.isDigit() || char in GlyphValues
 
 private const val MIN_WORD = 3
 
-/** Words to look back for a [WHOLE] word, enough for "kein zusätzliches Mehl". */
+/** Words to look back for a [WholeWords] word, enough for "kein zusätzliches Mehl". */
 private const val SHARE_WORDS = 3
 
 /** Longer than "Bring" or "Shred", so "-ed" and "-ing" words like "melted" or "boiling" read as descriptive. */
@@ -689,18 +685,18 @@ private const val CAPITALS_SHARE = 6
 /** Minimum mid-sentence words for the capitalisation test. */
 private const val EVIDENCE = 8
 
-private val SPACES = setOf(' ', '\t', ' ', ' ')
-private val HYPHENS = setOf('-', '‐', '‑')
+private val Spaces = setOf(' ', '\t', NO_BREAK_SPACE, NARROW_NO_BREAK_SPACE)
+private val Hyphens = setOf('-', '‐', '‑')
 
 /** What may stand between the words of one name: "olive oil", "Low-Carb-Tortillas". */
-private val JOINING = SPACES + HYPHENS
-private val SENTENCE_ENDS = setOf('.', '!', '?', ':', ';', '\n', '\r', '•')
+private val Joining = Spaces + Hyphens
+private val SentenceEnds = setOf('.', '!', '?', ':', ';', '\n', '\r', '•')
 
 /** Articles an amount may replace: "den Zucker" reads "240 g Zucker". */
-private val ARTICLES = setOf("the", "der", "die", "das", "den", "dem")
+private val Articles = setOf("the", "der", "die", "das", "den", "dem")
 
 /** An amount reads naturally after these: "und 2 EL Öl", "mit 100 ml Sahne", "with 2 eggs". */
-private val JOINERS =
+private val Joiners =
     setOf(
         "und",
         "oder",
@@ -726,15 +722,15 @@ private val JOINERS =
     )
 
 /** After a food, these continue the sentence rather than form a longer name like "lemon juice". */
-private val FOLLOWERS =
-    JOINERS + setOf("until", "till", "then", "as", "while", "if", "so", "but", "together", "before", "after", "at", "from", "by")
+private val Followers =
+    Joiners + setOf("until", "till", "then", "as", "while", "if", "so", "but", "together", "before", "after", "at", "from", "by")
 
-/** Place prepositions an amount may follow ("In einer Schüssel Mehl"); [PLACED] have the article merged in. */
-private val PLACES = setOf("in", "auf")
-private val PLACED = setOf("im", "ins", "aufs")
+/** Place prepositions an amount may follow ("In einer Schüssel Mehl"); [Placed] have the article merged in. */
+private val Places = setOf("in", "auf")
+private val Placed = setOf("im", "ins", "aufs")
 
 /** Stems of non-number words that give an amount or share. */
-private val GIVES =
+private val GivingWords =
     listOf(
         "einem",
         "eines",
@@ -775,7 +771,7 @@ private val GIVES =
     ).map(StepLinks::stem).toSet()
 
 /** Stems of words for a share of the whole, or none: "die Hälfte", "kein", "all the". */
-private val WHOLE =
+private val WholeWords =
     listOf(
         "kein",
         "keine",

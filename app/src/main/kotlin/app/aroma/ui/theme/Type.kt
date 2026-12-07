@@ -106,10 +106,10 @@ class AromaTypography(colors: AromaColors, private val locale: LocaleList) {
     val groupLabel = title(SerifText, 17, 24, color = colors.accent, italic = true)
 
     /** Step number in cook mode. */
-    val numeralLarge = title(SerifDisplay, 64, 64).copy(fontFeatureSettings = TABULAR)
+    val numeralLarge = title(SerifDisplay, 64, 64).tabular()
 
     /** Day numbers in the plan, step numbers on the recipe page. */
-    val numeral = title(SerifDisplay, 28, 32).copy(fontFeatureSettings = TABULAR)
+    val numeral = title(SerifDisplay, 28, 32).tabular()
 
     /** Collapsed header title. */
     val barTitle = title(SerifSubhead, 20, 24)

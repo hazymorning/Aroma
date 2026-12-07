@@ -15,6 +15,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
@@ -22,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceTheme
 import androidx.glance.LocalContext
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.provideContent
 import androidx.glance.color.ColorProviders
 import androidx.glance.material3.ColorProviders
 import androidx.glance.text.FontWeight
@@ -29,10 +33,12 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import app.aroma.AppContainer
 import app.aroma.R
+import app.aroma.appContainer
 import app.aroma.data.settings.ThemeMode
 import app.aroma.data.settings.inAppLanguage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /** The theme settings the widgets follow. */
@@ -62,6 +68,22 @@ internal fun WidgetTheme(look: WidgetLook, content: @Composable () -> Unit) {
     }
 }
 
+/** Shows [content] in the widgets' look, from the first frame on and as it changes. */
+internal suspend fun GlanceAppWidget.provideThemedContent(context: Context, content: @Composable () -> Unit): Nothing {
+    val looks = context.appContainer.widgetLooks
+    val first = looks.first()
+    provideContent {
+        val look by looks.collectAsState(first)
+        WidgetTheme(look, content)
+    }
+}
+
+/** A picker preview in the widgets' look. It keeps the look it starts with, as a preview that follows changes never finishes. */
+internal suspend fun GlanceAppWidget.provideThemedPreview(context: Context, content: @Composable () -> Unit): Nothing {
+    val look = context.appContainer.widgetLooks.first()
+    provideContent { WidgetTheme(look, content) }
+}
+
 /** The app's colour roles (Theme.kt) that the widgets use, under the same names. */
 internal data class WidgetPalette(
     val background: Color,
@@ -70,8 +92,6 @@ internal data class WidgetPalette(
     val onSurfaceVariant: Color,
     val primary: Color,
     val onPrimary: Color,
-    val selected: Color,
-    val onSelected: Color,
     val cta: Color,
     val onCta: Color,
     val outline: Color,
@@ -82,8 +102,6 @@ internal data class WidgetPalette(
         lightColorScheme(
             primary = primary,
             onPrimary = onPrimary,
-            primaryContainer = selected,
-            onPrimaryContainer = onSelected,
             secondary = cta,
             onSecondary = onCta,
             secondaryContainer = pressed,
@@ -118,8 +136,6 @@ private fun aromaPalette(context: Context, dark: Boolean): WidgetPalette {
         onSurfaceVariant = color(R.color.widget_on_surface_variant),
         primary = color(R.color.widget_primary),
         onPrimary = color(R.color.widget_on_primary),
-        selected = color(R.color.widget_selected),
-        onSelected = color(R.color.widget_on_selected),
         cta = color(R.color.widget_cta),
         onCta = color(R.color.widget_on_cta),
         outline = color(R.color.widget_outline),
@@ -131,7 +147,7 @@ private fun aromaPalette(context: Context, dark: Boolean): WidgetPalette {
 @RequiresApi(Build.VERSION_CODES.S)
 private fun wallpaperPalette(context: Context, dark: Boolean): WidgetPalette {
     val scheme = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    return aromaPalette(context, dark).copy(primary = scheme.primary, selected = scheme.secondaryContainer)
+    return aromaPalette(context, dark).copy(primary = scheme.primary)
 }
 
 /** [WidgetPalette] roles read back from Glance's Material slots. */
@@ -154,12 +170,6 @@ internal object WidgetColors {
     val onPrimary: ColorProvider
         @Composable @ReadOnlyComposable
         get() = GlanceTheme.colors.onPrimary
-    val selected: ColorProvider
-        @Composable @ReadOnlyComposable
-        get() = GlanceTheme.colors.primaryContainer
-    val onSelected: ColorProvider
-        @Composable @ReadOnlyComposable
-        get() = GlanceTheme.colors.onPrimaryContainer
     val cta: ColorProvider
         @Composable @ReadOnlyComposable
         get() = GlanceTheme.colors.secondary
@@ -199,6 +209,9 @@ internal object WidgetType {
         @Composable @ReadOnlyComposable
         get() = TextStyle(color = WidgetColors.onSurfaceVariant, fontSize = 13.sp)
 }
+
+/** A line of the 14 sp roles in the system's sans, in sp so it grows with the reader's text size. */
+internal const val TEXT_LINE = 20f
 
 /** Whether [text] fits one line of [width] in [style], measured in the system's sans as the launcher sets it. */
 internal fun Context.fitsLine(text: String, style: TextStyle, width: Dp): Boolean {

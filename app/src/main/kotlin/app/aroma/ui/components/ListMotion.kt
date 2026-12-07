@@ -33,8 +33,8 @@ import app.aroma.ui.theme.Motion
 fun Modifier.animateRow(scope: LazyItemScope, glides: Boolean = true): Modifier =
     with(scope) {
         animateItem(
-            fadeInSpec = tween(Motion.STATE, easing = Motion.Decelerate),
-            placementSpec = if (glides) tween(Motion.STATE, easing = Motion.Decelerate) else null,
+            fadeInSpec = Motion.state(),
+            placementSpec = if (glides) Motion.state() else null,
             fadeOutSpec = tween(Motion.EDGE, delayMillis = Motion.EDGE),
         )
     }
@@ -44,7 +44,7 @@ fun Modifier.animateOpenRow(scope: LazyItemScope): Modifier =
     with(scope) {
         animateItem(
             fadeInSpec = Motion.after(),
-            placementSpec = tween(Motion.STATE, easing = Motion.Decelerate),
+            placementSpec = Motion.state(),
             fadeOutSpec = Motion.edge(),
         )
     }
@@ -81,8 +81,7 @@ private val Leaving =
 val RoomOpens: EnterTransition = expandVertically(Motion.state(), expandFrom = Alignment.Top) + fadeIn(Motion.state())
 
 /** Fades out in place before the space closes. */
-val RoomCloses: ExitTransition =
-    fadeOut(Motion.edge()) + shrinkVertically(tween(Motion.STATE, delayMillis = Motion.EDGE / 2, easing = Motion.Decelerate), Alignment.Top)
+val RoomCloses: ExitTransition = fadeOut(Motion.edge()) + shrinkVertically(Motion.state(delayMillis = Motion.EDGE / 2), Alignment.Top)
 
 private class ShownRow<T>(val key: Any, item: T, val visible: MutableTransitionState<Boolean>) {
     var item by mutableStateOf(item)

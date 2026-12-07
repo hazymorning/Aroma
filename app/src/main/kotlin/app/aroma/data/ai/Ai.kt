@@ -14,7 +14,8 @@ class Ai(
     /** Null when no AI is configured and switched on. */
     suspend fun reader(): RecipeAi? {
         val (setup, key) = settings.current() ?: return null
-        return service(setup, key) ?: server()
+        if (setup.provider == AiProvider.Mealie) return server()
+        return RecipeAi { request -> service(setup, key)?.use { it.read(request) } }
     }
 
     /**
@@ -22,9 +23,9 @@ class Ai(
      * Empty for Mealie, whose admin picks the model.
      */
     suspend fun models(setup: AiSetup, key: String?): List<String> =
-        service(setup, key?.trim()?.takeIf { it.isNotEmpty() } ?: settings.keyFor(setup.address))?.models().orEmpty()
+        service(setup, key?.trim()?.takeIf { it.isNotEmpty() } ?: settings.keyFor(setup.address))?.use { it.models() }.orEmpty()
 
-    /** Null for Mealie's AI, which is reached through the sync server instead. */
+    /** Null for Mealie's AI, which is reached through the sync server instead; closed after each use. */
     private fun service(setup: AiSetup, key: String?): AiService? {
         val prompt = AiPrompt.of(language())
         return when (setup.provider) {

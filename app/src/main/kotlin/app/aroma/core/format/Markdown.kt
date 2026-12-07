@@ -15,9 +15,9 @@ data class StyledText(val text: String, val spans: List<Span>) {
 
 /** The Markdown subset recipes use (emphasis, links, headings, bullets); anything else shows as written. */
 object Markdown {
-    private val heading = Regex("""^\s{0,3}#{1,6}\s+""")
-    private val bullet = Regex("""^(\s*)[-*+]\s+""")
-    private val bareUrl = Regex("""https?://[^\s)\]]+""")
+    private val Heading = Regex("""^\s{0,3}#{1,6}\s+""")
+    private val Bullet = Regex("""^(\s*)[-*+]\s+""")
+    private val BareUrl = Regex("""https?://[^\s)\]]+""")
 
     fun parse(markdown: String): StyledText {
         val out = StringBuilder()
@@ -25,9 +25,9 @@ object Markdown {
         markdown.replace("\r\n", "\n").split('\n').forEachIndexed { index, rawLine ->
             if (index > 0) out.append('\n')
             var line = rawLine
-            val isHeading = heading.containsMatchIn(line)
-            if (isHeading) line = line.replace(heading, "")
-            bullet.find(line)?.let { match -> line = match.groupValues[1] + "• " + line.substring(match.range.last + 1) }
+            val isHeading = Heading.containsMatchIn(line)
+            if (isHeading) line = line.replace(Heading, "")
+            Bullet.find(line)?.let { match -> line = match.groupValues[1] + "• " + line.substring(match.range.last + 1) }
             val lineStart = out.length
             parseInline(line, out, spans)
             if (isHeading && out.length > lineStart) spans += StyledText.Span.Bold(lineStart, out.length)
@@ -80,7 +80,7 @@ object Markdown {
                 }
 
                 line.startsWith("http://", i) || line.startsWith("https://", i) -> {
-                    val url = bareUrl.matchAt(line, i)?.value
+                    val url = BareUrl.matchAt(line, i)?.value
                     if (url != null) {
                         val start = out.length
                         out.append(url)

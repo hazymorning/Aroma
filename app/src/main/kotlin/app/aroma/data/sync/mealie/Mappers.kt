@@ -18,6 +18,7 @@ import app.aroma.core.model.RecipeNote
 import app.aroma.core.model.RecipeTime
 import app.aroma.core.model.Step
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.time.Instant
@@ -56,7 +57,7 @@ private val LeadingNumber = Regex("""^\d+(?:[.,]\d+)?""")
 /** Joins the amount newer servers keep apart ("1" and "Blech") into one yield text. */
 internal fun yieldTextOf(quantity: Double?, text: String?): String? {
     val written = text?.trim().orEmpty()
-    val amount = quantity?.takeIf { it > 0 }?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
+    val amount = quantity?.takeIf { it > 0 }?.let(::number)
     return listOfNotNull(amount, written.takeIf { it.isNotEmpty() }).joinToString(" ").takeIf { it.isNotEmpty() }
 }
 
@@ -67,6 +68,9 @@ internal fun instantOf(value: String?): Instant? {
         ?: runCatching { LocalDateTime.parse(text).toInstant(ZoneOffset.UTC) }.getOrNull()
         ?: runCatching { LocalDate.parse(text.take(DATE_LENGTH)).atStartOfDay().toInstant(ZoneOffset.UTC) }.getOrNull()
 }
+
+/** Mealie gives a recipe never made a date long before this. */
+internal val EarliestMade: Instant = Instant.parse("2000-01-01T00:00:00Z")
 
 /** The photo key, which changes with each photo; null if there is none (Mealie may send "false"). */
 internal fun imageKey(image: String?): String? = image?.takeIf { it.isNotBlank() && it != "false" }
@@ -117,7 +121,7 @@ internal fun RecipeDto.toRecipe(
                 if (text.isEmpty() && note.title.isNullOrBlank()) null else RecipeNote(note.title.orEmpty().trim(), text)
             },
         // Kept regardless of Mealie's setting for showing nutrition.
-        nutrition = nutrition?.toValues().orEmpty(),
+        nutrition = nutrition?.let(::nutritionOf).orEmpty(),
         createdAt = createdAt,
         updatedAt = updatedAt,
     )
@@ -162,33 +166,10 @@ internal fun UnitDto.toUnit(): IngredientUnit? =
 internal fun FoodDto.toFood(): IngredientFood? =
     name.takeIf { it.isNotBlank() }?.let { IngredientFood(it, pluralName, label?.name?.takeIf { label -> label.isNotBlank() }) }
 
-private fun NutritionDto.toValues(): List<NutritionValue> =
-    listOf(
-        NutritionKind.Calories to calories,
-        NutritionKind.Protein to proteinContent,
-        NutritionKind.Fat to fatContent,
-        NutritionKind.SaturatedFat to saturatedFatContent,
-        NutritionKind.Carbohydrates to carbohydrateContent,
-        NutritionKind.Sugar to sugarContent,
-        NutritionKind.Fiber to fiberContent,
-        NutritionKind.Sodium to sodiumContent,
-        NutritionKind.Cholesterol to cholesterolContent,
-    ).mapNotNull { (kind, value) -> value?.takeIf { it.isNotBlank() }?.let { NutritionValue(kind, it.trim()) } }
-
-internal fun nutritionField(kind: NutritionKind): String =
-    when (kind) {
-        NutritionKind.Calories -> "calories"
-        NutritionKind.Protein -> "proteinContent"
-        NutritionKind.Fat -> "fatContent"
-        NutritionKind.SaturatedFat -> "saturatedFatContent"
-        NutritionKind.Carbohydrates -> "carbohydrateContent"
-        NutritionKind.Sugar -> "sugarContent"
-        NutritionKind.Fiber -> "fiberContent"
-        NutritionKind.Sodium -> "sodiumContent"
-        NutritionKind.Cholesterol -> "cholesterolContent"
+private fun nutritionOf(json: JsonObject): List<NutritionValue> =
+    NutritionKind.entries.mapNotNull { kind ->
+        json.text(kind.schemaName)?.takeIf { it.isNotBlank() }?.let { NutritionValue(kind, it.trim()) }
     }
-
-internal val NutritionFields: List<String> = NutritionKind.entries.map(::nutritionField)
 
 internal fun mealTypeOf(value: String?): MealType =
     when (value) {
@@ -277,8 +258,3 @@ private fun condition(part: RulePart, organizers: RuleOrganizers): FilingConditi
 }
 
 private val RuleKeys = setOf("id", "slug", "name")
-
-private const val SECONDS_PER_MINUTE = 60
-
-/** Length of the date part, "2026-11-24". */
-private const val DATE_LENGTH = 10

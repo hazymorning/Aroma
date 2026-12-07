@@ -34,7 +34,6 @@ import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.ChoiceRow
 import app.aroma.ui.components.ChoiceSheet
 import app.aroma.ui.components.DetailPage
-import app.aroma.ui.components.GroupHead
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.LabeledSecureTextField
 import app.aroma.ui.components.LabeledTextField
@@ -43,6 +42,7 @@ import app.aroma.ui.components.Separator
 import app.aroma.ui.components.SettingsRow
 import app.aroma.ui.components.SheetAction
 import app.aroma.ui.components.SheetGroups
+import app.aroma.ui.components.SwitchRow
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.TonalBox
 import app.aroma.ui.components.hideThen
@@ -50,7 +50,6 @@ import app.aroma.ui.components.messageRes
 import app.aroma.ui.components.rememberFullSheetState
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.PageMargin
-import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.Space
 
 data class AiSettingsActions(
@@ -59,7 +58,6 @@ data class AiSettingsActions(
     val onChoose: (AiChoice) -> Unit = {},
     val onAddressChange: (String) -> Boolean = { true },
     val onKeyChange: (String) -> Unit = {},
-    val onRemoveKey: () -> Unit = {},
     val onModelChange: (String) -> Unit = {},
     val onLoadModels: () -> Unit = {},
     val onTest: () -> Unit = {},
@@ -102,12 +100,7 @@ fun AiSettingsScreen(state: AiSettingsUiState, actions: AiSettingsActions, modif
                     OwnService(state, actions) { sheet = it }
                 }
             }
-            Text(
-                text = stringResource(if (setup.provider == AiProvider.Mealie) R.string.ai_privacy_mealie else R.string.ai_privacy),
-                style = AromaTheme.type.bodySmall,
-                color = AromaTheme.colors.inkSecondary,
-                modifier = Modifier.padding(top = Space.s12, start = Space.s4, end = Space.s4),
-            )
+            Note(stringResource(if (setup.provider == AiProvider.Mealie) R.string.ai_privacy_mealie else R.string.ai_privacy))
         }
     }
     when (sheet) {
@@ -131,7 +124,7 @@ fun AiSettingsScreen(state: AiSettingsUiState, actions: AiSettingsActions, modif
         }
 
         AiSheet.Key -> {
-            KeySheet(ai, actions.onKeyChange, actions.onRemoveKey) { sheet = null }
+            KeySheet(ai, actions.onKeyChange) { sheet = null }
         }
 
         AiSheet.Model -> {
@@ -179,12 +172,6 @@ private fun ColumnScope.OwnService(state: AiSettingsUiState, actions: AiSettings
         chevron = false,
         modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
     )
-}
-
-@Composable
-private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
-    GroupHead(title, Modifier.padding(top = SectionGap, bottom = Space.s12))
-    TonalBox(contentPadding = PaddingValues(), content = content)
 }
 
 @Composable
@@ -265,7 +252,7 @@ private fun AddressSheet(address: String, onSave: (String) -> Boolean, onDismiss
     val save = {
         if (onSave(text)) scope.hideThen(sheetState, onDismiss) else invalid = true
     }
-    AromaBottomSheet(onDismissRequest = onDismiss, title = stringResource(R.string.ai_address), sheetState = sheetState) {
+    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.ai_address), sheetState = sheetState) {
         SheetGroups(
             button = {
                 PrimaryButton(
@@ -300,7 +287,7 @@ private const val ADDRESS_EXAMPLE = "http://192.168.1.20:11434/v1"
 /** The key is never shown again and never put in saved state, which Android writes to disk. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun KeySheet(ai: AiSettingsState, onSave: (String) -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit) {
+private fun KeySheet(ai: AiSettingsState, onSave: (String) -> Unit, onDismiss: () -> Unit) {
     val sheetState = rememberFullSheetState()
     val scope = rememberCoroutineScope()
     val key = remember { TextFieldState() }
@@ -312,7 +299,7 @@ private fun KeySheet(ai: AiSettingsState, onSave: (String) -> Unit, onRemove: ()
         }
     }
     val host = ai.setup.host ?: ai.setup.address
-    AromaBottomSheet(onDismissRequest = onDismiss, title = stringResource(R.string.ai_key), sheetState = sheetState) {
+    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.ai_key), sheetState = sheetState) {
         SheetGroups(
             button = {
                 PrimaryButton(
@@ -354,7 +341,7 @@ private fun KeySheet(ai: AiSettingsState, onSave: (String) -> Unit, onRemove: ()
                         icon = R.drawable.ic_delete,
                         label = stringResource(R.string.ai_key_remove),
                         onClick = {
-                            onRemove()
+                            onSave("")
                             scope.hideThen(sheetState, onDismiss)
                         },
                         destructive = true,
@@ -377,7 +364,7 @@ private fun ModelSheet(model: String, models: ModelList, onSave: (String) -> Uni
         onSave(name)
         scope.hideThen(sheetState, onDismiss)
     }
-    AromaBottomSheet(onDismissRequest = onDismiss, title = stringResource(R.string.ai_model), sheetState = sheetState) {
+    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.ai_model), sheetState = sheetState) {
         SheetGroups(
             button = {
                 PrimaryButton(
@@ -400,16 +387,16 @@ private fun ModelSheet(model: String, models: ModelList, onSave: (String) -> Uni
                 )
                 when (models) {
                     ModelList.None, ModelList.Loading -> {
-                        Note(stringResource(R.string.ai_model_loading))
+                        SheetNote(stringResource(R.string.ai_model_loading))
                     }
 
                     is ModelList.Failed -> {
-                        Note(stringResource(models.error.messageRes()) + " " + stringResource(R.string.ai_model_type))
+                        SheetNote(stringResource(models.error.messageRes()) + " " + stringResource(R.string.ai_model_type))
                     }
 
                     is ModelList.Loaded -> {
                         val shown = models.models.filter { it.contains(text.trim(), ignoreCase = true) || text == model }
-                        if (models.models.isEmpty()) Note(stringResource(R.string.ai_model_none))
+                        if (models.models.isEmpty()) SheetNote(stringResource(R.string.ai_model_none))
                         Column(Modifier.selectableGroup()) {
                             shown.forEach { name ->
                                 ChoiceRow(
@@ -427,11 +414,10 @@ private fun ModelSheet(model: String, models: ModelList, onSave: (String) -> Uni
 }
 
 @Composable
-private fun Note(text: String) {
+private fun SheetNote(text: String) {
     Text(
         text = text,
         style = AromaTheme.type.bodySmall,
-        color = AromaTheme.colors.inkSecondary,
         modifier = Modifier.padding(horizontal = PageMargin, vertical = Space.s8),
     )
 }

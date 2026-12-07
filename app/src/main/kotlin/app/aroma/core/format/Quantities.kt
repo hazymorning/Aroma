@@ -19,16 +19,19 @@ sealed interface DisplayQuantity {
             }
 
             is Fraction -> {
-                val glyph = VULGAR_FRACTIONS[numerator to denominator] ?: "$numerator⁄$denominator"
+                val glyph = VulgarFractions[numerator to denominator] ?: "$numerator⁄$denominator"
                 if (whole > 0) "$whole $glyph" else glyph
             }
         }
 }
 
 object Quantities {
-    private val commonFractions = listOf(1 to 8, 1 to 4, 1 to 3, 3 to 8, 1 to 2, 5 to 8, 2 to 3, 3 to 4, 7 to 8)
-    private val halves = listOf(1 to 2)
+    private val CommonFractions = listOf(1 to 8, 1 to 4, 1 to 3, 3 to 8, 1 to 2, 5 to 8, 2 to 3, 3 to 4, 7 to 8)
+    private val Halves = listOf(1 to 2)
     private const val TOLERANCE = 0.03
+
+    /** From this amount on, fractions are only halves and decimals have one place. */
+    internal const val HALVES_FROM = 10.0
 
     private const val SMALLEST = 0.01
 
@@ -37,16 +40,16 @@ object Quantities {
         if (value <= 0.0 || value.isNaN() || value.isInfinite()) return null
         if (value >= 100) return DisplayQuantity.Decimal(formatDecimal(value.roundToLong().toDouble(), 0, locale))
         if (preferFraction) {
-            val candidates = if (value >= 10) halves else commonFractions
+            val candidates = if (value >= HALVES_FROM) Halves else CommonFractions
             fractionOf(value, candidates)?.let { return it }
-            if (value >= 10) return DisplayQuantity.Decimal(formatDecimal(value.roundToLong().toDouble(), 0, locale))
+            if (value >= HALVES_FROM) return DisplayQuantity.Decimal(formatDecimal(value.roundToLong().toDouble(), 0, locale))
         }
-        val decimals = if (value >= 10) 1 else 2
+        val decimals = if (value >= HALVES_FROM) 1 else 2
         return DisplayQuantity.Decimal(formatDecimal(value.coerceAtLeast(SMALLEST), decimals, locale))
     }
 
     private fun fractionOf(value: Double, candidates: List<Pair<Int, Int>>): DisplayQuantity? {
-        var whole = floor(value).toLong()
+        val whole = floor(value).toLong()
         val rest = value - whole
         if (rest < TOLERANCE) return if (whole > 0) DisplayQuantity.Decimal(whole.toString()) else null
         if (rest > 1 - TOLERANCE) return DisplayQuantity.Decimal((whole + 1).toString())
@@ -66,7 +69,7 @@ object Quantities {
     }
 }
 
-internal val VULGAR_FRACTIONS =
+internal val VulgarFractions =
     mapOf(
         1 to 2 to "½",
         1 to 3 to "⅓",
@@ -79,7 +82,7 @@ internal val VULGAR_FRACTIONS =
         7 to 8 to "⅞",
     )
 
-internal val GLYPH_VALUES: Map<Char, Double> =
+internal val GlyphValues: Map<Char, Double> =
     mapOf(
         '½' to 0.5,
         '⅓' to 1.0 / 3,

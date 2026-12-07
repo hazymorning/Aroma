@@ -1,21 +1,13 @@
 package app.aroma.data.sync.mealie
 
 import app.aroma.data.AromaError
+import app.aroma.data.abortOnCancel
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.ResponseBody
 import okio.BufferedSource
 import java.io.EOFException
-import java.io.IOException
-import kotlin.coroutines.cancellation.CancellationException
 
 /** Parses Mealie's import event stream: `progress` events, then `done` with the slug or `error`. */
 internal object ImportStream {
@@ -24,28 +16,7 @@ internal object ImportStream {
 
     /** A blocking socket read ignores coroutine cancellation, so [cancel] aborts the call to end it. */
     suspend fun slugFrom(body: ResponseBody, onProgress: (String) -> Unit, cancel: () -> Unit): String =
-        withContext(Dispatchers.IO) {
-            body.use { response ->
-                coroutineScope {
-                    val reading =
-                        async {
-                            try {
-                                read(response.source(), onProgress)
-                            } catch (failure: IOException) {
-                                // Aborting the call fails the read; rethrow the cancellation instead.
-                                ensureActive()
-                                throw failure
-                            }
-                        }
-                    try {
-                        reading.await()
-                    } catch (cancelled: CancellationException) {
-                        cancel()
-                        throw cancelled
-                    }
-                }
-            }
-        }
+        abortOnCancel(cancel) { body.use { read(it.source(), onProgress) } }
 
     private fun CoroutineScope.read(source: BufferedSource, onProgress: (String) -> Unit): String {
         var event = ""
@@ -86,11 +57,11 @@ internal object ImportStream {
             }
 
             "done" -> {
-                payload.text("slug") ?: throw AromaError.ImportFailed()
+                payload.text("slug")?.ifBlank { null } ?: throw AromaError.ImportFailed()
             }
 
             "error" -> {
-                val message = payload.text("message")
+                val message = payload.text("message")?.ifBlank { null }
                 throw when (message) {
                     UNREACHABLE -> AromaError.ImportFailed(AromaError.ImportFailed.Reason.PageUnreachable)
 
@@ -106,6 +77,4 @@ internal object ImportStream {
             }
         }
     }
-
-    private fun JsonObject.text(key: String): String? = get(key)?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
 }

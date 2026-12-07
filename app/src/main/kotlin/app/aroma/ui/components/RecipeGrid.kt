@@ -41,7 +41,7 @@ import kotlin.math.max
 fun RecipeGrid(
     recipes: List<RecipeSummary>,
     onOpen: (RecipeSummary) -> Unit,
-    onLongPress: (RecipeSummary, IntRect?) -> Unit,
+    onLongClick: (RecipeSummary, IntRect?) -> Unit,
     state: LazyListState,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
@@ -83,7 +83,7 @@ fun RecipeGrid(
                         RecipeRow(
                             recipe = recipe,
                             onClick = { onOpen(recipe) },
-                            onLongClick = { onLongPress(recipe, it) },
+                            onLongClick = { onLongClick(recipe, it) },
                             modifier =
                                 Modifier
                                     .pageColumn()
@@ -91,8 +91,7 @@ fun RecipeGrid(
                         )
                     }
                 }
-            }
-            if (!asRows) {
+            } else {
                 itemsIndexed(rows, key = {
                     _,
                     row,
@@ -115,7 +114,7 @@ fun RecipeGrid(
                             RecipeCard(
                                 recipe = recipe,
                                 onClick = { onOpen(recipe) },
-                                onLongClick = { onLongPress(recipe, it) },
+                                onLongClick = { onLongClick(recipe, it) },
                                 saved = recipe.isFavorite,
                                 titleLines = lines,
                                 modifier = Modifier.weight(1f),
@@ -148,7 +147,7 @@ fun SkeletonCards(columns: Int, modifier: Modifier = Modifier) {
                 Skeleton(
                     Modifier
                         .fillMaxWidth()
-                        .aspectRatio(CARD_SKELETON),
+                        .aspectRatio(CARD_PHOTO),
                     shape = AromaTheme.shapes.cardImage,
                 )
                 SkeletonLine(
@@ -168,12 +167,12 @@ fun SkeletonCards(columns: Int, modifier: Modifier = Modifier) {
 }
 
 /** Loading rows with the [columns] of the [RecipeGrid] they stand in for; they fade out under the arriving cards. */
-fun LazyListScope.recipeGridSkeletons(columns: Int, rows: Int = 3) {
-    items(rows, key = { "skeleton$it" }, contentType = { "skeleton" }) { index ->
+fun LazyListScope.recipeGridSkeletons(columns: Int) {
+    items(SKELETON_ROWS, key = { "skeleton$it" }, contentType = { "skeleton" }) { index ->
         SkeletonCards(columns = columns, modifier = Modifier.skeletonRow(this).padding(top = if (index == 0) 0.dp else GridRowGap))
     }
 }
 
-private const val CARD_SKELETON = 4f / 5f
+private const val SKELETON_ROWS = 3
 private const val TITLE_SHARE = 0.8f
 private const val META_SHARE = 0.4f

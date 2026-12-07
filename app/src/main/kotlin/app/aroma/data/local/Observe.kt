@@ -12,3 +12,6 @@ fun <T> AromaDatabase.observe(vararg tables: String, read: suspend () -> T): Flo
         .conflate()
         .map { read() }
         .distinctUntilChanged()
+
+/** Emits on each later change to [tables], not on collection. */
+fun AromaDatabase.changes(vararg tables: String): Flow<Unit> = invalidationTracker.createFlow(*tables, emitInitialState = false).map { }

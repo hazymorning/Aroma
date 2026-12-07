@@ -234,6 +234,9 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
             list.items[index] = list.items[index].with("checked" to true, "updatedAt" to tick())
         }
 
+    fun removeItem(listId: String, note: String) =
+        synchronized(this) { lists.first { it.id == listId }.items.removeAll { it.stringOrNull("note") == note } }
+
     /** Mealie's importer finds [made] at [url]; unknown links hold no recipe. */
     fun page(url: String, made: Made) = synchronized(this) { pages[url] = made }
 

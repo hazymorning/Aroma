@@ -10,7 +10,6 @@ import android.media.ExifInterface
 import androidx.core.graphics.scale
 import java.io.IOException
 import java.io.InputStream
-import java.io.OutputStream
 import kotlin.math.max
 
 /**
@@ -48,9 +47,6 @@ internal fun Bitmap.scaledTo(maxEdge: Int): Bitmap {
     return scale((width * factor).toInt().coerceAtLeast(1), (height * factor).toInt().coerceAtLeast(1))
 }
 
-/** The JPEG carries none of the source metadata, such as location. */
-internal fun Bitmap.writeJpeg(out: OutputStream, quality: Int = QUALITY): Boolean = compress(Bitmap.CompressFormat.JPEG, quality, out)
-
 /**
  * Applies the EXIF orientation as a mirror followed by a clockwise turn.
  * Decoding ignores EXIF and the re-encoded JPEG drops it, so the pixels must be turned.
@@ -82,8 +78,6 @@ private fun upright(open: () -> InputStream?): Matrix {
         postRotate(degrees)
     }
 }
-
-private const val QUALITY = 85
 
 /** 16384 x 16384, beyond any camera's resolution. */
 private const val MAX_PIXELS = 16_384L * 16_384L

@@ -15,6 +15,7 @@ import app.aroma.core.format.MeasureSystem
 import app.aroma.data.settings.IngredientsInSteps
 import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.ChoicePills
+import app.aroma.ui.components.SwitchRow
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.labelRes
 import app.aroma.ui.theme.AromaTheme
@@ -25,8 +26,8 @@ import app.aroma.ui.theme.Space
 /** Multi-value settings offer their values as pills here, so no second sheet opens over this one. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CookingSheet(state: SettingsUiState, actions: SettingsActions, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-    AromaBottomSheet(onDismissRequest = onDismiss, title = stringResource(R.string.settings_cooking), modifier = modifier) {
+internal fun CookingSheet(state: SettingsUiState, actions: SettingsActions, onDismiss: () -> Unit) {
+    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.settings_cooking)) {
         Column(
             Modifier
                 .verticalScroll(rememberScrollState())

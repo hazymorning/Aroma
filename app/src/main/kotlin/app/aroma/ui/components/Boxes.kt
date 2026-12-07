@@ -3,11 +3,11 @@ package app.aroma.ui.components
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -33,7 +35,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
@@ -51,7 +52,6 @@ import app.aroma.ui.theme.Space
 fun TonalBox(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    onClickLabel: String? = null,
     contentPadding: PaddingValues = PaddingValues(BoxPadding),
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -63,13 +63,7 @@ fun TonalBox(
             Modifier
                 .pressScale(interaction)
                 .clip(AromaTheme.shapes.box)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = PressTint,
-                    onClickLabel = onClickLabel,
-                    role = Role.Button,
-                    onClick = onClick,
-                )
+                .clickable(interactionSource = interaction, indication = PressTint, role = Role.Button, onClick = onClick)
         } else {
             Modifier.clip(AromaTheme.shapes.box)
         }
@@ -111,9 +105,7 @@ enum class BoxPart(internal val isTop: Boolean, internal val isBottom: Boolean) 
 fun TonalBoxPart(part: BoxPart, modifier: Modifier = Modifier, clip: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     val top by animateDpAsState(if (part.isTop) Radius.box else 0.dp, cornerSpec(part.isTop), label = "topCorners")
     val bottom by animateDpAsState(if (part.isBottom) Radius.box else 0.dp, cornerSpec(part.isBottom), label = "bottomCorners")
-    val shape =
-        androidx.compose.foundation.shape
-            .RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+    val shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
     val fill = AromaTheme.tonalFill
     val inner = AromaTheme.colors.surfaceInBox
     Column(
@@ -129,23 +121,15 @@ fun TonalBoxPart(part: BoxPart, modifier: Modifier = Modifier, clip: Boolean = t
 fun BoxPart.liftedShape(lift: Float): Shape {
     val top = if (isTop) Radius.box else lerp(0.dp, Radius.box, lift)
     val bottom = if (isBottom) Radius.box else lerp(0.dp, Radius.box, lift)
-    return androidx.compose.foundation.shape
-        .RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
 }
 
 /** Rounding waits until a removed neighbour starts fading, so no notch shows; squaring starts at once. */
-private fun cornerSpec(round: Boolean): FiniteAnimationSpec<Dp> =
-    if (round) tween(Motion.STATE, delayMillis = Motion.EDGE, easing = Motion.Decelerate) else Motion.state()
+private fun cornerSpec(round: Boolean): FiniteAnimationSpec<Dp> = Motion.state(delayMillis = if (round) Motion.EDGE else 0)
 
 /** Numbers in [meta] roll as they change; [chevron] marks a box that navigates. */
 @Composable
-fun BoxHeader(
-    title: String,
-    modifier: Modifier = Modifier,
-    meta: String? = null,
-    chevron: Boolean = false,
-    titleColor: androidx.compose.ui.graphics.Color = AromaTheme.colors.ink,
-) {
+fun BoxHeader(title: String, modifier: Modifier = Modifier, meta: String? = null, chevron: Boolean = false) {
     Row(
         modifier
             .fillMaxWidth()
@@ -155,7 +139,7 @@ fun BoxHeader(
         Text(
             text = title,
             style = AromaTheme.type.label,
-            color = titleColor,
+            color = AromaTheme.colors.ink,
             modifier =
                 Modifier
                     .weight(1f)
@@ -177,7 +161,7 @@ fun BoxHeader(
     }
 }
 
-/** One meta line tall, so headers with and without a chevron match in height. */
+/** Taller than the chevron, so headers with and without one are the same height. */
 private val BoxHeaderHeight = 24.dp
 
 /** Heading above a group's box, as in settings and the shopping list. */
@@ -211,10 +195,10 @@ fun IconCircleMark(
     @DrawableRes icon: Int,
     modifier: Modifier = Modifier,
 ) {
-    androidx.compose.foundation.layout.Box(
+    Box(
         modifier
             .size(IconCircle)
-            .background(AromaTheme.tonalFill, androidx.compose.foundation.shape.CircleShape),
+            .background(AromaTheme.tonalFill, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(painterResource(icon), contentDescription = null, tint = AromaTheme.colors.ink, modifier = Modifier.size(Glyph.control))

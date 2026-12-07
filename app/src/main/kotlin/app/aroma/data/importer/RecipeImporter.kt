@@ -36,7 +36,7 @@ class RecipeImporter(
         recipes.get(id)?.let { return it }
         val wanted = request.useAi || request.photos.isNotEmpty() || request.translateTo != null
         if (wanted && aiAtServer()) return atServer(id, request, withAi = true, onStep)
-        val reader = if (wanted) ai()?.let { Reader(it, request.translateTo, organizers.organizers().first()) } else null
+        val reader = if (wanted) ai()?.let { AiReader(it, request.translateTo, organizers.organizers().first()) } else null
         val found =
             try {
                 find(request, reader, onStep)
@@ -63,7 +63,7 @@ class RecipeImporter(
         return recipes.get(id) ?: throw AromaError.NotFound()
     }
 
-    private suspend fun find(request: ImportRequest, reader: Reader?, onStep: (ImportStep) -> Unit): Found {
+    private suspend fun find(request: ImportRequest, reader: AiReader?, onStep: (ImportStep) -> Unit): Found {
         if (request.photos.isNotEmpty()) {
             reader ?: throw AromaError.AiFailed(AromaError.AiFailed.Reason.Off)
             onStep(ImportStep.ReadingPhotos)
@@ -83,10 +83,12 @@ class RecipeImporter(
         onStep(ImportStep.LoadingPage)
         val page = pages.page(request.url) ?: throw AromaError.ImportFailed(Reason.PageUnreachable)
         onStep(ImportStep.ReadingRecipe)
-        val described = withContext(Dispatchers.Default) { WebRecipes.find(page) }
-        if (reading == null) return described?.let { Found(it.recipe, it.photoUrl) } ?: throw AromaError.ImportFailed(Reason.NoRecipe)
+        if (reading == null) {
+            val described = withContext(Dispatchers.Default) { WebRecipes.find(page) } ?: throw AromaError.ImportFailed(Reason.NoRecipe)
+            return Found(described.recipe, described.photoUrl)
+        }
         // Give the AI the page text plus any schema.org recipe found on it.
-        val text = withContext(Dispatchers.Default) { WebRecipes.text(page) }
+        val (described, text) = withContext(Dispatchers.Default) { WebRecipes.findWithText(page) }
         val read = reading.read(AiRequest(text = text, recipe = described?.recipe, source = page.address))
         return when {
             read != null -> Found(read.copy(sourceUrl = described?.recipe?.sourceUrl ?: page.address), described?.photoUrl, byAi = true)
@@ -96,7 +98,7 @@ class RecipeImporter(
     }
 
     /** Uses the AI when given, falling back to the plain-text parser. */
-    private suspend fun fromText(text: String, source: String, reader: Reader?, onStep: (ImportStep) -> Unit): Found {
+    private suspend fun fromText(text: String, source: String, reader: AiReader?, onStep: (ImportStep) -> Unit): Found {
         if (reader != null) {
             onStep(ImportStep.ReadingRecipe)
             reader.read(AiRequest(text = text, source = source.ifBlank { null }))?.let { return Found(it, byAi = true) }
@@ -151,7 +153,8 @@ class RecipeImporter(
 
     /** Only a bare link qualifies, and only if the user lets the server read links. */
     private suspend fun serverReads(request: ImportRequest, failure: AromaError.ImportFailed): Boolean =
-        failure.reason in ServerReads &&
+        request.serverMayRead &&
+            failure.reason in ServerReads &&
             request.text.isBlank() &&
             request.photos.isEmpty() &&
             WebLink.matches(request.url.trim()) &&
@@ -159,18 +162,18 @@ class RecipeImporter(
 
     /** [byAi] means the AI already translated it where asked. */
     private data class Found(val recipe: Recipe, val photoUrl: String? = null, val byAi: Boolean = false)
+}
 
-    /** Adds the target language and the known categories and tags to every AI request. */
-    private class Reader(private val ai: RecipeAi, private val language: String?, private val known: Organizers) {
-        suspend fun read(request: AiRequest): Recipe? =
-            ai.read(
-                request.copy(
-                    language = language,
-                    categories = known.categories.map { it.name },
-                    tags = known.tags.map { it.name },
-                ),
-            )
-    }
+/** Adds the target language and the known categories and tags to every AI request. */
+internal class AiReader(private val ai: RecipeAi, private val language: String?, private val known: Organizers) {
+    suspend fun read(request: AiRequest): Recipe? =
+        ai.read(
+            request.copy(
+                language = language,
+                categories = known.categories.map { it.name },
+                tags = known.tags.map { it.name },
+            ),
+        )
 }
 
 /** Strips emoji, which hide amounts from scaling, and stray whitespace; [source] fills a missing link. */

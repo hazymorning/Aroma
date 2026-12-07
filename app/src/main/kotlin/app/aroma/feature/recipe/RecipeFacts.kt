@@ -1,9 +1,9 @@
 package app.aroma.feature.recipe
 
+import app.aroma.core.format.NARROW_NO_BREAK_SPACE
 import app.aroma.core.format.Quantities
 import app.aroma.core.format.YieldText
 import app.aroma.core.model.Recipe
-import app.aroma.ui.components.NARROW_NO_BREAK_SPACE
 import java.util.Locale
 
 /**

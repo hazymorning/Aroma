@@ -21,7 +21,7 @@ class StepTexts(
     private val amounts: List<List<StepAmount>>,
     private val mentions: List<List<StepMention>>,
 ) {
-    /** Falls back to the raw [step] text until the processed text is ready. */
+    /** Falls back to the raw [step] text for an [index] past the processed steps. */
     fun textOf(index: Int, step: Step): StyledText = texts.getOrNull(index) ?: StyledText(step.text, emptyList())
 
     fun amountsOf(index: Int): List<StepAmount> = amounts.getOrNull(index).orEmpty()
@@ -33,15 +33,18 @@ class StepTexts(
 @Composable
 fun rememberStepTexts(recipe: Recipe?, scale: Double, measures: MeasureSystem, amountsInSteps: Boolean): StepTexts {
     val locale = currentLocale()
+    // Keyed on the steps and ingredients alone, so a new rating or favourite does not parse the steps again.
+    val steps = recipe?.steps
+    val ingredients = recipe?.ingredients
     val texts =
-        remember(recipe, measures, locale) {
-            recipe?.steps.orEmpty().map { Markdown.parse(UnitSpacing.apply(StepMeasures.convert(it.text, measures, locale))) }
+        remember(steps, measures, locale) {
+            steps.orEmpty().map { Markdown.parse(UnitSpacing.apply(StepMeasures.convert(it.text, measures, locale))) }
         }
     val amounts =
-        remember(recipe, texts, scale, measures, locale, amountsInSteps) {
+        remember(steps, ingredients, texts, scale, measures, locale, amountsInSteps) {
             if (recipe == null || !amountsInSteps) emptyList() else recipe.stepAmounts(texts.map { it.text }, scale, locale, measures)
         }
-    val mentions = remember(recipe, texts, locale) { recipe?.stepMentions(texts.map { it.text }, locale).orEmpty() }
+    val mentions = remember(steps, ingredients, texts, locale) { recipe?.stepMentions(texts.map { it.text }, locale).orEmpty() }
     return remember(texts, amounts, mentions) { StepTexts(texts, amounts, mentions) }
 }
 

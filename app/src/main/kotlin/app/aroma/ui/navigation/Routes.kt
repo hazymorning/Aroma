@@ -1,5 +1,7 @@
 package app.aroma.ui.navigation
 
+import androidx.navigation.NavDestination
+import androidx.navigation.NavDestination.Companion.hasRoute
 import app.aroma.R
 import app.aroma.feature.recipes.CollectionKind
 import kotlinx.serialization.Serializable
@@ -80,3 +82,6 @@ enum class Tab(
     MealPlan(MealPlanRoute, R.string.nav_meal_plan, R.drawable.ic_plan, R.drawable.ic_plan_selected),
     Shopping(ShoppingRoute, R.string.nav_shopping, R.drawable.ic_basket, R.drawable.ic_basket_selected),
 }
+
+/** The tab whose own page this is, or null for a page above one. */
+internal fun NavDestination.tab(): Tab? = Tab.entries.firstOrNull { hasRoute(it.route::class) }

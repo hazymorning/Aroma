@@ -10,7 +10,15 @@
 - Keyboard shortcuts and right-click menus
 
 **Better**
+- A note when your Mealie address isn't encrypted
 - A few design improvements
+
+**Fixed**
+- Cookbooks keep their recipes when you rename a category or tag to one that already exists
+- Recipes you keep after disconnecting from Mealie keep their photos
+- Disconnecting from Mealie while it's out of reach signs Aroma out there later
+- A shopping item you change while Mealie deletes it goes back to Mealie
+- Quick taps on staples in the pantry no longer get lost
 
 ## 1.3.0 – 2026-12-07
 

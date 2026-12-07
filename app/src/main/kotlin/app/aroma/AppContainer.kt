@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.work.WorkManager
+import app.aroma.core.format.NARROW_NO_BREAK_SPACE
 import app.aroma.data.ai.Ai
 import app.aroma.data.ai.AiSettings
 import app.aroma.data.attempt
@@ -129,14 +130,20 @@ class AppContainer(
     val timers = CookingTimers(appContext, scope)
     val updates = Updates(web, BuildConfig.VERSION_NAME, appContext.cacheDir.resolve("update"), scope, appContext::isAroma)
 
-    /** The WebView user agent, since social platforms serve link previews to browsers. */
+    /**
+     * Chrome's user agent, since social platforms serve link previews to browsers. Chrome itself sends only its major
+     * version, here the WebView's, and neither the phone nor its Android version, so sites cannot tell phones apart.
+     */
     private val browserUserAgent by lazy {
-        try {
-            WebSettings.getDefaultUserAgent(appContext)
-        } catch (_: RuntimeException) {
-            // No WebView installed, or it is being updated.
-            System.getProperty("http.agent").orEmpty()
-        }
+        val webView =
+            try {
+                WebSettings.getDefaultUserAgent(appContext)
+            } catch (_: RuntimeException) {
+                // No WebView installed, or it is being updated.
+                ""
+            }
+        val chrome = Regex("""Chrome/(\d+)""").find(webView)?.groupValues?.get(1) ?: FALLBACK_CHROME
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chrome.0.0.0 Mobile Safari/537.36"
     }
 
     private val legacy = MealieLegacyImport(database, photos, imageCache = appContext.cacheDir.resolve(LEGACY_IMAGES), clock = clock)
@@ -147,7 +154,8 @@ class AppContainer(
     /** Text the sync writes into Mealie and into conflict copies, in the app's language. */
     private val syncWords =
         object : SyncWords {
-            override fun duration(seconds: Int): String = words().formatDuration(seconds).replace(NARROW_SPACE, ' ')
+            // Mealie gets a plain space where the app sets a narrow one.
+            override fun duration(seconds: Int): String = words().formatDuration(seconds).replace(NARROW_NO_BREAK_SPACE, ' ')
 
             override fun madeThis(user: String): String = words().getString(R.string.sync_made_this, user)
 
@@ -161,11 +169,11 @@ class AppContainer(
             }
         }
 
-    val mealieSync: MealieSync = MealieSync(appContext, mealieConnection, dataStore, database, recipes, photos, { syncWords }, scope, clock)
+    val mealieSync: MealieSync = MealieSync(appContext, mealieConnection, dataStore, database, recipes, photos, syncWords, scope, clock)
 
     /** Imports done by the Mealie server with its own scraper and AI. */
     private val mealieImports: MealieImports =
-        MealieImports(mealieConnection, mealieSync, dataStore, database, recipes, photos, { syncWords }, scope, clock)
+        MealieImports(mealieConnection, mealieSync, dataStore, database, recipes, photos, syncWords, scope, clock)
 
     val sync: ServerSync get() = mealieSync
 
@@ -197,22 +205,21 @@ class AppContainer(
     val autoBackups = AutoBackups(appContext, dataStore, database, backups)
     val documents: Documents = ContentDocuments(appContext.contentResolver)
 
-    private val generation = MutableStateFlow(0)
+    private val mutableDataGeneration = MutableStateFlow(0)
 
     /** Increments when all data is deleted so every screen restarts on the empty data. */
-    val dataGeneration: StateFlow<Int> = generation.asStateFlow()
+    val dataGeneration: StateFlow<Int> = mutableDataGeneration.asStateFlow()
 
     private val deleting = Mutex()
 
-    private val readiness = MutableStateFlow(false)
-
-    val isReady: StateFlow<Boolean> = readiness.asStateFlow()
+    private val mutableIsReady = MutableStateFlow(false)
+    val isReady: StateFlow<Boolean> = mutableIsReady.asStateFlow()
 
     /** Migrates Aroma 1.1 data first; a failure does not block startup and is retried next launch. */
     private val start =
         scope.async {
             attempt { bringOverLegacy() }
-            readiness.value = true
+            mutableIsReady.value = true
         }
 
     suspend fun ready() = start.await()
@@ -254,31 +261,30 @@ class AppContainer(
 
     /** Deletes all user data on the device; appearance and cooking settings and existing backups stay. */
     fun deleteAllData() {
-        scope.launch { deleteAll() }
-    }
-
-    private suspend fun deleteAll() =
-        deleting.withLock {
-            ready()
-            // Disconnect first so no sync run mistakes the emptied database for deletions to push to Mealie.
-            if (mealieConnection.session.value != null) attempt { mealieSync.disconnect(AfterDisconnect.KeepData) }
-            imports.cancelAll()
-            reworks.forgetAll()
-            timers.dismissAll()
-            withContext(Dispatchers.IO) {
-                database.clearAllTables()
-                photos.clear()
-                forgetCameraPhotos(appContext)
+        scope.launch {
+            deleting.withLock {
+                ready()
+                // Disconnect first so no sync run mistakes the emptied database for deletions to push to Mealie.
+                if (mealieConnection.session.value != null) attempt { mealieSync.disconnect(AfterDisconnect.RemoveData) }
+                imports.cancelAll()
+                reworks.forgetAll()
+                timers.dismissAll()
+                withContext(Dispatchers.IO) {
+                    database.clearAllTables()
+                    photos.clear()
+                    forgetCameraPhotos(appContext)
+                }
+                settings.forgetData()
+                aiSettings.forget()
+                autoBackups.forget()
+                ratingReminder.clear()
+                SingletonImageLoader.get(appContext).memoryCache?.clear()
+                // Import and timer notifications show recipe names.
+                NotificationManagerCompat.from(appContext).cancelAll()
+                mutableDataGeneration.update { it + 1 }
             }
-            settings.forgetData()
-            aiSettings.forget()
-            autoBackups.forget()
-            ratingReminder.clear()
-            SingletonImageLoader.get(appContext).memoryCache?.clear()
-            // Import and timer notifications show recipe names.
-            NotificationManagerCompat.from(appContext).cancelAll()
-            generation.update { it + 1 }
         }
+    }
 
     private companion object {
         const val PHOTOS = "photos"
@@ -293,8 +299,8 @@ class AppContainer(
         /** Unique work names from 1.1, cancelled after migration. */
         val LEGACY_WORK = listOf("offline-recipes", "widget-refresh", "shopping-sync")
 
-        /** Durations written to Mealie use a plain space instead. */
-        const val NARROW_SPACE = '\u202F'
+        /** Chrome's major version when there is no WebView to ask. */
+        const val FALLBACK_CHROME = "143"
     }
 }
 

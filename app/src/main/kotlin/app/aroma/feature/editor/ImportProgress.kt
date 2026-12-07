@@ -47,25 +47,19 @@ import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.tabular
 import kotlinx.coroutines.delay
 
-/** Steps and elapsed time in place of the import button, so a slow import never looks frozen. */
-@Composable
-internal fun ImportProgress(job: ImportJob?, modifier: Modifier = Modifier) =
-    WorkProgress(job?.steps.orEmpty(), job?.startedAt, stringResource(R.string.import_running), modifier)
-
 /**
- * Progress for any step-reporting work, showing [waiting] until the first step arrives.
- * Starts as tall as the button it replaces and grows a line per step.
+ * Steps and elapsed time in place of a button, so slow work such as an import never looks frozen; [waiting] shows
+ * until the first step arrives. Starts as tall as the button it replaces and grows a line per step.
  */
 @Composable
 internal fun WorkProgress(steps: List<ImportStep>, startedAt: Long?, waiting: String, modifier: Modifier = Modifier) {
-    val phases = remember(steps) { progressOf(steps) }
     val lines =
-        if (phases.isEmpty()) {
+        if (steps.isEmpty()) {
             listOf(Line(waiting, done = false))
         } else {
-            phases.mapIndexed { index, phase ->
-                val done = index < phases.lastIndex
-                Line(stringResource(if (done) phase.done else phase.running), done)
+            steps.mapIndexed { index, step ->
+                val done = index < steps.lastIndex
+                Line(stringResource(if (done) step.labels.done else step.labels.running), done)
             }
         }
     // Lines present when the progress replaces the button appear at once; later lines expand in.
@@ -160,36 +154,24 @@ private fun Elapsed(startedAt: Long) {
 
 private fun secondsSince(startedAt: Long): Long = ((System.currentTimeMillis() - startedAt) / 1000).coerceAtLeast(0)
 
-/** User-facing import step, shared by every import source, with its [running] and [done] labels. */
-internal enum class ImportPhase(
+internal class StepLabels(
     @param:StringRes val running: Int,
     @param:StringRes val done: Int,
-) {
-    Post(R.string.add_progress_reading_post, R.string.add_progress_reading_post_done),
-    Server(R.string.add_progress_server, R.string.add_progress_server_done),
-    Page(R.string.add_progress_page, R.string.add_progress_page_done),
-    Reading(R.string.add_progress_reading, R.string.add_progress_reading_done),
-    Photos(R.string.add_progress_photos, R.string.add_progress_photos_done),
-    Translating(R.string.add_progress_translating, R.string.add_progress_translating_done),
-    Saving(R.string.add_progress_saving, R.string.add_progress_saving_done),
-    Photo(R.string.add_progress_photo, R.string.add_progress_photo_done),
-}
+)
 
-internal fun ImportStep.phase(): ImportPhase =
-    when (this) {
-        ImportStep.ReadingPost -> ImportPhase.Post
-        ImportStep.ToServer -> ImportPhase.Server
-        ImportStep.LoadingPage -> ImportPhase.Page
-        ImportStep.ReadingRecipe -> ImportPhase.Reading
-        ImportStep.ReadingPhotos -> ImportPhase.Photos
-        ImportStep.Translating -> ImportPhase.Translating
-        ImportStep.Saving -> ImportPhase.Saving
-        ImportStep.AddingPhoto -> ImportPhase.Photo
-    }
-
-/** Phases for [steps] with consecutive repeats collapsed; the last phase is still running. */
-internal fun progressOf(steps: List<ImportStep>): List<ImportPhase> =
-    steps.map { it.phase() }.fold(mutableListOf()) { lines, phase -> lines.apply { if (lastOrNull() != phase) add(phase) } }
+/** What a step says while it runs and once it is done, alike for every import source and for reworks. */
+internal val ImportStep.labels: StepLabels
+    get() =
+        when (this) {
+            ImportStep.ReadingPost -> StepLabels(R.string.add_progress_reading_post, R.string.add_progress_reading_post_done)
+            ImportStep.ToServer -> StepLabels(R.string.add_progress_server, R.string.add_progress_server_done)
+            ImportStep.LoadingPage -> StepLabels(R.string.add_progress_page, R.string.add_progress_page_done)
+            ImportStep.ReadingRecipe -> StepLabels(R.string.add_progress_reading, R.string.add_progress_reading_done)
+            ImportStep.ReadingPhotos -> StepLabels(R.string.add_progress_photos, R.string.add_progress_photos_done)
+            ImportStep.Translating -> StepLabels(R.string.add_progress_translating, R.string.add_progress_translating_done)
+            ImportStep.Saving -> StepLabels(R.string.add_progress_saving, R.string.add_progress_saving_done)
+            ImportStep.AddingPhoto -> StepLabels(R.string.add_progress_photo, R.string.add_progress_photo_done)
+        }
 
 /** The running step's label for the notification, or null before the first step. */
-internal fun List<ImportStep>.doing(resources: Resources): String? = progressOf(this).lastOrNull()?.let { resources.getString(it.running) }
+internal fun List<ImportStep>.doing(resources: Resources): String? = lastOrNull()?.let { resources.getString(it.labels.running) }

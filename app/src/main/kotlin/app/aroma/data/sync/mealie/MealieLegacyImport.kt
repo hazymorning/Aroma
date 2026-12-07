@@ -4,13 +4,9 @@ import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import app.aroma.core.model.CookbookRule
 import app.aroma.core.model.Organizer
-import app.aroma.core.model.OrganizerKind
-import app.aroma.core.model.PantryFood
-import app.aroma.core.model.PantryNeed
 import app.aroma.core.model.Photo
 import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.Recipe
-import app.aroma.core.model.Staple
 import app.aroma.data.local.AisleEntity
 import app.aroma.data.local.AisleMemoryEntity
 import app.aroma.data.local.AromaDatabase
@@ -20,7 +16,6 @@ import app.aroma.data.local.ItemRecipeEntity
 import app.aroma.data.local.ListAisleEntity
 import app.aroma.data.local.MealPlanEntity
 import app.aroma.data.local.OrganizerEntity
-import app.aroma.data.local.OrganizerType
 import app.aroma.data.local.PantryNeedsEntity
 import app.aroma.data.local.ShoppingItemEntity
 import app.aroma.data.local.ShoppingListEntity
@@ -67,11 +62,11 @@ class MealieLegacyImport(
 
     /** Returns null if there was nothing to migrate. */
     suspend fun run(): Result? {
-        if (LEGACY_TABLES.none { exists(it) }) return null
+        if (LegacyTables.none { exists(it) }) return null
         return database.withTransaction {
             val db = database.openHelper.writableDatabase
             val result = Importer(db, clock.instant()).run()
-            LEGACY_TABLES.forEach { db.execSQL("DROP TABLE IF EXISTS `$it`") }
+            LegacyTables.forEach { db.execSQL("DROP TABLE IF EXISTS `$it`") }
             result
         }
     }
@@ -84,10 +79,10 @@ class MealieLegacyImport(
         }
 
     /** Copies 1.1's cached photos, then deletes the cache; resumes if interrupted. Missing photos load from Mealie later. */
-    suspend fun copyPhotos(server: String?) {
+    suspend fun copyPhotos(address: String?) {
         withContext(Dispatchers.IO) {
             if (!imageCache.isDirectory) return@withContext
-            if (server != null) {
+            if (address != null) {
                 val cache =
                     DiskCache
                         .Builder()
@@ -101,7 +96,7 @@ class MealieLegacyImport(
                         if (photos.has(photo, size)) continue
                         val bytes =
                             renditions.firstNotNullOfOrNull { rendition ->
-                                val url = "$server/api/media/recipes/${link.mealieId}/images/$rendition?version=$version"
+                                val url = "$address/api/media/recipes/${link.mealieId}/images/$rendition?version=$version"
                                 cache.openSnapshot(url)?.use { snapshot -> FileSystem.SYSTEM.read(snapshot.data) { readByteArray() } }
                             } ?: continue
                         photos.put(photo, size, bytes)
@@ -140,8 +135,7 @@ class MealieLegacyImport(
                 }
             }
 
-        private fun <T> cached(key: String, serializer: KSerializer<T>): T? =
-            cache[key]?.let { runCatching { MealieJson.decodeFromString(serializer, it) }.getOrNull() }
+        private fun <T> cached(key: String, serializer: KSerializer<T>): T? = decode(cache[key], serializer)
 
         private fun <T> decode(json: String?, serializer: KSerializer<T>): T? =
             json?.let { runCatching { MealieJson.decodeFromString(serializer, it) }.getOrNull() }
@@ -149,12 +143,7 @@ class MealieLegacyImport(
         private suspend fun organizer(kind: MealieKind, dto: OrganizerDto): OrganizerEntity? {
             organizers[kind to dto.id]?.let { return it }
             val name = dto.name.trim().takeIf { it.isNotEmpty() } ?: return null
-            val type =
-                when (kind) {
-                    MealieKind.Category -> OrganizerType.Category
-                    MealieKind.Tag -> OrganizerType.Tag
-                    else -> OrganizerType.Tool
-                }
+            val type = kind.organizerType()
             val dao = database.organizers()
             val entity =
                 dao.byKey(type, nameKey(name)) ?: OrganizerEntity(UUID.randomUUID().toString(), type, name, nameKey(name), millis).also {
@@ -268,7 +257,7 @@ class MealieLegacyImport(
             val dao = database.cookbooks()
             val find =
                 RuleOrganizers { kind, key, value ->
-                    val mealieKind = if (kind == OrganizerKind.Category) MealieKind.Category else MealieKind.Tag
+                    val mealieKind = kind.mealieKind()
                     when (key) {
                         "id" -> {
                             organizers[mealieKind to value]?.id
@@ -451,42 +440,21 @@ class MealieLegacyImport(
 
     /** 1.1's cached cookbook with its cover recipe. */
     @Serializable
-    private data class CookbookCoverCopy(val cookbook: CookbookDto, val recipeCount: Int = 0, val cover: RecipeSummaryDto? = null)
+    private data class CookbookCoverCopy(val cookbook: CookbookDto, val cover: RecipeSummaryDto? = null)
 
-    /** 1.1's cached plan from [start] to [end]. */
+    /** 1.1's cached plan of a range of days. */
     @Serializable
-    private data class PlanCopy(val start: String, val end: String, val entries: List<MealPlanEntryDto>)
+    private data class PlanCopy(val entries: List<MealPlanEntryDto>)
 
     /** 1.1's pantry index. */
     @Serializable
     private data class PantryCopy(val format: Int, val recipes: List<PantryEntry>)
 
     @Serializable
-    private data class PantryEntry(val summary: RecipeSummaryDto, val needs: List<NeedCopy>)
-
-    @Serializable
-    private data class NeedCopy(val label: String, val options: List<FoodCopy>, val optional: Boolean = false) {
-        fun toNeed() = PantryNeed(label, options.map { it.toFood() }, optional)
-    }
-
-    @Serializable
-    private data class FoodCopy(
-        val label: String,
-        val words: List<String>,
-        val identity: List<String>,
-        val staples: List<String> = emptyList(),
-    ) {
-        fun toFood() =
-            PantryFood(
-                label,
-                words,
-                identity,
-                staples.mapNotNullTo(mutableSetOf()) { name -> Staple.entries.firstOrNull { it.name == name } },
-            )
-    }
+    private data class PantryEntry(val summary: RecipeSummaryDto, val needs: List<PantryRepository.NeedRecord>)
 
     private companion object {
-        val LEGACY_TABLES = listOf("legacy_recipe_summary", "legacy_recipe_detail", "legacy_cache", "legacy_pending_change")
+        val LegacyTables = listOf("legacy_recipe_summary", "legacy_recipe_detail", "legacy_cache", "legacy_pending_change")
         const val ORGANIZERS = "organizers"
         const val COVERS = "cookbook-covers"
         const val COOKBOOK_RECIPES = "cookbook-recipes:"
@@ -495,17 +463,13 @@ class MealieLegacyImport(
         const val LISTS = "shopping:lists"
         const val LIST = "shopping:list:"
         const val AISLES = "shopping:aisles"
-        const val DATE_LENGTH = 10
         val SummariesSerializer = ListSerializer(RecipeSummaryDto.serializer())
-
-        /** Mealie 3 dates never-made recipes before this. */
-        val EarliestMade: Instant = Instant.parse("2000-01-01T00:00:00Z")
 
         /** Mealie renditions per local size, closest first. */
         val Renditions =
             mapOf(
-                PhotoSize.Full to listOf("original.webp", "min-original.webp"),
-                PhotoSize.Small to listOf("min-original.webp", "tiny-original.webp", "original.webp"),
+                PhotoSize.Full to listOf(ORIGINAL_PHOTO, SMALL_PHOTO),
+                PhotoSize.Small to listOf(SMALL_PHOTO, "tiny-original.webp", ORIGINAL_PHOTO),
             )
     }
 }

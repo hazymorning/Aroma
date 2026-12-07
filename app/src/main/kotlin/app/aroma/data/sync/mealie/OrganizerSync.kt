@@ -1,8 +1,10 @@
 package app.aroma.data.sync.mealie
 
+import app.aroma.core.format.slug
 import app.aroma.data.local.OrganizerEntity
 import app.aroma.data.local.nameKey
-import app.aroma.data.repository.RecipeRepository
+import app.aroma.data.repository.mergeOrganizers
+import app.aroma.data.repository.reindex
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonObject
@@ -19,7 +21,7 @@ internal class OrganizerSync(private val round: SyncRound) {
     private val dao = round.database.organizers()
 
     suspend fun run() {
-        for (kind in OrganizerKinds) sync(kind)
+        for (kind in MealieOrganizerKinds) sync(kind)
         round.organizers = OrganizerLinks.read(round)
     }
 
@@ -115,12 +117,11 @@ internal class OrganizerSync(private val round: SyncRound) {
             val key = nameKey(organizer.name)
             val now = round.now()
             dao.byKey(entity.type, key)?.takeIf { it.id != entity.id }?.let { other ->
-                val filed = dao.recipesOf(other.id)
-                dao.merge(from = other.id, into = entity.id)
-                filed.chunked(RecipeRepository.MAX_IDS).forEach { round.rows.touch(it, now) }
+                round.database.mergeOrganizers(from = other.id, into = entity.id, now)
             }
             val renamed = entity.copy(name = organizer.name.trim(), key = key, updatedAt = now)
             dao.update(renamed)
+            round.database.reindex(dao.recipeIds(entity.id))
             round.links.upsertLinks(listOf(MealieLink(kind, entity.id, organizer.id, now, organizer.json.toString())))
         }
     }
@@ -129,7 +130,11 @@ internal class OrganizerSync(private val round: SyncRound) {
     private suspend fun gone(kind: MealieKind, link: MealieLink) {
         round.transaction {
             val entity = dao.get(link.localId)
-            if (entity != null && entity.updatedAt == link.localVersion) dao.delete(entity.id)
+            if (entity != null && entity.updatedAt == link.localVersion) {
+                val filed = dao.recipeIds(entity.id)
+                dao.delete(entity.id)
+                round.database.reindex(filed)
+            }
             round.links.deleteLink(kind, link.localId)
         }
     }
@@ -145,7 +150,7 @@ internal class OrganizerSync(private val round: SyncRound) {
                 Listed(round.api.createOrganizer(path, CreateOrganizerDto(entity.name)))
             } catch (error: HttpException) {
                 if (!refusedForGood(error)) throw error
-                val slug = mealieSlug(entity.name)
+                val slug = slug(entity.name)
                 round.api
                     .organizers(path)
                     .items
@@ -162,9 +167,7 @@ internal class OrganizerSync(private val round: SyncRound) {
                 round.links.upsertLinks(listOf(MealieLink(kind, entity.id, made.id, entity.updatedAt, made.json.toString())))
                 return@transaction
             }
-            val filed = dao.recipesOf(entity.id)
-            dao.merge(from = entity.id, into = same)
-            filed.chunked(RecipeRepository.MAX_IDS).forEach { round.rows.touch(it, round.now()) }
+            round.database.mergeOrganizers(from = entity.id, into = same, round.now())
         }
     }
 

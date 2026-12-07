@@ -9,7 +9,7 @@ import kotlin.math.abs
 /** An ingredient split into the measure column (amount, unit) and the text column (food, note). */
 data class IngredientLine(
     val amount: DisplayQuantity?,
-    val amountUpper: DisplayQuantity?,
+    val upTo: DisplayQuantity?,
     val unit: String?,
     val text: String,
     val note: String?,
@@ -19,7 +19,7 @@ data class IngredientLine(
     /** Amount and unit, such as "250 g"; screens pass a narrow no-break space as [separator] to keep them together. */
     fun measureText(separator: String = " "): String =
         listOfNotNull(
-            amount?.let { a -> amountUpper?.let { "${a.toPlainText()}–${it.toPlainText()}" } ?: a.toPlainText() },
+            amount?.let { a -> upTo?.let { "${a.toPlainText()}–${it.toPlainText()}" } ?: a.toPlainText() },
             unit?.takeIf { it.isNotBlank() },
         ).joinToString(separator)
 
@@ -79,7 +79,7 @@ object IngredientFormatter {
         val (unit, rest) = splitUnit(leading.rest)
         return IngredientLine(
             amount = Quantities.display(leading.value * scale, true, locale),
-            amountUpper = leading.upper?.let { Quantities.display(it * scale, true, locale) },
+            upTo = leading.upTo?.let { Quantities.display(it * scale, true, locale) },
             unit = unit,
             text = rest,
             note = null,
@@ -107,24 +107,24 @@ object IngredientFormatter {
         if (Measures.mentioned(rest)) return null
         val weight = CupWeight.of(rest)
         val measure = Measures.named(unit, weight) ?: return null
-        val conversion = UnitConversion.convert(leading.value * scale, leading.upper?.times(scale), measure, weight, system) ?: return null
+        val conversion = UnitConversion.convert(leading.value * scale, leading.upTo?.times(scale), measure, weight, system) ?: return null
         return IngredientLine(
             amount = Quantities.display(conversion.amount, conversion.fraction, locale),
-            amountUpper = conversion.upper?.let { Quantities.display(it, conversion.fraction, locale) },
+            upTo = conversion.upTo?.let { Quantities.display(it, conversion.fraction, locale) },
             unit = conversion.unit,
             text = rest,
             note = null,
         )
     }
 
-    private fun splitUnit(text: String): Pair<String?, String> {
+    internal fun splitUnit(text: String): Pair<String?, String> {
         val firstWord = text.substringBefore(' ')
         val key = firstWord.trimEnd('.').lowercase(Locale.ROOT)
-        if (key !in KNOWN_UNITS || firstWord.length == text.length) return null to text
+        if (key !in KnownUnits || firstWord.length == text.length) return null to text
         return firstWord to text.substring(firstWord.length).trim()
     }
 
-    internal val KNOWN_UNITS =
+    internal val KnownUnits =
         setOf(
             "g",
             "gr",

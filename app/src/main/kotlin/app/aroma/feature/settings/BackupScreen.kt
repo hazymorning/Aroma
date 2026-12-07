@@ -1,9 +1,6 @@
 package app.aroma.feature.settings
 
-import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,13 +12,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.data.backup.BackupInterval
 import app.aroma.data.backup.BackupPreview
@@ -29,20 +24,15 @@ import app.aroma.data.backup.RestoreMode
 import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.ChoiceSheet
 import app.aroma.ui.components.DetailPage
-import app.aroma.ui.components.GroupHead
 import app.aroma.ui.components.Separator
 import app.aroma.ui.components.SettingsRow
 import app.aroma.ui.components.SheetAction
 import app.aroma.ui.components.Text
-import app.aroma.ui.components.TonalBox
 import app.aroma.ui.components.hideThen
 import app.aroma.ui.components.rememberFullSheetState
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.PageMargin
-import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.Space
-import java.time.Instant
 
 data class BackupActions(
     val onBack: () -> Unit = {},
@@ -96,7 +86,7 @@ fun BackupScreen(state: BackupUiState, actions: BackupActions, modifier: Modifie
                 Separator()
                 SettingsRow(
                     title = stringResource(R.string.backup_last),
-                    value = auto.lastBackup?.let { lastBackup(it) } ?: stringResource(R.string.backup_last_none),
+                    value = auto.lastBackup?.let { dateTime(it) } ?: stringResource(R.string.backup_last_none),
                     description = stringResource(R.string.backup_last_failed).takeIf { auto.failed },
                 )
             }
@@ -116,30 +106,6 @@ fun BackupScreen(state: BackupUiState, actions: BackupActions, modifier: Modifie
     state.preview?.let { preview -> RestoreSheet(preview, actions.onRestore, actions.onDismissPreview) }
 }
 
-@Composable
-private fun Group(title: String, first: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    GroupHead(title, Modifier.padding(top = if (first) 0.dp else SectionGap, bottom = Space.s12))
-    TonalBox(contentPadding = PaddingValues(), content = content)
-}
-
-@Composable
-private fun Note(text: String) {
-    Text(
-        text = text,
-        style = AromaTheme.type.bodySmall,
-        color = AromaTheme.colors.inkSecondary,
-        modifier = Modifier.padding(top = Space.s12, start = Space.s4, end = Space.s4),
-    )
-}
-
-@Composable
-private fun lastBackup(at: Instant): String =
-    DateUtils.formatDateTime(
-        LocalContext.current,
-        at.toEpochMilli(),
-        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
-    )
-
 internal fun BackupInterval.labelRes(): Int =
     when (this) {
         BackupInterval.Off -> R.string.backup_interval_off
@@ -152,7 +118,7 @@ internal fun BackupInterval.labelRes(): Int =
 private fun RestoreSheet(preview: BackupPreview, onRestore: (RestoreMode) -> Unit, onDismiss: () -> Unit) {
     val sheetState = rememberFullSheetState()
     val scope = rememberCoroutineScope()
-    val made = preview.createdAt?.let { lastBackup(it) }.orEmpty()
+    val made = preview.createdAt?.let { dateTime(it) }.orEmpty()
     val holds =
         listOf(
             pluralStringResource(R.plurals.backup_preview_recipes, preview.recipes, preview.recipes),
@@ -161,7 +127,7 @@ private fun RestoreSheet(preview: BackupPreview, onRestore: (RestoreMode) -> Uni
             pluralStringResource(R.plurals.backup_preview_lists, preview.shoppingLists, preview.shoppingLists),
         ).joinToString(", ")
     val choose = { mode: RestoreMode -> scope.hideThen(sheetState) { onRestore(mode) } }
-    AromaBottomSheet(onDismissRequest = onDismiss, title = stringResource(R.string.backup_preview_title), sheetState = sheetState) {
+    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.backup_preview_title), sheetState = sheetState) {
         Text(
             text = stringResource(R.string.backup_preview_made, made, preview.app) + " " + holds + ".",
             style = AromaTheme.type.body,
@@ -180,16 +146,3 @@ private fun RestoreSheet(preview: BackupPreview, onRestore: (RestoreMode) -> Uni
         Spacer(Modifier.height(Space.s16))
     }
 }
-
-@Composable
-private fun Hint(text: String) {
-    Text(
-        text = text,
-        style = AromaTheme.type.bodySmall,
-        color = AromaTheme.colors.inkSecondary,
-        modifier = Modifier.padding(start = PageMargin + SheetActionText, end = PageMargin, bottom = Space.s12),
-    )
-}
-
-/** Label inset of a [SheetAction]: its glyph plus the gap. */
-private val SheetActionText = Glyph.control + Space.s16

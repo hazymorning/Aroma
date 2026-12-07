@@ -2,28 +2,15 @@ package app.aroma.data.sync.mealie
 
 import app.aroma.data.AromaError
 import app.aroma.data.AromaError.ImportFailed.Reason
+import app.aroma.data.importer.ImportStep
 import java.util.Locale
-
-/** An import step as Mealie reports it. */
-enum class MealieStep {
-    FetchingPage,
-    ReadingRecipe,
-    ReadingPhotos,
-    DownloadingVideo,
-    Transcribing,
-    Building,
-    Translating,
-    LinkingSteps,
-    Organizing,
-    DownloadingImage,
-}
 
 /**
  * Recognizes Mealie's import messages. Mealie sends only translated text without a key (see [mealieLanguage]),
  * so this matches the English and German texts of Mealie 3.13 to 3.31 and the next version.
  */
 object MealieWords {
-    fun step(message: String): MealieStep? = Steps[key(message)]
+    fun step(message: String): ImportStep? = Steps[key(message)]
 
     fun error(message: String): AromaError? = Errors[key(message)]?.invoke()
 
@@ -33,9 +20,9 @@ object MealieWords {
     private fun <T> table(vararg entries: Pair<List<String>, T>): Map<String, T> =
         entries.flatMap { (words, meaning) -> words.map { key(it) to meaning } }.toMap()
 
-    private val Steps: Map<String, MealieStep> =
+    private val Steps: Map<String, ImportStep> =
         table(
-            listOf("Fetching webpage...", "Webseite wird abgerufen...") to MealieStep.FetchingPage,
+            listOf("Fetching webpage...", "Webseite wird abgerufen...") to ImportStep.LoadingPage,
             listOf(
                 "Extracting recipe data...",
                 "Entpacken von Rezeptdaten...",
@@ -43,11 +30,11 @@ object MealieWords {
                 "Reading source with AI...",
                 "Lese Quelle mit KI...",
                 "Quelle wird mit KI ausgelesen...",
-            ) to MealieStep.ReadingRecipe,
-            listOf("Reading images with AI...", "Lese Bilder mit KI...", "Bilder werden mit KI ausgelesen...") to MealieStep.ReadingPhotos,
-            listOf("Downloading video...", "Video wird heruntergeladen...") to MealieStep.DownloadingVideo,
+            ) to ImportStep.ReadingRecipe,
+            listOf("Reading images with AI...", "Lese Bilder mit KI...", "Bilder werden mit KI ausgelesen...") to ImportStep.ReadingPhotos,
+            listOf("Downloading video...", "Video wird heruntergeladen...") to ImportStep.LoadingPage,
             listOf("Transcribing audio with AI...", "Transkribiere Audio mit KI...", "Audio wird mit KI transkribiert...") to
-                MealieStep.Transcribing,
+                ImportStep.ReadingRecipe,
             listOf(
                 "Creating recipe...",
                 "Rezept erstellen...",
@@ -60,11 +47,11 @@ object MealieWords {
                 "Creating recipe from transcript with AI...",
                 "Erstelle Rezept aus Transkript mit KI...",
                 "Rezept wird mit KI aus dem Transkript erstellt...",
-            ) to MealieStep.Building,
-            listOf("Translating recipe...", "Rezept wird übersetzt...") to MealieStep.Translating,
-            listOf("Adding step details...", "Schrittdetails werden ergänzt...") to MealieStep.LinkingSteps,
-            listOf("Organizing recipe...", "Rezept organisieren...", "Rezept wird strukturiert...") to MealieStep.Organizing,
-            listOf("Downloading image...", "Bild wird heruntergeladen...") to MealieStep.DownloadingImage,
+            ) to ImportStep.ReadingRecipe,
+            listOf("Translating recipe...", "Rezept wird übersetzt...") to ImportStep.Translating,
+            listOf("Adding step details...", "Schrittdetails werden ergänzt...") to ImportStep.ReadingRecipe,
+            listOf("Organizing recipe...", "Rezept organisieren...", "Rezept wird strukturiert...") to ImportStep.ReadingRecipe,
+            listOf("Downloading image...", "Bild wird heruntergeladen...") to ImportStep.AddingPhoto,
         )
 
     private val Errors: Map<String, () -> AromaError> =
