@@ -81,6 +81,8 @@ android {
             all { test ->
                 // Renders the screenshots as a phone's hardware renderer does, shadows included; no other test captures pixels.
                 if (screenshots) test.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+                // Robolectric loads Android's jars at test time; from the same mirror as the build's dependencies.
+                test.systemProperty("robolectric.dependency.repo.url", providers.gradleProperty("aroma.mavenCentralMirror").get())
                 // The live tests read these; another server must mean another test run, not a cached one.
                 listOf("MEALIE_TEST_URL", "MEALIE_TEST_USER").forEach { name ->
                     test.inputs.property(name, providers.environmentVariable(name).orElse(""))
