@@ -30,7 +30,7 @@ class TimeTextTest {
         ).forEach { (text, time) ->
             assertEquals(text, time, TimeText.read(text))
             val timer = DurationDetector.detect(text).single()
-            assertEquals(text, time, ReadTime(timer.seconds / 60, timer.upperSeconds?.div(60)))
+            assertEquals(text, time, ReadTime(timer.seconds / 60, timer.upTo?.div(60)))
             assertEquals(text, text, text.substring(timer.start, timer.end))
         }
         // Mealie may store a time as bare minutes, but in a step a bare number is no timer.

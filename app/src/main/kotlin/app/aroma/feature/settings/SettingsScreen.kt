@@ -1,13 +1,10 @@
 package app.aroma.feature.settings
 
-import android.text.format.DateUtils
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -15,7 +12,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.tappableElement
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -30,9 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -63,7 +57,6 @@ import app.aroma.ui.components.AromaSignature
 import app.aroma.ui.components.ChoiceRow
 import app.aroma.ui.components.ChoiceSheet
 import app.aroma.ui.components.DetailPage
-import app.aroma.ui.components.GroupHead
 import app.aroma.ui.components.IconCircle
 import app.aroma.ui.components.IconCircleMark
 import app.aroma.ui.components.LabeledTextField
@@ -72,6 +65,7 @@ import app.aroma.ui.components.SecondaryButton
 import app.aroma.ui.components.Separator
 import app.aroma.ui.components.SettingsRow
 import app.aroma.ui.components.SettingsTextEdge
+import app.aroma.ui.components.SwitchRow
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.TonalBox
 import app.aroma.ui.components.emblemSize
@@ -83,7 +77,6 @@ import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.Space
-import java.time.Instant
 
 data class SettingsUiState(
     val name: String? = null,
@@ -299,7 +292,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
     }
     if (confirmDelete) {
         AromaAlertDialog(
-            onDismissRequest = { confirmDelete = false },
+            onDismiss = { confirmDelete = false },
             title = stringResource(R.string.settings_delete_all_title),
             text = stringResource(R.string.settings_delete_all_message),
             confirmLabel = stringResource(R.string.action_delete),
@@ -356,7 +349,7 @@ private fun Profile(name: String?, recipes: Int, onClick: () -> Unit) {
 private fun NameDialog(name: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
     var text by rememberSaveable { mutableStateOf(name) }
     AromaAlertDialog(
-        onDismissRequest = onDismiss,
+        onDismiss = onDismiss,
         title = stringResource(R.string.settings_name_title),
         confirmLabel = stringResource(R.string.action_save),
         onConfirm = { onConfirm(text) },
@@ -435,14 +428,6 @@ private fun syncStatus(sync: SyncStatus): String =
         else -> stringResource(R.string.settings_mealie_connected)
     }
 
-@Composable
-private fun dateTime(at: Instant): String =
-    DateUtils.formatDateTime(
-        LocalContext.current,
-        at.toEpochMilli(),
-        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
-    )
-
 /** Marks a row that opens a page in the browser. */
 @Composable
 private fun OutsideMark() {
@@ -454,16 +439,10 @@ private fun OutsideMark() {
     )
 }
 
-@Composable
-private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
-    GroupHead(title, Modifier.padding(top = SectionGap, bottom = Space.s12))
-    TonalBox(contentPadding = PaddingValues(), content = content)
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ThemeSheet(state: SettingsUiState, actions: SettingsActions, onDismiss: () -> Unit) {
-    AromaBottomSheet(onDismissRequest = onDismiss, title = stringResource(R.string.settings_theme), sheetState = rememberFullSheetState()) {
+    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.settings_theme), sheetState = rememberFullSheetState()) {
         Column(Modifier.padding(bottom = Space.s16)) {
             Column(Modifier.selectableGroup()) {
                 ThemeMode.entries.forEach { mode ->
@@ -495,7 +474,7 @@ private fun ThemeSheet(state: SettingsUiState, actions: SettingsActions, onDismi
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeSectionsSheet(shown: Set<HomeSection>, onToggle: (HomeSection, Boolean) -> Unit, onDismiss: () -> Unit) {
-    AromaBottomSheet(onDismissRequest = onDismiss, title = stringResource(R.string.settings_home), sheetState = rememberFullSheetState()) {
+    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.settings_home), sheetState = rememberFullSheetState()) {
         Column(Modifier.padding(bottom = Space.s16)) {
             HomeSection.entries.forEach { section ->
                 val on = section in shown

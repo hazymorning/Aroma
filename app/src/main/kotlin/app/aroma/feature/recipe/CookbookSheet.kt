@@ -78,7 +78,7 @@ fun CookbookSheet(
 ) {
     val haptics = LocalHapticFeedback.current
     var naming by rememberSaveable { mutableStateOf(false) }
-    AromaBottomSheet(onDismissRequest = onDismiss, title = stringResource(R.string.recipe_add_to_cookbook), modifier = modifier) {
+    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.recipe_add_to_cookbook), modifier = modifier) {
         when {
             choices == null -> {
                 CookbooksLoading()

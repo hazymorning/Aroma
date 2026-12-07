@@ -20,8 +20,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import retrofit2.HttpException
 import java.util.Locale
@@ -114,10 +112,9 @@ internal class ShoppingSync(private val round: SyncRound) {
             val linked = round.links.links(MealieKind.Aisle).mapTo(mutableSetOf()) { it.localId }
             val named = dao.aisleByKey(nameKey(name))
             if (named != null && named.id in linked) return@transaction
-            val same = named
-            if (same != null && same.name != name) dao.upsertAisle(same.copy(name = name, updatedAt = round.now()))
+            if (named != null && named.name != name) dao.upsertAisle(named.copy(name = name, updatedAt = round.now()))
             val aisle =
-                same?.let { dao.aisle(it.id) }
+                named?.let { dao.aisle(it.id) }
                     ?: AisleEntity(UUID.randomUUID().toString(), name, nameKey(name), dao.aisles().size, round.now()).also { made ->
                         dao.insertAisles(listOf(made))
                         val rows = dao.allListAisleRows().groupBy { it.listId }
@@ -133,7 +130,7 @@ internal class ShoppingSync(private val round: SyncRound) {
     private suspend fun sendQueue() {
         for (change in round.links.queued()) {
             currentCoroutineContext().ensureActive()
-            val payload = MealieJson.parseToJsonElement(change.payload).jsonObject
+            val payload = change.payload.json()
             try {
                 when (change.kind) {
                     "create" -> api.createShoppingItem(payload)
@@ -261,7 +258,7 @@ internal class ShoppingSync(private val round: SyncRound) {
                     sent[item.id] = item.updatedAt
                 }
 
-                // Gone from Mealie, e.g. merged into another item; taking Mealie's list handles it.
+                // Nothing to send, or gone from Mealie, e.g. merged: taking Mealie's list deletes it or, if changed here, unlinks it.
                 current == null || kept.localVersion == item.updatedAt -> {
                     Unit
                 }
@@ -297,11 +294,11 @@ internal class ShoppingSync(private val round: SyncRound) {
         )
         val recipes = round.links.recipeLinks().associate { it.localId to it.mealieId }
         val references = dao.recipesOf(item.id).mapNotNull { recipes[it.recipeId] }
-        api.createShoppingItem(made(item, link.mealieId, labels, references, id))
+        api.createShoppingItem(newItem(item, link.mealieId, labels, references, id))
     }
 
     /** A text-only Mealie item, since Mealie accepts units and foods only by its own ids. */
-    private fun made(
+    private fun newItem(
         item: ShoppingItemEntity,
         listId: String,
         labels: Map<String, String>,
@@ -407,14 +404,11 @@ internal class ShoppingSync(private val round: SyncRound) {
                 round.links.upsertItemLinks(listOf(MealieItemLink(id, listId, theirs.id, version, raw.getValue(theirs.id).toString())))
                 kept += id
             }
-            // Delete items Mealie no longer has, e.g. merged ones, unless changed locally.
-            val linked = round.links.itemLinks(listId)
-            for (gone in linked.filter { it.localId !in kept }) {
+            // Delete items Mealie no longer has, e.g. merged ones; one changed here is unlinked, so the next run makes it again.
+            for (gone in round.links.itemLinks(listId).filter { it.localId !in kept }) {
                 val item = items[gone.localId]
-                if (item == null || item.updatedAt == (sent[item.id] ?: gone.localVersion)) {
-                    item?.let { dao.deleteItems(listOf(it.id)) }
-                    round.links.deleteItemLink(gone.localId)
-                }
+                if (item != null && item.updatedAt == (sent[item.id] ?: gone.localVersion)) dao.deleteItems(listOf(item.id))
+                round.links.deleteItemLink(gone.localId)
             }
             var version = list.updatedAt
             if (takeName && list.name != dto.name.orEmpty()) {
@@ -481,15 +475,6 @@ internal class ShoppingSync(private val round: SyncRound) {
     private fun JsonObject.int(field: String): Int = (this[field] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0
 
     private fun JsonObject.checked(): Boolean = (this["checked"] as? JsonPrimitive)?.content == "true"
-
-    private fun String?.json(): JsonObject = this?.let { MealieJson.parseToJsonElement(it).jsonObject } ?: JsonObject(emptyMap())
-
-    private companion object {
-        const val NOT_FOUND = 404
-
-        /** Matches no real version, so the link counts as changed locally. */
-        const val NOT_AGREED = -1L
-    }
 }
 
 /** A place in an order, where what the order lacks ([indexOf]'s -1) goes last. */

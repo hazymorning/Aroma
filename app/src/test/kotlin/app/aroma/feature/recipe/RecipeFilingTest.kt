@@ -53,7 +53,7 @@ class RecipeFilingTest {
     @Test
     fun `a tap files the recipe into a cookbook of categories, and another takes it out`() {
         val soup = screen.addRecipe("Linsensuppe", categories = listOf("Abendessen"))
-        val soups = runBlocking { screen.container.organizers.create(OrganizerKind.Category, "Suppen") }
+        val soups = checkNotNull(runBlocking { screen.container.organizers.create(OrganizerKind.Category, "Suppen") })
         runBlocking { screen.container.cookbooks.create("Suppen", "", FilingChoice(categoryIds = listOf(soups.id))) }
         val page = open(soup.id)
         val books = screen.collect(page.cookbooks)

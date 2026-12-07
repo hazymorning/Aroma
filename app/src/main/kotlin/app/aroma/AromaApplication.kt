@@ -1,6 +1,7 @@
 package app.aroma
 
 import android.app.Application
+import android.content.Context
 import app.aroma.data.backup.BackupNotifications
 import app.aroma.data.photo.PhotoFetcher
 import app.aroma.feature.editor.ImportNotifications
@@ -9,6 +10,9 @@ import app.aroma.widget.Widgets
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+
+/** The app's container, from any of its contexts. */
+val Context.appContainer: AppContainer get() = (applicationContext as AromaApplication).container
 
 open class AromaApplication :
     Application(),

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -91,7 +90,6 @@ import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.PageMaxWidth
 import app.aroma.ui.theme.SectionGap
-import app.aroma.ui.theme.SectionTitleGap
 import app.aroma.ui.theme.Space
 import kotlinx.coroutines.flow.first
 import java.time.LocalTime
@@ -221,37 +219,35 @@ fun RecipesScreen(
         IconButton(R.drawable.ic_add, stringResource(R.string.recipes_add), actions.onAddRecipe, place = IconButtonPlace.Header)
     }
     Box(modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize()) {
-            RecipeGrid(
-                recipes = state.recipes,
-                onOpen = actions.onOpenRecipe,
-                onLongPress = actions.onRecipeMenu,
-                state = list,
-                // Search results scan better as a list of names.
-                asRows = state.filter.query.isNotBlank(),
-                empty = if (state.isEmptyLibrary) ({ cardWidth -> FirstRecipe(cardWidth, actions.onAddRecipe) }) else null,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = barInset + EndSpace),
-                header = { columns ->
-                    item(key = "header") { Header(state, actions, header, searchFocus, headActions) }
-                    if (shelf && state.showsCookbooks) {
-                        item(key = "cookbooks") {
-                            CookbookShelf(state.cookbooks, actions.onOpenCookbook, actions.onNewCookbook, Modifier.animateOpenRow(this))
-                        }
-                        item(key = "allRecipes") {
-                            SectionTitle(
-                                stringResource(R.string.recipes_all),
-                                Modifier
-                                    .animateOpenRow(this)
-                                    .pageColumn(PageMaxWidth)
-                                    .padding(top = SectionGap, bottom = SectionTitleGap),
-                            )
-                        }
+        RecipeGrid(
+            recipes = state.recipes,
+            onOpen = actions.onOpenRecipe,
+            onLongClick = actions.onRecipeMenu,
+            state = list,
+            // Search results scan better as a list of names.
+            asRows = state.filter.query.isNotBlank(),
+            empty = if (state.isEmptyLibrary) ({ cardWidth -> FirstRecipe(cardWidth, actions.onAddRecipe) }) else null,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = barInset + EndSpace),
+            header = { columns ->
+                item(key = "header") { Header(state, actions, header, searchFocus, headActions) }
+                if (shelf && state.showsCookbooks) {
+                    item(key = "cookbooks") {
+                        CookbookShelf(state.cookbooks, actions.onOpenCookbook, actions.onNewCookbook, Modifier.animateOpenRow(this))
                     }
-                    body(state, actions, columns)
-                },
-            )
-        }
+                    item(key = "allRecipes") {
+                        SectionTitle(
+                            stringResource(R.string.recipes_all),
+                            Modifier
+                                .animateOpenRow(this)
+                                .pageColumn(PageMaxWidth)
+                                .padding(top = SectionGap),
+                        )
+                    }
+                }
+                body(state, actions, columns)
+            },
+        )
         TopBar(
             title = stringResource(R.string.nav_recipes),
             collapsed = header.collapsed,
@@ -322,7 +318,6 @@ private fun FirstRecipe(cardWidth: Dp, onAdd: () -> Unit) {
         Text(
             shareTip(),
             style = AromaTheme.type.bodySmall,
-            color = AromaTheme.colors.inkSecondary,
             modifier = Modifier.padding(top = GridRowGap),
         )
     }
@@ -385,7 +380,6 @@ private fun CookbookShelf(cookbooks: List<CookbookCover>, onOpen: (Cookbook) -> 
     Column(modifier.pageColumn(PageMaxWidth)) {
         SectionTitle(
             stringResource(R.string.recipes_cookbooks),
-            Modifier.padding(bottom = SectionTitleGap),
             actionLabel = stringResource(R.string.cookbook_new),
             onAction = onNew,
         )
@@ -420,7 +414,7 @@ private fun FilterSheet(state: RecipesUiState, actions: RecipesActions, onDismis
     val filter = state.filter
     val meals = state.meals
     AromaBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismiss = onDismiss,
         title = stringResource(R.string.recipes_filter),
         sheetState = sheetState,
         titleAction = {
@@ -432,9 +426,7 @@ private fun FilterSheet(state: RecipesUiState, actions: RecipesActions, onDismis
         SheetGroups(
             button = {
                 PrimaryButton(
-                    text =
-                        state.recipes.size.let { total -> pluralStringResource(R.plurals.recipes_show, total, total) }
-                            ?: stringResource(R.string.recipes_show_all),
+                    text = pluralStringResource(R.plurals.recipes_show, state.recipes.size, state.recipes.size),
                     onClick = { scope.hideThen(sheetState, onDismiss) },
                     modifier = Modifier.fillMaxWidth(),
                 )

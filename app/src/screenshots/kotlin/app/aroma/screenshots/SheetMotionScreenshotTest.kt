@@ -10,7 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.performClick
-import app.aroma.feature.recipe.RecipeActionsSheet
+import app.aroma.feature.recipe.RecipeActionsMenu
 import app.aroma.feature.recipes.RecipesActions
 import app.aroma.feature.recipes.RecipesScreen
 import app.aroma.feature.recipes.RecipesUiState
@@ -45,8 +45,10 @@ class SheetMotionScreenshotTest(private val look: Look) : ScreenshotTest() {
                         RecipesScreen(RecipesUiState(recipes = sample.recipes, isLoading = false), RecipesActions())
                     }
                     if (open) {
-                        RecipeActionsSheet(
+                        RecipeActionsMenu(
+                            open = true,
                             recipe = sample.recipes[1],
+                            anchor = null,
                             isFavorite = false,
                             onCook = {},
                             onPlan = {},

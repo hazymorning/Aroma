@@ -7,8 +7,8 @@ import androidx.compose.ui.res.stringResource
 import app.aroma.R
 import app.aroma.core.model.Filing
 import app.aroma.core.model.Organizers
-import app.aroma.feature.editor.MealChips
-import app.aroma.feature.editor.OrganizerChips
+import app.aroma.feature.editor.MealPills
+import app.aroma.feature.editor.OrganizerPills
 import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.SheetGroup
 import app.aroma.ui.components.SheetGroups
@@ -24,13 +24,13 @@ fun OrganizerSheet(
     modifier: Modifier = Modifier,
 ) {
     val categories = organizers?.categories.orEmpty()
-    AromaBottomSheet(onDismissRequest = onDismiss, title = stringResource(R.string.organizers_title), modifier = modifier) {
+    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.organizers_title), modifier = modifier) {
         SheetGroups {
             SheetGroup(stringResource(R.string.organizers_meal)) {
-                MealChips(filing.meals, onToggle = { meal, label -> onFile(filing.toggle(meal, categories, label)) })
+                MealPills(filing.meals, onToggle = { meal, label -> onFile(filing.toggle(meal, categories, label)) })
             }
             SheetGroup(stringResource(R.string.recipes_categories)) {
-                OrganizerChips(
+                OrganizerPills(
                     options = categories,
                     selected = filing.categories,
                     onChange = { onFile(filing.copy(categories = it)) },
@@ -38,7 +38,7 @@ fun OrganizerSheet(
                 )
             }
             SheetGroup(stringResource(R.string.recipes_tags)) {
-                OrganizerChips(
+                OrganizerPills(
                     options = organizers?.tags.orEmpty(),
                     selected = filing.tags,
                     onChange = { onFile(filing.copy(tags = it)) },

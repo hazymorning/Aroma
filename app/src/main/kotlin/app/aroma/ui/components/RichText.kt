@@ -2,7 +2,6 @@ package app.aroma.ui.components
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
@@ -22,16 +21,9 @@ import app.aroma.core.format.StepMention
 import app.aroma.core.format.StyledText
 import app.aroma.ui.theme.AromaTheme
 
-/**
- * Markdown text where durations such as "10 Minuten" become tappable timer links.
- * [onDuration] is null where timers make no sense, e.g. in descriptions.
- */
+/** Markdown text, such as a recipe's description, with tappable links but no timer links. */
 @Composable
-fun rememberRichText(
-    markdown: String,
-    onDuration: ((DetectedDuration) -> Unit)? = null,
-    linkColor: Color = AromaTheme.colors.accent,
-): AnnotatedString = rememberStepText(remember(markdown) { Markdown.parse(markdown) }, emptyList(), onDuration, linkColor)
+fun rememberRichText(markdown: String): AnnotatedString = rememberStepText(remember(markdown) { Markdown.parse(markdown) }, emptyList())
 
 /**
  * Inserts [amounts] styled like the ingredient list and turns durations into timer links.
@@ -42,7 +34,6 @@ fun rememberStepText(
     text: StyledText,
     amounts: List<StepAmount>,
     onDuration: ((DetectedDuration) -> Unit)? = null,
-    linkColor: Color = AromaTheme.colors.accent,
     mentions: List<StepMention> = emptyList(),
     checked: Set<Int> = emptySet(),
     onIngredient: ((Int) -> Unit)? = null,
@@ -51,13 +42,13 @@ fun rememberStepText(
     val haptics = LocalHapticFeedback.current
     val linkStyles =
         TextLinkStyles(
-            style = SpanStyle(color = linkColor, fontWeight = FontWeight.Medium, textDecoration = TextDecoration.Underline),
+            style = SpanStyle(color = colors.accent, fontWeight = FontWeight.Medium, textDecoration = TextDecoration.Underline),
         )
     val amountStyle = SpanStyle(color = colors.accent, fontWeight = FontWeight.Medium)
     val ingredients =
         remember(mentions, checked, onIngredient, colors, haptics) {
             onIngredient?.let { toggle ->
-                val pressed = SpanStyle(background = colors.ink.copy(alpha = PRESSED_TINT))
+                val pressed = SpanStyle(background = colors.ink.copy(alpha = PRESS))
                 IngredientTaps(
                     mentions = mentions,
                     checked = checked,
@@ -83,9 +74,6 @@ private class IngredientTaps(
     val done: TextLinkStyles,
     val onToggle: (Int) -> Unit,
 )
-
-/** Matches the ink alpha of [PressTint]. */
-private const val PRESSED_TINT = 0.06f
 
 private fun richText(
     styled: StyledText,

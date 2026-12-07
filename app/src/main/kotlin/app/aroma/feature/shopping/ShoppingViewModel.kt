@@ -162,8 +162,6 @@ class ShoppingViewModel(
         return pending.filter { it.key in checked }.associate { it.key to it.value }
     }
 
-    fun rename(item: ShoppingItem, text: String) = edit { shopping.rename(item.listId, item.id, text) }
-
     fun delete(item: ShoppingItem) =
         edit {
             shopping.delete(item.listId, item.id)?.let { removed -> outbox.send(ShoppingEvent.Deleted(removed)) }
@@ -244,28 +242,19 @@ class ShoppingViewModel(
         val plans = mealPlans ?: return
         val recipes = recipes ?: return
         val list = state.value.list ?: return
-        viewModelScope.launch {
-            attempt {
-                val planned =
-                    plans
-                        .read(LocalDate.now(clock), PLAN_DAYS)
-                        .mapNotNull { it.recipe?.id }
-                        .distinct()
-                        .mapNotNull { recipes.get(it) }
-                planned.forEach { shopping.addRecipe(list.id, it, 1.0) }
-                planned.size
-            }.onSuccess { count ->
-                if (count > 0) outbox.send(ShoppingEvent.AddedFromPlan(count, list.name))
-            }.onFailure { error -> outbox.send(ShoppingEvent.Failed(error.toAromaError())) }
+        edit {
+            val planned =
+                plans
+                    .read(LocalDate.now(clock), PLAN_DAYS)
+                    .mapNotNull { it.recipe?.id }
+                    .distinct()
+                    .mapNotNull { recipes.get(it) }
+            planned.forEach { shopping.addRecipe(list.id, it, 1.0) }
+            if (planned.isNotEmpty()) outbox.send(ShoppingEvent.AddedFromPlan(planned.size, list.name))
         }
     }
 
-    fun createList(name: String) =
-        viewModelScope.launch {
-            attempt { shopping.createList(name) }
-                .onSuccess(::select)
-                .onFailure { error -> outbox.send(ShoppingEvent.Failed(error.toAromaError())) }
-        }
+    fun createList(name: String) = edit { select(shopping.createList(name)) }
 
     fun renameList(name: String) {
         val listId = state.value.list?.id ?: return
@@ -274,12 +263,10 @@ class ShoppingViewModel(
 
     fun deleteList() {
         val listId = state.value.list?.id ?: return
-        viewModelScope.launch {
-            attempt { shopping.deleteList(listId) }
-                .onSuccess {
-                    if (chosen.value == listId) chosen.value = null
-                    if (settings.settings.first().lastShoppingList == listId) settings.setLastShoppingList(null)
-                }.onFailure { error -> outbox.send(ShoppingEvent.Failed(error.toAromaError())) }
+        edit {
+            shopping.deleteList(listId)
+            if (chosen.value == listId) chosen.value = null
+            if (settings.settings.first().lastShoppingList == listId) settings.setLastShoppingList(null)
         }
     }
 

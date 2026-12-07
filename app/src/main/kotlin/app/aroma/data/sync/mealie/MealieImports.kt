@@ -8,6 +8,8 @@ import app.aroma.core.model.Organizer
 import app.aroma.core.model.Recipe
 import app.aroma.data.AromaError
 import app.aroma.data.AromaError.ImportFailed.Reason
+import app.aroma.data.JpegMediaType
+import app.aroma.data.JsonMediaType
 import app.aroma.data.ai.AiRecipe
 import app.aroma.data.ai.AiRequest
 import app.aroma.data.ai.RecipeAi
@@ -32,7 +34,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody
@@ -61,7 +62,7 @@ class MealieImports(
     private val database: AromaDatabase,
     private val recipes: RecipeRepository,
     private val photos: PhotoStore,
-    private val words: () -> SyncWords,
+    private val words: SyncWords,
     /** App scope for cleaning up after stopped imports. */
     private val scope: CoroutineScope,
     private val clock: Clock = Clock.systemUTC(),
@@ -102,10 +103,12 @@ class MealieImports(
 
     override suspend fun import(id: String, source: ServerSource, onStep: (ImportStep) -> Unit): Recipe {
         onStep(ImportStep.ToServer)
+        // Read first: a photo that can't be read is left out, as on the phone, not taken for a lost answer.
+        val photos = withContext(Dispatchers.IO) { source.photos.mapNotNull { runCatching { it.readBytes() }.getOrNull() } }
         val asked = links.claim(id)
         val claim = asked ?: claim(id, ClaimKind.Import, source.url)
         return keeping(claim) {
-            val made = (if (asked == null) answered(claim) { create(source, onStep) } else null) ?: awaitMade(claim)
+            val made = (if (asked == null) answered(claim) { create(source, photos, onStep) } else null) ?: awaitMade(claim)
             onStep(ImportStep.Saving)
             take(claim, made)
         }
@@ -145,7 +148,7 @@ class MealieImports(
         val newest = mealieCall { newest(1) }.firstOrNull()
         val now = clock.millis()
         // An import may resume long after process death; a draft is only awaited, then watched for.
-        val held = if (kind == ClaimKind.Import) IMPORT_HOLD else patience + lookout
+        val held = if (kind == ClaimKind.Import) ImportHold else patience + lookout
         return MealieClaim(id, kind, newest?.createdAt, source?.trim()?.ifEmpty { null }, name, now, now + held.inWholeMilliseconds)
             .also { links.upsertClaim(it) }
     }
@@ -185,14 +188,13 @@ class MealieImports(
         }
 
     /** Uses Mealie's AI, or its URL importer if [ServerSource.ai] is off. */
-    private suspend fun create(source: ServerSource, onStep: (ImportStep) -> Unit): String {
-        val onProgress: (String) -> Unit = { message -> MealieWords.step(message)?.let { onStep(it.importStep()) } }
+    private suspend fun create(source: ServerSource, photos: List<ByteArray>, onStep: (ImportStep) -> Unit): String {
+        val onProgress: (String) -> Unit = { message -> MealieWords.step(message)?.let(onStep) }
         if (!source.ai) {
             val dto = ImportRecipeDto(source.url.orEmpty().trim(), includeTags = true)
-            val body = Once(MealieJson.encodeToString(ImportRecipeDto.serializer(), dto).toRequestBody(JSON))
+            val body = Once(MealieJson.encodeToString(ImportRecipeDto.serializer(), dto).toRequestBody(JsonMediaType))
             return creating(onProgress, guess = { onStep(ImportStep.LoadingPage) }, { importRecipeStream(body) }, { importRecipe(body) })
         }
-        val photos = withContext(Dispatchers.IO) { source.photos.map { it.readBytes() } }
         val guess = if (photos.isNotEmpty()) ImportStep.ReadingPhotos else ImportStep.ReadingRecipe
         return creating(aiParts(source.text, source.url, source.translateTo, photos), onProgress) { onStep(guess) }
     }
@@ -263,10 +265,10 @@ class MealieImports(
             val api = connection.api()
             val server = mealieCall { api.recipeJson(made) }
             val linked = links.recipeLinkOf(server.text("id").orEmpty())
-            val round = SyncRound(api, session, database, recipes, photos, words(), clock, full = false)
+            val round = SyncRound(api, session, database, recipes, photos, words, clock, full = false)
             round.organizers = OrganizerLinks.read(round)
             round.transaction {
-                if (linked == null) RecipeSync(round).take(claim.id, server)
+                if (linked == null) RecipeSync(round).bring(claim.id, server)
                 links.deleteClaim(claim.id)
             }
             recipes.get(linked?.localId ?: claim.id) ?: throw AromaError.NotFound()
@@ -315,13 +317,10 @@ class MealieImports(
     private companion object {
         /** How many of Mealie's newest recipes are searched for a claimed one. */
         const val NEWEST = 50
-        const val NOT_FOUND = 404
         const val METHOD_NOT_ALLOWED = 405
 
         /** Imports may resume long after process death, so the sync leaves their recipe alone this long. */
-        val IMPORT_HOLD = 1.days
-
-        val JSON = "application/json".toMediaType()
+        val ImportHold = 1.days
     }
 }
 
@@ -358,7 +357,7 @@ private fun aiParts(text: String, url: String?, translateTo: String?, photos: Li
         url?.trim()?.takeIf { it.isNotEmpty() }?.let { add(MultipartBody.Part.createFormData("url", it)) }
         translateTo?.let { add(MultipartBody.Part.createFormData("translateLanguage", it)) }
         photos.forEachIndexed { index, bytes ->
-            add(MultipartBody.Part.createFormData("images", "photo-${index + 1}.jpg", bytes.toRequestBody("image/jpeg".toMediaType())))
+            add(MultipartBody.Part.createFormData("images", "photo-${index + 1}.jpg", bytes.toRequestBody(JpegMediaType)))
         }
     }
 
@@ -370,37 +369,13 @@ private fun failureOf(error: Throwable): AromaError {
     val failure = error.toAromaError()
     return when {
         failure is AromaError.NotFound -> AromaError.ImportFailed()
-        failure is AromaError.Server && failure.code in CLIENT_ERRORS -> AromaError.ImportFailed()
+        failure is AromaError.Server && failure.code in ClientErrors -> AromaError.ImportFailed()
         failure is AromaError.Server && failure.code == SERVER_ERROR -> AromaError.ImportFailed(Reason.PageUnreachable)
         else -> failure
     }
 }
 
-private fun MealieStep.importStep(): ImportStep =
-    when (this) {
-        MealieStep.FetchingPage, MealieStep.DownloadingVideo -> {
-            ImportStep.LoadingPage
-        }
-
-        MealieStep.ReadingPhotos -> {
-            ImportStep.ReadingPhotos
-        }
-
-        MealieStep.Translating -> {
-            ImportStep.Translating
-        }
-
-        MealieStep.DownloadingImage -> {
-            ImportStep.AddingPhoto
-        }
-
-        MealieStep.ReadingRecipe, MealieStep.Transcribing, MealieStep.Building, MealieStep.LinkingSteps, MealieStep.Organizing -> {
-            ImportStep.ReadingRecipe
-        }
-    }
-
 /** The " (1)" suffix Mealie adds to a taken name. */
 private val Numbered = Regex("""\s+\(\d+\)$""")
 
-private val CLIENT_ERRORS = 400..499
-private const val SERVER_ERROR = 500
+private val ClientErrors = 400..499

@@ -17,60 +17,60 @@ internal const val POUND = 453.59237
 
 /** Resolves a recipe unit from Mealie's standard fields or from its name. */
 internal object Measures {
-    private val sticks = arrayOf("stick", "sticks")
+    private val Sticks = arrayOf("stick", "sticks")
 
-    private val gram = Measure(Dimension.Mass, 1.0, MeasureSystem.Metric)
-    private val kilogram = Measure(Dimension.Mass, 1000.0, MeasureSystem.Metric)
-    private val millilitre = Measure(Dimension.Volume, 1.0, MeasureSystem.Metric)
-    private val litre = Measure(Dimension.Volume, 1000.0, MeasureSystem.Metric)
-    private val ounce = Measure(Dimension.Mass, OUNCE, MeasureSystem.US)
-    private val pound = Measure(Dimension.Mass, POUND, MeasureSystem.US)
-    private val fluidOunce = Measure(Dimension.Volume, FLUID_OUNCE, MeasureSystem.US)
-    private val cup = Measure(Dimension.Volume, CUP, MeasureSystem.US)
+    private val Gram = Measure(Dimension.Mass, 1.0, MeasureSystem.Metric)
+    private val Kilogram = Measure(Dimension.Mass, 1000.0, MeasureSystem.Metric)
+    private val Millilitre = Measure(Dimension.Volume, 1.0, MeasureSystem.Metric)
+    private val Litre = Measure(Dimension.Volume, 1000.0, MeasureSystem.Metric)
+    private val Ounce = Measure(Dimension.Mass, OUNCE, MeasureSystem.US)
+    private val Pound = Measure(Dimension.Mass, POUND, MeasureSystem.US)
+    private val FluidOunce = Measure(Dimension.Volume, FLUID_OUNCE, MeasureSystem.US)
+    private val Cup = Measure(Dimension.Volume, CUP, MeasureSystem.US)
 
     /** Base units that Mealie 3.13+ describes all other units with. */
-    private val standards =
+    private val Standards =
         mapOf(
-            "gram" to gram,
-            "kilogram" to kilogram,
-            "milliliter" to millilitre,
-            "liter" to litre,
-            "ounce" to ounce,
-            "pound" to pound,
-            "fluid_ounce" to fluidOunce,
-            "cup" to cup,
+            "gram" to Gram,
+            "kilogram" to Kilogram,
+            "milliliter" to Millilitre,
+            "liter" to Litre,
+            "ounce" to Ounce,
+            "pound" to Pound,
+            "fluid_ounce" to FluidOunce,
+            "cup" to Cup,
         )
 
     /** Spoons are left out on purpose: both systems use them, and a scale is too coarse for a teaspoon of baking powder. */
-    private val names: Map<String, Measure> =
+    private val Names: Map<String, Measure> =
         buildMap {
             fun add(measure: Measure, vararg keys: String) = keys.forEach { put(it, measure) }
-            add(gram, "g", "gr", "gram", "grams", "gramm")
-            add(kilogram, "kg", "kilo", "kilos", "kilogram", "kilograms", "kilogramm")
-            add(gram.copy(size = 0.001), "mg", "milligram", "milligrams", "milligramm")
-            add(millilitre, "ml", "milliliter", "milliliters", "millilitre", "millilitres")
-            add(millilitre.copy(size = 10.0), "cl", "centiliter", "centiliters", "zentiliter")
-            add(millilitre.copy(size = 100.0), "dl", "deciliter", "deciliters", "deziliter")
-            add(litre, "l", "liter", "liters", "litre", "litres")
+            add(Gram, "g", "gr", "gram", "grams", "gramm")
+            add(Kilogram, "kg", "kilo", "kilos", "kilogram", "kilograms", "kilogramm")
+            add(Gram.copy(size = 0.001), "mg", "milligram", "milligrams", "milligramm")
+            add(Millilitre, "ml", "milliliter", "milliliters", "millilitre", "millilitres")
+            add(Millilitre.copy(size = 10.0), "cl", "centiliter", "centiliters", "zentiliter")
+            add(Millilitre.copy(size = 100.0), "dl", "deciliter", "deciliters", "deziliter")
+            add(Litre, "l", "liter", "liters", "litre", "litres")
             add(Measure(Dimension.Mass, 500.0, null), "pfund", "pfd")
-            add(ounce, "oz", "ounce", "ounces", "unze", "unzen")
-            add(pound, "lb", "lbs", "pound", "pounds")
-            add(fluidOunce, "fl oz", "floz", "fluid ounce", "fluid ounces")
-            add(cup, "c", "cup", "cups", "tasse", "tassen")
-            add(cup.copy(size = 2 * CUP), "pt", "pint", "pints")
-            add(cup.copy(size = 4 * CUP), "qt", "quart", "quarts")
-            add(cup.copy(size = 16 * CUP), "gal", "gallon", "gallons")
-            add(Measure(Dimension.Mass, CupWeight.Butter.grams / 2, MeasureSystem.US), *sticks)
+            add(Ounce, "oz", "ounce", "ounces", "unze", "unzen")
+            add(Pound, "lb", "lbs", "pound", "pounds")
+            add(FluidOunce, "fl oz", "floz", "fluid ounce", "fluid ounces")
+            add(Cup, "c", "cup", "cups", "tasse", "tassen")
+            add(Cup.copy(size = 2 * CUP), "pt", "pint", "pints")
+            add(Cup.copy(size = 4 * CUP), "qt", "quart", "quarts")
+            add(Cup.copy(size = 16 * CUP), "gal", "gallon", "gallons")
+            add(Measure(Dimension.Mass, CupWeight.Butter.grams / 2, MeasureSystem.US), *Sticks)
         }
 
-    private val spoons =
+    private val Spoons =
         setOf("tsp", "teaspoon", "teaspoons", "tbsp", "tbs", "tablespoon", "tablespoons", "tl", "el", "teelöffel", "esslöffel")
-    private val amountWithUnit = Regex("""\d\s*-?\s*(\p{L}+(?:\.?\s*oz)?)""")
-    private val spaces = Regex("""\s+""")
+    private val AmountWithUnit = Regex("""\d\s*-?\s*(\p{L}+(?:\.?\s*oz)?)""")
+    private val Spaces = Regex("""\s+""")
 
     /** Prefers Mealie's standard fields, falling back to the unit's names for servers before 3.13. */
     fun of(unit: IngredientUnit, food: CupWeight?): Measure? {
-        val standard = standards[unit.standardUnit]
+        val standard = Standards[unit.standardUnit]
         val quantity = unit.standardQuantity
         if (standard != null && quantity != null && quantity > 0) {
             return standard.copy(size = standard.size * quantity).takeUnless { it.isSpoon }
@@ -82,14 +82,14 @@ internal object Measures {
     /** Sticks count only for butter, since cinnamon and celery come in sticks too. */
     fun named(name: String, food: CupWeight?): Measure? {
         val key = key(name)
-        return if (key in sticks && food != CupWeight.Butter) null else names[key]
+        return if (key in Sticks && food != CupWeight.Butter) null else Names[key]
     }
 
     /** Splits free text such as "fl oz milk" into its leading unit and the rest. */
     fun leading(text: String): Pair<String, String>? {
         val first = text.substringBefore(' ')
         val two = text.split(' ', limit = 3).take(2).joinToString(" ")
-        val unit = listOf(two, first).firstOrNull { key(it) in names } ?: return null
+        val unit = listOf(two, first).firstOrNull { key(it) in Names } ?: return null
         return unit to text.substring(unit.length).trim().ifEmpty { return null }
     }
 
@@ -98,14 +98,14 @@ internal object Measures {
      * Converting just the first one would then show the amount twice or only in part.
      */
     fun mentioned(text: String): Boolean =
-        amountWithUnit.findAll(text).map { it.groupValues[1] }.any { key(it) in spoons || named(it, null) != null }
+        AmountWithUnit.findAll(text).map { it.groupValues[1] }.any { key(it) in Spoons || named(it, null) != null }
 
     private fun key(name: String) =
         name
             .lowercase(Locale.ROOT)
             .replace(".", "")
             .trim()
-            .replace(spaces, " ")
+            .replace(Spaces, " ")
 
     private val Measure.isSpoon get() = system == MeasureSystem.US && dimension == Dimension.Volume && size <= TABLESPOON
 }

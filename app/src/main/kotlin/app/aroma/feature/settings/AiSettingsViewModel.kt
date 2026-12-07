@@ -130,7 +130,7 @@ class AiSettingsViewModel(private val settings: AiSettings, private val ai: Ai, 
     /** Returns false, saving nothing, if [address] is not an http(s) URL. */
     fun setAddress(address: String): Boolean {
         val trimmed = address.trim()
-        if (!isWebAddress(trimmed)) return false
+        if (trimmed.toHttpUrlOrNull() == null) return false
         change { it.copy(provider = AiProvider.OpenAiCompatible, address = trimmed) }
         return true
     }
@@ -143,8 +143,6 @@ class AiSettingsViewModel(private val settings: AiSettings, private val ai: Ai, 
             startOver()
             settings.save(settings.state.first().setup, key)
         }
-
-    fun removeKey() = setKey("")
 
     /** Lists the service's models with the saved key, which tests address, key and chosen model at once. */
     fun testConnection() {
@@ -199,6 +197,4 @@ class AiSettingsViewModel(private val settings: AiSettings, private val ai: Ai, 
         test.value = ConnectionTest.None
         models.value = ModelList.None
     }
-
-    private fun isWebAddress(address: String): Boolean = address.toHttpUrlOrNull() != null
 }

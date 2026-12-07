@@ -25,7 +25,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.LocalDate
@@ -44,7 +43,6 @@ class RecipesViewModel(
     private val mutableState = MutableStateFlow(RecipesUiState(filter = initial))
     val state: StateFlow<RecipesUiState> = mutableState.asStateFlow()
 
-    private val filter = MutableStateFlow(initial)
     private val inCookbook = MutableStateFlow(cookbook)
     private var randomSeed = UUID.randomUUID().toString()
 
@@ -56,15 +54,16 @@ class RecipesViewModel(
         cookbooks?.let { books ->
             viewModelScope.launch { books.covers().collect { covers -> mutableState.update { it.copy(cookbooks = covers) } } }
         }
+        val filters = mutableState.map { it.filter }.distinctUntilChanged()
         // Debounce typing only; other filter changes apply immediately.
         val typed =
-            filter
+            filters
                 .map { it.query }
                 .distinctUntilChanged()
                 .debounce(SEARCH_SETTLE_MILLIS)
                 .onStart { emit(initial.query) }
         viewModelScope.launch {
-            combine(filter, typed, all, inCookbook) { filter, query, known, book -> queryOf(filter.copy(query = query), known, book) }
+            combine(filters, typed, all, inCookbook) { filter, query, known, book -> queryOf(filter.copy(query = query), known, book) }
                 .distinctUntilChanged()
                 .flatMapLatest { query -> query?.let(recipes::recipes) ?: flowOf(emptyList()) }
                 .collect { found -> mutableState.update { it.copy(recipes = found, isLoading = false) } }
@@ -129,10 +128,7 @@ class RecipesViewModel(
     /** Like [clearFilters] but also resets the sort; the search stays. */
     fun resetFilters() = changeFilter { RecipeFilter(query = it.query) }
 
-    private fun changeFilter(change: (RecipeFilter) -> RecipeFilter) {
-        val changed = filter.updateAndGet(change)
-        mutableState.update { it.copy(filter = changed) }
-    }
+    private fun changeFilter(change: (RecipeFilter) -> RecipeFilter) = mutableState.update { it.copy(filter = change(it.filter)) }
 
     private companion object {
         const val LONG_AGO_WEEKS = 4L

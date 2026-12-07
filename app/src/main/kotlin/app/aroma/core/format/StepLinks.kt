@@ -66,14 +66,14 @@ object StepLinks {
     fun nameWords(line: String): List<String> = words(namePart(line)).filter(::names)
 
     /** Drops the amount and anything after a comma or bracket. */
-    private fun namePart(line: String): String {
+    internal fun namePart(line: String): String {
         val text = line.withoutPictographs()
         val rest = LeadingQuantityParser.parse(text)?.rest ?: text
         return rest.substringBefore(',').substringBefore('(')
     }
 
     /** Whether lowercase [word] names food rather than a unit or a description. */
-    fun names(word: String): Boolean = word.length >= MIN_WORD && word !in IngredientFormatter.KNOWN_UNITS && !describes(word)
+    fun names(word: String): Boolean = word.length >= MIN_WORD && word !in IngredientFormatter.KnownUnits && !describes(word)
 
     /** Whether lowercase [word] only describes, like "fresh" or "gehackt". */
     fun describes(word: String): Boolean = stem(word) in Fillers

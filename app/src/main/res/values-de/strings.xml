@@ -287,7 +287,6 @@
     <string name="recipes_clear_search">Suche löschen</string>
     <string name="recipes_reset">Zurücksetzen</string>
     <string name="recipes_all">Alle Rezepte</string>
-    <string name="recipes_show_all">Rezepte anzeigen</string>
     <plurals name="recipes_show">
         <item quantity="one">%1$d Rezept anzeigen</item>
         <item quantity="other">%1$d Rezepte anzeigen</item>
@@ -837,6 +836,7 @@
     <string name="mealie_address_placeholder">mealie.home oder 192.168.1.5:9000</string>
     <string name="mealie_in_clear_title">Nicht verschlüsselt</string>
     <string name="mealie_in_clear">Dein Passwort und Aromas Zugang könnten unterwegs mitgelesen werden.</string>
+    <string name="mealie_home_in_clear">Diese Adresse ist nicht verschlüsselt. Zu Hause ist das üblich. In einem fremden Netz könnte aber ein anderes Gerät unter dieser Adresse antworten und Aromas Zugang mitlesen.</string>
     <string name="mealie_find">Weiter</string>
     <string name="mealie_server">Mealie %1$s</string>
     <string name="mealie_change_server">Ändern</string>

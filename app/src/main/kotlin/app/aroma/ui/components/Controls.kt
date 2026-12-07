@@ -31,11 +31,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -86,6 +84,7 @@ import app.aroma.ui.theme.BoxPadding
 import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.RowHeight
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.TouchTarget
 import app.aroma.ui.theme.tabular
@@ -101,7 +100,6 @@ fun Stepper(
     onIncrease: () -> Unit,
     modifier: Modifier = Modifier,
     canDecrease: Boolean = true,
-    canIncrease: Boolean = true,
 ) {
     val fill = AromaTheme.tonalFill
     Row(
@@ -118,7 +116,7 @@ fun Stepper(
         Box(Modifier.widthIn(min = StepperValueWidth), contentAlignment = Alignment.Center) {
             RollingText(label, style = AromaTheme.type.label.tabular())
         }
-        StepperSign(R.drawable.ic_add, stringResource(R.string.action_increase), onIncrease, canIncrease)
+        StepperSign(R.drawable.ic_add, stringResource(R.string.action_increase), onIncrease, enabled = true)
     }
 }
 
@@ -129,7 +127,7 @@ private fun StepperSign(
     onClick: () -> Unit,
     enabled: Boolean,
 ) {
-    val shown by animateFloatAsState(if (enabled) 1f else DISABLED_CONTROL, Motion.state(), label = "stepperSign")
+    val shown by animateFloatAsState(if (enabled) 1f else DISABLED, Motion.state(), label = "stepperSign")
     val interaction = remember { MutableInteractionSource() }
     Box(
         Modifier
@@ -157,30 +155,24 @@ private fun StepperSign(
     }
 }
 
-/** Alpha of a stepper sign at its limit. */
-private const val DISABLED_CONTROL = 0.38f
-
 private val StepperHeight = 40.dp
+
+/** Target overhang past a sign's circle; start a stepper this much before the margin to align its minus circle. */
+val StepperReach: Dp = (TouchTarget - StepperHeight) / 2
 
 /** Fits "12 Portionen", so the pill keeps its width as the value changes. */
 private val StepperValueWidth = 64.dp
 
 /** Single-choice row whose pill slides to the selection and scrolls it fully into view. */
 @Composable
-fun SelectionRow(
-    options: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-    contentPadding: Dp = PageMargin,
-) {
+fun SelectionRow(options: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val haptics = LocalHapticFeedback.current
     val positions = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }
     val chosen = positions[selectedIndex]
     val left = remember { Animatable(0f) }
     val width = remember { Animatable(0f) }
     val scroll = rememberScrollState()
-    val margin = with(LocalDensity.current) { contentPadding.toPx() }
+    val margin = with(LocalDensity.current) { PageMargin.toPx() }
     LaunchedEffect(chosen) {
         val (x, w) = chosen ?: return@LaunchedEffect
         val first = width.value == 0f
@@ -207,9 +199,9 @@ fun SelectionRow(
         modifier =
             modifier
                 .fillMaxWidth()
-                .sideFades(scroll, contentPadding)
+                .sideFades(scroll)
                 .horizontalScroll(scroll)
-                .padding(horizontal = contentPadding)
+                .padding(horizontal = PageMargin)
                 .drawBehind {
                     if (chosen != null && width.value > 0f) {
                         val height = SegmentHeight.toPx()
@@ -240,38 +232,21 @@ fun SelectionRow(
 }
 
 /** Fades edges that have more content beyond, ramping with scroll so the ends stay sharp. */
-fun Modifier.sideFades(scroll: ScrollState, width: Dp = PageMargin): Modifier =
-    sideFades(width, before = { scroll.value.toFloat() }, beyond = { (scroll.maxValue - scroll.value).toFloat() })
-
-fun Modifier.sideFades(list: LazyListState, width: Dp = PageMargin): Modifier =
-    sideFades(
-        width,
-        before = { if (list.firstVisibleItemIndex > 0) Float.MAX_VALUE else list.firstVisibleItemScrollOffset.toFloat() },
-        beyond = {
-            val info = list.layoutInfo
-            val last = info.visibleItemsInfo.lastOrNull()
-            when {
-                last == null -> 0f
-                last.index < info.totalItemsCount - 1 -> Float.MAX_VALUE
-                else -> (last.offset + last.size + info.afterContentPadding - info.viewportEndOffset).toFloat()
-            }
-        },
-    )
-
-private fun Modifier.sideFades(width: Dp, before: () -> Float, beyond: () -> Float): Modifier =
+fun Modifier.sideFades(scroll: ScrollState): Modifier =
     graphicsLayer {
         // DstOut needs an offscreen layer; use one only while there is something to fade.
-        compositingStrategy = if (before() > 0f || beyond() > 0f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+        val fading = scroll.canScrollBackward || scroll.canScrollForward
+        compositingStrategy = if (fading) CompositingStrategy.Offscreen else CompositingStrategy.Auto
     }.drawWithCache {
-        val fade = width.toPx().coerceAtMost(size.width / 2)
+        val fade = PageMargin.toPx().coerceAtMost(size.width / 2)
         val start = Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = 0f, endX = fade)
         val end = Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = size.width - fade, endX = size.width)
         val band = Size(fade, size.height)
         onDrawWithContent {
             drawContent()
             if (fade <= 0f) return@onDrawWithContent
-            val starting = (before() / fade).coerceIn(0f, 1f)
-            val ending = (beyond() / fade).coerceIn(0f, 1f)
+            val starting = (scroll.value / fade).coerceIn(0f, 1f)
+            val ending = ((scroll.maxValue - scroll.value) / fade).coerceIn(0f, 1f)
             if (starting > 0f) drawRect(start, size = band, alpha = starting, blendMode = BlendMode.DstOut)
             if (ending > 0f) drawRect(end, Offset(size.width - fade, 0f), band, alpha = ending, blendMode = BlendMode.DstOut)
         }
@@ -351,7 +326,7 @@ private fun SegmentWord(
 private val SegmentHeight = 36.dp
 private val SegmentPadding = Space.s12
 
-/** Keeps adjacent selected pills from touching. */
+/** Between the words of a [SelectionRow]. */
 val SegmentGap: Dp = Space.s4
 
 /** Filled pills that wrap within the page margins, so every choice stays in sight. */
@@ -413,7 +388,7 @@ fun CheckCircle(checked: Boolean, modifier: Modifier = Modifier, size: Dp = Chec
         if (checked) {
             launch { fill.animateTo(1f, Motion.edge()) }
             // Re-checked mid fade-out, the check was never cleared and stays drawn.
-            if (draw.value < 1f) draw.animateTo(1f, tween(Motion.STATE, delayMillis = Motion.EDGE, easing = Motion.Decelerate))
+            if (draw.value < 1f) draw.animateTo(1f, Motion.state(delayMillis = Motion.EDGE))
         } else {
             fill.animateTo(0f, Motion.edge())
             draw.snapTo(0f)
@@ -494,7 +469,7 @@ private val SwitchWidth = 52.dp
 private val SwitchHeight = 32.dp
 private val SwitchKnob = 24.dp
 
-/** Shows [value], or a switch when [checked] is set; [description] spans the full width below. */
+/** Shows [value] or [trailing]; [description] spans the full width below the title. */
 @Composable
 fun SettingsRow(
     title: String,
@@ -502,43 +477,25 @@ fun SettingsRow(
     @DrawableRes icon: Int? = null,
     description: String? = null,
     value: String? = null,
-    checked: Boolean? = null,
     onClick: (() -> Unit)? = null,
-    chevron: Boolean = onClick != null && checked == null,
+    chevron: Boolean = onClick != null,
     titleColor: Color = AromaTheme.colors.ink,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = AromaTheme.colors
-    val haptics = LocalHapticFeedback.current
-    val tap =
-        when {
-            checked != null && onClick != null -> {
-                Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = {
-                    // Haptic on toggle, matching Android's own switches.
-                    haptics.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
-                    onClick()
-                })
-            }
-
-            onClick != null -> {
-                Modifier.clickable(role = Role.Button, onClick = onClick)
-            }
-
-            else -> {
-                Modifier
-            }
-        }
+    val tap = if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .heightIn(min = SettingsRowHeight)
+                .heightIn(min = RowHeight.oneLine)
                 .then(tap)
                 .padding(horizontal = BoxPadding, vertical = Space.s12),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Row(Modifier.heightIn(min = TitleLine), verticalAlignment = Alignment.CenterVertically) {
+            // As tall as a switch, so descriptions start at the same height in every row.
+            Row(Modifier.heightIn(min = SwitchHeight), verticalAlignment = Alignment.CenterVertically) {
                 if (icon != null) {
                     Icon(
                         painterResource(icon),
@@ -561,21 +518,14 @@ fun SettingsRow(
                         modifier = Modifier.widthIn(max = ValueWidth),
                     )
                 }
-                when {
-                    checked != null -> {
-                        Spacer(Modifier.width(Space.s16))
-                        AromaSwitch(checked = checked)
-                    }
-
-                    chevron && trailing == null -> {
-                        Spacer(Modifier.width(Space.s4))
-                        Icon(
-                            painterResource(R.drawable.ic_chevron_right),
-                            contentDescription = null,
-                            tint = colors.inkSecondary,
-                            modifier = Modifier.size(Glyph.control),
-                        )
-                    }
+                if (chevron && trailing == null) {
+                    Spacer(Modifier.width(Space.s4))
+                    Icon(
+                        painterResource(R.drawable.ic_chevron_right),
+                        contentDescription = null,
+                        tint = colors.inkSecondary,
+                        modifier = Modifier.size(Glyph.control),
+                    )
                 }
             }
             if (description != null) {
@@ -586,7 +536,7 @@ fun SettingsRow(
                 )
             }
         }
-        if (trailing != null && checked == null) {
+        if (trailing != null) {
             Spacer(Modifier.width(Space.s16))
             trailing()
         }
@@ -596,13 +546,8 @@ fun SettingsRow(
 /** Text start of a settings row after its icon; separators between rows start here. */
 val SettingsTextEdge: Dp = BoxPadding + Glyph.control + Space.s16
 
-private val SettingsRowHeight = 56.dp
-
 /** Max width of a settings row's value. */
 private val ValueWidth = 160.dp
-
-/** As tall as a switch, so descriptions start at the same height in every row. */
-private val TitleLine = 32.dp
 
 /** Read-only without [onRate]; with [clearable], tapping the current star reports 0. */
 @Composable
@@ -698,7 +643,7 @@ private fun Stars(
 fun ratingDescription(rating: Double?): String =
     if (rating == null) stringResource(R.string.rating_none) else stringResource(R.string.rating_description, rating)
 
-val StarSize: Dp = 14.dp
+private val StarSize = 14.dp
 private val StarGap = 2.dp
 
 /** Alpha a star fills in from. */

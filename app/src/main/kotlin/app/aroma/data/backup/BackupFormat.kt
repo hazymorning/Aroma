@@ -12,6 +12,7 @@ import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeNote
 import app.aroma.core.model.RecipeTime
 import app.aroma.core.model.Step
+import app.aroma.core.model.enumOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.time.Instant
@@ -233,8 +234,6 @@ internal data class BackupIngredient(
     val linkedRecipe: String? = null,
 )
 
-private fun nutritionKind(name: String): NutritionKind? = NutritionKind.entries.firstOrNull { it.name == name }
-
 /** [ingredients] are the ids of the ingredients the step uses. */
 @Serializable
 internal data class BackupStep(
@@ -324,14 +323,15 @@ internal fun recipeOf(backup: BackupRecipe, photo: Photo?): Recipe =
         categories = backup.categories.map(Organizer::new),
         tags = backup.tags.map(Organizer::new),
         tools = backup.tools.map(Organizer::new),
-        sourceUrl = backup.sourceUrl,
+        // Untrusted, so only a web link is kept.
+        sourceUrl = backup.sourceUrl?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
         ingredients =
             backup.ingredients.map {
                 Ingredient(it.id, it.section, it.quantity, it.unit?.unit(), it.food?.food(), it.note, it.linkedRecipe?.let(::LinkedRecipe))
             },
         steps = backup.steps.map { Step(it.id, it.title, it.text, it.ingredients, it.durationSeconds) },
         notes = backup.notes.map { RecipeNote(it.title, it.text) },
-        nutrition = backup.nutrition.mapNotNull { (kind, value) -> nutritionKind(kind)?.let { NutritionValue(it, value) } },
+        nutrition = backup.nutrition.mapNotNull { (kind, value) -> enumOrNull<NutritionKind>(kind)?.let { NutritionValue(it, value) } },
         createdAt = millisOf(backup.createdAt)?.let(Instant::ofEpochMilli) ?: Instant.EPOCH,
         updatedAt = millisOf(backup.updatedAt)?.let(Instant::ofEpochMilli) ?: Instant.EPOCH,
     )

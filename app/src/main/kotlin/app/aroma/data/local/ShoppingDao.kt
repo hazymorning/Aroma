@@ -40,12 +40,12 @@ abstract class ShoppingDao {
 
     /** In the list's own order. */
     @Query("SELECT a.* FROM shopping_list_aisle la JOIN aisle a ON a.id = la.aisleId WHERE la.listId = :listId ORDER BY la.position")
-    abstract suspend fun listAisles(listId: String): List<AisleEntity>
+    abstract suspend fun aislesOf(listId: String): List<AisleEntity>
 
     @Transaction
     open suspend fun rows(listId: String): ShoppingListRows? {
         val list = list(listId) ?: return null
-        return ShoppingListRows(list, items(listId), itemRecipes(listId), listAisles(listId))
+        return ShoppingListRows(list, items(listId), itemRecipes(listId), aislesOf(listId))
     }
 
     @Query("SELECT COUNT(*) FROM shopping_item WHERE listId = :listId AND checked = 0")
@@ -123,7 +123,7 @@ abstract class ShoppingDao {
     @Query("SELECT * FROM shopping_list_aisle WHERE listId = :listId ORDER BY position")
     abstract suspend fun listAisleRows(listId: String): List<ListAisleEntity>
 
-    @Query("SELECT * FROM shopping_list_aisle")
+    @Query("SELECT * FROM shopping_list_aisle ORDER BY listId, position")
     abstract suspend fun allListAisleRows(): List<ListAisleEntity>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -140,7 +140,4 @@ abstract class ShoppingDao {
 
     @Query("DELETE FROM aisle_memory WHERE `key` = :key")
     abstract suspend fun forget(key: String)
-
-    @Query("SELECT * FROM aisle_memory")
-    abstract suspend fun memory(): List<AisleMemoryEntity>
 }

@@ -3,6 +3,7 @@ package app.aroma.data.sync.mealie
 import app.aroma.data.AromaError
 import app.aroma.data.AromaError.AiFailed
 import app.aroma.data.AromaError.ImportFailed.Reason
+import app.aroma.data.importer.ImportStep
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -11,19 +12,19 @@ import org.junit.Test
 class MealieWordsTest {
     @Test
     fun `a step is told by Mealie's words in English and German, in every version of them`() {
-        assertEquals(MealieStep.Building, MealieWords.step("Creating recipe..."))
-        assertEquals(MealieStep.Building, MealieWords.step("Rezept erstellen..."))
-        assertEquals(MealieStep.Building, MealieWords.step("Rezept wird erstellt..."))
-        assertEquals(MealieStep.LinkingSteps, MealieWords.step("Adding step details..."))
-        assertEquals(MealieStep.LinkingSteps, MealieWords.step("Schrittdetails werden ergänzt..."))
-        assertEquals(MealieStep.ReadingPhotos, MealieWords.step("Lese Bilder mit KI..."))
-        assertEquals(MealieStep.Organizing, MealieWords.step("Rezept wird strukturiert..."))
+        assertEquals(ImportStep.ReadingRecipe, MealieWords.step("Creating recipe..."))
+        assertEquals(ImportStep.ReadingRecipe, MealieWords.step("Rezept erstellen..."))
+        assertEquals(ImportStep.ReadingRecipe, MealieWords.step("Rezept wird erstellt..."))
+        assertEquals(ImportStep.ReadingRecipe, MealieWords.step("Adding step details..."))
+        assertEquals(ImportStep.ReadingRecipe, MealieWords.step("Schrittdetails werden ergänzt..."))
+        assertEquals(ImportStep.ReadingPhotos, MealieWords.step("Lese Bilder mit KI..."))
+        assertEquals(ImportStep.ReadingRecipe, MealieWords.step("Rezept wird strukturiert..."))
     }
 
     @Test
     fun `the words count without their case, the dots at the end or the spaces around`() {
-        assertEquals(MealieStep.Translating, MealieWords.step(" rezept wird übersetzt… "))
-        assertEquals(MealieStep.FetchingPage, MealieWords.step("Fetching webpage"))
+        assertEquals(ImportStep.Translating, MealieWords.step(" rezept wird übersetzt… "))
+        assertEquals(ImportStep.LoadingPage, MealieWords.step("Fetching webpage"))
     }
 
     @Test

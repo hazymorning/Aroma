@@ -11,13 +11,12 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import app.aroma.AromaApplication
-import app.aroma.R
+import app.aroma.AppContainer
+import app.aroma.appContainer
 import app.aroma.data.AromaError
 import app.aroma.data.importer.ImportRequest
 import app.aroma.data.importer.ImportStep
 import app.aroma.data.importer.RecipeImporter
-import app.aroma.data.settings.inAppLanguage
 import app.aroma.data.toAromaError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -203,24 +202,36 @@ class RecipeImports(private val context: Context, private val importer: RecipeIm
     }
 }
 
-/** Runs one import, as a foreground service where Android allows it. */
-class ImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun getForegroundInfo(): ForegroundInfo = ImportNotifications.foreground(applicationContext, id, inputData.startedAt)
+/** Runs one import or rework, as a foreground service where Android allows it. */
+abstract class QueuedWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    /** Wall-clock millis when the job was queued. */
+    protected val startedAt: Long get() = inputData.getLong(STARTED_AT, System.currentTimeMillis())
 
-    /** Always succeeds so a failed import does not cancel the imports queued behind it. */
+    protected abstract suspend fun run(container: AppContainer)
+
+    /** Always succeeds so a failed job does not cancel the jobs queued behind it. */
     override suspend fun doWork(): Result {
-        val container = (applicationContext as AromaApplication).container
+        val container = applicationContext.appContainer
         try {
             setForeground(getForegroundInfo())
         } catch (_: IllegalStateException) {
             // Android forbids starting a foreground service from the background; run without one.
         }
         container.ready()
-        container.imports.run(id, request(inputData), inputData.startedAt)
+        run(container)
         return Result.success()
     }
 
-    private val Data.startedAt: Long get() = getLong(STARTED_AT, System.currentTimeMillis())
+    protected companion object {
+        const val STARTED_AT = "startedAt"
+    }
+}
+
+/** Runs one import. */
+class ImportWorker(context: Context, params: WorkerParameters) : QueuedWorker(context, params) {
+    override suspend fun getForegroundInfo(): ForegroundInfo = ImportNotifications.foreground(applicationContext, id, startedAt)
+
+    override suspend fun run(container: AppContainer) = container.imports.run(id, request(inputData), startedAt)
 
     companion object {
         private const val URL = "url"
@@ -228,7 +239,7 @@ class ImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         private const val USE_AI = "useAi"
         private const val TRANSLATE_TO = "translateTo"
         private const val PHOTOS = "photos"
-        private const val STARTED_AT = "startedAt"
+        private const val SERVER_MAY_READ = "serverMayRead"
 
         /** Fits a long caption; at 3 bytes per char it stays within WorkManager's input data limit. */
         private const val MAX_SAVED_TEXT = 2400
@@ -240,6 +251,7 @@ class ImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 USE_AI to request.useAi,
                 TRANSLATE_TO to request.translateTo,
                 PHOTOS to request.photos.map { it.path }.toTypedArray(),
+                SERVER_MAY_READ to request.serverMayRead,
                 STARTED_AT to startedAt,
             )
 
@@ -251,6 +263,7 @@ class ImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 useAi = data.getBoolean(USE_AI, false),
                 translateTo = data.getString(TRANSLATE_TO),
                 photos = data.getStringArray(PHOTOS).orEmpty().map(::File),
+                serverMayRead = data.getBoolean(SERVER_MAY_READ, true),
             )
     }
 }

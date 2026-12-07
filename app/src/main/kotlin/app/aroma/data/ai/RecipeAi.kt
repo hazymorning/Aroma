@@ -1,17 +1,12 @@
 package app.aroma.data.ai
 
 import app.aroma.core.model.Recipe
+import app.aroma.data.inTheClear
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import java.net.InetAddress
 
 data class AiSetup(val provider: AiProvider = AiProvider.Anthropic, val address: String = ANTHROPIC, val model: String = CLAUDE) {
-    /** Plain HTTP to a non-local host; local servers such as Ollama are fine, and Mealie takes no key. */
-    val sendsKeyInTheClear: Boolean
-        get() {
-            if (provider == AiProvider.Mealie) return false
-            val url = address.toHttpUrlOrNull() ?: return false
-            return !url.isHttps && !isLocal(url.host)
-        }
+    /** Plain HTTP beyond the home network; local servers such as Ollama are fine, and Mealie takes no key. */
+    val sendsKeyInTheClear: Boolean get() = provider != AiProvider.Mealie && inTheClear(address)
 
     /** Scheme, host and port; a key is bound to this, not to the path. */
     val server: String? get() = serverOf(address)
@@ -44,20 +39,6 @@ data class AiSetup(val provider: AiProvider = AiProvider.Anthropic, val address:
 
         /** Null for anything but an http(s) URL. */
         fun serverOf(address: String): String? = address.trim().toHttpUrlOrNull()?.let { "${it.scheme}://${it.host}:${it.port}" }
-
-        /** Judged from the name or IP literal alone, without a DNS lookup. */
-        private fun isLocal(host: String): Boolean {
-            if (host == "localhost" || host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".home.arpa")) return true
-            val literal = host.all { it.isDigit() || it == '.' } || ':' in host
-            if (!literal) return false
-            val address = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return false
-            return address.isLoopbackAddress || address.isSiteLocalAddress || address.isLinkLocalAddress ||
-                (address.address.size == IPV6_BYTES && (address.address[0].toInt() and UNIQUE_LOCAL_MASK) == UNIQUE_LOCAL)
-        }
-
-        private const val IPV6_BYTES = 16
-        private const val UNIQUE_LOCAL_MASK = 0xFE
-        private const val UNIQUE_LOCAL = 0xFC
     }
 }
 

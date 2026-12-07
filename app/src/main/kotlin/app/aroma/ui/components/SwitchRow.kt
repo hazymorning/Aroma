@@ -1,4 +1,4 @@
-package app.aroma.feature.settings
+package app.aroma.ui.components
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.padding
@@ -9,14 +9,15 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import app.aroma.ui.components.AromaSwitch
-import app.aroma.ui.components.SettingsRow
 import app.aroma.ui.theme.BoxPadding
 import app.aroma.ui.theme.PageMargin
 
-/** [onSheet] aligns text with the page margin instead of box padding; the press stays edge to edge. */
+/**
+ * A [SettingsRow] with a switch. [onSheet] aligns text with the page margin instead of box padding; the press stays
+ * edge to edge.
+ */
 @Composable
-internal fun SwitchRow(
+fun SwitchRow(
     title: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,

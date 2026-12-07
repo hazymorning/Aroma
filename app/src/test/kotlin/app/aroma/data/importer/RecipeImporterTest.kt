@@ -198,6 +198,17 @@ class RecipeImporterTest {
         }
 
     @Test
+    fun `a shared link queued without a tap stays on the phone, even where the server may read links`() =
+        runBlocking {
+            val open = RecordingServer(data)
+
+            val failed = failure(ImportRequest(article, serverMayRead = false), atServer = open) as AromaError.ImportFailed
+
+            assertEquals(Reason.NoRecipe, failed.reason)
+            assertTrue(open.asked.isEmpty())
+        }
+
+    @Test
     fun `with the AI at the server, a page goes there as its link, translated as asked, and the phone does not load it`() =
         runBlocking {
             val mealie = RecordingServer(data)

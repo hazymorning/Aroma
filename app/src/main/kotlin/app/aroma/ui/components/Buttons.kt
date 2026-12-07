@@ -50,16 +50,19 @@ import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.TouchTarget
 
-/** Compact fits inside a box; tall is for cook mode, easier to hit from across the counter. */
 val ButtonHeight: Dp = 48.dp
+
+/** Fits inside a box. */
 val CompactButtonHeight: Dp = 36.dp
 
 /** How far a compact button's touch area reaches past its pill, above and below; spacing is measured from the pill. */
 val CompactButtonReach: Dp = (TouchTarget - CompactButtonHeight) / 2
+
+/** For cook mode, easier to hit from across the counter. */
 val TallButtonHeight: Dp = 56.dp
 
 /** Content alpha of a disabled control. */
-private const val DISABLED = 0.38f
+internal const val DISABLED = 0.38f
 
 /** A screen's main action; while [loading], a spinner replaces the label at the same width. */
 @Composable
@@ -115,37 +118,25 @@ private data class ButtonWords(
     @param:DrawableRes val trailingIcon: Int?,
 )
 
-/** Action beside the main one. [confirmed] swaps [icon] for a check once the action succeeds. */
+/** Action beside the main one. */
 @Composable
 fun SecondaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    loading: Boolean = false,
     compact: Boolean = false,
-    confirmed: Boolean = false,
     @DrawableRes icon: Int? = null,
 ) {
-    val colors = AromaTheme.colors
-    val content by animateColorAsState(if (enabled) colors.ink else colors.ink.copy(alpha = DISABLED), Motion.state(), label = "content")
     val fill = AromaTheme.tonalFill
     ButtonFrame(
         onClick = onClick,
-        enabled = enabled && !loading,
+        enabled = true,
         fill = { fill },
-        content = content,
+        content = AromaTheme.colors.ink,
         height = if (compact) CompactButtonHeight else ButtonHeight,
         onInk = false,
         modifier = modifier,
-    ) { tint ->
-        Busy(loading, tint) {
-            val shown = if (confirmed && icon != null) R.drawable.ic_check else icon
-            Crossfade(shown, animationSpec = Motion.state(), label = "secondaryIcon") {
-                ButtonLabel(text, it, if (confirmed) colors.accent else tint, textColor = tint)
-            }
-        }
-    }
+    ) { tint -> ButtonLabel(text, icon, tint) }
 }
 
 /** Cross-fades [label] with a spinner; the label stays laid out, so the button keeps its width. */
@@ -199,20 +190,18 @@ private fun ButtonFrame(
 private fun ButtonLabel(
     text: String,
     @DrawableRes icon: Int?,
-    iconTint: Color,
-    modifier: Modifier = Modifier,
-    textColor: Color = iconTint,
+    color: Color,
     @DrawableRes trailingIcon: Int? = null,
 ) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         icon?.let {
-            Icon(painterResource(it), contentDescription = null, tint = iconTint, modifier = Modifier.size(Glyph.control))
+            Icon(painterResource(it), contentDescription = null, tint = color, modifier = Modifier.size(Glyph.control))
             Spacer(Modifier.width(Space.s8))
         }
-        Text(text, style = AromaTheme.type.label, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = AromaTheme.type.label, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         trailingIcon?.let {
             Spacer(Modifier.width(Space.s8))
-            Icon(painterResource(it), contentDescription = null, tint = iconTint, modifier = Modifier.size(Glyph.control))
+            Icon(painterResource(it), contentDescription = null, tint = color, modifier = Modifier.size(Glyph.control))
         }
     }
 }
@@ -230,12 +219,10 @@ fun TextAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     @DrawableRes icon: Int? = null,
-    enabled: Boolean = true,
     inline: Boolean = false,
 ) {
     val accent = AromaTheme.colors.accent
     val interaction = remember { MutableInteractionSource() }
-    val shown by animateFloatAsState(if (enabled) 1f else DISABLED, Motion.state(), label = "textAction")
     val style = if (inline) AromaTheme.type.meta else AromaTheme.type.label
     val line = with(LocalDensity.current) { style.lineHeight.toDp() }
     Row(
@@ -243,8 +230,7 @@ fun TextAction(
             modifier
                 // Inline, the touch target extends past the line without a min height that would push lines apart.
                 .then(if (inline) Modifier else Modifier.heightIn(min = TouchTarget))
-                .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-                .graphicsLayer { alpha = shown },
+                .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -304,12 +290,10 @@ fun IconButton(
     val colors = AromaTheme.colors
     val fill =
         when (place) {
-            IconButtonPlace.Content -> AromaTheme.tonalFill
+            // What holds the button sets the fill: a circle on a docked bar, none on a floating one.
+            IconButtonPlace.Content, IconButtonPlace.Bar, IconButtonPlace.TallBar -> AromaTheme.tonalFill
 
             IconButtonPlace.Header -> Color.Transparent
-
-            // The bar sets it: a circle on a docked bar, none on a floating one.
-            IconButtonPlace.Bar, IconButtonPlace.TallBar -> AromaTheme.tonalFill
 
             IconButtonPlace.Photo -> colors.background.copy(alpha = ON_PHOTO)
         }

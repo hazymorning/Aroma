@@ -45,7 +45,7 @@ fun recipeTimeText(time: RecipeTime?): String? = LocalResources.current.recipeTi
 
 fun Resources.recipeTimeText(time: RecipeTime?): String? {
     if (time == null || time.isEmpty) return null
-    time.minutes?.takeIf { it > 0 }?.let { return formatDuration(it * SECONDS_PER_MINUTE) }
+    time.minutes?.takeIf { it > 0 }?.let { return formatMinutes(it) }
     val text = time.text?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     val read = TimeText.read(text) ?: return text
     return if (read.minutes == 0 && read.upTo == null) null else formatReadTime(read)
@@ -64,8 +64,6 @@ fun totalTime(total: RecipeTime?, prep: RecipeTime?, cook: RecipeTime?): RecipeT
     val cookMinutes = cook?.plainMinutes() ?: return null
     return RecipeTime(minutes = prepMinutes + cookMinutes)
 }
-
-private const val SECONDS_PER_MINUTE = 60
 
 /** Short countdown text such as "4:05" or "1:02:30". */
 fun formatClock(seconds: Long): String {

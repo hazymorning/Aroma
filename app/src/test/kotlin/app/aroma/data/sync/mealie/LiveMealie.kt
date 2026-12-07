@@ -79,7 +79,7 @@ class SyncPhone(
     val data = LocalData(clock) { sync }
     val connection: MealieConnection =
         MealieConnection(SessionStore(dataStore, PlainCipher), MealieClientFactory(userAgent) { connection.credentials() }, name)
-    val sync: MealieSync = MealieSync(context, connection, dataStore, data.database, data.recipes, data.photos, { TestWords }, scope, clock)
+    val sync: MealieSync = MealieSync(context, connection, dataStore, data.database, data.recipes, data.photos, TestWords, scope, clock)
     val imports: MealieImports =
         MealieImports(
             connection,
@@ -88,7 +88,7 @@ class SyncPhone(
             data.database,
             data.recipes,
             data.photos,
-            { TestWords },
+            TestWords,
             scope,
             clock,
             patience = IMPORT_PATIENCE,

@@ -98,6 +98,7 @@ import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.IconButtonPlace
 import app.aroma.ui.components.IconButtonReach
 import app.aroma.ui.components.IngredientList
+import app.aroma.ui.components.IngredientRowHeight
 import app.aroma.ui.components.NARROW_NO_BREAK_SPACE
 import app.aroma.ui.components.Panes
 import app.aroma.ui.components.PrimaryButton
@@ -153,10 +154,7 @@ import app.aroma.ui.theme.tabular
 import java.net.URI
 import java.util.Locale
 
-/**
- * [userRating] is the user's own, and [translate] is the last choice for reworks.
- * [sendsTo] is the AI still to be disclosed before the first rework.
- */
+/** [translate] is the last choice for reworks, and [sendsTo] the AI still to be disclosed before the first rework. */
 data class RecipeUiState(
     val recipe: Recipe? = null,
     val scale: Double = 1.0,
@@ -164,8 +162,6 @@ data class RecipeUiState(
     val ingredientsInSteps: IngredientsInSteps = IngredientsInSteps.Used,
     val amountsInSteps: Boolean = false,
     val checkedIngredients: Set<Int> = emptySet(),
-    val isFavorite: Boolean = false,
-    val userRating: Double? = null,
     val isLoading: Boolean = true,
     val error: AromaError? = null,
     val confirmed: QuickAction? = null,
@@ -173,7 +169,9 @@ data class RecipeUiState(
     val sendsTo: AiSetup? = null,
     val translate: Boolean = false,
     val rework: ReworkJob? = null,
-)
+) {
+    val isFavorite: Boolean get() = recipe?.isFavorite == true
+}
 
 /** Action bar shortcuts; [RecipeUiState.confirmed] marks an action that just succeeded. */
 enum class QuickAction { Plan, Shop }
@@ -202,8 +200,9 @@ private const val TITLE_KEY = "title"
 private const val PHOTO_KEY = "photo"
 private const val INGREDIENTS_KEY = "ingredients"
 
-/** Across a wide window the hero takes at most [HERO_MAX_SHARE] of the window's height. */
 private const val HERO_RATIO = 4f / 3f
+
+/** Across a wide window the hero takes at most this share of the window's height. */
 private const val HERO_MAX_SHARE = 0.6f
 
 /** Plate glyph shown when the hero photo is missing. */
@@ -305,7 +304,7 @@ fun RecipeScreen(state: RecipeUiState, actions: RecipeActions, modifier: Modifie
                                         scrolled = { if (reading.firstVisibleItemIndex == 0) reading.firstVisibleItemScrollOffset else 0 },
                                     )
                                 } else {
-                                    PageButtons(actions.onBack) {
+                                    PageButtons(actions.onBack, IconButtonPlace.Header) {
                                         SaveButton(state.isFavorite, actions.onToggleFavorite, IconButtonPlace.Header)
                                         MoreMenu(actions, menu, IconButtonPlace.Header)
                                     }
@@ -326,7 +325,7 @@ fun RecipeScreen(state: RecipeUiState, actions: RecipeActions, modifier: Modifie
                 }
 
                 shown == PageShown.Outline -> {
-                    RecipeLoading(panes, photo = !photoBesideTitle, heroMaxHeight = heroMaxHeight, onBack = actions.onBack)
+                    RecipeLoading(panes, withPhoto = !photoBesideTitle, heroMaxHeight = heroMaxHeight, onBack = actions.onBack)
                 }
 
                 shown == PageShown.Error && state.error != null -> {
@@ -341,14 +340,16 @@ fun RecipeScreen(state: RecipeUiState, actions: RecipeActions, modifier: Modifie
             }
         }
         if (panes != null) {
-            PanesHead(
+            // Over both panes from the start: back, save and more stay in reach, and the title shows once the page's own
+            // has gone.
+            HeadBar(
                 recipe,
-                titleShown = recipe != null && scrolledAway,
+                state.isFavorite,
+                actions,
+                menu,
                 raised = ingredients.canScrollBackward || reading.canScrollBackward,
-                saved = state.isFavorite,
-                actions = actions,
-                menu = menu,
-                width = panes.total,
+                columnWidth = panes.total,
+                titleShown = recipe != null && scrolledAway,
             )
         } else {
             RecipeHead(recipe, collapsed, overPhoto, state.isFavorite, actions, menu, scrolled = reading::scrolledBeneath)
@@ -366,14 +367,14 @@ fun RecipeScreen(state: RecipeUiState, actions: RecipeActions, modifier: Modifie
     // Light status icons over the photo, dropped as soon as the page leaves so the incoming page sets its own.
     StatusBarOverPhoto(overPhoto && onTop)
     if (rateOpen && recipe != null) {
-        RatingSheet(rating = state.userRating, onRate = actions.onRate, onDismiss = { rateOpen = false })
+        RatingSheet(rating = recipe.rating, onRate = actions.onRate, onDismiss = { rateOpen = false })
     }
     if (reworkOpen && recipe != null) {
         ReworkSheet(translate = state.translate, sendsTo = state.sendsTo, onRework = actions.onRework, onDismiss = { reworkOpen = false })
     }
     if (confirmDelete && recipe != null) {
         AromaAlertDialog(
-            onDismissRequest = { confirmDelete = false },
+            onDismiss = { confirmDelete = false },
             title = stringResource(R.string.recipe_delete_title),
             text = stringResource(R.string.recipe_delete_message, recipe.name),
             confirmLabel = stringResource(R.string.action_delete),
@@ -408,21 +409,14 @@ private class Steps(val texts: StepTexts, val uses: List<List<String>>)
 @Composable
 private fun rememberSteps(recipe: Recipe?, state: RecipeUiState): Steps {
     val locale = currentLocale()
-    // Scaled and converted like the ingredient list above.
-    val uses =
-        remember(recipe, state.scale, state.measures, locale) {
-            if (recipe == null) return@remember emptyList()
-            val lines =
-                recipe.ingredients.map { ingredient ->
-                    val line = IngredientFormatter.format(ingredient, state.scale, locale, state.measures)
-                    // Matches the list, with the note after a comma.
-                    listOfNotNull(line.measureText(NARROW_NO_BREAK_SPACE), line.text, line.note?.let { ", $it" })
-                        .filter { it.isNotBlank() }
-                        .joinToString(" ")
-                        .replace(" ,", ",")
-                }
-            recipe.ingredientsByStep(locale).map { used -> used.mapNotNull(lines::getOrNull) }
+    val ingredients = recipe?.ingredients.orEmpty()
+    val byStep = remember(recipe?.steps, ingredients, locale) { recipe?.ingredientsByStep(locale).orEmpty() }
+    // Scaled and converted like the ingredient list.
+    val lines =
+        remember(ingredients, state.scale, state.measures, locale) {
+            ingredients.map { ingredientText(IngredientFormatter.format(it, state.scale, locale, state.measures), NARROW_NO_BREAK_SPACE) }
         }
+    val uses = remember(byStep, lines) { byStep.map { used -> used.mapNotNull(lines::getOrNull) } }
     val texts = rememberStepTexts(recipe, state.scale, state.measures, state.amountsInSteps)
     return remember(texts, uses) { Steps(texts, uses) }
 }
@@ -441,32 +435,10 @@ private fun RecipeHead(
     // Without a photo, the status bar gets a paper backdrop until the head collapses.
     if (!collapsed && !overPhoto) StatusBarEdge(scrolled)
     AnimatedVisibility(visible = collapsed, enter = fadeIn(Motion.edge()), exit = fadeOut(Motion.edge())) {
-        TopBar(
-            title = recipe?.name.orEmpty(),
-            collapsed = true,
-            raised = true,
-            navigation = { BackButton(actions.onBack) },
-        ) {
-            if (recipe != null) {
-                SaveButton(saved, actions.onToggleFavorite, IconButtonPlace.Header)
-                MoreMenu(actions, menu, IconButtonPlace.Header)
-            }
-        }
+        HeadBar(recipe, saved, actions, menu)
     }
     AnimatedVisibility(visible = overPhoto && !collapsed, enter = fadeIn(Motion.edge()), exit = fadeOut(Motion.edge())) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.pageTop)
-                // Same height and column as the collapsed head, so the buttons stay put when it appears.
-                .height(TopBarHeight)
-                .wrapContentWidth()
-                .pageColumn()
-                .padding(horizontal = PageMargin - IconButtonReach),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(R.drawable.ic_arrow_back, stringResource(R.string.action_back), actions.onBack, place = IconButtonPlace.Photo)
-            Spacer(Modifier.weight(1f))
+        PageButtons(actions.onBack, IconButtonPlace.Photo) {
             if (recipe != null) {
                 AnimatedVisibility(visible = !saved, enter = fadeIn(Motion.edge()), exit = fadeOut(Motion.edge())) {
                     SaveButton(saved = false, onToggle = actions.onToggleFavorite, place = IconButtonPlace.Photo)
@@ -477,22 +449,22 @@ private fun RecipeHead(
     }
 }
 
-/** Over both panes from the start: back, save and more stay in reach, and the title shows once the page's own has gone. */
+/** The collapsed head: back, the recipe's name once [titleShown], save and more, in a column [columnWidth] wide. */
 @Composable
-private fun PanesHead(
+private fun HeadBar(
     recipe: Recipe?,
-    titleShown: Boolean,
-    raised: Boolean,
     saved: Boolean,
     actions: RecipeActions,
     menu: PageMenu,
-    width: Dp,
+    raised: Boolean = true,
+    columnWidth: Dp = ReadingWidth,
+    titleShown: Boolean = true,
 ) {
     TopBar(
         title = recipe?.name.orEmpty(),
         collapsed = true,
         raised = raised,
-        columnWidth = width,
+        columnWidth = columnWidth,
         titleShown = titleShown,
         navigation = { BackButton(actions.onBack) },
     ) {
@@ -547,11 +519,11 @@ private fun IngredientsPane(
 }
 
 /**
- * Back, then the [trailing] save and more, for a recipe without a photo across the page, laid out like a pushed
- * page's header and in the column of the collapsed head.
+ * Back, then the [trailing] save and more, in the row and column of the collapsed head, so they stay put when it
+ * appears: over the photo, or for a recipe without one laid out like a pushed page's header.
  */
 @Composable
-private fun PageButtons(onBack: () -> Unit, trailing: @Composable RowScope.() -> Unit = {}) {
+private fun PageButtons(onBack: () -> Unit, place: IconButtonPlace, trailing: @Composable RowScope.() -> Unit = {}) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -562,7 +534,7 @@ private fun PageButtons(onBack: () -> Unit, trailing: @Composable RowScope.() ->
             .padding(horizontal = PageMargin - IconButtonReach),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BackButton(onBack)
+        IconButton(R.drawable.ic_arrow_back, stringResource(R.string.action_back), onBack, place = place)
         Spacer(Modifier.weight(1f))
         trailing()
     }
@@ -593,7 +565,7 @@ private fun MoreMenu(actions: RecipeActions, menu: PageMenu, place: IconButtonPl
     }
     Box {
         IconButton(R.drawable.ic_more_horiz, stringResource(R.string.action_more), onClick = { open = true }, place = place)
-        AromaDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        AromaDropdownMenu(expanded = open, onDismiss = { open = false }) {
             AromaMenuItem(stringResource(R.string.action_edit), R.drawable.ic_edit, { choose(actions.onEdit) })
             AromaMenuItem(stringResource(R.string.organizers_title), R.drawable.ic_tag, { choose(actions.onOrganize) })
             AromaMenuItem(stringResource(R.string.recipe_add_to_cookbook), R.drawable.ic_book_add, { choose(actions.onAddToCookbook) })
@@ -729,7 +701,6 @@ private fun LazyListScope.recipeBody(
     item(key = TITLE_KEY) {
         TitleBlock(
             recipe = recipe,
-            rating = state.userRating,
             onOpenUrl = actions.onOpenUrl,
             photo = titlePhoto,
             modifier =
@@ -792,7 +763,7 @@ private fun LazyListScope.recipeBody(
                 stringResource(R.string.recipe_steps),
                 Modifier
                     .pageColumn()
-                    .padding(top = SectionGap, bottom = SectionTitleGap),
+                    .padding(top = SectionGap),
             )
         }
         itemsIndexed(recipe.steps, key = { index, step -> step.id ?: "step$index" }) { index, step ->
@@ -822,13 +793,7 @@ private fun LazyListScope.recipeBody(
 
 /** Name, byline and the user's stars; a short window puts the [photo] small beside them. */
 @Composable
-private fun TitleBlock(
-    recipe: Recipe,
-    rating: Double?,
-    onOpenUrl: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    photo: Photo? = null,
-) {
+private fun TitleBlock(recipe: Recipe, onOpenUrl: (String) -> Unit, photo: Photo?, modifier: Modifier = Modifier) {
     Row(modifier.padding(horizontal = PageMargin)) {
         Column(Modifier.weight(1f)) {
             Text(
@@ -837,7 +802,7 @@ private fun TitleBlock(
                 modifier = Modifier.semantics { heading() },
             )
             Byline(recipe.categories, recipe.tags, recipe.sourceUrl, onOpenUrl, Modifier.padding(top = SubtitleGap))
-            if (rating != null) Stars(rating, Modifier.padding(top = Space.s8))
+            recipe.rating?.let { Stars(it, Modifier.padding(top = Space.s8)) }
         }
         if (photo != null) {
             RecipeImage(
@@ -898,7 +863,16 @@ private fun SourceLink(host: String, onClick: () -> Unit) {
 
 private const val TAGS_SHOWN = 2
 
-private fun sourceHost(url: String): String? = runCatching { URI(url).host?.removePrefix("www.") }.getOrNull()?.takeIf { it.isNotBlank() }
+/** Only a web page's host: a link to another scheme, such as intent: or market:, would open an app instead. */
+private fun sourceHost(url: String): String? =
+    runCatching { URI(url) }
+        .getOrNull()
+        ?.takeIf { it.scheme?.lowercase(Locale.ROOT) in WebSchemes }
+        ?.host
+        ?.removePrefix("www.")
+        ?.takeIf { it.isNotBlank() }
+
+private val WebSchemes = setOf("http", "https")
 
 @Composable
 private fun Stars(rating: Double, modifier: Modifier = Modifier) {
@@ -982,7 +956,7 @@ private fun Ingredients(recipe: Recipe, state: RecipeUiState, actions: RecipeAct
                 modifier = Modifier.semantics { heading() },
             )
             Stepper(
-                label = servingsLabel(recipe.servings, state.scale, locale, yields.stepperUnit),
+                label = servingsLabel(recipe, state.scale, locale),
                 onDecrease = { actions.onScaleChange(Servings.step(recipe.servings, state.scale, -1)) },
                 onIncrease = { actions.onScaleChange(Servings.step(recipe.servings, state.scale, +1)) },
                 canDecrease = Servings.canDecrease(recipe.servings, state.scale),
@@ -1004,8 +978,8 @@ private fun Ingredients(recipe: Recipe, state: RecipeUiState, actions: RecipeAct
 
 /** Shown under the ingredients, styled like an ingredient group. */
 @Composable
-private fun Tools(tools: List<Organizer>, modifier: Modifier = Modifier) {
-    Column(modifier) {
+private fun Tools(tools: List<Organizer>) {
+    Column {
         Text(
             text = stringResource(R.string.recipe_tools),
             style = AromaTheme.type.groupLabel,
@@ -1047,17 +1021,18 @@ private fun MeasureSystem.shortLabelRes(): Int =
         MeasureSystem.US -> R.string.measures_short_us
     }
 
-/** Scaled servings ("4 Portionen"), or in the yield's [unit] ("1 Blech"); without servings, the scale factor. */
+/** Scaled servings ("4 Portionen"), or in the yield's unit ("1 Blech"); without servings, the scale factor. */
 @Composable
 @ReadOnlyComposable
-fun servingsLabel(baseServings: Double, scale: Double, locale: Locale, unit: String? = null): String {
-    if (baseServings <= 0) {
+fun servingsLabel(recipe: Recipe, scale: Double, locale: Locale): String {
+    if (recipe.servings <= 0) {
         val text = Quantities.display(scale, preferFraction = true, locale = locale)?.toPlainText() ?: "1"
         return stringResource(R.string.recipe_multiplier, text)
     }
-    val target = baseServings * scale
+    val target = recipe.servings * scale
     val count = Math.round(target).toInt()
     val text = Quantities.display(target, preferFraction = false, locale = locale)?.toPlainText() ?: count.toString()
+    val unit = RecipeYield(recipe.servings, recipe.yieldText).stepperUnit
     return if (unit != null) "$text$NARROW_NO_BREAK_SPACE$unit" else pluralStringResource(R.plurals.servings, count, text)
 }
 
@@ -1113,7 +1088,7 @@ private val StepNumberWidth = 40.dp
 @Composable
 private fun Notes(notes: List<RecipeNote>, modifier: Modifier = Modifier) {
     Column(modifier) {
-        SectionTitle(stringResource(R.string.recipe_notes), Modifier.padding(top = SectionGap, bottom = SectionTitleGap))
+        SectionTitle(stringResource(R.string.recipe_notes), Modifier.padding(top = SectionGap))
         notes.forEachIndexed { index, note ->
             Column(Modifier.padding(start = PageMargin, end = PageMargin, top = if (index == 0) 0.dp else Space.s24)) {
                 if (note.title.isNotBlank()) {
@@ -1129,12 +1104,12 @@ private fun Notes(notes: List<RecipeNote>, modifier: Modifier = Modifier) {
 @Composable
 private fun Nutrition(values: List<NutritionValue>, modifier: Modifier = Modifier) {
     Column(modifier) {
-        SectionTitle(stringResource(R.string.recipe_nutrition), Modifier.padding(top = SectionGap, bottom = SectionTitleGap))
+        SectionTitle(stringResource(R.string.recipe_nutrition), Modifier.padding(top = SectionGap))
         values.forEach { value ->
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(min = NutritionRowHeight)
+                    .heightIn(min = IngredientRowHeight)
                     .padding(horizontal = PageMargin),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1153,9 +1128,6 @@ private fun Nutrition(values: List<NutritionValue>, modifier: Modifier = Modifie
         }
     }
 }
-
-/** Matches an ingredient row's height. */
-private val NutritionRowHeight = 40.dp
 
 @Composable
 @ReadOnlyComposable
@@ -1180,11 +1152,11 @@ private const val TITLE_SHARE = 0.8f
 private const val BYLINE_SHARE = 0.5f
 
 /**
- * The page's shape while it loads: in one column the [photo] across the page, or the back button where a page
- * without one has it; in two [panes] the photo and the ingredients beside the text, under the head.
+ * The page's shape while it loads, the photo only [withPhoto]: in one column the photo across the page, or the back
+ * button where a page without one has it; in two [panes] the photo and the ingredients beside the text, under the head.
  */
 @Composable
-private fun RecipeLoading(panes: Panes?, photo: Boolean, heroMaxHeight: Dp, onBack: () -> Unit) {
+private fun RecipeLoading(panes: Panes?, withPhoto: Boolean, heroMaxHeight: Dp, onBack: () -> Unit) {
     if (panes != null) {
         val underHead =
             Modifier
@@ -1194,7 +1166,7 @@ private fun RecipeLoading(panes: Panes?, photo: Boolean, heroMaxHeight: Dp, onBa
             panes,
             start = {
                 Column(underHead.padding(horizontal = PageMargin)) {
-                    if (photo) {
+                    if (withPhoto) {
                         Skeleton(
                             Modifier
                                 .padding(bottom = Space.s24)
@@ -1210,7 +1182,7 @@ private fun RecipeLoading(panes: Panes?, photo: Boolean, heroMaxHeight: Dp, onBa
         )
     } else {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            if (photo) {
+            if (withPhoto) {
                 Skeleton(Modifier.photoSize(HERO_RATIO, heroMaxHeight))
                 TextSkeleton(
                     Modifier
@@ -1218,7 +1190,7 @@ private fun RecipeLoading(panes: Panes?, photo: Boolean, heroMaxHeight: Dp, onBa
                         .padding(top = Space.s24),
                 )
             } else {
-                PageButtons(onBack)
+                PageButtons(onBack, IconButtonPlace.Header)
                 TextSkeleton(
                     Modifier
                         .pageColumn()

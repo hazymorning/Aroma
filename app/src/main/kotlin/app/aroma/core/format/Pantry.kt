@@ -9,8 +9,8 @@ import app.aroma.core.model.PantryWord
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.Staple
 import java.text.Collator
-import java.text.Normalizer
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Matches what the user has at hand against recipes and lists what each still needs.
@@ -28,7 +28,7 @@ object Pantry {
         val text = line.text.ifBlank { ingredient.linkedRecipe?.name.orEmpty() }.trim()
         if (text.isEmpty() || (!ingredient.isParsed && text.endsWith(':'))) return emptyList()
         val whole = listOfNotNull(text, line.note).joinToString(" ")
-        val unit = line.unit ?: leadingUnit(text)
+        val unit = line.unit ?: IngredientFormatter.splitUnit(text).first
         val optional = optional(whole)
         val food = ingredient.food
         if (food != null && food.name.isNotBlank()) {
@@ -219,13 +219,7 @@ object Pantry {
      */
     private fun identity(label: String, words: List<String>): List<String> {
         if (words.isEmpty()) return words
-        val written =
-            StepLinks.Word
-                .findAll(
-                    label.withoutPictographs(),
-                ).map { it.value }
-                .filter { it.lowercase(Locale.ROOT) in words }
-                .toList()
+        val written = written(label, words)
         val capitals = written.indices.filter { written[it].first().isUpperCase() }
         val telling =
             if (capitals.isEmpty()) {
@@ -245,15 +239,17 @@ object Pantry {
 
     /** Spells the [identity] words as [label] does, capitalised. */
     private fun display(label: String, identity: List<String>): String {
-        val written =
-            StepLinks.Word
-                .findAll(label)
-                .map { it.value }
-                .filter { it.lowercase(Locale.ROOT) in identity }
-                .toList()
-        val name = written.distinctBy { it.lowercase(Locale.ROOT) }.ifEmpty { identity }.joinToString(" ")
+        val name = written(label, identity).distinctBy { it.lowercase(Locale.ROOT) }.ifEmpty { identity }.joinToString(" ")
         return name.replaceFirstChar { it.titlecase(Locale.ROOT) }
     }
+
+    /** The words of [label], as written, whose lowercase form is in [words]. */
+    private fun written(label: String, words: List<String>): List<String> =
+        StepLinks.Word
+            .findAll(label.withoutPictographs())
+            .map { it.value }
+            .filter { it.lowercase(Locale.ROOT) in words }
+            .toList()
 
     /** [line] and [unit] help decide the food's [Staples], such as dried rather than fresh herbs. */
     private fun food(text: String, line: String, unit: String?): PantryFood? {
@@ -264,19 +260,11 @@ object Pantry {
         return PantryFood(label, words, identity(label, words), staples)
     }
 
-    /** Strips the amount, what follows a comma or bracket, and the purpose: "Mehl zum Bestäuben", "salt to taste". */
+    /** Strips the amount and unit, what follows a comma or bracket, and the purpose: "Mehl zum Bestäuben", "salt to taste". */
     private fun name(text: String): String {
-        val plain = text.withoutPictographs()
-        val rest = (LeadingQuantityParser.parse(plain)?.rest ?: plain).trim()
-        val named = (if (leadingUnit(rest) != null) rest.substringAfter(' ') else rest).substringBefore(',').substringBefore('(')
+        val named = IngredientFormatter.splitUnit(StepLinks.namePart(text).trim()).second
         val purpose = Purpose.find(named)?.takeIf { it.range.first > 0 }
         return (if (purpose != null) named.substring(0, purpose.range.first) else named).trim()
-    }
-
-    /** A leading unit, as in "g rote Linsen" left after the amount was split off. */
-    private fun leadingUnit(text: String): String? {
-        val first = text.trim().substringBefore(' ', missingDelimiterValue = "")
-        return first.trimEnd('.').lowercase(Locale.ROOT).takeIf { it in IngredientFormatter.KNOWN_UNITS }
     }
 
     /** Lowercase food words as [StepLinks] reads them, plus "ei" and "öl", which it finds too short. */
@@ -284,7 +272,7 @@ object Pantry {
         StepLinks.Word
             .findAll(text.withoutPictographs())
             .map { it.value.lowercase(Locale.ROOT) }
-            .filter { (it.length >= MIN_WORD || it in ShortFoods) && it !in IngredientFormatter.KNOWN_UNITS && !StepLinks.describes(it) }
+            .filter { StepLinks.names(it) || it in ShortFoods }
             .toList()
 
     private fun optional(line: String): Boolean {
@@ -293,18 +281,18 @@ object Pantry {
     }
 
     /** Comparison key: lowercase, stemmed (see [StepLinks.stem]), without accents or umlauts. */
-    internal fun key(word: String): String = fold(StepLinks.stem(word.lowercase(Locale.ROOT))).let { Irregular[it] ?: it }
+    internal fun key(word: String): String =
+        Keys.getOrPut(word) { fold(StepLinks.stem(word.lowercase(Locale.ROOT))).let { Irregular[it] ?: it } }
 
-    internal fun fold(text: String): String = Normalizer.normalize(text.replace("ß", "ss"), Normalizer.Form.NFD).replace(Marks, "")
+    private fun fold(text: String): String = text.replace("ß", "ss").withoutAccents()
 
-    private val Marks = Regex("""\p{Mn}+""")
+    /** Matching compares every pair of words, over and over, so each word's key is worked out once. */
+    private val Keys = ConcurrentHashMap<String, String>()
 
     /** Plurals that stemming misses. */
     private val Irregular = mapOf("eier" to "ei")
 
-    private const val MIN_WORD = 3
-
-    /** Food names shorter than [MIN_WORD]. */
+    /** Food names too short for [StepLinks.names]. */
     private val ShortFoods = setOf("ei", "öl")
 
     /** Piece words, after the food in English ("chicken breasts") and before it in German ("1 Knolle Knoblauch"). */

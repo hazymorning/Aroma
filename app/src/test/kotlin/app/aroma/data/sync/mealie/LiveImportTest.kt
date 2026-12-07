@@ -44,7 +44,8 @@ class LiveImportTest {
         scope.cancel()
     }
 
-    private fun recipeCount(): Int = runBlocking { phone.api.recipes(page = 1, perPage = 1).total }
+    /** One recipe per page, so there are as many pages as recipes. */
+    private fun recipeCount(): Int = runBlocking { phone.api.recipes(page = 1, perPage = 1).totalPages }
 
     @Test
     fun `a link neither the phone nor Mealie can open fails, and leaves nothing behind in Mealie`() {

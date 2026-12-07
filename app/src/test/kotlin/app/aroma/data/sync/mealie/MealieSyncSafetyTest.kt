@@ -95,6 +95,14 @@ class MealieSyncSafetyTest(private val version: FakeMealie.Version) {
                 .sorted()
         }
 
+    private fun until(done: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + WAIT_MILLIS
+        while (!done()) {
+            check(System.currentTimeMillis() < deadline) { "Waited in vain" }
+            Thread.sleep(POLL_MILLIS)
+        }
+    }
+
     private fun jpeg(): ByteArray {
         val out = ByteArrayOutputStream()
         Bitmap.createBitmap(PHOTO_SIDE, PHOTO_SIDE, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, QUALITY, out)
@@ -345,11 +353,84 @@ class MealieSyncSafetyTest(private val version: FakeMealie.Version) {
         assertEquals("true", item.text("checked"))
     }
 
+    @Test
+    fun `an item changed on the phone and removed in Mealie meanwhile goes to Mealie again`() {
+        val list = runBlocking { phone.data.shopping.createList("Wocheneinkauf") }
+        runBlocking { phone.data.shopping.add(list, "Milch") }
+        phone.run()
+        val mealieList = mealieList(list)
+
+        mealie.removeItem(mealieList, "Milch")
+        runBlocking {
+            val milk =
+                phone.data.database
+                    .shopping()
+                    .items(list)
+                    .single()
+            phone.data.shopping.toggle(list, milk.id)
+        }
+        phone.run(full = false)
+        phone.run(full = false)
+
+        assertEquals(listOf("Milch"), items(list))
+        val item = mealie.items(mealieList).single()
+        assertEquals("Milch", item.text("note"))
+        assertEquals("true", item.text("checked"))
+    }
+
+    @Test
+    fun `a change on the phone is sent by a run of the part it changed, which asks Mealie nothing else`() {
+        val list = runBlocking { phone.data.shopping.createList("Wocheneinkauf") }
+        phone.run()
+        phone.sync.start()
+        val before = mealie.requests.size
+        runBlocking { phone.data.shopping.add(list, "Eier") }
+        val eggs =
+            runBlocking {
+                phone.data.database
+                    .shopping()
+                    .items(list)
+                    .single()
+            }
+
+        until {
+            runBlocking {
+                // The same row again, so the change is seen even if the sync began watching after it.
+                phone.data.database
+                    .shopping()
+                    .upsertItems(listOf(eggs))
+                phone.sync.run(full = false, local = true)
+            }
+            mealie.items(mealieList(list)).isNotEmpty()
+        }
+
+        val asked = mealie.requests.drop(before).map { it.path }
+        assertTrue(asked.joinToString(), asked.all { it.startsWith("/api/households/shopping/") || it == "/api/groups/labels" })
+    }
+
+    @Test
+    fun `a token Mealie could not take back at disconnect is taken back when the app starts again`() {
+        val token =
+            phone.connection.session.value!!
+                .token
+        val api = MealieClientFactory("Aroma-Test") { null }.create(MealieConnection.baseUrl(mealie.url))
+        mealie.refusing = true
+        runBlocking { phone.sync.disconnect(AfterDisconnect.KeepData) }
+        mealie.refusing = false
+        assertTrue(runCatching { runBlocking { api.currentUser("Bearer $token") } }.isSuccess)
+
+        phone.sync.start()
+
+        until { runCatching { runBlocking { api.currentUser("Bearer $token") } }.isFailure }
+    }
+
     private companion object {
         const val ITEMS = "/api/households/shopping/items"
         const val SERVICE_UNAVAILABLE = 503
         const val PHOTO_SIDE = 32
         const val QUALITY = 90
+        const val WAIT_MILLIS = 20_000L
+        const val POLL_MILLIS = 50L
 
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "Mealie {0}")

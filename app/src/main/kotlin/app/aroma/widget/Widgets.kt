@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import java.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -44,9 +45,10 @@ internal object Widgets {
         val lists = merge(appList, container.shopping.changes())
         container.scope.launch { look.settled().collect { attempt { updateAll(context) } } }
         container.scope.launch { lists.settled().collect { attempt { ShoppingWidget().updateAll(context) } } }
+        // The days the Today widgets show, as most writes to recipes leave them as they are.
         container.scope.launch {
-            container.mealPlans
-                .changes()
+            todayPlans(container, Clock.systemDefaultZone())
+                .drop(1)
                 .settled()
                 .collect { attempt { TodayWidget().updateAll(context) } }
         }

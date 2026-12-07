@@ -43,24 +43,13 @@ class AromaShadows(dark: Boolean) {
     val menu = layers(ShadowLayer(2.dp, 6.dp, 0.06f), ShadowLayer(12.dp, 32.dp, 0.10f))
 }
 
-/** Draws [layers] in the theme's shadow colour; [alpha] fades the whole stack. */
+/**
+ * Draws [layers] in the theme's shadow colour. [alpha] fades the whole stack and is read while drawing, so an
+ * animated fade costs no recomposition.
+ */
 @Composable
 @ReadOnlyComposable
-fun Modifier.layeredShadow(layers: List<ShadowLayer>, shape: Shape = RectangleShape, alpha: Float = 1f): Modifier {
-    if (alpha <= 0f) return this
-    val color = AromaTheme.colors.shadow
-    return layers.fold(this) { modifier, layer ->
-        modifier.dropShadow(
-            shape,
-            Shadow(radius = layer.blur, color = color, alpha = layer.opacity * alpha, offset = DpOffset(0.dp, layer.offsetY)),
-        )
-    }
-}
-
-/** Reads [alpha] while drawing, so an animated fade costs no recomposition. */
-@Composable
-@ReadOnlyComposable
-fun Modifier.layeredShadow(layers: List<ShadowLayer>, shape: Shape = RectangleShape, alpha: () -> Float): Modifier {
+fun Modifier.layeredShadow(layers: List<ShadowLayer>, shape: Shape = RectangleShape, alpha: () -> Float = { 1f }): Modifier {
     val shadowColor = AromaTheme.colors.shadow
     return layers.fold(this) { modifier, layer ->
         modifier.dropShadow(shape) {

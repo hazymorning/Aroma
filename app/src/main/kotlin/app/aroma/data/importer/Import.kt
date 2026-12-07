@@ -17,6 +17,8 @@ data class ImportRequest(
     val useAi: Boolean = false,
     val translateTo: String? = null,
     val photos: List<File> = emptyList(),
+    /** False for a shared link queued without a tap: then only the phone reads it, never the server. */
+    val serverMayRead: Boolean = true,
 )
 
 /** Progress steps shown during an import. */

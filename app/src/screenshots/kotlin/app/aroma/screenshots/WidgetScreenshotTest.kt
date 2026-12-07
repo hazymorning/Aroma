@@ -17,10 +17,8 @@ import app.aroma.core.model.MealPlanEntry
 import app.aroma.core.model.MealType
 import app.aroma.data.settings.ThemeMode
 import app.aroma.widget.ShoppingContent
-import app.aroma.widget.ShoppingLayout
 import app.aroma.widget.ShoppingState
 import app.aroma.widget.TodayContent
-import app.aroma.widget.TodayLayout
 import app.aroma.widget.TodayState
 import app.aroma.widget.WidgetLook
 import app.aroma.widget.WidgetTheme
@@ -94,7 +92,7 @@ class WidgetScreenshotTest(private val look: Look) {
         today("tile_note", TILE) { TodayContent(note) }
         today("cover_note", COVER) { TodayContent(note) }
 
-        val nothingToday = ready.copy(plan = todayPlan(entries.filter { it.date != sample.today }, sample.today.atTime(9, 0)))
+        val nothingToday = ready.copy(plan = todayPlan(entries.filter { it.date != sample.today }, sample.today.atTime(9, 0)), hero = null)
         today("empty_tile", TILE) { TodayContent(nothingToday) }
         today("empty_banner", BANNER) { TodayContent(nothingToday) }
         today("empty_cover", COVER) { TodayContent(nothingToday) }

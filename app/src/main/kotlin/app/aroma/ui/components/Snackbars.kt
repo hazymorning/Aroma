@@ -68,8 +68,7 @@ fun AromaSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
     }
 }
 
-/** Shadow extent beyond the message's sides and top, and below it. */
-private val ShadowRoom = Space.s24
+/** Shadow extent below the message; [ShadowRoom] covers its sides and top. */
 private val ShadowFall = Space.s48
 
 @Composable

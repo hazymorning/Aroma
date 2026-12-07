@@ -4,7 +4,6 @@ import android.content.res.Resources
 import android.text.format.DateFormat
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -51,11 +50,12 @@ import app.aroma.ui.components.MetaLine
 import app.aroma.ui.components.PrimaryButton
 import app.aroma.ui.components.RatingStars
 import app.aroma.ui.components.SEPARATOR
-import app.aroma.ui.components.SettingsRow
 import app.aroma.ui.components.SheetFooter
 import app.aroma.ui.components.SheetGroup
 import app.aroma.ui.components.SheetGroups
 import app.aroma.ui.components.Stepper
+import app.aroma.ui.components.StepperReach
+import app.aroma.ui.components.SwitchRow
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.TextAction
 import app.aroma.ui.components.aiDisclosure
@@ -66,7 +66,6 @@ import app.aroma.ui.components.ratingTouchInset
 import app.aroma.ui.components.rememberFullSheetState
 import app.aroma.ui.components.styledMeasure
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.BoxPadding
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.RowHeight
@@ -79,7 +78,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Large enough to hit with a thumb. */
-private val StarSize = 28.dp
+private val SheetStarSize = 28.dp
 
 /** Lets the chosen stars show before the sheet closes. */
 private const val RATED_PAUSE_MILLIS = 600L
@@ -103,7 +102,7 @@ fun AddToListSheet(
     planned: LocalDate? = null,
 ) {
     AromaBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismiss = onDismiss,
         title = stringResource(if (planned != null) R.string.plan_offer_title else R.string.recipe_add_to_list),
         modifier = modifier,
         meta = planned?.let { day -> { PlannedNote(day) } },
@@ -157,11 +156,11 @@ fun ColumnScope.IngredientsToBuy(
         ) {
             // Aligns the minus circle, not its touch area, with the margin.
             Stepper(
-                label = servingsLabel(recipe.servings, scale, locale),
+                label = servingsLabel(recipe, scale, locale),
                 onDecrease = { onScaleChange(Servings.step(recipe.servings, scale, -1)) },
                 onIncrease = { onScaleChange(Servings.step(recipe.servings, scale, +1)) },
                 canDecrease = Servings.canDecrease(recipe.servings, scale),
-                modifier = Modifier.offset(x = -Space.s4),
+                modifier = Modifier.offset(x = -StepperReach),
             )
             Spacer(Modifier.weight(1f))
             TextAction(
@@ -213,20 +212,18 @@ fun plannedText(resources: Resources, day: LocalDate, today: LocalDate, locale: 
         }
 
         else -> {
-            val withinWeek = day.isAfter(today) && day.isBefore(today.plusDays(DAYS_OF_WEEK))
+            val withinWeek = day.isAfter(today) && day.isBefore(today.plusWeeks(1))
             val pattern = DateFormat.getBestDateTimePattern(locale, if (withinWeek) "EEEE" else "EEEEMMMMd")
             resources.getString(R.string.recipe_planned, day.format(DateTimeFormatter.ofPattern(pattern, locale)))
         }
     }
 
-private const val DAYS_OF_WEEK = 7L
-
 /** Styled like a shopping list item; unticked ingredients are dimmed, amount included. */
 @Composable
 private fun IngredientChoice(line: IngredientLine, checked: Boolean, onToggle: () -> Unit) {
     val colors = AromaTheme.colors
-    val color by animateColorAsState(if (checked) colors.ink else colors.inkSecondary, tween(Motion.STATE), label = "ingredientChoice")
-    val amount by animateColorAsState(if (checked) colors.accent else colors.inkSecondary, tween(Motion.STATE), label = "ingredientAmount")
+    val color by animateColorAsState(if (checked) colors.ink else colors.inkSecondary, Motion.state(), label = "ingredientChoice")
+    val amount by animateColorAsState(if (checked) colors.accent else colors.inkSecondary, Motion.state(), label = "ingredientAmount")
     val noteColor = colors.inkSecondary
     val text =
         remember(line, amount, noteColor) {
@@ -281,17 +278,11 @@ fun PlanSheet(
     var chosenType by rememberSaveable { mutableStateOf(type) }
     val chosen = LocalDate.ofEpochDay(chosenDay)
     val offering = planned != null && offer != null
-    val meta: @Composable () -> Unit =
-        if (planned != null && offer != null) {
-            { PlannedNote(planned) }
-        } else {
-            { PlanChoice(chosen, chosenType, today) }
-        }
     AromaBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismiss = onDismiss,
         title = if (offering) stringResource(R.string.plan_offer_title) else title,
         modifier = modifier,
-        meta = meta,
+        meta = if (offering) ({ PlannedNote(planned) }) else ({ PlanChoice(chosen, chosenType, today) }),
         titleAction = if (offering) ({ TextAction(stringResource(R.string.plan_offer_skip), onDismiss) }) else null,
     ) {
         // Animate the switch to the offer instead of jumping to its height.
@@ -301,7 +292,7 @@ fun PlanSheet(
                 .animateContentSize(Motion.state()),
         ) {
             if (offering) {
-                offer?.invoke(this)
+                offer()
             } else {
                 SheetGroups(
                     button = {
@@ -372,14 +363,14 @@ internal fun RatingSheet(rating: Double?, onRate: (Int) -> Unit, onDismiss: () -
     // With a rating, the clear hint below the stars takes over the bottom spacing.
     val below = if (rating == null) Space.s24 else Space.s4
     AromaBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismiss = onDismiss,
         title = stringResource(R.string.recipe_rate),
         modifier = modifier,
         sheetState = sheetState,
     ) {
         RatingStars(
             rating = chosen,
-            starSize = StarSize,
+            starSize = SheetStarSize,
             clearable = true,
             onRate = { stars ->
                 chosen = stars.takeIf { it > 0 }?.toDouble()
@@ -390,13 +381,12 @@ internal fun RatingSheet(rating: Double?, onRate: (Int) -> Unit, onDismiss: () -
                         sheetState.hide()
                     }.invokeOnCompletion { onDismiss() }
             },
-            modifier = Modifier.padding(start = PageMargin - ratingTouchInset(StarSize), bottom = below),
+            modifier = Modifier.padding(start = PageMargin - ratingTouchInset(SheetStarSize), bottom = below),
         )
         if (rating != null) {
             Text(
                 text = stringResource(R.string.rating_remove_hint),
                 style = AromaTheme.type.bodySmall,
-                color = AromaTheme.colors.inkSecondary,
                 modifier = Modifier.padding(start = PageMargin, end = PageMargin, bottom = Space.s24),
             )
         }
@@ -417,7 +407,7 @@ internal fun ReworkSheet(
     val scope = rememberCoroutineScope()
     var translated by rememberSaveable { mutableStateOf(translate) }
     AromaBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismiss = onDismiss,
         title = stringResource(R.string.recipe_rework),
         modifier = modifier,
         sheetState = sheetState,
@@ -432,15 +422,15 @@ internal fun ReworkSheet(
             Text(
                 text = aiDisclosure(sendsTo),
                 style = AromaTheme.type.bodySmall,
-                color = AromaTheme.colors.inkSecondary,
                 modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s12),
             )
         }
-        SettingsRow(
+        SwitchRow(
             title = stringResource(R.string.add_ai_translate),
             checked = translated,
-            onClick = { translated = !translated },
-            modifier = Modifier.padding(top = Space.s12, start = PageMargin - BoxPadding, end = PageMargin - BoxPadding),
+            onCheckedChange = { translated = it },
+            modifier = Modifier.padding(top = Space.s12),
+            onSheet = true,
         )
         SheetFooter {
             PrimaryButton(

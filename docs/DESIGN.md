@@ -50,9 +50,9 @@ shapes at least 3 : 1 against their ground.
   buttons and the main one at least 160 wide. The page runs on beneath a floating bar, and a field
   that takes focus stops above it. The collapsed head is 64 dp, so its circles keep 12 dp of air
   above and below and never crowd its foot.
-- **Larger windows.** The window decides, never the device, at Material's widths of 600, 840, 1200
-  and 1600 dp; under 480 dp it counts as short. Text and forms keep to a column of 600 dp, grids
-  to 1400, both centred. From 840 dp a page with two kinds of content shows them side by side: what
+- **Larger windows.** The window decides, never the device, at Material's widths of 600, 840 and
+  1200 dp; under 480 dp it counts as short. Text and forms keep to a column of 600 dp, grids to
+  1400, both centred. From 840 dp a page with two kinds of content shows them side by side: what
   is looked up on the left, 40 % of the page from 320 to 480 dp, and what is read on the right, up
   to 600. Each side scrolls on its own and keeps its margin, so the texts stand 48 apart. A recipe
   has its photo and ingredients on the left and its head over both sides. Cook mode has its timers

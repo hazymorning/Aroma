@@ -1,12 +1,12 @@
 package app.aroma.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.VectorGroup
 import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.graphics.vector.toPath
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.ui.theme.AromaTheme
+import app.aroma.ui.theme.Space
 
 /**
  * Aroma's emblem over its name. Each time the emblem comes into view, its leaves grow out of the mark, and each time
@@ -53,61 +55,62 @@ fun AromaSignature(emblemSize: Dp, onClick: () -> Unit, onClickLabel: String, mo
     val ink = AromaTheme.colors.inkTertiary
     val nameVector = ImageVector.vectorResource(R.drawable.aroma_wordmark)
     val letters = remember(nameVector) { pathsOf(nameVector) }
-    val written = remember { Animatable(0f) }
-    val growth = remember { Animatable(0f) }
-    var inView by remember { mutableStateOf(false) }
-    // A visit begins once a part is in view and ends once it is out of view, which resets it for the next visit.
-    var emblemAway by remember { mutableStateOf(true) }
-    var emblemVisits by remember { mutableIntStateOf(0) }
-    var nameAway by remember { mutableStateOf(true) }
-    var nameVisits by remember { mutableIntStateOf(0) }
-    LaunchedEffect(emblemAway) { if (emblemAway) growth.snapTo(0f) }
-    LaunchedEffect(emblemVisits) {
-        if (emblemVisits > 0) growth.animateTo(GROWTH_SECONDS, tween((GROWTH_SECONDS * MILLIS).toInt(), easing = LinearEasing))
-    }
-    LaunchedEffect(nameAway) { if (nameAway) written.snapTo(0f) }
-    LaunchedEffect(nameVisits) {
-        if (nameVisits > 0) written.animateTo(1f, tween(NAME_MILLIS, NAME_DELAY_MILLIS, LinearEasing))
-    }
+    val growth = rememberVisits(SEEN_SHARE, GROWTH_SECONDS, tween((GROWTH_SECONDS * MILLIS_PER_SECOND).toInt(), easing = LinearEasing))
+    val written = rememberVisits(NAME_SEEN_SHARE, 1f, tween(NAME_MILLIS, NAME_DELAY_MILLIS, LinearEasing))
     val name = stringResource(R.string.app_name)
     Column(
         modifier
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClickLabel = onClickLabel,
-                role = Role.Button,
-                onClick = onClick,
-            ).semantics(mergeDescendants = true) { contentDescription = name },
+            .clickable(interactionSource = null, indication = null, onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = name },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         AromaEmblem(
-            turning = inView,
-            growth = { growth.value },
-            modifier =
-                Modifier.size(emblemSize).onGloballyPositioned { coordinates ->
-                    val seen = coordinates.boundsInWindow().height / coordinates.size.height
-                    inView = seen >= SEEN_SHARE
-                    if (seen <= 0f) {
-                        emblemAway = true
-                    } else if (emblemAway && inView) {
-                        emblemAway = false
-                        emblemVisits++
-                    }
-                },
+            turning = growth.inView,
+            growth = { growth.progress.value },
+            modifier = Modifier.size(emblemSize).onGloballyPositioned(growth::see),
         )
-        Spacer(Modifier.height(NameGap))
+        Spacer(Modifier.height(Space.s20))
+        val height = nameVector.defaultHeight
         Canvas(
-            Modifier.size(NameWidth, NameHeight + LetterRise).onGloballyPositioned { coordinates ->
-                val seen = coordinates.boundsInWindow().height / coordinates.size.height
-                if (seen <= 0f) {
-                    nameAway = true
-                } else if (nameAway && seen >= NAME_SEEN_SHARE) {
-                    nameAway = false
-                    nameVisits++
-                }
-            },
-        ) { drawName(letters, written.value * NAME_MILLIS, ink) }
+            Modifier
+                .size(height * (nameVector.viewportWidth / nameVector.viewportHeight), height + LetterRise)
+                .onGloballyPositioned(written::see),
+        ) { drawName(letters, height.toPx() / nameVector.viewportHeight, written.progress.value * NAME_MILLIS, ink) }
+    }
+}
+
+/**
+ * A visit begins once [share] of a part is in view and ends once it is out of view. Each visit runs [Visits.progress]
+ * to [end] from the start.
+ */
+@Composable
+private fun rememberVisits(share: Float, end: Float, spec: AnimationSpec<Float>): Visits {
+    val visits = remember { Visits(share) }
+    LaunchedEffect(visits.away) { if (visits.away) visits.progress.snapTo(0f) }
+    LaunchedEffect(visits.count) { if (visits.count > 0) visits.progress.animateTo(end, spec) }
+    return visits
+}
+
+private class Visits(private val share: Float) {
+    val progress = Animatable(0f)
+
+    /** At least [share] of the part is in view. */
+    var inView by mutableStateOf(false)
+        private set
+    var away by mutableStateOf(true)
+        private set
+    var count by mutableIntStateOf(0)
+        private set
+
+    fun see(part: LayoutCoordinates) {
+        val seen = part.boundsInWindow().height / part.size.height
+        inView = seen >= share
+        if (seen <= 0f) {
+            away = true
+        } else if (away && inView) {
+            away = false
+            count++
+        }
     }
 }
 
@@ -144,9 +147,8 @@ internal fun pathsOf(vector: ImageVector): List<Path> {
     return paths
 }
 
-/** Letters fade in and rise into place one after another, [millis] into the writing. */
-private fun DrawScope.drawName(letters: List<Path>, millis: Float, ink: Color) {
-    val unit = NameHeight.toPx() / NAME_VIEWPORT_HEIGHT
+/** Letters fade in and rise into place one after another, [millis] into the writing; [unit] is a viewport unit in px. */
+private fun DrawScope.drawName(letters: List<Path>, unit: Float, millis: Float, ink: Color) {
     val rise = LetterRise.toPx()
     letters.forEachIndexed { index, letter ->
         val shown = Ease.transform(((millis - index * LETTER_STEP) / LETTER_MILLIS).coerceIn(0f, 1f))
@@ -160,14 +162,7 @@ private fun DrawScope.drawName(letters: List<Path>, millis: Float, ink: Color) {
 
 private val Ease = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
 
-private val NameGap = 20.dp
-private val NameHeight = 20.dp
 private val LetterRise = 6.dp
-
-/** The wordmark's viewport, which sets its width at [NameHeight]. */
-private const val NAME_VIEWPORT_WIDTH = 618.15f
-private const val NAME_VIEWPORT_HEIGHT = 147.06f
-private val NameWidth = NameHeight * (NAME_VIEWPORT_WIDTH / NAME_VIEWPORT_HEIGHT)
 
 /** Visible share that counts as in view, for the emblem and for its name. */
 private const val SEEN_SHARE = 0.6f
@@ -179,4 +174,3 @@ private const val NAME_MILLIS = 1000
 
 /** The name waits until the emblem's leaves are about half open, so the two do not compete. */
 private const val NAME_DELAY_MILLIS = 700
-private const val MILLIS = 1000f

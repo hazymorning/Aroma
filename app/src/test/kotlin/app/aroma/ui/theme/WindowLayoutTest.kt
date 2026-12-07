@@ -17,7 +17,6 @@ class WindowLayoutTest {
         assertEquals(WindowWidth.Expanded, WindowWidth.of(1199.dp))
         assertEquals(WindowWidth.Large, WindowWidth.of(1200.dp))
         assertEquals(WindowWidth.Large, WindowWidth.of(1599.dp))
-        assertEquals(WindowWidth.ExtraLarge, WindowWidth.of(1600.dp))
     }
 
     @Test

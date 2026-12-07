@@ -64,51 +64,51 @@ fun CollectionScreen(
 ) {
     val list = rememberLazyListState()
     val header = rememberHeaderState()
+    val back: (@Composable () -> Unit)? = actions.onBack?.let { onBack -> { BackButton(onBack) } }
+    val headActions: @Composable () -> Unit = {
+        actions.onEdit?.let { edit ->
+            IconButton(R.drawable.ic_edit, stringResource(R.string.cookbook_edit), edit, place = IconButtonPlace.Header)
+        }
+    }
     Box(modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize()) {
-            RecipeGrid(
-                recipes = state.recipes,
-                onOpen = actions.onOpenRecipe,
-                onLongPress = actions.onRecipeMenu,
-                state = list,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = EndSpace + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
-                header = { columns ->
-                    item(key = "header") { Header(kind, name, description, state, header, actions.onBack, actions.onEdit) }
-                    when {
-                        state.isLoading -> {
-                            recipeGridSkeletons(columns)
-                        }
+        RecipeGrid(
+            recipes = state.recipes,
+            onOpen = actions.onOpenRecipe,
+            onLongClick = actions.onRecipeMenu,
+            state = list,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = EndSpace + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+            header = { columns ->
+                item(key = "header") { Header(kind, name, description, state, header, back, headActions) }
+                when {
+                    state.isLoading -> {
+                        recipeGridSkeletons(columns)
+                    }
 
-                        state.recipes.isEmpty() -> {
-                            item(
-                                key = "empty",
-                            ) {
-                                EmptyState(
-                                    text = stringResource(kind.emptyRes()),
-                                    modifier =
-                                        Modifier
-                                            .animateOpenRow(this)
-                                            .pageColumn(PageMaxWidth),
-                                )
-                            }
+                    state.recipes.isEmpty() -> {
+                        item(
+                            key = "empty",
+                        ) {
+                            EmptyState(
+                                text = stringResource(kind.emptyRes()),
+                                modifier =
+                                    Modifier
+                                        .animateOpenRow(this)
+                                        .pageColumn(PageMaxWidth),
+                            )
                         }
                     }
-                },
-            )
-        }
+                }
+            },
+        )
         TopBar(
             title = name,
             collapsed = header.collapsed,
             raised = list.canScrollBackward,
             columnWidth = PageMaxWidth,
             scrolled = list::scrolledBeneath,
-            navigation = actions.onBack?.let { back -> { BackButton(back) } },
-            actions = {
-                actions.onEdit?.let { edit ->
-                    IconButton(R.drawable.ic_edit, stringResource(R.string.cookbook_edit), edit, place = IconButtonPlace.Header)
-                }
-            },
+            navigation = back,
+            actions = { headActions() },
         )
     }
 }
@@ -120,8 +120,8 @@ private fun Header(
     description: String,
     state: RecipesUiState,
     header: HeaderState,
-    onBack: (() -> Unit)?,
-    onEdit: (() -> Unit)?,
+    back: (@Composable () -> Unit)?,
+    headActions: @Composable () -> Unit,
 ) {
     val count =
         state.recipes.size
@@ -136,17 +136,8 @@ private fun Header(
         LargeHeader(
             title = name,
             state = header,
-            navigation = onBack?.let { back -> { BackButton(back) } },
-            actions = {
-                onEdit?.let {
-                    IconButton(
-                        R.drawable.ic_edit,
-                        stringResource(R.string.cookbook_edit),
-                        it,
-                        place = IconButtonPlace.Header,
-                    )
-                }
-            },
+            navigation = back,
+            actions = { headActions() },
             subtitle =
                 listOfNotNull(kindName, count).takeIf { it.isNotEmpty() }?.let { parts ->
                     { Subtitle(parts.joinToString(SEPARATOR)) }

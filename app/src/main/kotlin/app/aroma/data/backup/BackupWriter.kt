@@ -2,9 +2,9 @@ package app.aroma.data.backup
 
 import androidx.room.withTransaction
 import app.aroma.core.format.IngredientLines
+import app.aroma.core.format.slug
 import app.aroma.core.model.CookbookRule
 import app.aroma.core.model.FilingCondition
-import app.aroma.core.model.NutritionKind
 import app.aroma.core.model.OrganizerKind
 import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.Recipe
@@ -25,7 +25,6 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.OutputStream
-import java.text.Normalizer
 import java.util.Locale
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
@@ -224,7 +223,7 @@ internal class BackupWriter(
                     "nutrition",
                     buildJsonObject {
                         put("@type", "NutritionInformation")
-                        recipe.nutrition.forEach { put(it.kind.schemaName(), it.value) }
+                        recipe.nutrition.forEach { put(it.kind.schemaName, it.value) }
                     },
                 )
             }
@@ -257,23 +256,13 @@ internal class BackupWriter(
     private companion object {
         const val MAX_FOLDER = 48
         const val ID_IN_FOLDER = 8
-        val NotInFolder = Regex("""[^a-z0-9]+""")
         val Comma = Regex("""\s*,\s*""")
-        val Marks = Regex("""\p{Mn}+""")
 
         /** Recipe name as an ASCII slug plus an id prefix, so same-named recipes get distinct folders. */
         fun folders(recipes: List<Pair<String, String>>): Map<String, String> {
             val taken = mutableSetOf<String>()
             return recipes.associate { (id, name) ->
-                val plain =
-                    Normalizer
-                        .normalize(name.lowercase(Locale.ROOT).replace("ß", "ss"), Normalizer.Form.NFKD)
-                        .replace(Marks, "")
-                        .replace(NotInFolder, "-")
-                        .trim('-')
-                        .take(MAX_FOLDER)
-                        .trimEnd('-')
-                        .ifEmpty { "recipe" }
+                val plain = slug(name).take(MAX_FOLDER).trimEnd('-').ifEmpty { "recipe" }
                 val base = "$plain-${id.filter(Char::isLetterOrDigit).take(ID_IN_FOLDER).lowercase(Locale.ROOT)}"
                 var folder = base
                 var count = 1
@@ -298,20 +287,6 @@ internal class BackupWriter(
         fun OrganizerKind.backupName(): String = name.lowercase(Locale.ROOT)
 
         fun FilingCondition.Match.backupName(): String = name.replaceFirstChar { it.lowercase(Locale.ROOT) }
-
-        /** Property name in schema.org's NutritionInformation. */
-        fun NutritionKind.schemaName(): String =
-            when (this) {
-                NutritionKind.Calories -> "calories"
-                NutritionKind.Protein -> "proteinContent"
-                NutritionKind.Fat -> "fatContent"
-                NutritionKind.SaturatedFat -> "saturatedFatContent"
-                NutritionKind.Carbohydrates -> "carbohydrateContent"
-                NutritionKind.Sugar -> "sugarContent"
-                NutritionKind.Fiber -> "fiberContent"
-                NutritionKind.Sodium -> "sodiumContent"
-                NutritionKind.Cholesterol -> "cholesterolContent"
-            }
 
         fun OrganizerType.backupName(): String = name.lowercase(Locale.ROOT)
     }

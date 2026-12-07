@@ -4,7 +4,7 @@ import app.aroma.data.AromaError
 import app.aroma.data.AromaError.BackupUnreadable.Reason
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.serialization.SerializationException
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -113,14 +113,7 @@ internal object BackupReader {
         if ((json["format"] as? JsonPrimitive)?.content != BackupFiles.FORMAT) {
             throw AromaError.BackupUnreadable(Reason.NotABackup)
         }
-        val index =
-            try {
-                BackupFiles.Json.decodeFromJsonElement(BackupIndex.serializer(), json)
-            } catch (error: SerializationException) {
-                throw damaged(error)
-            } catch (error: IllegalArgumentException) {
-                throw damaged(error)
-            }
+        val index = decode(BackupIndex.serializer(), json)
         if (index.version > BackupFiles.VERSION) throw AromaError.BackupUnreadable(Reason.Newer)
         return index
     }
@@ -129,22 +122,22 @@ internal object BackupReader {
     private fun parseRecipe(bytes: ByteArray): BackupRecipe? {
         val json = parse(bytes) ?: throw damaged()
         val own = json["aroma"] as? JsonObject ?: return null
-        return try {
-            BackupFiles.Json.decodeFromJsonElement(BackupRecipe.serializer(), own)
-        } catch (error: SerializationException) {
-            throw damaged(error)
-        } catch (error: IllegalArgumentException) {
-            throw damaged(error)
-        }
+        return decode(BackupRecipe.serializer(), own)
     }
 
     private fun parse(bytes: ByteArray): JsonObject? =
         try {
             BackupFiles.Json.parseToJsonElement(bytes.decodeToString()).jsonObject
-        } catch (_: SerializationException) {
-            null
         } catch (_: IllegalArgumentException) {
+            // Includes SerializationException and .jsonObject on JSON that is not an object.
             null
+        }
+
+    private fun <T> decode(serializer: KSerializer<T>, json: JsonObject): T =
+        try {
+            BackupFiles.Json.decodeFromJsonElement(serializer, json)
+        } catch (error: IllegalArgumentException) {
+            throw damaged(error)
         }
 
     /** Rejects blank or duplicate ids and invalid days, which only a tampered or broken backup has. */

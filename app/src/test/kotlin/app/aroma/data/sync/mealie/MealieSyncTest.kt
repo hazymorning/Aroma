@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
+import app.aroma.core.model.FilingChoice
 import app.aroma.core.model.Organizer
 import app.aroma.core.model.OrganizerKind
 import app.aroma.core.model.PhotoSize
@@ -161,6 +162,43 @@ class MealieSyncTest(private val version: FakeMealie.Version) {
         assertEquals(listOf("Brot", "Milch"), items)
         assertEquals(1, mealie.labelNames.count { it == "Kühlregal" })
         assertTrue("the phone's aisles go to Mealie as labels", mealie.labelNames.containsAll(app.aroma.testing.LocalData.AISLES))
+    }
+
+    @Test
+    fun `a tag Mealie renames to a name only the phone has takes that one in, and cookbooks and search follow`() {
+        val quick = mealie.addOrganizer("tags", "Schnell")
+        val phone = phone()
+        runBlocking { phone.data.recipes.add(Recipe(id = "", name = "Eintopf", tags = listOf(Organizer.new("Schnell")))) }
+        phone.run()
+        val book =
+            runBlocking {
+                val fast = checkNotNull(phone.data.organizers.create(OrganizerKind.Tag, "Fix"))
+                phone.data.recipes.add(Recipe(id = "", name = "Chili", tags = listOf(fast)))
+                phone.data.cookbooks.create("Fix gemacht", "", FilingChoice(tagIds = listOf(fast.id)))
+            }
+
+        mealie.renameOrganizer("tags", quick, "Fix")
+        assertEquals(MealieSync.Outcome.Done, phone.run())
+
+        fun names(query: RecipeQuery) =
+            runBlocking {
+                phone.data.recipes
+                    .read(query)
+                    .map { it.name }
+                    .sorted()
+            }
+        assertEquals(
+            listOf("Fix"),
+            runBlocking {
+                phone.data.organizers
+                    .organizers()
+                    .first()
+                    .tags
+                    .map { it.name }
+            },
+        )
+        assertEquals(listOf("Chili", "Eintopf"), names(RecipeQuery(search = "Fix")))
+        assertEquals(listOf("Chili", "Eintopf"), names(RecipeQuery(cookbook = book)))
     }
 
     @Test
@@ -364,7 +402,13 @@ class MealieSyncTest(private val version: FakeMealie.Version) {
             runBlocking { other.data.photos.load(there.photo!!, PhotoSize.Full) },
         )
 
-        runBlocking { phone.data.recipes.setPhoto(id, null) }
+        runBlocking {
+            phone.data.recipes.update(
+                phone.data.recipes
+                    .get(id)!!
+                    .copy(photo = null),
+            )
+        }
         phone.run(full = false)
         if (version == FakeMealie.Version.V2) {
             assertNotNull("Mealie 2.0 cannot take a photo away, and keeps its own", mealie.photo(mealieId))

@@ -29,7 +29,7 @@ internal class HistorySync(private val round: SyncRound) {
         push(byLocal)
     }
 
-    private suspend fun pull(recipes: Map<String, MealieRecipeLink>) {
+    private suspend fun pull(recipes: Map<String, RecipeLinkState>) {
         val events = mutableListOf<TimelineEventDto>()
         var page = 1
         while (true) {
@@ -74,7 +74,7 @@ internal class HistorySync(private val round: SyncRound) {
         }
     }
 
-    private suspend fun push(recipes: Map<String, MealieRecipeLink>) {
+    private suspend fun push(recipes: Map<String, RecipeLinkState>) {
         val linked = round.links.links(MealieKind.Cooked).associateBy { it.localId }
         val cooked = round.database.backup().cooked()
         val ids = cooked.mapTo(mutableSetOf()) { it.id }
@@ -83,7 +83,7 @@ internal class HistorySync(private val round: SyncRound) {
             round.links.deleteLink(MealieKind.Cooked, link.localId)
         }
         val made = round.words.madeThis(round.session.fullName.ifBlank { round.session.username })
-        val cookedAgain = mutableSetOf<MealieRecipeLink>()
+        val cookedAgain = mutableSetOf<RecipeLinkState>()
         for (entry in cooked.filter { it.id !in linked }) {
             currentCoroutineContext().ensureActive()
             val recipe = recipes[entry.recipeId] ?: continue
@@ -102,7 +102,7 @@ internal class HistorySync(private val round: SyncRound) {
     }
 
     /** Link base with the Mealie recipe id, so [RecipeSync] can drop these links when it restores a deleted recipe. */
-    private fun baseOf(recipe: MealieRecipeLink): String = JsonObject(mapOf("recipeId" to JsonPrimitive(recipe.mealieId))).toString()
+    private fun baseOf(recipe: RecipeLinkState): String = JsonObject(mapOf("recipeId" to JsonPrimitive(recipe.mealieId))).toString()
 
     private companion object {
         const val PAGE_SIZE = 200

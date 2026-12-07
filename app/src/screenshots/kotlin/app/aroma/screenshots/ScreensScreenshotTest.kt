@@ -103,7 +103,7 @@ import app.aroma.feature.recipe.OrganizerSheet
 import app.aroma.feature.recipe.PlanSheet
 import app.aroma.feature.recipe.RatingSheet
 import app.aroma.feature.recipe.RecipeActions
-import app.aroma.feature.recipe.RecipeActionsSheet
+import app.aroma.feature.recipe.RecipeActionsMenu
 import app.aroma.feature.recipe.RecipeScreen
 import app.aroma.feature.recipe.RecipeUiState
 import app.aroma.feature.recipe.ReworkSheet
@@ -377,7 +377,6 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                 words = pantryWords.map { OfferedFood(it, chosen = it in pantryHave) },
                 meals = listOf(Meal.Breakfast, Meal.Dinner, Meal.Dessert),
                 matches = pantryMatches,
-                recipes = 6,
                 read = 6,
                 total = 6,
                 isLoaded = true,
@@ -391,7 +390,10 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     fun pantry() =
         shoot(
             "pantry",
-            content = pantry(PantryUiState(words = pantryWords.map { OfferedFood(it, chosen = false) }, recipes = 6, isLoaded = true)),
+            content =
+                pantry(
+                    PantryUiState(words = pantryWords.map { OfferedFood(it, chosen = false) }, read = 6, total = 6, isLoaded = true),
+                ),
         )
 
     /** First run: placeholder pills until every recipe is read, with progress in the header. */
@@ -399,7 +401,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     fun pantryGathering() =
         shoot(
             "pantry_gathering",
-            content = pantry(PantryUiState(isGathering = true, recipes = 120, read = 120, total = 340, isLoaded = true)),
+            content = pantry(PantryUiState(isGathering = true, read = 120, total = 340, isLoaded = true)),
         )
 
     @Test
@@ -477,7 +479,6 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                     words = words.mapIndexed { index, word -> OfferedFood(word, chosen = index < 3) },
                     meals = Meal.entries,
                     matches = matches,
-                    recipes = 7,
                     read = 7,
                     total = 7,
                     isLoaded = true,
@@ -488,10 +489,12 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     private fun recipe(state: RecipeUiState): @Composable () -> Unit = { PushedFrame(Tab.Recipes) { RecipeScreen(state, RecipeActions()) } }
 
-    private fun recipeState(recipe: Recipe) = RecipeUiState(recipe = recipe, isLoading = false)
+    /** Unsaved and without stars unless given, as the page shows the user's own. */
+    private fun recipeState(recipe: Recipe, favorite: Boolean = false, rating: Double? = null) =
+        RecipeUiState(recipe = recipe.copy(isFavorite = favorite, rating = rating), isLoading = false)
 
     /** Favorited, with one ingredient checked. */
-    private val pancakes get() = recipeState(sample.recipe).copy(isFavorite = true, checkedIngredients = setOf(1))
+    private val pancakes get() = recipeState(sample.recipe, favorite = true).copy(checkedIngredients = setOf(1))
 
     @Test
     @InWindows
@@ -504,7 +507,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
 
     /** Every field filled, favorited, with 30 grouped ingredients and a titled step. */
     @Test
-    fun recipeFull() = shootWhole("recipe_full", recipe(recipeState(Extremes.full).copy(isFavorite = true)))
+    fun recipeFull() = shootWhole("recipe_full", recipe(recipeState(Extremes.full, favorite = true)))
 
     @Test
     fun recipeExtreme() = shoot("recipe_extreme", content = recipe(recipeState(Extremes.longTitle)))
@@ -547,7 +550,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     @Test
     fun recipeRating() =
         shoot("recipe_rating") {
-            RecipeScreen(recipeState(sample.recipe).copy(userRating = 4.0), RecipeActions())
+            RecipeScreen(recipeState(sample.recipe, rating = 4.0), RecipeActions())
             RatingSheet(rating = 4.0, onRate = {}, onDismiss = {})
         }
 
@@ -649,8 +652,10 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     fun recipeMenu() =
         shoot("recipe_menu") {
             TabFrame(Tab.Recipes) { RecipesScreen(RecipesUiState(recipes = sample.recipes, isLoading = false), RecipesActions()) }
-            RecipeActionsSheet(
+            RecipeActionsMenu(
+                open = true,
                 recipe = sample.recipes[1],
+                anchor = null,
                 isFavorite = true,
                 onCook = {},
                 onPlan = {},
@@ -691,7 +696,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                     CollectionsPane(
                         cookbooks = sample.cookbookCovers,
                         cookbook = cookbook?.id,
-                        saved = false,
+                        favoritesShown = false,
                         onShowAll = {},
                         onShowFavorites = {},
                         onShowCookbook = {},
@@ -1115,9 +1120,8 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                     isLoading = false,
                     amountsInSteps = true,
                     checkedIngredients = setOf(1, 6),
-                    timers = listOf(timer),
                 )
-            CookScreen(state, CookActions(), initialPage = 1)
+            CookScreen(state, CookActions(), timers = { listOf(timer) }, initialPage = 1)
         }
 
     /** All ingredients by section in the step's box. */
@@ -1151,7 +1155,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     fun cookDone() =
         shoot("cook_done") {
             CookScreen(
-                CookUiState(recipe = sample.recipe, isLoading = false, userRating = 4.0),
+                CookUiState(recipe = sample.recipe.copy(rating = 4.0), isLoading = false),
                 CookActions(),
                 initialPage = sample.recipe.steps.size,
             )

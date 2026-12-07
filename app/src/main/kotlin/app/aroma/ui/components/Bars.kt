@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -100,7 +99,6 @@ fun BottomActionBar(
                         .layeredShadow(AromaTheme.shadows.bottomBar)
                         .background(colors.bar)
                         .navigationBarsPadding()
-                        .heightIn(min = ActionBarHeight)
                         .padding(BarPadding)
                 },
             verticalAlignment = Alignment.CenterVertically,
@@ -113,9 +111,6 @@ fun BottomActionBar(
         }
     }
 }
-
-/** A docked [BottomActionBar]'s height without the navigation bar inset. */
-private val ActionBarHeight: Dp = BarPadding + ButtonHeight + BarPadding
 
 /**
  * For a page that runs on beneath a floating [BottomActionBar], set after its `verticalScroll`: what is brought into

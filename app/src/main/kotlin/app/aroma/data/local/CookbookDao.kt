@@ -27,8 +27,9 @@ abstract class CookbookDao {
     @Query("SELECT * FROM cookbook_recipe")
     abstract suspend fun members(): List<CookbookRecipeEntity>
 
-    @Query("SELECT recipeId FROM cookbook_recipe WHERE cookbookId = :id")
-    abstract suspend fun members(id: String): List<String>
+    /** Ids of the cookbooks whose member list holds [recipeId]. */
+    @Query("SELECT cookbookId FROM cookbook_recipe WHERE recipeId = :recipeId")
+    abstract suspend fun holding(recipeId: String): List<String>
 
     @Query("DELETE FROM cookbook_recipe WHERE cookbookId = :id")
     abstract suspend fun clearMembers(id: String)

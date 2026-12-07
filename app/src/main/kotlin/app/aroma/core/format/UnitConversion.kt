@@ -7,7 +7,7 @@ import kotlin.math.roundToLong
 /** A converted amount; [fraction] chooses fraction over decimal display. */
 internal data class Conversion(
     val amount: Double,
-    val upper: Double?,
+    val upTo: Double?,
     val unit: String,
     val fraction: Boolean,
 )
@@ -20,23 +20,23 @@ internal object UnitConversion {
     /** A little over 5 %, so that 30 g still reads as 1 oz. */
     private const val CLOSE_ENOUGH = 0.06
 
-    private val quarters = listOf(0.25, 0.5, 0.75)
-    private val cupFractions = listOf(0.25, 1.0 / 3, 0.5, 2.0 / 3, 0.75)
-    private val spoonFractions = listOf(0.125, 0.25, 0.5, 0.75)
+    private val Quarters = listOf(0.25, 0.5, 0.75)
+    private val CupFractions = listOf(0.25, 1.0 / 3, 0.5, 2.0 / 3, 0.75)
+    private val SpoonFractions = listOf(0.125, 0.25, 0.5, 0.75)
 
     /** Largest first. Fluid ounces come last, for amounts like 200 ml that no cup or spoon fits; US jugs show them. */
-    private val usVolumes =
+    private val UsVolumes =
         listOf(
-            UsUnit("qt", "qt", 4 * CUP, quarters, min = 1.0),
-            UsUnit("cup", "cups", CUP, cupFractions, min = 0.25),
+            UsUnit("qt", "qt", 4 * CUP, Quarters, min = 1.0),
+            UsUnit("cup", "cups", CUP, CupFractions, min = 0.25),
             UsUnit("tbsp", "tbsp", TABLESPOON, listOf(0.5), min = 1.0, max = 8.0),
-            UsUnit("tsp", "tsp", TABLESPOON / 3, spoonFractions, min = 0.125, max = 6.0),
+            UsUnit("tsp", "tsp", TABLESPOON / 3, SpoonFractions, min = 0.125, max = 6.0),
             UsUnit("fl oz", "fl oz", FLUID_OUNCE, listOf(0.5), min = 1.0),
         )
-    private val usWeights =
+    private val UsWeights =
         listOf(
-            UsUnit("lb", "lb", POUND, quarters, min = 1.0),
-            UsUnit("oz", "oz", OUNCE, quarters, min = 0.25),
+            UsUnit("lb", "lb", POUND, Quarters, min = 1.0),
+            UsUnit("oz", "oz", OUNCE, Quarters, min = 0.25),
         )
 
     /**
@@ -45,23 +45,23 @@ internal object UnitConversion {
      */
     fun convert(
         amount: Double,
-        upper: Double?,
+        upTo: Double?,
         measure: Measure,
         food: CupWeight?,
         system: MeasureSystem,
     ): Conversion? =
         when {
             amount <= 0 || measure.system == system -> null
-            system == MeasureSystem.Metric -> toMetric(amount, upper, measure, food)
-            system == MeasureSystem.US -> toUs(amount, upper, measure)
+            system == MeasureSystem.Metric -> toMetric(amount, upTo, measure, food)
+            system == MeasureSystem.US -> toUs(amount, upTo, measure)
             else -> null
         }
 
-    private fun toMetric(amount: Double, upper: Double?, measure: Measure, food: CupWeight?): Conversion? {
+    private fun toMetric(amount: Double, upTo: Double?, measure: Measure, food: CupWeight?): Conversion? {
         val grams = food?.grams?.takeIf { measure.dimension == Dimension.Volume }
         val size = grams?.let { measure.size / CUP * it } ?: measure.size
         val low = roundMetric(amount * size).takeIf { it > 0 } ?: return null
-        val high = upper?.let { roundMetric(it * size) }?.takeIf { it > low }
+        val high = upTo?.let { roundMetric(it * size) }?.takeIf { it > low }
         val mass = grams != null || measure.dimension == Dimension.Mass
         val large = low >= 1000
         val unit =
@@ -89,11 +89,11 @@ internal object UnitConversion {
     }
 
     /** Uses the first unit that fits both ends of a range. */
-    private fun toUs(amount: Double, upper: Double?, measure: Measure): Conversion? {
-        val units = if (measure.dimension == Dimension.Mass) usWeights else usVolumes
+    private fun toUs(amount: Double, upTo: Double?, measure: Measure): Conversion? {
+        val units = if (measure.dimension == Dimension.Mass) UsWeights else UsVolumes
         return units.firstNotNullOfOrNull { unit ->
             val low = unit.nearest(amount * measure.size) ?: return@firstNotNullOfOrNull null
-            val high = upper?.let { unit.nearest(it * measure.size) ?: return@firstNotNullOfOrNull null }?.takeIf { it > low }
+            val high = upTo?.let { unit.nearest(it * measure.size) ?: return@firstNotNullOfOrNull null }?.takeIf { it > low }
             Conversion(low, high, if ((high ?: low) > 1) unit.plural else unit.label, fraction = true)
         }
     }
@@ -110,8 +110,8 @@ internal object UnitConversion {
         fun nearest(base: Double): Double? {
             val amount = base / size
             val whole = floor(amount)
-            // From 10 on only halves, as Quantities shows them.
-            val parts = listOf(0.0, 1.0) + if (amount >= 10) listOf(0.5) else fractions
+            // Large amounts take only halves, as Quantities shows them.
+            val parts = listOf(0.0, 1.0) + if (amount >= Quantities.HALVES_FROM) listOf(0.5) else fractions
             val best = parts.map { whole + it }.filter { it in min..max }.minByOrNull { abs(it - amount) } ?: return null
             return best.takeIf { abs(best - amount) <= amount * CLOSE_ENOUGH }
         }

@@ -48,13 +48,13 @@ val CollectionsWidth: Dp = 320.dp
 
 /**
  * From 1200 dp the library's collections stand beside its grid: all recipes, the saved ones, and every cookbook
- * with its cover, then a way to start another. [cookbook] is the one shown, and [saved] whether the saved recipes are.
+ * with its cover, then a way to start another. [cookbook] is the one shown, and [favoritesShown] whether the saved recipes are.
  */
 @Composable
 fun CollectionsPane(
     cookbooks: List<CookbookCover>,
     cookbook: String?,
-    saved: Boolean,
+    favoritesShown: Boolean,
     onShowAll: () -> Unit,
     onShowFavorites: () -> Unit,
     onShowCookbook: (Cookbook) -> Unit,
@@ -76,7 +76,7 @@ fun CollectionsPane(
             item(key = "all") {
                 PaneRow(
                     name = stringResource(R.string.recipes_all),
-                    selected = cookbook == null && !saved,
+                    selected = cookbook == null && !favoritesShown,
                     onClick = onShowAll,
                     leading = { Mark(R.drawable.ic_recipes) },
                 )
@@ -84,7 +84,7 @@ fun CollectionsPane(
             item(key = "saved") {
                 PaneRow(
                     name = stringResource(R.string.recipes_saved),
-                    selected = cookbook == null && saved,
+                    selected = cookbook == null && favoritesShown,
                     onClick = onShowFavorites,
                     leading = { Mark(R.drawable.ic_bookmark) },
                 )

@@ -14,6 +14,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import app.aroma.core.format.MeasureSystem
 import app.aroma.core.model.Staple
+import app.aroma.core.model.enumOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -118,12 +119,12 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         dataStore.data.map { prefs ->
             AppSettings(
                 name = prefs[Keys.name],
-                themeMode = prefs[Keys.theme]?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } } ?: ThemeMode.System,
+                themeMode = enumOrNull<ThemeMode>(prefs[Keys.theme]) ?: ThemeMode.System,
                 dynamicColor = prefs[Keys.dynamicColor] ?: false,
                 keepScreenOn = prefs[Keys.keepScreenOn] ?: true,
                 showNextStep = prefs[Keys.showNextStep] ?: true,
                 ingredientsInSteps =
-                    IngredientsInSteps.entries.firstOrNull { it.name == prefs[Keys.ingredientsInSteps] }
+                    enumOrNull<IngredientsInSteps>(prefs[Keys.ingredientsInSteps])
                         ?: if (prefs[Keys.allIngredientsInSteps] == true) IngredientsInSteps.All else IngredientsInSteps.Used,
                 amountsInSteps = prefs[Keys.amountsInSteps] ?: false,
                 offerShopping = prefs[Keys.offerShopping] ?: true,
@@ -131,11 +132,9 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
                 importWithAi = prefs[Keys.importWithAi] ?: true,
                 translateImports = prefs[Keys.translateImports] ?: false,
                 checkUpdatesAtStart = prefs[Keys.checkUpdatesAtStart] ?: false,
-                measureSystem = MeasureSystem.entries.firstOrNull { it.name == prefs[Keys.measureSystem] } ?: MeasureSystem.AsWritten,
+                measureSystem = enumOrNull<MeasureSystem>(prefs[Keys.measureSystem]) ?: MeasureSystem.AsWritten,
                 homeSections = homeSections(prefs),
-                staples =
-                    prefs[Keys.staples]?.mapNotNullTo(mutableSetOf()) { name -> Staple.entries.firstOrNull { it.name == name } }
-                        ?: Staple.DEFAULT,
+                staples = staples(prefs),
                 pantry = prefs[Keys.pantry]?.split(PANTRY_SEPARATOR)?.filter { it.isNotBlank() }.orEmpty(),
                 pantryDay = prefs[Keys.pantryDay]?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
             )
@@ -178,7 +177,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
      * Hidden ones are derived from [HomeSection.FIRST] so sections added later still show.
      */
     private fun homeSections(prefs: Preferences): Set<HomeSection> {
-        fun Set<String>.sections() = mapNotNullTo(mutableSetOf()) { name -> HomeSection.entries.firstOrNull { it.name == name } }
+        fun Set<String>.sections() = mapNotNullTo(mutableSetOf()) { enumOrNull<HomeSection>(it) }
         val hidden =
             prefs[Keys.hiddenHomeSections]?.sections()
                 ?: prefs[Keys.shownHomeSections]?.sections()?.let { shown -> HomeSection.FIRST - shown }
@@ -188,6 +187,16 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
 
     suspend fun setStaples(staples: Set<Staple>) =
         dataStore.edit { prefs -> prefs[Keys.staples] = staples.mapTo(mutableSetOf()) { it.name } }
+
+    /** Within one edit, so quick taps in a row each change what the one before left. */
+    suspend fun toggleStaple(staple: Staple) =
+        dataStore.edit { prefs ->
+            val staples = staples(prefs).let { if (staple in it) it - staple else it + staple }
+            prefs[Keys.staples] = staples.mapTo(mutableSetOf()) { it.name }
+        }
+
+    private fun staples(prefs: Preferences): Set<Staple> =
+        prefs[Keys.staples]?.mapNotNullTo(mutableSetOf()) { enumOrNull<Staple>(it) } ?: Staple.DEFAULT
 
     /** An empty list clears the pantry and its day. */
     suspend fun setPantry(picks: List<String>, today: LocalDate) =

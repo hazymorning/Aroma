@@ -7,12 +7,16 @@ import android.net.Uri
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.core.content.IntentCompat
+import androidx.core.content.edit
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
+import app.aroma.BuildConfig
 import app.aroma.MainActivity
 import app.aroma.R
 import app.aroma.feature.editor.ImportInput
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 import java.util.UUID
@@ -161,19 +165,29 @@ enum class Shortcut(
     fun intent(context: Context): Intent = Intent(action, null, context, MainActivity::class.java)
 
     companion object {
-        /** Launchers keep the labels until the next call, so call again after a language change. */
-        fun publish(context: Context) {
-            val shortcuts =
-                entries.map { shortcut ->
-                    ShortcutInfoCompat
-                        .Builder(context, shortcut.name)
-                        .setShortLabel(context.getString(shortcut.label))
-                        .setLongLabel(context.getString(shortcut.longLabel))
-                        .setIcon(IconCompat.createWithResource(context, shortcut.icon))
-                        .setIntent(shortcut.intent(context))
-                        .build()
-                }
-            ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
+        /**
+         * Launchers keep the labels until the next call, so this calls again once the version or the language differs
+         * from the last success. Off the main thread, as it asks the system.
+         */
+        suspend fun publish(context: Context) {
+            withContext(Dispatchers.IO) {
+                val published = "${BuildConfig.VERSION_CODE} ${context.resources.configuration.locales.toLanguageTags()}"
+                val record = context.getSharedPreferences("shortcuts", Context.MODE_PRIVATE)
+                if (record.getString(PUBLISHED, null) == published) return@withContext
+                val shortcuts =
+                    entries.map { shortcut ->
+                        ShortcutInfoCompat
+                            .Builder(context, shortcut.name)
+                            .setShortLabel(context.getString(shortcut.label))
+                            .setLongLabel(context.getString(shortcut.longLabel))
+                            .setIcon(IconCompat.createWithResource(context, shortcut.icon))
+                            .setIntent(shortcut.intent(context))
+                            .build()
+                    }
+                if (ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)) record.edit { putString(PUBLISHED, published) }
+            }
         }
+
+        private const val PUBLISHED = "published"
     }
 }

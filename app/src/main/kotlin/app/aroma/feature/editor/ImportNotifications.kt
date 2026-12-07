@@ -56,11 +56,8 @@ object ImportNotifications {
     }
 
     /** Clears the running notification and posts the outcome unless the import's screen [seen] it. */
-    fun ended(context: Context, id: UUID, job: ImportJob, seen: Boolean) {
-        NotificationManagerCompat.from(context).cancel(id.hashCode())
-        if (seen) return
-        val localized = context.inAppLanguage()
-        val notification =
+    fun ended(context: Context, id: UUID, job: ImportJob, seen: Boolean) =
+        finish(context, id, seen) { localized ->
             when (val outcome = job.outcome) {
                 is ImportOutcome.Added -> {
                     val recipe = LaunchRequest.Recipe(outcome.recipeId).intent(context)
@@ -79,19 +76,15 @@ object ImportNotifications {
                 }
 
                 null -> {
-                    return
+                    null
                 }
             }
-        notify(context, id.toString(), ENDED, notification)
-    }
+        }
 
-    /** Like the import overload, but tapping the outcome opens the recipe. */
-    fun ended(context: Context, job: ReworkJob, seen: Boolean) {
-        NotificationManagerCompat.from(context).cancel(job.id.hashCode())
-        if (seen) return
-        val localized = context.inAppLanguage()
-        val recipe = LaunchRequest.Recipe(job.request.recipeId).intent(context)
-        val notification =
+    /** Like the import overload, but a failed rework opens the recipe too. */
+    fun ended(context: Context, job: ReworkJob, seen: Boolean) =
+        finish(context, job.id, seen) { localized ->
+            val recipe = LaunchRequest.Recipe(job.request.recipeId).intent(context)
             when (val outcome = job.outcome) {
                 is ReworkOutcome.Reworked -> {
                     ended(localized, job.id, localized.getString(R.string.recipe_reworked), job.request.name, recipe)
@@ -108,10 +101,16 @@ object ImportNotifications {
                 }
 
                 null -> {
-                    return
+                    null
                 }
             }
-        notify(context, job.id.toString(), ENDED, notification)
+        }
+
+    /** Clears [id]'s running notification and, unless its screen [seen] how it ended, posts the one [outcome] builds. */
+    private fun finish(context: Context, id: UUID, seen: Boolean, outcome: (Context) -> Notification?) {
+        NotificationManagerCompat.from(context).cancel(id.hashCode())
+        if (seen) return
+        outcome(context.inAppLanguage())?.let { notify(context, id.toString(), ENDED, it) }
     }
 
     /** Clears the outcome notification once a screen has shown the result. */

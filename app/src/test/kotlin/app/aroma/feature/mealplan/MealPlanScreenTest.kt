@@ -25,6 +25,8 @@ class MealPlanScreenTest {
     @Test
     fun `a first recipe added while the plan is open is there to pick`() {
         val plan = screen.plan()
+        // The sheet to plan a meal opens, which starts its search.
+        plan.onSearchChange("")
         screen.until(clockRunning = true) { !plan.search.value.hasRecipes && !plan.search.value.isLoading }
 
         screen.addRecipe("Linsensuppe")
@@ -48,7 +50,7 @@ class MealPlanScreenTest {
         val shown = screen.awaitState(plan.state) { state -> state.days.any { it.entries.isNotEmpty() } }
         val meal = shown.days.flatMap { it.entries }.single()
 
-        plan.delete(meal)
+        plan.remove(meal)
         screen.awaitState(plan.state) { state -> state.days.all { it.entries.isEmpty() } }
         val messages = screen.collect(plan.events)
         screen.until { messages.isNotEmpty() }

@@ -1,8 +1,6 @@
 package app.aroma.ui.components
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -54,6 +52,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -63,7 +62,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import app.aroma.R
@@ -77,6 +78,7 @@ import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.NavigationGap
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.ReadingWidth
+import app.aroma.ui.theme.SectionTitleGap
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.SubtitleGap
 import app.aroma.ui.theme.layeredShadow
@@ -123,7 +125,6 @@ fun LargeHeader(
     navigation: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    val lineHeight = with(LocalDensity.current) { titleStyle.lineHeight.toDp() }
     Column(
         modifier
             .fillMaxWidth()
@@ -159,8 +160,7 @@ fun LargeHeader(
             Row(
                 Modifier
                     .padding(start = Space.s8)
-                    .height(lineHeight)
-                    .wrapContentHeight(unbounded = true),
+                    .onFirstLine(titleStyle),
                 verticalAlignment = Alignment.CenterVertically,
                 content = actions,
             )
@@ -170,6 +170,17 @@ fun LargeHeader(
         }
     }
 }
+
+/**
+ * As tall as a line of [style], with what it holds centred on that line: an action beside a title stands on the
+ * title's first line, and its 48 dp target overhangs the line without making the row taller.
+ */
+fun Modifier.onFirstLine(style: TextStyle): Modifier =
+    layout { measurable, constraints ->
+        val line = constraints.constrainHeight(style.lineHeight.roundToPx())
+        val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+        layout(placeable.width, line) { placeable.place(0, Alignment.CenterVertically.align(placeable.height, line)) }
+    }
 
 @Composable
 fun Subtitle(text: String, modifier: Modifier = Modifier) {
@@ -329,11 +340,7 @@ fun DetailPage(
                 .padding(bottom = floating + EndSpace),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(
-                Modifier
-                    .widthIn(max = ReadingWidth)
-                    .fillMaxWidth(),
-            ) {
+            Column(Modifier.pageColumn()) {
                 LargeHeader(
                     title = title,
                     state = header,
@@ -359,14 +366,14 @@ fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
     IconButton(R.drawable.ic_arrow_back, stringResource(R.string.action_back), onBack, modifier, place = IconButtonPlace.Header)
 }
 
-/** Section heading with an optional trailing action such as "Alle". */
+/** Section heading with an optional trailing action such as "Alle", [SectionTitleGap] above the section's content. */
 @Composable
 fun SectionTitle(title: String, modifier: Modifier = Modifier, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .padding(horizontal = PageMargin),
+                .padding(start = PageMargin, end = PageMargin, bottom = SectionTitleGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -391,18 +398,11 @@ private val SectionActionHeight = 28.dp
 @Composable
 fun StatusBarOverPhoto(overPhoto: Boolean) {
     val view = LocalView.current
+    val activity = LocalActivity.current
     val dark = AromaTheme.colors.isDark
-    DisposableEffect(view, overPhoto, dark) {
-        val window = view.context.findActivity()?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+    DisposableEffect(view, activity, overPhoto, dark) {
+        val controller = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
         controller?.isAppearanceLightStatusBars = !overPhoto && !dark
         onDispose { controller?.isAppearanceLightStatusBars = !dark }
     }
 }
-
-private tailrec fun Context.findActivity(): Activity? =
-    when (this) {
-        is Activity -> this
-        is ContextWrapper -> baseContext.findActivity()
-        else -> null
-    }

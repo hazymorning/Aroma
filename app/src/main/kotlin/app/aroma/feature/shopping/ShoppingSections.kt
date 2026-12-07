@@ -126,9 +126,6 @@ private fun ShoppingList.aisles(shown: List<ShoppingItem>): List<ShoppingSection
 private const val STRIKE_CENTER = 0.28f
 private const val STRIKE_THICKNESS = 0.04f
 
-/** Where the text starts, and the separators with it. */
-private val TextEdge: Dp = BoxPadding + CheckSize + Space.s12
-
 /**
  * Holding an open item drags it within its aisle through [reorder]; let go unmoved, it opens [onEdit].
  * [onDrop] runs after every release.
@@ -215,6 +212,9 @@ private fun LazyListScope.itemRows(
 ) {
     itemsIndexed(items, key = { _, item -> rowKey(item) }, contentType = { _, _ -> "item" }) { index, item ->
         val key = rowKey(item)
+        val edit = stringResource(R.string.shopping_edit_item)
+        val delete = stringResource(R.string.action_delete)
+        val moves = if (reorder != null) rememberMoves(items, index, actions.onReorder) else emptyList()
         val lifted = reorder?.isLifted(key) == true
         val lift by animateFloatAsState(if (reorder?.held == key) 1f else 0f, Motion.state(), label = "rowLift")
         val part = BoxPart.of(index, items.size)
@@ -229,7 +229,9 @@ private fun LazyListScope.itemRows(
                     .pageColumn()
                     .padding(horizontal = PageMargin),
         ) {
-            if (index > 0) Separator(start = TextEdge, modifier = Modifier.graphicsLayer { alpha = if (besideHeld) 0f else 1f })
+            if (index > 0) {
+                Separator(start = ItemSize.Regular.textEdge, modifier = Modifier.graphicsLayer { alpha = if (besideHeld) 0f else 1f })
+            }
             val shape = part.liftedShape(lift)
             Box(
                 Modifier
@@ -239,14 +241,18 @@ private fun LazyListScope.itemRows(
                 SwipeToRemove(onRemove = { actions.onDelete(item) }) {
                     ItemRow(
                         item = item,
-                        // Lifted rows turn a step lighter than the box, in both themes.
-                        ground = lerp(AromaTheme.colors.surface, AromaTheme.colors.surfaceInBox, lift),
                         checked = state.isChecked(item),
                         onToggle = { actions.onToggle(item) },
-                        onEdit = { onEdit(item) },
-                        onDelete = { actions.onDelete(item) },
-                        moves = if (reorder != null) rememberMoves(items, index, actions.onReorder) else emptyList(),
-                        modifier = Modifier.holdToMove(key, reorder, onEdit = { onEdit(item) }, onDrop = onDrop),
+                        talkBack =
+                            listOf(CustomAccessibilityAction(edit) { onEdit(item).let { true } }) +
+                                moves +
+                                CustomAccessibilityAction(delete) { actions.onDelete(item).let { true } },
+                        modifier =
+                            Modifier
+                                // Opaque, so the swipe background shows only where the row has moved away. Lifted rows
+                                // turn a step lighter than the box, in both themes.
+                                .background(lerp(AromaTheme.colors.surface, AromaTheme.colors.surfaceInBox, lift))
+                                .holdToMove(key, reorder, onEdit = { onEdit(item) }, onDrop = onDrop),
                     )
                 }
             }
@@ -353,17 +359,30 @@ private fun DoneHead(
 
 private const val HALF_TURN = 180f
 
-/** [modifier] carries the hold gesture; TalkBack gets edit, [moves] and delete as custom actions. */
+/** The list's rows, and shopping mode's larger ones in cook mode's type. */
+internal enum class ItemSize(val check: Dp, val minHeight: Dp, val inset: Dp) {
+    Regular(CheckSize, 56.dp, Space.s12),
+
+    /** The check is large enough to find at a glance. */
+    Large(32.dp, 64.dp, Space.s16),
+    ;
+
+    /** Where the text starts, and the separators with it. */
+    val textEdge: Dp get() = BoxPadding + check + Space.s12
+}
+
+/**
+ * An item with its check, struck through in place once checked. [modifier] carries the list's hold gesture, and
+ * TalkBack offers [talkBack] as custom actions.
+ */
 @Composable
-private fun ItemRow(
+internal fun ItemRow(
     item: ShoppingItem,
-    ground: Color,
     checked: Boolean,
     onToggle: () -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-    moves: List<CustomAccessibilityAction>,
     modifier: Modifier = Modifier,
+    size: ItemSize = ItemSize.Regular,
+    talkBack: List<CustomAccessibilityAction> = emptyList(),
 ) {
     val colors = AromaTheme.colors
     val locale = currentLocale()
@@ -375,14 +394,10 @@ private fun ItemRow(
     LaunchedEffect(checked) { strike.animateTo(if (checked) 1f else 0f, Motion.state()) }
     val haptics = LocalHapticFeedback.current
     val stateLabel = stringResource(if (checked) R.string.shopping_checked else R.string.shopping_unchecked)
-    val editLabel = stringResource(R.string.shopping_edit_item)
-    val deleteLabel = stringResource(R.string.action_delete)
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                // Opaque, so the swipe background shows only where the row has moved away.
-                .background(ground)
                 // The hold modifier comes later, so it sees the pointer first and a released hold is no tap.
                 .clickable(role = Role.Checkbox) {
                     haptics.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
@@ -391,18 +406,16 @@ private fun ItemRow(
                 .semantics(mergeDescendants = true) {
                     toggleableState = ToggleableState(checked)
                     stateDescription = stateLabel
-                    customActions =
-                        listOf(CustomAccessibilityAction(editLabel) { onEdit().let { true } }) +
-                        moves +
-                        CustomAccessibilityAction(deleteLabel) { onDelete().let { true } }
-                }.heightIn(min = RowMin)
-                .padding(horizontal = BoxPadding, vertical = Space.s12),
+                    if (talkBack.isNotEmpty()) customActions = talkBack
+                }.heightIn(min = size.minHeight)
+                .padding(horizontal = BoxPadding, vertical = size.inset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CheckCircle(checked)
+        CheckCircle(checked, size = size.check)
         Spacer(Modifier.width(Space.s12))
         Column(Modifier.weight(1f)) {
-            StruckText(text = text, style = AromaTheme.type.body, color = ink, progress = { strike.value })
+            val style = if (size == ItemSize.Large) AromaTheme.type.cookStep else AromaTheme.type.body
+            StruckText(text = text, style = style, color = ink, progress = { strike.value })
             if (item.recipeNames.isNotEmpty()) {
                 Text(
                     text = stringResource(R.string.shopping_for_recipe, item.recipeNames.joinToString(", ")),
@@ -413,8 +426,6 @@ private fun ItemRow(
         }
     }
 }
-
-private val RowMin = 56.dp
 
 /** Draws its own strikethrough across all lines up to [progress], so the strike can animate. */
 @Composable

@@ -18,7 +18,8 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import app.aroma.AromaApplication
+import app.aroma.appContainer
+import app.aroma.core.model.enumOrNull
 import app.aroma.data.local.AromaDatabase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -88,7 +89,7 @@ class AutoBackups(
             AutoBackupState(
                 folder = prefs[Keys.folder],
                 folderName = prefs[Keys.folderName],
-                interval = BackupInterval.entries.firstOrNull { it.name == prefs[Keys.interval] } ?: BackupInterval.Off,
+                interval = enumOrNull<BackupInterval>(prefs[Keys.interval]) ?: BackupInterval.Off,
                 lastBackup = last?.let(Instant::ofEpochMilli),
                 failed = prefs[Keys.failed]?.let { it > (last ?: 0L) } ?: false,
             )
@@ -205,7 +206,7 @@ class AutoBackups(
 
 class AutoBackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val container = (applicationContext as AromaApplication).container
+        val container = applicationContext.appContainer
         container.ready()
         if (container.autoBackups.backUp()) {
             BackupNotifications.succeeded(applicationContext)

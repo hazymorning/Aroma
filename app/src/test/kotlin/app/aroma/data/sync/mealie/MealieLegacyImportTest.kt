@@ -156,7 +156,7 @@ class MealieLegacyImportTest {
 
     @Test
     fun `after the update the phone is still connected, sends what waited, and the first sync makes nothing twice`() =
-        runBlocking {
+        runBlocking<Unit> {
             FakeMealie().use { mealie ->
                 // Mealie's state as 1.1 cached it.
                 val soups = mealie.addOrganizer("categories", "Suppen", id = "c-soup")
@@ -208,7 +208,7 @@ class MealieLegacyImportTest {
                         database,
                         RecipeRepository(database, clock),
                         photos,
-                        { TestWords },
+                        TestWords,
                         this,
                         clock,
                     )

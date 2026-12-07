@@ -36,7 +36,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.data.AromaError
@@ -48,19 +47,13 @@ import app.aroma.ui.theme.Space
 
 /** One line and an optional action, which wraps below rather than squeezing the text. */
 @Composable
-fun EmptyState(
-    text: String,
-    modifier: Modifier = Modifier,
-    actionLabel: String? = null,
-    onAction: (() -> Unit)? = null,
-    edge: Dp = PageMargin,
-) {
+fun EmptyState(text: String, modifier: Modifier = Modifier, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
     FlowRow(
         modifier =
             modifier
                 .fillMaxWidth()
                 .heightIn(min = EmptyHeight)
-                .padding(horizontal = edge),
+                .padding(horizontal = PageMargin),
         horizontalArrangement = Arrangement.spacedBy(Space.s12),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {

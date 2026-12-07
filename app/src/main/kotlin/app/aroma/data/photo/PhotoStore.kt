@@ -85,7 +85,7 @@ class PhotoStore(private val folder: File, private val remote: () -> RemotePhoto
         target.parentFile?.mkdirs()
         val part = File(target.parentFile, "${target.name}.part")
         return try {
-            val written = part.outputStream().use { picture.writeJpeg(it, size.quality) }
+            val written = part.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, size.quality, it) }
             written && part.renameTo(target)
         } catch (_: IOException) {
             false

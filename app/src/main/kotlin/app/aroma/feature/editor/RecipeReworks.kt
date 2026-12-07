@@ -1,7 +1,6 @@
 package app.aroma.feature.editor
 
 import android.content.Context
-import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
@@ -10,7 +9,7 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import app.aroma.AromaApplication
+import app.aroma.AppContainer
 import app.aroma.core.model.Recipe
 import app.aroma.data.AromaError
 import app.aroma.data.importer.ImportStep
@@ -123,31 +122,18 @@ class RecipeReworks(private val context: Context, private val reworker: RecipeRe
     }
 }
 
-/** Runs one rework, as a foreground service where Android allows it. */
-class ReworkWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+/** Runs one rework. */
+class ReworkWorker(context: Context, params: WorkerParameters) : QueuedWorker(context, params) {
     override suspend fun getForegroundInfo(): ForegroundInfo =
-        ImportNotifications.foreground(applicationContext, ReworkJob(id, request(inputData), inputData.startedAt))
+        ImportNotifications.foreground(applicationContext, ReworkJob(id, request(inputData), startedAt))
 
-    /** Always succeeds so a failed rework does not cancel the work queued behind it. */
-    override suspend fun doWork(): Result {
-        val container = (applicationContext as AromaApplication).container
-        try {
-            setForeground(getForegroundInfo())
-        } catch (_: IllegalStateException) {
-            // Android forbids starting a foreground service from the background; run without one.
-        }
-        container.ready()
-        container.reworks.run(id, request(inputData), inputData.startedAt, rerun = runAttemptCount > 0)
-        return Result.success()
-    }
-
-    private val Data.startedAt: Long get() = getLong(STARTED_AT, System.currentTimeMillis())
+    override suspend fun run(container: AppContainer) =
+        container.reworks.run(id, request(inputData), startedAt, rerun = runAttemptCount > 0)
 
     companion object {
         private const val RECIPE_ID = "recipeId"
         private const val NAME = "name"
         private const val TRANSLATE_TO = "translateTo"
-        private const val STARTED_AT = "startedAt"
 
         fun input(request: ReworkRequest, startedAt: Long): Data =
             workDataOf(

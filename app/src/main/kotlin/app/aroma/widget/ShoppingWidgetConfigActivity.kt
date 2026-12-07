@@ -35,6 +35,7 @@ import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import app.aroma.R
+import app.aroma.appContainer
 import app.aroma.core.model.ShoppingListInfo
 import app.aroma.ui.components.DetailPage
 import app.aroma.ui.components.Separator
@@ -99,17 +100,11 @@ class ShoppingWidgetConfigActivity : AppCompatActivity() {
 }
 
 @Composable
-private fun ListChoice(
-    lists: List<ShoppingListInfo>,
-    chosen: String?,
-    onChoose: (String?) -> Unit,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun ListChoice(lists: List<ShoppingListInfo>, chosen: String?, onChoose: (String?) -> Unit, onBack: () -> Unit) {
     DetailPage(
         title = stringResource(R.string.widget_config_title),
         onBack = onBack,
-        modifier = modifier.background(AromaTheme.colors.background),
+        modifier = Modifier.background(AromaTheme.colors.background),
     ) {
         Text(
             text = stringResource(R.string.widget_config_hint),

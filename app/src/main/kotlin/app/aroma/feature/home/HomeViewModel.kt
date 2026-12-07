@@ -72,7 +72,8 @@ class HomeViewModel(
                 .map { meal.namesIn(it) }
                 .distinctUntilChanged()
                 .flatMapLatest { names -> recipes.suggestions(names, today).map { names.isNotEmpty() to it } }
-        collect(combine(mealPlans.range(today.with(DayOfWeek.MONDAY), DAYS_OF_WEEK), recipes.count(), ::Pair)) { (week, count) ->
+        val plan = mealPlans.range(today.with(DayOfWeek.MONDAY), DayOfWeek.entries.size.toLong())
+        collect(combine(plan, recipes.count(), ::Pair)) { (week, count) ->
             copy(week = week, hasRecipes = count > 0, isLoading = false)
         }
         collect(ideas) { (forMeal, list) -> copy(meal = meal, suggestionsForMeal = forMeal, suggestions = list) }
@@ -159,7 +160,6 @@ class HomeViewModel(
 
     companion object {
         private const val THANKS_MILLIS = 700L
-        private const val DAYS_OF_WEEK = 7L
 
         fun greetingFor(time: LocalTime): Greeting =
             when (time.hour) {

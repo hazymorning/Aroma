@@ -13,7 +13,6 @@ import app.aroma.core.model.Recipe
 import app.aroma.core.model.ShoppingListInfo
 import app.aroma.data.AromaError
 import app.aroma.data.ai.AiSettings
-import app.aroma.data.ai.AiSettingsState
 import app.aroma.data.attempt
 import app.aroma.data.repository.CookbookRepository
 import app.aroma.data.repository.MealPlanRepository
@@ -40,7 +39,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -90,9 +88,6 @@ class RecipeViewModel(
     private val saved: SavedStateHandle,
 ) : ViewModel() {
     private val shown = saved.getStateFlow(RECIPE, recipeId)
-
-    /** Null until the AI settings are first read. */
-    private var aiNow: AiSettingsState? = null
 
     private val mutableState = MutableStateFlow(RecipeUiState())
     val state: StateFlow<RecipeUiState> = mutableState.asStateFlow()
@@ -155,8 +150,6 @@ class RecipeViewModel(
                     val page = if (state.recipe != null && state.recipe.id != id) RecipeUiState(measures = state.measures) else state
                     page.copy(
                         recipe = recipe,
-                        isFavorite = recipe?.isFavorite ?: false,
-                        userRating = recipe?.rating,
                         isLoading = false,
                         error = if (recipe == null) AromaError.NotFound() else null,
                     )
@@ -177,7 +170,6 @@ class RecipeViewModel(
         }
         viewModelScope.launch {
             ai.state.collect { now ->
-                aiNow = now
                 mutableState.update { it.copy(aiAvailable = now.ready, sendsTo = now.setup.takeIf { !now.disclosed }) }
             }
         }
@@ -188,7 +180,7 @@ class RecipeViewModel(
         val recipe = state.value.recipe ?: return
         reworks.start(ReworkRequest(recipe.id, recipe.name, translateTo = Locale.getDefault().toLanguageTag().takeIf { translate }))
         viewModelScope.launch {
-            aiNow?.setup?.let { ai.disclose(it) }
+            state.value.sendsTo?.let { ai.disclose(it) }
             settings.setTranslateImports(translate)
         }
     }
@@ -225,13 +217,11 @@ class RecipeViewModel(
             it.copy(checkedIngredients = if (index in checked) checked - index else checked + index)
         }
 
-    fun toggleFavorite() {
-        val wasSaved = state.value.isFavorite
+    fun toggleFavorite() =
         act { recipe ->
-            recipes.setFavorite(recipe.id, !wasSaved)
-            if (wasSaved) outbox.send(RecipeEvent.Unsaved(recipe))
+            recipes.setFavorite(recipe.id, !recipe.isFavorite)
+            if (recipe.isFavorite) outbox.send(RecipeEvent.Unsaved(recipe))
         }
-    }
 
     /** Undoes an unsave; takes [recipe] because the page may show another recipe by now. */
     fun resave(recipe: Recipe) {
@@ -241,13 +231,11 @@ class RecipeViewModel(
     }
 
     /** [stars] of 0 clears the rating and offers an undo. */
-    fun rate(stars: Int) {
-        val before = state.value.userRating
+    fun rate(stars: Int) =
         act { recipe ->
             recipes.rate(recipe.id, stars)
-            if (stars == 0) before?.let { outbox.send(RecipeEvent.Unrated(it.toInt())) }
+            if (stars == 0) recipe.rating?.let { outbox.send(RecipeEvent.Unrated(it.toInt())) }
         }
-    }
 
     /** Adds ingredients by recipe index at the page's scale; a null [list] means a new list. */
     fun addToList(list: ShoppingListInfo?, ingredientIndexes: Set<Int>) =

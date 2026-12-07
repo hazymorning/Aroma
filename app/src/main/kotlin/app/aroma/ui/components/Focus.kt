@@ -5,8 +5,8 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 
 /** Retries each frame, since a new field attaches a frame or two late. Returns whether it got focus. */
-suspend fun FocusRequester.requestWhenAttached(frames: Int = FOCUS_FRAMES): Boolean {
-    repeat(frames) {
+suspend fun FocusRequester.requestWhenAttached(): Boolean {
+    repeat(FOCUS_FRAMES) {
         withFrameNanos {}
         val taken =
             try {

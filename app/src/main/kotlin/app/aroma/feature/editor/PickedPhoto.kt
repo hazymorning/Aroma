@@ -20,14 +20,11 @@ import java.io.OutputStream
 import java.util.UUID
 import kotlin.math.max
 
-/** A picked photo, already downscaled for upload. */
-class PickedPhoto(val bytes: ByteArray, val extension: String)
-
-/** Downscales the photo to what a recipe page can show, so stored photos stay small. */
-suspend fun readPickedPhoto(context: Context, uri: Uri): PickedPhoto? =
+/** The picked photo as a JPEG, downscaled to what a recipe page can show, so stored photos stay small. */
+suspend fun readPickedPhoto(context: Context, uri: Uri): ByteArray? =
     withContext(Dispatchers.IO) {
         val out = ByteArrayOutputStream()
-        if (scaleDown({ context.contentResolver.openInputStream(uri) }, out)) PickedPhoto(out.toByteArray(), "jpg") else null
+        if (scaleDown({ context.contentResolver.openInputStream(uri) }, out)) out.toByteArray() else null
     }
 
 /** Like [readPickedPhoto] but writes to [target]; false when the photo cannot be read. */
@@ -115,7 +112,7 @@ fun forgetCameraPhoto(context: Context, uri: Uri) {
     if (uri.authority == filesAuthority(context)) context.contentResolver.delete(uri, null, null)
 }
 
-/** Deletes all camera photos, as on sign-out. */
+/** Deletes all camera photos, as when all data is deleted. */
 fun forgetCameraPhotos(context: Context) {
     File(context.cacheDir, CAMERA_FOLDER).deleteRecursively()
 }

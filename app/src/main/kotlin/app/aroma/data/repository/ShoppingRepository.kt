@@ -19,17 +19,16 @@ import app.aroma.data.local.ListAisleEntity
 import app.aroma.data.local.ShoppingItemEntity
 import app.aroma.data.local.ShoppingListEntity
 import app.aroma.data.local.ShoppingListRows
+import app.aroma.data.local.changes
 import app.aroma.data.local.nameKey
 import app.aroma.data.local.observe
 import app.aroma.data.local.toColumns
 import app.aroma.data.local.toFood
 import app.aroma.data.local.toUnit
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
 import java.time.Clock
 import java.util.Locale
 import java.util.UUID
-import kotlin.math.abs
 
 /** Snapshot of removed items, for undo. */
 class RemovedItems internal constructor(
@@ -53,7 +52,7 @@ class ShoppingRepository(
     private val dao = database.shopping()
 
     /** Emits on each later change to lists, items or aisles, not on collection. */
-    fun changes(): Flow<Unit> = database.invalidationTracker.createFlow(*LIST, emitInitialState = false).map { }
+    fun changes(): Flow<Unit> = database.changes(*LIST)
 
     /** Oldest first. */
     fun lists(): Flow<List<ShoppingListInfo>> = database.observe("shopping_list") { dao.lists().map { ShoppingListInfo(it.id, it.name) } }
@@ -84,12 +83,7 @@ class ShoppingRepository(
         val now = clock.millis()
         if (dao.aisles().isEmpty()) {
             val aisles =
-                defaultAisles().mapIndexed {
-                    index,
-                    name,
-                    ->
-                    AisleEntity(UUID.randomUUID().toString(), name, nameKey(name), index, now)
-                }
+                defaultAisles().mapIndexed { index, aisle -> AisleEntity(UUID.randomUUID().toString(), aisle, nameKey(aisle), index, now) }
             dao.insertAisles(aisles)
         }
         val id = UUID.randomUUID().toString()
@@ -190,14 +184,6 @@ class ShoppingRepository(
                 }
             }
             if (edited != item) dao.updateItems(listOf(edited.copy(updatedAt = clock.millis())))
-        }
-    }
-
-    /** Also clears amount and food, since the typed text is now the whole item. */
-    suspend fun rename(listId: String, itemId: String, text: String) {
-        database.withTransaction {
-            val item = dao.item(itemId)?.takeIf { it.listId == listId } ?: throw AromaError.NotFound()
-            dao.updateItems(listOf(item.renamed(text).copy(updatedAt = clock.millis())))
         }
     }
 
@@ -398,7 +384,7 @@ private fun ShoppingItemEntity.mergesWith(other: ShoppingItemEntity): Boolean {
     return when {
         mine == null && theirs == null -> nameKey(note) == nameKey(other.note)
         mine == null || theirs == null -> false
-        else -> mine.upper == null && theirs.upper == null && nameKey(mine.rest) == nameKey(theirs.rest)
+        else -> mine.upTo == null && theirs.upTo == null && nameKey(mine.rest) == nameKey(theirs.rest)
     }
 }
 
@@ -411,7 +397,7 @@ private fun ShoppingItemEntity.joined(other: ShoppingItemEntity, now: Long): Sho
     return copy(note = "$total ${mine.rest}", updatedAt = now)
 }
 
-private fun amountOf(text: String) = LeadingQuantityParser.parse(text)?.takeIf { abs(it.value) > 0 && it.rest.isNotBlank() }
+private fun amountOf(text: String) = LeadingQuantityParser.parse(text)?.takeIf { it.value > 0 }
 
 /** The food name if set, else the note. */
 private fun ShoppingItemEntity.itemText(): String = food?.name?.takeIf { it.isNotBlank() } ?: note

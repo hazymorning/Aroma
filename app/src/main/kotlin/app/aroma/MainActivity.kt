@@ -6,7 +6,6 @@ import android.view.KeyEvent
 import android.view.KeyboardShortcutGroup
 import android.view.KeyboardShortcutInfo
 import android.view.Menu
-import android.view.animation.PathInterpolator
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +32,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
-        val container = (application as AromaApplication).container
+        val container = appContainer
         // The first page shows the data, so wait for the 1.1 migration and the settings.
         splash.setKeepOnScreenCondition { !container.isReady.value || container.appSettings.value == null }
         // Fade into the first page without scaling the icon.
@@ -42,14 +41,14 @@ class MainActivity : AppCompatActivity() {
                 .animate()
                 .alpha(0f)
                 .setDuration(Motion.PAGE.toLong())
-                .setInterpolator(PathInterpolator(0f, 0f, DECELERATE_X2, 1f))
+                .setInterpolator { Motion.Decelerate.transform(it) }
                 .withEndAction { screen.remove() }
                 .start()
         }
         if (savedInstanceState == null) launch.value = LaunchRequest.from(intent)
         // AppCompat has loaded the locale by now, including one chosen before Aroma kept its own copy.
         lifecycleScope.launch { container.settings.keepLanguage() }
-        Shortcut.publish(this)
+        lifecycleScope.launch { Shortcut.publish(this@MainActivity) }
         container.updates.checkAtStart {
             container.settings.settings
                 .first()
@@ -136,9 +135,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private companion object {
-        /** Matches Motion.Decelerate's x2 for the splash fade, which runs outside Compose. */
-        const val DECELERATE_X2 = 0.2f
-
         /** Ctrl with 1 to 4 opens the tabs in their order. */
         val TAB_KEYS = listOf(KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_3, KeyEvent.KEYCODE_4)
     }

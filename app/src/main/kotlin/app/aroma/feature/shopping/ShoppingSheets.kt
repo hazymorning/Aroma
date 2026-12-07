@@ -27,7 +27,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
@@ -52,13 +51,13 @@ import androidx.compose.ui.zIndex
 import app.aroma.R
 import app.aroma.core.model.Aisle
 import app.aroma.core.model.ShoppingItem
-import app.aroma.ui.components.AromaAlertDialog
+import app.aroma.feature.settings.Edit
+import app.aroma.feature.settings.EditDialog
 import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.AromaDropdownMenu
 import app.aroma.ui.components.AromaMenuItem
 import app.aroma.ui.components.ChoicePills
 import app.aroma.ui.components.LabeledTextField
-import app.aroma.ui.components.NameDialog
 import app.aroma.ui.components.PrimaryButton
 import app.aroma.ui.components.SecondaryButton
 import app.aroma.ui.components.SheetFooter
@@ -98,7 +97,7 @@ internal fun ItemSheet(item: ShoppingItem, aisles: List<Aisle>, onSave: (String?
             scope.hideThen(sheetState, onDismiss)
         }
     }
-    AromaBottomSheet(onDismissRequest = onDismiss, title = stringResource(R.string.shopping_edit_item), sheetState = sheetState) {
+    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.shopping_edit_item), sheetState = sheetState) {
         SheetGroups(
             button = {
                 PrimaryButton(
@@ -173,19 +172,15 @@ internal fun AislesSheet(
         onDismiss()
     }
     var menuFor by remember { mutableStateOf<String?>(null) }
-    var dialog by rememberSaveable(stateSaver = AisleDialog.Saver) { mutableStateOf(null) }
+    var dialog by rememberSaveable(stateSaver = Edit.Saver) { mutableStateOf(null) }
     val up = stringResource(R.string.shopping_move_up)
     val down = stringResource(R.string.shopping_move_down)
     AromaBottomSheet(
-        onDismissRequest = close,
+        onDismiss = close,
         title = stringResource(R.string.shopping_aisles),
         sheetState = sheetState,
         meta = {
-            Text(
-                stringResource(R.string.shopping_order_aisles_hint),
-                style = AromaTheme.type.bodySmall,
-                color = AromaTheme.colors.inkSecondary,
-            )
+            Text(stringResource(R.string.shopping_order_aisles_hint), style = AromaTheme.type.bodySmall)
         },
     ) {
         LazyColumn(state = list, modifier = Modifier.weight(1f, fill = false)) {
@@ -201,12 +196,12 @@ internal fun AislesSheet(
                     onRename = {
                         menuFor = null
                         keepOrder()
-                        dialog = AisleDialog(AisleDialog.Kind.Rename, aisle.id, aisle.name)
+                        dialog = Edit(Edit.Kind.Rename, aisle.id, aisle.name)
                     },
                     onDelete = {
                         menuFor = null
                         keepOrder()
-                        dialog = AisleDialog(AisleDialog.Kind.Delete, aisle.id, aisle.name)
+                        dialog = Edit(Edit.Kind.Delete, aisle.id, aisle.name)
                     },
                     lift = { lift },
                     modifier =
@@ -228,7 +223,7 @@ internal fun AislesSheet(
                 stringResource(R.string.shopping_add_aisle),
                 onClick = {
                     keepOrder()
-                    dialog = AisleDialog(AisleDialog.Kind.Create, id = "", name = "")
+                    dialog = Edit(Edit.Kind.Create)
                 },
                 icon = R.drawable.ic_add,
                 modifier = Modifier.fillMaxWidth(),
@@ -241,63 +236,19 @@ internal fun AislesSheet(
             )
         }
     }
-    val shown = dialog
-    when (shown?.kind) {
-        AisleDialog.Kind.Create -> {
-            NameDialog(
-                title = stringResource(R.string.shopping_add_aisle),
-                initial = "",
-                confirmLabel = stringResource(R.string.action_add),
-                onConfirm = {
-                    onCreate(it)
-                    dialog = null
-                },
-                onDismiss = { dialog = null },
-            )
-        }
-
-        AisleDialog.Kind.Rename -> {
-            NameDialog(
-                title = stringResource(R.string.shopping_rename_aisle),
-                initial = shown.name,
-                onConfirm = { name ->
-                    aisles.firstOrNull { it.id == shown.id }?.let { onRename(it, name) }
-                    dialog = null
-                },
-                onDismiss = { dialog = null },
-            )
-        }
-
-        AisleDialog.Kind.Delete -> {
-            AromaAlertDialog(
-                onDismissRequest = { dialog = null },
-                title = stringResource(R.string.shopping_delete_aisle_title),
-                text = stringResource(R.string.shopping_delete_aisle_message, shown.name),
-                confirmLabel = stringResource(R.string.action_delete),
-                onConfirm = {
-                    aisles.firstOrNull { it.id == shown.id }?.let(onDelete)
-                    dialog = null
-                },
-                dismissLabel = stringResource(R.string.action_cancel),
-                destructive = true,
-            )
-        }
-
-        null -> {}
-    }
-}
-
-private data class AisleDialog(val kind: Kind, val id: String, val name: String) {
-    enum class Kind { Create, Rename, Delete }
-
-    companion object {
-        /** Keeps the dialog open across activity recreation. */
-        val Saver: Saver<AisleDialog?, List<String>> =
-            Saver(
-                save = { dialog -> dialog?.let { listOf(it.kind.name, it.id, it.name) } },
-                restore = { saved -> AisleDialog(Kind.valueOf(saved[0]), saved[1], saved[2]) },
-            )
-    }
+    val shown = dialog ?: return
+    EditDialog(
+        kind = shown.kind,
+        name = shown.name,
+        createTitle = stringResource(R.string.shopping_add_aisle),
+        renameTitle = stringResource(R.string.shopping_rename_aisle),
+        deleteTitle = stringResource(R.string.shopping_delete_aisle_title),
+        deleteText = stringResource(R.string.shopping_delete_aisle_message, shown.name),
+        onCreate = onCreate,
+        onRename = { name -> aisles.firstOrNull { it.id == shown.id }?.let { onRename(it, name) } },
+        onDelete = { aisles.firstOrNull { it.id == shown.id }?.let(onDelete) },
+        onDismiss = { dialog = null },
+    )
 }
 
 /** Accessibility actions that move [aisle] one place, as a drag would. */
@@ -354,7 +305,7 @@ private fun AisleRow(
     ) {
         Box(Modifier.weight(1f)) {
             Text(name, style = AromaTheme.type.body)
-            AromaDropdownMenu(expanded = menuOpen, onDismissRequest = onCloseMenu) {
+            AromaDropdownMenu(expanded = menuOpen, onDismiss = onCloseMenu) {
                 AromaMenuItem(stringResource(R.string.shopping_rename_aisle), R.drawable.ic_edit, onRename)
                 AromaMenuItem(stringResource(R.string.shopping_delete_aisle), R.drawable.ic_delete, onDelete, destructive = true)
             }

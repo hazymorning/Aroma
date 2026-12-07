@@ -3,7 +3,6 @@ package app.aroma.feature.mealplan
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -56,15 +55,14 @@ import app.aroma.ui.components.currentLocale
 import app.aroma.ui.components.hideThen
 import app.aroma.ui.components.mealTypeLabel
 import app.aroma.ui.components.rememberFullSheetState
+import app.aroma.ui.components.weekday
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Motion
-import app.aroma.ui.theme.Motion.Decelerate
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.ThumbnailSize
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.time.format.TextStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,7 +77,7 @@ fun AddMealSheet(
     modifier: Modifier = Modifier,
 ) {
     var type by rememberSaveable { mutableStateOf(MealType.Dinner) }
-    var noteMode by rememberSaveable { mutableStateOf(false) }
+    var byName by rememberSaveable { mutableStateOf(false) }
     var title by rememberSaveable { mutableStateOf("") }
     var note by rememberSaveable { mutableStateOf("") }
     val sheetState = rememberFullSheetState()
@@ -96,16 +94,14 @@ fun AddMealSheet(
         when (date) {
             today -> stringResource(R.string.plan_for_today)
             today.plusDays(1) -> stringResource(R.string.plan_for_tomorrow)
-            else -> stringResource(R.string.plan_for_day, date.dayOfWeek.getDisplayName(TextStyle.FULL, locale))
+            else -> stringResource(R.string.plan_for_day, weekday(date, locale))
         }
-    // Before there is a recipe to pick, a dish is planned by its name, and the way to a first recipe stands at the label.
-    val byName = noteMode || !search.hasRecipes
     AromaBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismiss = onDismiss,
         title = heading,
         modifier = modifier,
         sheetState = sheetState,
-        meta = { Text(day, style = AromaTheme.type.bodySmall, color = AromaTheme.colors.inkSecondary) },
+        meta = { Text(day, style = AromaTheme.type.bodySmall) },
     ) {
         SheetGroups {
             SheetGroup(stringResource(R.string.plan_meal)) {
@@ -121,22 +117,23 @@ fun AddMealSheet(
                     stringResource(
                         when {
                             !search.hasRecipes -> R.string.recipes_add
-                            noteMode -> R.string.plan_choose_recipe
+                            byName -> R.string.plan_choose_recipe
                             else -> R.string.plan_without_recipe
                         },
                     ),
-                onAction = if (search.hasRecipes) ({ noteMode = !noteMode }) else onAddRecipe,
+                onAction = if (search.hasRecipes) ({ byName = !byName }) else onAddRecipe,
             ) {
-                // SizeTransform animates the sheet's height instead of jumping.
+                // SizeTransform animates the sheet's height instead of jumping. Before there is a recipe to pick, a dish
+                // is planned by its name, and the way to a first recipe stands at the label.
                 AnimatedContent(
-                    targetState = byName,
+                    targetState = byName || !search.hasRecipes,
                     transitionSpec = {
-                        fadeIn(tween(Motion.STATE)) togetherWith fadeOut(tween(Motion.STATE)) using
-                            SizeTransform(clip = false) { _, _ -> tween(Motion.STATE, easing = Motion.Decelerate) }
+                        fadeIn(Motion.state()) togetherWith fadeOut(Motion.state()) using
+                            SizeTransform(clip = false) { _, _ -> Motion.state() }
                     },
                     label = "addMealMode",
-                ) { notes ->
-                    if (notes) {
+                ) {
+                    if (it) {
                         NoteForm(
                             title = title,
                             onTitleChange = { title = it },
@@ -157,7 +154,7 @@ fun AddMealSheet(
 private fun RecipePicker(search: PlanSearchState, onSearch: (String) -> Unit, onPick: (RecipeSummary) -> Unit) {
     Column {
         PillField(
-            value = search.query,
+            value = search.query.orEmpty(),
             onValueChange = onSearch,
             placeholder = stringResource(R.string.search_recipes_hint),
             modifier = Modifier.padding(horizontal = PageMargin),
@@ -165,7 +162,6 @@ private fun RecipePicker(search: PlanSearchState, onSearch: (String) -> Unit, on
         Text(
             text = stringResource(R.string.plan_tap_recipe),
             style = AromaTheme.type.bodySmall,
-            color = AromaTheme.colors.inkSecondary,
             modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s8),
         )
         when {
@@ -177,7 +173,6 @@ private fun RecipePicker(search: PlanSearchState, onSearch: (String) -> Unit, on
                 Text(
                     text = stringResource(R.string.plan_search_empty),
                     style = AromaTheme.type.bodySmall,
-                    color = AromaTheme.colors.inkSecondary,
                     modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s16),
                 )
             }

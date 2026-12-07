@@ -102,7 +102,8 @@ class AddRecipeViewModel(
                 if (goesOut()) {
                     form.update { it.copy(starting = false) }
                 } else {
-                    begin()
+                    // Mealie's link setting may still be loading, so this link never goes to the server.
+                    start(serverMayRead = false)
                 }
             }
             // No AI can read shared photos, so drop them and tell the user why.
@@ -139,12 +140,12 @@ class AddRecipeViewModel(
 
     fun onNameChange(text: String) = form.update { it.copy(name = text, createError = null) }
 
-    fun onUseAiChange(enabled: Boolean) {
+    fun setUseAi(enabled: Boolean) {
         edit { it.copy(useAi = enabled) }
         viewModelScope.launch { settings.setImportWithAi(enabled) }
     }
 
-    fun onTranslateChange(enabled: Boolean) {
+    fun setTranslate(enabled: Boolean) {
         form.update { it.copy(translate = enabled) }
         viewModelScope.launch { settings.setTranslateImports(enabled) }
     }
@@ -237,7 +238,9 @@ class AddRecipeViewModel(
         imports.discard(form.value.photos.mapNotNull { it.file })
     }
 
-    private fun start() {
+    private fun start(serverMayRead: Boolean = true) {
+        // The new import has an id only once its photos are copied; until then, follow none rather than the last one.
+        saved[FOLLOWED_IMPORT] = null
         val current = form.value
         val input = ImportInput.of(current.input)
         val photos = current.photos.mapNotNull { it.file }
@@ -246,9 +249,9 @@ class AddRecipeViewModel(
                 url = SharedLink.clean(input.link.orEmpty()),
                 text = input.text,
                 useAi = current.aiAvailable && current.useAi,
-                // Photos are always read with AI, whatever the switch says.
                 translateTo = Locale.getDefault().toLanguageTag().takeIf { current.usesAi && current.translate },
                 photos = photos,
+                serverMayRead = serverMayRead,
             )
         form.update { it.copy(starting = true, photosNote = null) }
         // UNDISPATCHED queues a photo-less import before returning, so leaving the screen at once loses nothing.

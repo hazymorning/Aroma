@@ -25,12 +25,12 @@ class CookScreenTest {
         val soup = screen.addRecipe("Linsensuppe")
         val cook = screen.cook(soup.id)
         val shown = screen.awaitState(cook.state) { it.recipe != null }
-        assertNull(shown.userRating)
+        assertNull(shown.recipe?.rating)
 
         cook.rate(4)
         screen.until { ratingOf(soup.id) != null }
         assertEquals(4.0, ratingOf(soup.id))
-        screen.awaitState(cook.state) { it.userRating == 4.0 }
+        screen.awaitState(cook.state) { it.recipe?.rating == 4.0 }
     }
 
     @Test

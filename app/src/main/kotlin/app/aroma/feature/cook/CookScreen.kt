@@ -53,6 +53,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -164,7 +165,6 @@ import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.ReadingWidth
 import app.aroma.ui.theme.SectionGap
-import app.aroma.ui.theme.SectionTitleGap
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.TouchTarget
 import app.aroma.ui.theme.WindowWidth
@@ -177,7 +177,7 @@ data class CookTimerUi(
     val label: String,
     val remainingSeconds: Long,
     val isRunning: Boolean,
-    val totalSeconds: Long = remainingSeconds,
+    val totalSeconds: Long,
 ) {
     val isFinished: Boolean get() = remainingSeconds <= 0
 
@@ -188,9 +188,6 @@ data class CookTimerUi(
 data class CookUiState(
     val recipe: Recipe? = null,
     val scale: Double = 1.0,
-    val timers: List<CookTimerUi> = emptyList(),
-    /** The user's own rating, not the recipe's average. */
-    val userRating: Double? = null,
     val ratedHere: Boolean = false,
     val markedCooked: Boolean = false,
     val markFailed: Boolean = false,
@@ -233,14 +230,20 @@ private val LargeTypeWidth = 640.dp
 
 /** One step per page in large type, readable at arm's length, followed by a done page. */
 @Composable
-fun CookScreen(state: CookUiState, actions: CookActions, modifier: Modifier = Modifier, initialPage: Int = 0) {
+fun CookScreen(
+    state: CookUiState,
+    actions: CookActions,
+    modifier: Modifier = Modifier,
+    timers: () -> List<CookTimerUi> = { emptyList() },
+    initialPage: Int = 0,
+) {
     val steps = state.recipe?.steps.orEmpty()
     val pager = rememberPagerState(initialPage = initialPage) { steps.size + 1 }
     val haptics = LocalHapticFeedback.current
     LaunchedEffect(pager.settledPage, steps.size) {
         if (steps.isNotEmpty() && pager.settledPage == steps.size) actions.onFinished()
     }
-    // Haptic tick on every page change, swiped or tapped; drop(1) skips the initial page.
+    // A tap for every step reached, by swipe or button, but none for the step cook mode opens on.
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.drop(1).collect { haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) }
     }
@@ -252,8 +255,9 @@ fun CookScreen(state: CookUiState, actions: CookActions, modifier: Modifier = Mo
     val locale = currentLocale()
     val rows = rememberIngredientRows(state.recipe, state.scale, state.measures)
     // Checked state is keyed by recipe position so it matches wherever an ingredient shows.
-    val byStep = remember(state.recipe, locale) { state.recipe?.ingredientsByStep(locale).orEmpty() }
+    val byStep = remember(steps, state.recipe?.ingredients, locale) { state.recipe?.ingredientsByStep(locale).orEmpty() }
     val texts = rememberStepTexts(state.recipe, state.scale, state.measures, state.amountsInSteps)
+    val timed by remember { derivedStateOf { timers().isNotEmpty() } }
     // Skip the boxes when no step names an ingredient, since each would be empty.
     val showsIngredients =
         rows.isNotEmpty() &&
@@ -310,7 +314,7 @@ fun CookScreen(state: CookUiState, actions: CookActions, modifier: Modifier = Mo
                 .wrapContentWidth()
                 .widthIn(max = columnWidth),
         ) {
-            TopBar(
+            CookHead(
                 // Beside the step the ingredients are in view, and the finished page has nothing left to look up.
                 hasIngredients = panes == null && rows.isNotEmpty() && pager.currentPage < steps.size,
                 onClose = actions.onClose,
@@ -339,7 +343,7 @@ fun CookScreen(state: CookUiState, actions: CookActions, modifier: Modifier = Mo
                                 } else {
                                     null
                                 }
-                            CookAside(state, actions, rows, used)
+                            CookAside(state, actions, rows, used, timers, timed)
                         },
                         end = {
                             StepPager(
@@ -347,7 +351,7 @@ fun CookScreen(state: CookUiState, actions: CookActions, modifier: Modifier = Mo
                                 state,
                                 actions,
                                 texts,
-                                StepBoxes(rows, byStep, shown = false),
+                                boxes = null,
                                 largeType = largeType,
                                 tall = !short,
                                 onStartTimer = startTimer,
@@ -361,7 +365,6 @@ fun CookScreen(state: CookUiState, actions: CookActions, modifier: Modifier = Mo
 
                 else -> {
                     // Running timers stand above a floating bar, and the step ends above them.
-                    val timed = state.timers.isNotEmpty()
                     val barRoom by animateDpAsState(if (floating && !timed) bar else 0.dp, Motion.state(), label = "stepBarRoom")
                     StepProgress(pager, steps.size)
                     StepPager(
@@ -369,14 +372,14 @@ fun CookScreen(state: CookUiState, actions: CookActions, modifier: Modifier = Mo
                         state,
                         actions,
                         texts,
-                        StepBoxes(rows, byStep, shown = showsIngredients),
+                        StepBoxes(rows, byStep).takeIf { showsIngredients },
                         largeType = largeType,
                         tall = !short,
                         onStartTimer = startTimer,
                         barRoom = barRoom,
                         modifier = Modifier.weight(1f),
                     )
-                    Timers(state.timers, actions, Modifier.padding(start = PageMargin, end = PageMargin, bottom = Space.s24))
+                    Timers(timers, actions, Modifier.padding(start = PageMargin, end = PageMargin, bottom = Space.s24))
                     AnimatedVisibility(visible = state.exactAlarmHint, enter = RoomOpens, exit = RoomCloses) {
                         ExactAlarmHint(actions.onAllowExactAlarms)
                     }
@@ -401,12 +404,13 @@ fun CookScreen(state: CookUiState, actions: CookActions, modifier: Modifier = Mo
     }
 }
 
-/** The ingredient [rows] and which of them each step uses, [shown] in a box under each step. */
-private class StepBoxes(val rows: List<IngredientRow>, val byStep: List<List<Int>>, val shown: Boolean)
+/** The ingredient [rows] and which of them each step uses, for a box under each step. */
+private class StepBoxes(val rows: List<IngredientRow>, val byStep: List<List<Int>>)
 
 /**
  * The steps, one per page, then the done page; only a [tall] window has room for the step's number and the photo.
- * Each page keeps [barRoom] free at its foot for a floating bar it runs on beneath.
+ * Each page keeps [barRoom] free at its foot for a floating bar it runs on beneath, and with [boxes] shows what its
+ * step uses.
  */
 @Composable
 private fun StepPager(
@@ -414,7 +418,7 @@ private fun StepPager(
     state: CookUiState,
     actions: CookActions,
     texts: StepTexts,
-    boxes: StepBoxes,
+    boxes: StepBoxes?,
     largeType: Boolean,
     tall: Boolean,
     onStartTimer: (Int, String) -> Unit,
@@ -434,12 +438,10 @@ private fun StepPager(
                 next = if (state.showNextStep) steps.getOrNull(page + 1) else null,
                 onStartTimer = onStartTimer,
                 ingredients =
-                    if (boxes.shown) {
-                        remember(boxes.rows, boxes.byStep, page, state.ingredientsInSteps) {
-                            stepIngredients(boxes.rows, boxes.byStep.getOrNull(page).orEmpty(), state.ingredientsInSteps)
+                    boxes?.let {
+                        remember(it.rows, it.byStep, page, state.ingredientsInSteps) {
+                            stepIngredients(it.rows, it.byStep.getOrNull(page).orEmpty(), state.ingredientsInSteps)
                         }
-                    } else {
-                        null
                     },
                 checked = state.checkedIngredients,
                 onToggle = actions.onToggleIngredient,
@@ -448,14 +450,14 @@ private fun StepPager(
                 barRoom = barRoom,
             )
         } else {
-            DonePage(state, actions, photo = tall, barRoom = barRoom)
+            DonePage(state, actions, withPhoto = tall, barRoom = barRoom)
         }
     }
 }
 
 /**
- * Beside the step: the running timers, what the step in view uses ([used]), and every ingredient to tick off.
- * They stay in view while the steps change.
+ * Beside the step: the running [timers], if there are any ([timed]), what the step in view uses ([used]), and every
+ * ingredient to tick off. They stay in view while the steps change.
  */
 @Composable
 private fun CookAside(
@@ -463,20 +465,21 @@ private fun CookAside(
     actions: CookActions,
     rows: List<IngredientRow>,
     used: StepIngredients?,
-    modifier: Modifier = Modifier,
+    timers: () -> List<CookTimerUi>,
+    timed: Boolean,
 ) {
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val step = used?.takeIf { it.rows.isNotEmpty() }
     // Boxes stand 12 apart, and the list a section's distance below the last of them.
-    val boxes = state.timers.isNotEmpty() || state.exactAlarmHint || step != null
+    val boxes = timed || state.exactAlarmHint || step != null
     val listGap by animateDpAsState(if (boxes) SectionGap - BoxGap else 0.dp, Motion.state(), label = "ingredientsGap")
     Column(
-        modifier
+        Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(top = Space.s24, bottom = navigation + EndSpace),
     ) {
-        Timers(state.timers, actions, Modifier.padding(start = PageMargin, end = PageMargin, bottom = BoxGap))
+        Timers(timers, actions, Modifier.padding(start = PageMargin, end = PageMargin, bottom = BoxGap))
         AnimatedVisibility(visible = state.exactAlarmHint, enter = RoomOpens, exit = RoomCloses) {
             ExactAlarmHint(actions.onAllowExactAlarms)
         }
@@ -498,7 +501,7 @@ private fun CookAside(
             }
         }
         if (rows.isNotEmpty()) {
-            SectionTitle(stringResource(R.string.recipe_ingredients), Modifier.padding(top = listGap, bottom = SectionTitleGap))
+            SectionTitle(stringResource(R.string.recipe_ingredients), Modifier.padding(top = listGap))
             IngredientList(
                 rows,
                 Modifier.padding(horizontal = PageMargin),
@@ -512,7 +515,7 @@ private fun CookAside(
 
 /** Deliberately bare, so the step stays the focus; it names the [step] where the page has no room for its number. */
 @Composable
-private fun TopBar(hasIngredients: Boolean, onClose: () -> Unit, onIngredients: () -> Unit, step: String? = null) {
+private fun CookHead(hasIngredients: Boolean, onClose: () -> Unit, onIngredients: () -> Unit, step: String?) {
     Row(
         modifier =
             Modifier
@@ -587,7 +590,6 @@ private fun StepPage(
     largeType: Boolean,
     numbered: Boolean,
     barRoom: Dp,
-    modifier: Modifier = Modifier,
 ) {
     val resources = LocalResources.current
     val stepLabel = stringResource(R.string.cook_step_of, index + 1, count)
@@ -596,7 +598,7 @@ private fun StepPage(
             (DurationDetector.detect(step.text).map { it.seconds } + listOfNotNull(step.durationSeconds?.takeIf { it > 0 })).distinct()
         }
     Column(
-        modifier
+        Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .inViewAboveBar(barRoom)
@@ -728,9 +730,9 @@ private fun DrawScope.drawUnderlines(layout: TextLayoutResult, links: List<Annot
     }
 }
 
-/** The app's only centred page, set slightly above the middle where the eye rests; a short window leaves out the [photo]. */
+/** The app's only centred page, set slightly above the middle where the eye rests; a short window leaves out the photo. */
 @Composable
-private fun DonePage(state: CookUiState, actions: CookActions, photo: Boolean, barRoom: Dp) {
+private fun DonePage(state: CookUiState, actions: CookActions, withPhoto: Boolean, barRoom: Dp) {
     Column(
         Modifier
             .fillMaxSize()
@@ -740,7 +742,7 @@ private fun DonePage(state: CookUiState, actions: CookActions, photo: Boolean, b
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.weight(1f))
-        if (photo) {
+        if (withPhoto) {
             RecipeImage(
                 image = state.recipe?.photo,
                 size = PhotoSize.Small,
@@ -759,7 +761,7 @@ private fun DonePage(state: CookUiState, actions: CookActions, photo: Boolean, b
         )
         // Gaps are measured to the star glyphs, not their larger touch targets.
         Spacer(Modifier.height(Space.s16 - ratingTouchInset(DoneStarSize)))
-        RatingStars(state.userRating, starSize = DoneStarSize, onRate = actions.onRate, clearable = true)
+        RatingStars(state.recipe?.rating, starSize = DoneStarSize, onRate = actions.onRate, clearable = true)
         Spacer(Modifier.height(Space.s32 - ratingTouchInset(DoneStarSize)))
         MarkCooked(state.markedCooked, state.markFailed, actions.onMarkCooked)
         Spacer(Modifier.weight(2f))
@@ -811,11 +813,12 @@ private fun MarkCooked(marked: Boolean, failed: Boolean, onMark: () -> Unit) {
 
 /** Lives outside the pager so timers stay visible while the steps change; [modifier] sets the box's place. */
 @Composable
-private fun Timers(timers: List<CookTimerUi>, actions: CookActions, modifier: Modifier = Modifier) {
-    AnimatedVisibility(visible = timers.isNotEmpty(), enter = RoomOpens, exit = RoomCloses) {
+private fun Timers(timers: () -> List<CookTimerUi>, actions: CookActions, modifier: Modifier = Modifier) {
+    val shown = timers()
+    AnimatedVisibility(visible = shown.isNotEmpty(), enter = RoomOpens, exit = RoomCloses) {
         TonalBox(modifier, contentPadding = PaddingValues()) {
             // Indexes travel with the rows, so a row animating out keeps its separator.
-            RowsInMotion(timers.withIndex().toList(), key = { it.value.id }) { (index, timer) ->
+            RowsInMotion(shown.withIndex().toList(), key = { it.value.id }) { (index, timer) ->
                 Column {
                     if (index > 0) Separator(start = BoxPadding + Glyph.control + Space.s12)
                     TimerRow(timer, onToggle = { actions.onToggleTimer(timer.id) }, onDismiss = { actions.onDismissTimer(timer.id) })
@@ -904,7 +907,7 @@ private fun TimerRow(timer: CookTimerUi, onToggle: () -> Unit, onDismiss: () -> 
 
 /** Remaining-time ring that sweeps smoothly between seconds; a finished timer shows a full, pulsing ring. */
 @Composable
-private fun TimerDial(timer: CookTimerUi, breath: () -> Float, modifier: Modifier = Modifier) {
+private fun TimerDial(timer: CookTimerUi, breath: () -> Float) {
     val colors = AromaTheme.colors
     // Linear one-second tweens keep the sweep steady instead of easing into each second.
     val left by animateFloatAsState(
@@ -924,7 +927,7 @@ private fun TimerDial(timer: CookTimerUi, breath: () -> Float, modifier: Modifie
         label = "timerArc",
     )
     Spacer(
-        modifier
+        Modifier
             .size(Glyph.control)
             .graphicsLayer { alpha = breath() }
             .drawBehind {
@@ -1021,7 +1024,7 @@ private fun IngredientsSheet(
     onInStepsChange: (IngredientsInSteps) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AromaBottomSheet(onDismissRequest = onDismiss, title = stringResource(R.string.recipe_ingredients)) {
+    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.recipe_ingredients)) {
         SheetGroups {
             IngredientList(rows, Modifier.padding(horizontal = PageMargin), checked, onToggle, checks = true)
             SheetGroup(stringResource(R.string.settings_ingredients_in_steps)) {

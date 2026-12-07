@@ -1,42 +1,27 @@
 package app.aroma.feature.settings
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import app.aroma.R
 import app.aroma.ui.components.AromaAlertDialog
 import app.aroma.ui.components.DetailPage
 import app.aroma.ui.components.Separator
+import app.aroma.ui.components.SettingsRow
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.TonalBox
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.BoxPadding
-import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.PageMargin
-import app.aroma.ui.theme.RowHeight
-import app.aroma.ui.theme.Space
 
 private data class License(val component: String, val license: String, val asset: String? = null)
 
@@ -57,39 +42,14 @@ fun LicensesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         TonalBox(Modifier.padding(horizontal = PageMargin), contentPadding = PaddingValues()) {
             licenses.forEachIndexed { index, item ->
                 if (index > 0) Separator()
-                LicenseRow(item, onOpen = item.asset?.let { asset -> { openAsset = asset } })
+                // Only a licence whose full text ships as an asset opens.
+                val open = item.asset?.let { asset -> { openAsset = asset } }
+                SettingsRow(title = item.component, description = item.license, onClick = open)
             }
         }
     }
     openAsset?.let { asset ->
         LicenseDialog(title = licenses.first { it.asset == asset }.component, asset = asset, onDismiss = { openAsset = null })
-    }
-}
-
-/** Clickable only when the full licence text ships as an asset. */
-@Composable
-private fun LicenseRow(item: License, onOpen: (() -> Unit)?) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = RowHeight.twoLines)
-            .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier)
-            .padding(horizontal = BoxPadding, vertical = Space.s12),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(item.component, style = AromaTheme.type.body)
-            Text(item.license, style = AromaTheme.type.bodySmall, color = AromaTheme.colors.inkSecondary)
-        }
-        if (onOpen != null) {
-            Spacer(Modifier.width(Space.s16))
-            Icon(
-                painterResource(R.drawable.ic_chevron_right),
-                contentDescription = null,
-                tint = AromaTheme.colors.inkSecondary,
-                modifier = Modifier.size(Glyph.meta),
-            )
-        }
     }
 }
 
@@ -104,7 +64,7 @@ private fun LicenseDialog(title: String, asset: String, onDismiss: () -> Unit) {
                 .use { reflow(it.readText()) }
         }
     AromaAlertDialog(
-        onDismissRequest = onDismiss,
+        onDismiss = onDismiss,
         title = title,
         confirmLabel = stringResource(R.string.action_close),
         onConfirm = onDismiss,
@@ -112,7 +72,6 @@ private fun LicenseDialog(title: String, asset: String, onDismiss: () -> Unit) {
             Text(
                 text = text,
                 style = AromaTheme.type.bodySmall,
-                color = AromaTheme.colors.inkSecondary,
                 modifier = Modifier.verticalScroll(rememberScrollState()),
             )
         },

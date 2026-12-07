@@ -137,7 +137,7 @@ class Updates(
                     .build()
             http.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw IOException("GitHub answered ${response.code}")
-                val release = json.decodeFromString(Release.serializer(), response.body.string())
+                val release = ReleaseJson.decodeFromString(Release.serializer(), response.body.string())
                 val version = release.tag.removePrefix("v")
                 val apk = release.assets.firstOrNull { it.name.endsWith(".apk") }
                 if (apk != null && isNewer(version, currentVersion)) {
@@ -204,7 +204,7 @@ class Updates(
         /** Far above Aroma's APK size; anything larger is not Aroma. */
         const val MAX_BYTES = 64L * 1024 * 1024
 
-        val json = Json { ignoreUnknownKeys = true }
+        val ReleaseJson = Json { ignoreUnknownKeys = true }
     }
 }
 

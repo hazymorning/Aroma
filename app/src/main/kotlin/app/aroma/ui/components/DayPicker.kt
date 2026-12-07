@@ -29,7 +29,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Motion
@@ -113,7 +112,7 @@ private fun Day(
     ) {
         Box(
             Modifier
-                .size(DayCircle)
+                .size(IconCircle)
                 .clip(CircleShape)
                 .background(fill)
                 .indication(interaction, PressTint),
@@ -138,7 +137,7 @@ private fun Day(
 private fun WeekColumns(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Layout(content, modifier.fillMaxWidth()) { measurables, constraints ->
         val margin = PageMargin.toPx()
-        val circle = DayCircle.toPx()
+        val circle = IconCircle.toPx()
         val step = (constraints.maxWidth - 2 * margin - circle) / (DAYS_PER_WEEK - 1)
         val cell = Constraints.fixedWidth(step.roundToInt().coerceAtLeast(circle.roundToInt()))
         val placeables = measurables.map { it.measure(cell) }
@@ -153,6 +152,3 @@ private fun WeekColumns(modifier: Modifier = Modifier, content: @Composable () -
 }
 
 private const val DAYS_PER_WEEK = 7
-
-/** The chosen day's circle, as large as an icon button's. */
-private val DayCircle = 40.dp

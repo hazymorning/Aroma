@@ -139,7 +139,7 @@ class AddRecipeAiTest {
     fun `an import without the AI asks nothing first`() {
         val vm = open()
         vm.onInputChange(TEXT)
-        vm.onUseAiChange(false)
+        vm.setUseAi(false)
 
         vm.import()
         app.until { vm.state.value.import != null }
@@ -152,7 +152,7 @@ class AddRecipeAiTest {
         runBlocking { app.container.aiSettings.disclose(setup) }
         val vm = open()
         vm.onInputChange(TEXT)
-        vm.onUseAiChange(false)
+        vm.setUseAi(false)
         vm.import()
         app.until { vm.state.value.import != null }
 

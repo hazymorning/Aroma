@@ -1,5 +1,7 @@
 package app.aroma.data.sync.mealie
 
+import app.aroma.data.inTheClear
+import app.aroma.data.isPrivate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,11 +24,11 @@ class ServerAddressTest {
 
     @Test
     fun `plain http is in the clear beyond the home network only`() {
-        assertTrue(ServerAddress.inTheClear("http://mealie.example.com"))
-        assertTrue(ServerAddress.inTheClear("http://203.0.113.7:9000"))
-        assertFalse(ServerAddress.inTheClear("https://mealie.example.com"))
-        assertFalse(ServerAddress.inTheClear("http://192.168.1.5:9000"))
-        assertFalse(ServerAddress.inTheClear("http://mealie.fritz.box"))
+        assertTrue(inTheClear("http://mealie.example.com"))
+        assertTrue(inTheClear("http://203.0.113.7:9000"))
+        assertFalse(inTheClear("https://mealie.example.com"))
+        assertFalse(inTheClear("http://192.168.1.5:9000"))
+        assertFalse(inTheClear("http://mealie.fritz.box"))
     }
 
     @Test
@@ -40,9 +42,9 @@ class ServerAddressTest {
             "192.168.178.20",
             "100.101.102.103",
             "kitchen.tail1234.ts.net",
-        ).forEach { host -> assertTrue(host, ServerAddress.isPrivate(host)) }
+        ).forEach { host -> assertTrue(host, isPrivate(host)) }
         listOf("mealie.example.com", "8.8.8.8", "172.32.0.1", "100.128.0.1")
-            .forEach { host -> assertTrue(host, !ServerAddress.isPrivate(host)) }
+            .forEach { host -> assertTrue(host, !isPrivate(host)) }
     }
 
     @Test

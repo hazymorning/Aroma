@@ -1,7 +1,8 @@
 package app.aroma.data.local
 
-import app.aroma.core.format.IngredientFormatter
+import app.aroma.core.format.IngredientLines
 import app.aroma.core.format.readyMinutes
+import app.aroma.core.format.withoutAccents
 import app.aroma.core.model.CookbookRule
 import app.aroma.core.model.FilingCondition
 import app.aroma.core.model.Ingredient
@@ -18,9 +19,9 @@ import app.aroma.core.model.RecipeNote
 import app.aroma.core.model.RecipeSummary
 import app.aroma.core.model.RecipeTime
 import app.aroma.core.model.Step
+import app.aroma.core.model.enumOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import java.text.Normalizer
 import java.time.Instant
 import java.util.Locale
 
@@ -66,11 +67,6 @@ internal fun IngredientFood?.toColumns(): FoodColumns? = this?.let { FoodColumns
 
 internal fun OrganizerEntity.toOrganizer() = Organizer(id, name)
 
-/** Encoding of [StepEntity.ingredientIds]. */
-private fun List<String>.joined(): String = joinToString(" ")
-
-private fun String.ids(): List<String> = split(' ').filter { it.isNotEmpty() }
-
 internal fun RecipeEntity.toSummary(categories: List<Organizer>, tags: List<Organizer>) =
     RecipeSummary(
         id = id,
@@ -107,7 +103,7 @@ internal fun RecipeRows.toRecipe(): Recipe {
         tools = filed[OrganizerType.Tool].orEmpty().map { it.toOrganizer() },
         sourceUrl = recipe.sourceUrl,
         ingredients =
-            ingredients.sortedBy { it.position }.map { row ->
+            ingredients.map { row ->
                 Ingredient(
                     id = row.id,
                     section = row.section,
@@ -119,13 +115,13 @@ internal fun RecipeRows.toRecipe(): Recipe {
                 )
             },
         steps =
-            steps.sortedBy { it.position }.map { row ->
-                Step(row.id, row.title, row.text, row.ingredientIds.ids(), row.durationSeconds)
+            steps.map { row ->
+                Step(row.id, row.title, row.text, row.ingredientIds.split(' ').filter { it.isNotEmpty() }, row.durationSeconds)
             },
-        notes = notes.sortedBy { it.position }.map { RecipeNote(it.title, it.text) },
+        notes = notes.map { RecipeNote(it.title, it.text) },
         nutrition =
             nutrition
-                .mapNotNull { row -> NutritionKind.entries.firstOrNull { it.name == row.kind }?.let { NutritionValue(it, row.value) } }
+                .mapNotNull { row -> enumOrNull<NutritionKind>(row.kind)?.let { NutritionValue(it, row.value) } }
                 .sortedBy { it.kind.ordinal },
         createdAt = Instant.ofEpochMilli(recipe.createdAt),
         updatedAt = Instant.ofEpochMilli(recipe.updatedAt),
@@ -172,7 +168,7 @@ internal fun rowsOf(recipe: Recipe, organizers: List<OrganizerEntity>, userUpdat
             },
         steps =
             recipe.steps.mapIndexed { index, step ->
-                StepEntity(id, index, step.id, step.title, step.text, step.ingredientIds.joined(), step.durationSeconds)
+                StepEntity(id, index, step.id, step.title, step.text, step.ingredientIds.joinToString(" "), step.durationSeconds)
             },
         notes = recipe.notes.mapIndexed { index, note -> NoteEntity(id, index, note.title, note.text) },
         nutrition = recipe.nutrition.distinctBy { it.kind }.map { NutritionEntity(id, it.kind.name, it.value) },
@@ -181,7 +177,7 @@ internal fun rowsOf(recipe: Recipe, organizers: List<OrganizerEntity>, userUpdat
 }
 
 internal fun searchRow(recipe: Recipe): RecipeSearchEntity {
-    val ingredients = recipe.ingredients.map { IngredientFormatter.format(it, 1.0, Locale.ROOT).toPlainText() }
+    val ingredients = recipe.ingredients.map { IngredientLines.line(it, Locale.ROOT) }
     val body =
         listOf(recipe.description) + ingredients + recipe.ingredients.mapNotNull { it.section } +
             recipe.steps.flatMap { listOfNotNull(it.title, it.text) } + recipe.notes.flatMap { listOf(it.title, it.text) } +
@@ -191,22 +187,23 @@ internal fun searchRow(recipe: Recipe): RecipeSearchEntity {
 
 /** Ignores case, accents and extra whitespace, so "Pâtes " and "pates" match. */
 fun nameKey(name: String): String =
-    Normalizer
-        .normalize(name.trim().lowercase(Locale.ROOT), Normalizer.Form.NFKD)
-        .filterNot { Character.getType(it) == Character.NON_SPACING_MARK.toInt() }
+    name
+        .trim()
+        .lowercase(Locale.ROOT)
+        .withoutAccents()
         .replace(Whitespace, " ")
 
 private val Whitespace = Regex("""\s+""")
 
 /** JSON encoding of [CookbookEntity.rule]. */
 object CookbookRules {
-    private val json = Json { ignoreUnknownKeys = true }
+    private val RuleJson = Json { ignoreUnknownKeys = true }
 
-    fun write(rule: CookbookRule): String = json.encodeToString(RuleRecord.serializer(), RuleRecord.of(rule))
+    fun write(rule: CookbookRule): String = RuleJson.encodeToString(RuleRecord.serializer(), RuleRecord.of(rule))
 
     /** Unreadable rules fall back to [CookbookRule.Own], the Mealie member list. */
     fun read(text: String): CookbookRule =
-        runCatching { json.decodeFromString(RuleRecord.serializer(), text).toRule() }.getOrDefault(CookbookRule.Own)
+        runCatching { RuleJson.decodeFromString(RuleRecord.serializer(), text).toRule() }.getOrDefault(CookbookRule.Own)
 
     @Serializable
     private data class RuleRecord(val kind: String, val conditions: List<ConditionRecord> = emptyList()) {

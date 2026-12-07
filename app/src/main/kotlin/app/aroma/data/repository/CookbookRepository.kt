@@ -50,8 +50,7 @@ class CookbookRepository(
         }
 
     /** Ids of member-list cookbooks (unreadable Mealie rule) that hold [recipeId]. */
-    fun holding(recipeId: String): Flow<Set<String>> =
-        database.observe("cookbook_recipe") { dao.members().filter { it.recipeId == recipeId }.mapTo(mutableSetOf()) { it.cookbookId } }
+    fun holding(recipeId: String): Flow<Set<String>> = database.observe("cookbook_recipe") { dao.holding(recipeId).toSet() }
 
     suspend fun get(id: String): Cookbook? = dao.get(id)?.toCookbook()
 

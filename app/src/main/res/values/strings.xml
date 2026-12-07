@@ -294,7 +294,6 @@
     <string name="recipes_clear_search">Clear search</string>
     <string name="recipes_reset">Reset</string>
     <string name="recipes_all">All recipes</string>
-    <string name="recipes_show_all">Show recipes</string>
     <plurals name="recipes_show">
         <item quantity="one">Show %1$d recipe</item>
         <item quantity="other">Show %1$d recipes</item>
@@ -847,6 +846,7 @@
     <string name="mealie_address_placeholder">mealie.home or 192.168.1.5:9000</string>
     <string name="mealie_in_clear_title">Not encrypted</string>
     <string name="mealie_in_clear">Your password and Aroma’s access to Mealie would cross the internet readable to anyone along the way.</string>
+    <string name="mealie_home_in_clear">This address isn’t encrypted. That’s common at home, but on another network a different device could answer at this address and read Aroma’s access to Mealie.</string>
     <string name="mealie_find">Continue</string>
     <string name="mealie_server">Mealie %1$s</string>
     <string name="mealie_change_server">Change</string>

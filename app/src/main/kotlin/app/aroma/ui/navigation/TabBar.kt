@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -54,6 +55,7 @@ import app.aroma.ui.theme.layeredShadow
 internal val PillWidth = 56.dp
 internal val PillHeight = 32.dp
 
+/** A name's line at 100 % font size; at up to 130 % it grows into the space below. */
 private val LabelHeight = 16.dp
 
 /** A tab's pill, a gap and its name, as the bar and the rail stack them. */
@@ -73,22 +75,19 @@ internal val TabBarHeight = TopSpace + TabFaceHeight + BottomSpace
  */
 @Composable
 internal fun TabBar(
-    selected: Tab?,
+    selected: Tab,
     onSelect: (Tab) -> Unit,
     navigationInset: Dp,
     raised: () -> Boolean,
     modifier: Modifier = Modifier,
     onReselect: (Tab) -> Unit = {},
 ) {
-    val colors = AromaTheme.colors
-    val index = Tab.entries.indexOf(selected)
-    val pillAt by animateFloatAsState(index.coerceAtLeast(0).toFloat(), Motion.state(), label = "navPill")
     val lifted = animateFloatAsState(if (raised()) 1f else 0f, Motion.edge(), label = "navShadow")
     Box(
         modifier
             .fillMaxWidth()
             .layeredShadow(AromaTheme.shadows.bottomBar, alpha = { lifted.value })
-            .background(colors.bar)
+            .background(AromaTheme.colors.bar)
             .padding(bottom = navigationInset),
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -97,16 +96,8 @@ internal fun TabBar(
                 .widthIn(max = ReadingWidth)
                 .fillMaxWidth()
                 .height(TabBarHeight)
-                .drawBehind {
-                    if (index < 0) return@drawBehind
-                    val slot = size.width / Tab.entries.size
-                    val pill = Size(PillWidth.toPx(), PillHeight.toPx())
-                    drawRoundRect(
-                        colors.accentSoft,
-                        Offset(slot * (pillAt + 0.5f) - pill.width / 2, TopSpace.toPx()),
-                        pill,
-                        CornerRadius(pill.height / 2),
-                    )
+                .tabPill(selected) { place ->
+                    Offset(size.width / Tab.entries.size * (place + 0.5f) - PillWidth.toPx() / 2, TopSpace.toPx())
                 }.selectableGroup(),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
@@ -128,9 +119,20 @@ internal fun TabBar(
 }
 
 /**
- * One tab, its whole area a target: a tap on another tab moves there with a tick, a tap on the selected one
- * [onReselect]s it. [arrangement] places the pill and name in the area.
+ * The pill behind the [selected] tab's icon, which glides from tab to tab. [at] gives its top left for a place in the
+ * tabs' order, which falls between two tabs while it glides.
  */
+@Composable
+internal fun Modifier.tabPill(selected: Tab, at: DrawScope.(place: Float) -> Offset): Modifier {
+    val color = AromaTheme.colors.accentSoft
+    val place by animateFloatAsState(Tab.entries.indexOf(selected).toFloat(), Motion.state(), label = "tabPill")
+    return drawBehind {
+        val pill = Size(PillWidth.toPx(), PillHeight.toPx())
+        drawRoundRect(color, at(place), pill, CornerRadius(pill.height / 2))
+    }
+}
+
+/** One tab, its whole area a target: a tap on another tab moves there with a tick, a tap on the selected one [onReselect]s it. */
 @Composable
 internal fun TabItem(
     tab: Tab,
@@ -138,7 +140,6 @@ internal fun TabItem(
     onSelect: (Tab) -> Unit,
     onReselect: (Tab) -> Unit,
     modifier: Modifier = Modifier,
-    arrangement: Arrangement.Vertical = Arrangement.Top,
 ) {
     val colors = AromaTheme.colors
     val haptics = LocalHapticFeedback.current
@@ -154,7 +155,6 @@ internal fun TabItem(
                     onSelect(tab)
                 }
             },
-        verticalArrangement = arrangement,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // A pointer or the keyboard's focus shows on the pill, where the chosen tab is marked.

@@ -38,12 +38,8 @@ val PressTintOnInk: IndicationNodeFactory = Tint(onInk = true)
 /** For controls that show no press, such as the tabs: a resting pointer and the keyboard's focus still show. */
 val PointerTint: IndicationNodeFactory = Tint(onInk = false, presses = false)
 
-private class Tint(private val onInk: Boolean, private val presses: Boolean = true) : IndicationNodeFactory {
+private data class Tint(private val onInk: Boolean, private val presses: Boolean = true) : IndicationNodeFactory {
     override fun create(interactionSource: InteractionSource): DelegatableNode = TintNode(interactionSource, onInk, presses)
-
-    override fun equals(other: Any?): Boolean = other is Tint && other.onInk == onInk && other.presses == presses
-
-    override fun hashCode(): Int = 31 * onInk.hashCode() + presses.hashCode()
 }
 
 private class TintNode(private val interactionSource: InteractionSource, private val onInk: Boolean, private val presses: Boolean) :
@@ -86,7 +82,8 @@ private class TintNode(private val interactionSource: InteractionSource, private
     }
 }
 
-private const val PRESS = 0.06f
+/** Ink alpha of a press, also where a tap ticks off an ingredient in a step. */
+internal const val PRESS = 0.06f
 private const val HOVER = 0.04f
 
 /** Ink fills hide a faint tint, so on them it is twice as strong. */
@@ -125,12 +122,12 @@ private suspend fun Animatable<Float, AnimationVector1D>.followPresses(interacti
             motion =
                 launch {
                     if (down) {
-                        animateTo(pressed, tween(Motion.EDGE, easing = Motion.Decelerate))
+                        animateTo(pressed, Motion.edge())
                     } else {
                         // Finish the remaining press-in at the pace of a full press.
                         val left = (pressed - value) / (pressed - rest)
                         if (tapped && left > 0f) animateTo(pressed, tween((left * Motion.EDGE).roundToInt(), easing = Motion.Decelerate))
-                        animateTo(rest, tween(Motion.STATE, easing = Motion.Decelerate))
+                        animateTo(rest, Motion.state())
                     }
                 }
         }

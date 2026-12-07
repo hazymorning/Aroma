@@ -6,8 +6,6 @@
     <color name="widget_on_surface_variant">#FFA8A298</color>
     <color name="widget_primary">#FFBACBBE</color>
     <color name="widget_on_primary">#FF171512</color>
-    <color name="widget_selected">#FF3A4A3F</color>
-    <color name="widget_on_selected">#FFEDE9E2</color>
     <color name="widget_cta">#FFEDE9E2</color>
     <color name="widget_on_cta">#FF171512</color>
     <color name="widget_outline">#FF837D76</color>

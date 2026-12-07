@@ -236,7 +236,7 @@ private fun grainTile(): ImageBitmap {
 
 private const val UNITS = 300f
 private const val FULL_TURN = 360f
-private const val MILLIS_PER_SECOND = 1000f
+internal const val MILLIS_PER_SECOND = 1000f
 
 private const val LEAVES = 12
 private const val DOTS = 24

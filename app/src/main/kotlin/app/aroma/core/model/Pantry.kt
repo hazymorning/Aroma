@@ -42,17 +42,17 @@ data class PantryMatch(val recipe: RecipeSummary, val uses: Int, val missing: Li
 }
 
 /** A food the user can pick, named as recipes most often write it; [key] is the pantry's comparison key. */
-data class PantryWord(val name: String, val recipes: Int, val key: String = "")
+data class PantryWord(val name: String, val recipes: Int, val key: String)
 
 /** A food a line asks for; [identity] is the part of [words] that tells it from other foods. */
 data class PantryFood(
     val label: String,
     val words: List<String>,
-    val identity: List<String> = words,
-    val staples: Set<Staple> = emptySet(),
+    val identity: List<String>,
+    val staples: Set<Staple>,
 )
 
 /** Any one of [options] satisfies the line; an [optional] need is never missing. */
-data class PantryNeed(val label: String, val options: List<PantryFood>, val optional: Boolean = false)
+data class PantryNeed(val label: String, val options: List<PantryFood>, val optional: Boolean)
 
 data class PantryRecipe(val summary: RecipeSummary, val needs: List<PantryNeed>)

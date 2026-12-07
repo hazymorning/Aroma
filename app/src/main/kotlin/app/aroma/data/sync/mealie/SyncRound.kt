@@ -2,7 +2,7 @@ package app.aroma.data.sync.mealie
 
 import androidx.room.withTransaction
 import app.aroma.core.model.Organizer
-import app.aroma.data.AromaError
+import app.aroma.core.model.OrganizerKind
 import app.aroma.data.local.AromaDatabase
 import app.aroma.data.local.OrganizerType
 import app.aroma.data.local.nameKey
@@ -85,7 +85,7 @@ internal class OrganizerLinks(
             val mealie = mutableMapOf<String, OrganizerDto>()
             val local = mutableMapOf<Pair<MealieKind, String>, Organizer>()
             val dao = round.database.organizers()
-            for (kind in OrganizerKinds) {
+            for (kind in MealieOrganizerKinds) {
                 val entities = dao.all(kind.organizerType()).associateBy { it.id }
                 for (link in round.links.links(kind)) {
                     val entity = entities[link.localId] ?: continue
@@ -102,13 +102,19 @@ internal class OrganizerLinks(
 }
 
 /** Organizer kinds in sync order. */
-internal val OrganizerKinds = listOf(MealieKind.Category, MealieKind.Tag, MealieKind.Tool)
+internal val MealieOrganizerKinds = listOf(MealieKind.Category, MealieKind.Tag, MealieKind.Tool)
 
 internal fun MealieKind.organizerType(): OrganizerType =
     when (this) {
         MealieKind.Category -> OrganizerType.Category
         MealieKind.Tag -> OrganizerType.Tag
         else -> OrganizerType.Tool
+    }
+
+internal fun OrganizerKind.mealieKind(): MealieKind =
+    when (this) {
+        OrganizerKind.Category -> MealieKind.Category
+        OrganizerKind.Tag -> MealieKind.Tag
     }
 
 /** API path segment of this kind. */
@@ -152,13 +158,21 @@ internal fun refusedForGood(error: Throwable): Boolean {
     }
 }
 
-/** Whether [error] means the token is no longer accepted. */
-internal fun signedOut(error: Throwable): Boolean = (error as? HttpException)?.code() == UNAUTHORIZED || error is AromaError.Unauthorized
-
 private const val BAD_REQUEST = 400
-private const val UNAUTHORIZED = 401
 private const val FORBIDDEN = 403
-private const val NOT_FOUND = 404
+internal const val NOT_FOUND = 404
 private const val CONFLICT = 409
 private const val UNPROCESSABLE = 422
-private const val SERVER_ERROR = 500
+internal const val SERVER_ERROR = 500
+
+/** A link's local version that matches no real one, so the item counts as changed locally. */
+internal const val NOT_AGREED = -1L
+
+/** Length of the date part, "2026-11-24". */
+internal const val DATE_LENGTH = 10
+
+internal const val SECONDS_PER_MINUTE = 60
+
+/** Mealie's photo in full size and scaled down. */
+internal const val ORIGINAL_PHOTO = "original.webp"
+internal const val SMALL_PHOTO = "min-original.webp"

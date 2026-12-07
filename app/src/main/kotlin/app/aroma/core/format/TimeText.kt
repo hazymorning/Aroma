@@ -27,7 +27,7 @@ object TimeText {
     private val Bare = Regex("""^(\d+)$""")
 
     fun read(text: String): ReadTime? {
-        val trimmed = text.trim().replace(' ', ' ').replace(' ', ' ')
+        val trimmed = text.trim().replace(NO_BREAK_SPACE, ' ').replace(NARROW_NO_BREAK_SPACE, ' ')
         if (trimmed.isEmpty()) return null
         val prefix = Prefix.find(trimmed)?.value.orEmpty()
         val rest = trimmed.removePrefix(prefix).trim()

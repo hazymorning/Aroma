@@ -30,7 +30,6 @@ class SettingsViewModel(
     backups: AutoBackups,
     sync: ServerSync,
     recipes: RecipeRepository,
-    private val deleteAllData: () -> Unit,
 ) : ViewModel() {
     private val language = MutableStateFlow(settings.language)
 
@@ -95,6 +94,4 @@ class SettingsViewModel(
         language.value = value
         viewModelScope.launch { settings.setLanguage(value) }
     }
-
-    fun deleteAll() = deleteAllData()
 }

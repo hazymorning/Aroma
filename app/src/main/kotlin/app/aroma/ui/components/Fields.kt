@@ -66,13 +66,13 @@ fun aromaFieldColors(): TextFieldColors {
 
 /** Label above the field, aligned with its text, instead of Material's notched label. */
 @Composable
-private fun FieldLabel(text: String, modifier: Modifier = Modifier) {
+private fun FieldLabel(text: String) {
     Text(
         text = text,
         style = AromaTheme.type.label,
         color = AromaTheme.colors.inkSecondary,
         // The field itself carries the label for TalkBack, so it is not read twice.
-        modifier = modifier.padding(start = FieldInset, end = FieldInset, bottom = Space.s8).clearAndSetSemantics {},
+        modifier = Modifier.padding(start = FieldInset, end = FieldInset, bottom = Space.s8).clearAndSetSemantics {},
     )
 }
 
@@ -142,10 +142,8 @@ fun LabeledTextField(
     isError: Boolean = false,
     enabled: Boolean = true,
     singleLine: Boolean = true,
-    minLines: Int = 1,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
-    trailingIcon: (@Composable () -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val colors = aromaFieldColors()
@@ -164,7 +162,6 @@ fun LabeledTextField(
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
             singleLine = singleLine,
-            minLines = minLines,
             interactionSource = interaction,
             cursorBrush = SolidColor(AromaTheme.colors.accent),
             decorationBox = { inner ->
@@ -177,16 +174,6 @@ fun LabeledTextField(
                     interactionSource = interaction,
                     isError = isError,
                     placeholder = placeholder?.let { { Text(it, style = AromaTheme.type.body) } },
-                    trailingIcon =
-                        trailingIcon?.let { icon ->
-                            {
-                                if (singleLine) {
-                                    FieldButton(icon)
-                                } else {
-                                    CompositionLocalProvider(LocalTonalFill provides AromaTheme.colors.surfaceInBox) { icon() }
-                                }
-                            }
-                        },
                     colors = colors,
                     contentPadding = fieldPadding(singleLine),
                     container = {

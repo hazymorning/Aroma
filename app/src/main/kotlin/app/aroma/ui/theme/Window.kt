@@ -24,11 +24,8 @@ enum class WindowWidth {
     /** 840 to 1199 dp: a phone held sideways, a small tablet held sideways. */
     Expanded,
 
-    /** 1200 to 1599 dp: a tablet held sideways, a laptop's window. */
+    /** From 1200 dp: a tablet held sideways, a window on a laptop or a desktop. */
     Large,
-
-    /** From 1600 dp: a large desktop window. */
-    ExtraLarge,
     ;
 
     companion object {
@@ -37,8 +34,7 @@ enum class WindowWidth {
                 width < 600.dp -> Compact
                 width < 840.dp -> Medium
                 width < 1200.dp -> Expanded
-                width < 1600.dp -> Large
-                else -> ExtraLarge
+                else -> Large
             }
     }
 }
