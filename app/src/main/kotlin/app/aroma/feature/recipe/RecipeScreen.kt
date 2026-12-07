@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.core.format.IngredientFormatter
 import app.aroma.core.format.MeasureSystem
+import app.aroma.core.format.NARROW_NO_BREAK_SPACE
 import app.aroma.core.format.Quantities
 import app.aroma.core.format.StepAmount
 import app.aroma.core.format.StepMention
@@ -99,7 +100,6 @@ import app.aroma.ui.components.IconButtonPlace
 import app.aroma.ui.components.IconButtonReach
 import app.aroma.ui.components.IngredientList
 import app.aroma.ui.components.IngredientRowHeight
-import app.aroma.ui.components.NARROW_NO_BREAK_SPACE
 import app.aroma.ui.components.Panes
 import app.aroma.ui.components.PrimaryButton
 import app.aroma.ui.components.RatingStars
@@ -414,7 +414,7 @@ private fun rememberSteps(recipe: Recipe?, state: RecipeUiState): Steps {
     // Scaled and converted like the ingredient list.
     val lines =
         remember(ingredients, state.scale, state.measures, locale) {
-            ingredients.map { ingredientText(IngredientFormatter.format(it, state.scale, locale, state.measures), NARROW_NO_BREAK_SPACE) }
+            ingredients.map { ingredientText(IngredientFormatter.format(it, state.scale, locale, state.measures), NARROW_NO_BREAK_SPACE.toString()) }
         }
     val uses = remember(byStep, lines) { byStep.map { used -> used.mapNotNull(lines::getOrNull) } }
     val texts = rememberStepTexts(recipe, state.scale, state.measures, state.amountsInSteps)

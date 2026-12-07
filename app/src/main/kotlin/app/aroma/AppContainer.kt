@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.work.WorkManager
+import app.aroma.core.format.NARROW_NO_BREAK_SPACE
 import app.aroma.data.ai.Ai
 import app.aroma.data.ai.AiSettings
 import app.aroma.data.attempt
@@ -50,7 +51,6 @@ import app.aroma.feature.editor.RecipeImports
 import app.aroma.feature.editor.RecipeReworks
 import app.aroma.feature.editor.forgetCameraPhotos
 import app.aroma.timer.CookingTimers
-import app.aroma.ui.components.NARROW_NO_BREAK_SPACE
 import app.aroma.ui.components.formatDuration
 import app.aroma.widget.Widgets
 import app.aroma.widget.moveChosenLists
@@ -155,7 +155,7 @@ class AppContainer(
     private val syncWords =
         object : SyncWords {
             // Mealie gets a plain space where the app sets a narrow one.
-            override fun duration(seconds: Int): String = words().formatDuration(seconds).replace(NARROW_NO_BREAK_SPACE, " ")
+            override fun duration(seconds: Int): String = words().formatDuration(seconds).replace(NARROW_NO_BREAK_SPACE, ' ')
 
             override fun madeThis(user: String): String = words().getString(R.string.sync_made_this, user)
 

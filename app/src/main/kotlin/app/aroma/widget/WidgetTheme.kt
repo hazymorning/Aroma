@@ -78,6 +78,12 @@ internal suspend fun GlanceAppWidget.provideThemedContent(context: Context, cont
     }
 }
 
+/** A picker preview in the widgets' look. It keeps the look it starts with, as a preview that follows changes never finishes. */
+internal suspend fun GlanceAppWidget.provideThemedPreview(context: Context, content: @Composable () -> Unit): Nothing {
+    val look = context.appContainer.widgetLooks.first()
+    provideContent { WidgetTheme(look, content) }
+}
+
 /** The app's colour roles (Theme.kt) that the widgets use, under the same names. */
 internal data class WidgetPalette(
     val background: Color,

@@ -57,7 +57,7 @@ class TodayWidget : GlanceAppWidget(errorUiLayout = R.layout.widget_error) {
     }
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
-        provideThemedContent(context) { TodayContent(previewToday(LocalContext.current)) }
+        provideThemedPreview(context) { TodayContent(previewToday(LocalContext.current)) }
     }
 }
 
@@ -106,14 +106,11 @@ internal object TodayRollover {
 
 /** Reads one day past [SHOWN_DAYS], for when the widget looks at tomorrow. */
 @OptIn(ExperimentalCoroutinesApi::class)
-internal fun todayPlans(container: AppContainer, clock: Clock): Flow<TodayPlan> =
+internal fun todayStates(context: Context, container: AppContainer, clock: Clock): Flow<TodayState> =
     changesOfLead(clock)
         .flatMapLatest { now -> container.mealPlans.range(now.toLocalDate(), SHOWN_DAYS + 1L).map { todayPlan(it, now) } }
         .distinctUntilChanged()
-
-@OptIn(ExperimentalCoroutinesApi::class)
-internal fun todayStates(context: Context, container: AppContainer, clock: Clock): Flow<TodayState> =
-    todayPlans(container, clock).mapLatest { plan -> context.withPhotos(plan) }
+        .mapLatest { plan -> context.withPhotos(plan) }
 
 /** Emits now, then again at every [nextChange]. */
 private fun changesOfLead(clock: Clock): Flow<LocalDateTime> =

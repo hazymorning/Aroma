@@ -106,7 +106,7 @@ class ShoppingWidget : GlanceAppWidget(errorUiLayout = R.layout.widget_error) {
     }
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
-        provideThemedContent(context) {
+        provideThemedPreview(context) {
             ShoppingContent(ShoppingState.Ready(previewShoppingList(LocalContext.current)), lingering = emptySet(), onToggle = {})
         }
     }
