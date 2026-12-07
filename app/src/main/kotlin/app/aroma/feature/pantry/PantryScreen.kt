@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,7 +28,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.LookaheadScope
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -54,6 +55,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.core.model.Fit
@@ -68,6 +70,7 @@ import app.aroma.ui.components.GroupHead
 import app.aroma.ui.components.HeaderState
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.LargeHeader
+import app.aroma.ui.components.Panes
 import app.aroma.ui.components.PillField
 import app.aroma.ui.components.Pills
 import app.aroma.ui.components.RecipeRow
@@ -82,21 +85,27 @@ import app.aroma.ui.components.SkeletonLine
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.TextAction
 import app.aroma.ui.components.TopBar
+import app.aroma.ui.components.TopBarHeight
+import app.aroma.ui.components.TwoPanes
 import app.aroma.ui.components.animateOpenRow
 import app.aroma.ui.components.currentLocale
 import app.aroma.ui.components.labelRes
 import app.aroma.ui.components.mealLabel
+import app.aroma.ui.components.pageColumn
+import app.aroma.ui.components.pageTop
 import app.aroma.ui.components.rememberFullSheetState
 import app.aroma.ui.components.rememberHeaderState
 import app.aroma.ui.components.scrolledBeneath
 import app.aroma.ui.components.skeletonRow
 import app.aroma.ui.components.spokenList
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.ContentMaxWidth
 import app.aroma.ui.theme.EndSpace
 import app.aroma.ui.theme.HeaderGap
+import app.aroma.ui.theme.LocalWindowLayout
 import app.aroma.ui.theme.Motion
+import app.aroma.ui.theme.NavigationGap
 import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.ReadingWidth
 import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.SectionTitleGap
 import app.aroma.ui.theme.Space
@@ -135,7 +144,7 @@ data class PantryActions(
     val onClear: () -> Unit = {},
     val onChooseMeal: (Meal?) -> Unit = {},
     val onOpenRecipe: (RecipeSummary) -> Unit = {},
-    val onRecipeMenu: (RecipeSummary) -> Unit = {},
+    val onRecipeMenu: (RecipeSummary, IntRect?) -> Unit = { _, _ -> },
     val onToggleStaple: (Staple) -> Unit = {},
     val onResetStaples: () -> Unit = {},
 )
@@ -145,45 +154,87 @@ data class PantryActions(
 fun PantryScreen(state: PantryUiState, actions: PantryActions, modifier: Modifier = Modifier) {
     var choosingStaples by rememberSaveable { mutableStateOf(false) }
     val list = rememberLazyListState()
+    // Beside the foods, the recipes scroll on their own.
+    val found = rememberLazyListState()
     val header = rememberHeaderState()
+    val density = LocalDensity.current
     val navigationInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    Box(modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize()) {
+    // Stop above the keyboard so the whole list stays reachable while typing.
+    val aboveKeyboard = Modifier.windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars))
+    val chooseStaples = { choosingStaples = true }
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val panes = if (LocalWindowLayout.current.twoPanes) Panes.of(maxWidth) else null
+        if (panes == null) {
             LazyColumn(
                 state = list,
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        // Stop above the keyboard so the whole list stays reachable while typing.
-                        .windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars)),
+                        .then(aboveKeyboard),
                 contentPadding = PaddingValues(bottom = EndSpace + navigationInset),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                item(key = "header") { Header(state, actions, header, Modifier.measure()) }
-                item(key = "words") { Words(state, actions, onChooseStaples = { choosingStaples = true }, Modifier.measure()) }
+                item(key = "header") { Header(state, actions, header, Modifier.pageColumn()) }
+                item(key = "words") { Words(state, actions, onChooseStaples = chooseStaples, Modifier.pageColumn()) }
                 // Shown even before anything is chosen, since the words come from the recipes being read.
                 if (state.isReading) {
-                    item(key = "reading") { Reading(state.read, state.total, Modifier.animateOpenRow(this).measure()) }
+                    item(key = "reading") { Reading(state.read, state.total, Modifier.animateOpenRow(this).pageColumn()) }
                 }
                 if (state.have.isNotEmpty() && state.meals.isNotEmpty()) {
-                    item(key = "meals") { Meals(state, actions, Modifier.animateOpenRow(this).measure()) }
+                    item(key = "meals") { Meals(state, actions, Modifier.animateOpenRow(this).pageColumn()) }
                 }
                 if (state.have.isNotEmpty()) results(state, actions) else status(state)
             }
+        } else {
+            // The first recipes stand level with the title beside them; each brings HeaderGap above it.
+            val besideTitle = with(density) { WindowInsets.pageTop.getTop(this).toDp() } + TopBarHeight + NavigationGap - HeaderGap
+            // What is at hand on the left, and on the right what it cooks, changing with every tap.
+            TwoPanes(
+                panes,
+                start = {
+                    LazyColumn(
+                        state = list,
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .then(aboveKeyboard),
+                        contentPadding = PaddingValues(bottom = EndSpace + navigationInset),
+                    ) {
+                        item(key = "header") { Header(state, actions, header) }
+                        item(key = "words") { Words(state, actions, onChooseStaples = chooseStaples) }
+                        if (state.isReading) {
+                            item(key = "reading") { Reading(state.read, state.total, Modifier.animateOpenRow(this)) }
+                        }
+                    }
+                },
+                end = {
+                    LazyColumn(
+                        state = found,
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .then(aboveKeyboard),
+                        contentPadding = PaddingValues(top = besideTitle, bottom = EndSpace + navigationInset),
+                    ) {
+                        if (state.have.isNotEmpty() && state.meals.isNotEmpty()) {
+                            item(key = "meals") { Meals(state, actions, Modifier.animateOpenRow(this), top = HeaderGap) }
+                        }
+                        if (state.have.isNotEmpty()) results(state, actions) else status(state)
+                    }
+                },
+            )
         }
         TopBar(
             title = stringResource(R.string.pantry_title),
             collapsed = header.collapsed,
-            raised = list.canScrollBackward,
-            scrolled = list::scrolledBeneath,
+            raised = list.canScrollBackward || found.canScrollBackward,
+            columnWidth = panes?.total ?: ReadingWidth,
+            scrolled = { maxOf(list.scrolledBeneath(), found.scrolledBeneath()) },
             navigation = { BackButton(actions.onBack) },
         )
     }
     if (choosingStaples) StaplesSheet(state.staples, actions, onDismiss = { choosingStaples = false })
 }
-
-/** Caps line length on wide screens. */
-private fun Modifier.measure(): Modifier = widthIn(max = ContentMaxWidth).fillMaxWidth()
 
 /** The subtitle is a polite live region so TalkBack announces the changing match count. */
 @Composable
@@ -341,14 +392,15 @@ private fun Staples(staples: Set<Staple>, onChange: () -> Unit, modifier: Modifi
 private const val MOST_NAMED = 5
 private const val NAMED = 3
 
+/** [top] is the room above the choices: less under the foods, as much as a result's above it beside them. */
 @Composable
-private fun Meals(state: PantryUiState, actions: PantryActions, modifier: Modifier = Modifier) {
+private fun Meals(state: PantryUiState, actions: PantryActions, modifier: Modifier = Modifier, top: Dp = Space.s16) {
     val options = listOf(stringResource(R.string.recipes_all_kinds)) + state.meals.map { mealLabel(it) }
     SelectionRow(
         options = options,
         selectedIndex = state.meal?.let { state.meals.indexOf(it) + 1 } ?: 0,
         onSelect = { index -> actions.onChooseMeal(state.meals.getOrNull(index - 1)) },
-        modifier = modifier.padding(top = Space.s16),
+        modifier = modifier.padding(top = top),
     )
 }
 
@@ -383,7 +435,7 @@ private fun LazyListScope.groups(state: PantryUiState, actions: PantryActions) {
                 stringResource(title),
                 Modifier
                     .animateOpenRow(this)
-                    .measure()
+                    .pageColumn()
                     .padding(top = top, bottom = SectionTitleGap),
             )
         }
@@ -393,7 +445,7 @@ private fun LazyListScope.groups(state: PantryUiState, actions: PantryActions) {
                 actions,
                 Modifier
                     .animateOpenRow(this)
-                    .measure()
+                    .pageColumn()
                     .padding(start = PageMargin, end = PageMargin, bottom = if (index < rows.lastIndex) Space.s12 else 0.dp),
             )
         }
@@ -410,7 +462,7 @@ private fun Match(match: PantryMatch, actions: PantryActions, modifier: Modifier
         RecipeRow(
             recipe = recipe,
             onClick = { actions.onOpenRecipe(recipe) },
-            onLongClick = { actions.onRecipeMenu(recipe) },
+            onLongClick = { actions.onRecipeMenu(recipe, it) },
             modifier = modifier,
         )
     } else {
@@ -418,7 +470,7 @@ private fun Match(match: PantryMatch, actions: PantryActions, modifier: Modifier
             title = recipe.name,
             image = recipe.photo,
             onClick = { actions.onOpenRecipe(recipe) },
-            onLongClick = { actions.onRecipeMenu(recipe) },
+            onLongClick = { actions.onRecipeMenu(recipe, it) },
             meta = listOf(pluralStringResource(R.plurals.pantry_missing, match.missing.size, spokenList(match.missing))),
             modifier = modifier,
         )
@@ -462,7 +514,7 @@ private fun LazyListScope.loading() {
         Row(
             Modifier
                 .skeletonRow(this)
-                .measure()
+                .pageColumn()
                 .padding(start = PageMargin, end = PageMargin, top = if (index == 0) HeaderGap else Space.s12),
             verticalAlignment = Alignment.CenterVertically,
         ) {

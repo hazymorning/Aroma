@@ -30,6 +30,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -46,7 +51,10 @@ import app.aroma.ui.theme.Space
 
 private val SearchFieldHeight: Dp = 48.dp
 
-/** Search or quick-entry field; shows [trailing], or else a clear button while there is text. */
+/**
+ * Search or quick-entry field; shows [trailing], or else a clear button while there is text. Esc clears the text
+ * first, and only once it is empty goes back.
+ */
 @Composable
 fun PillField(
     value: String,
@@ -91,7 +99,12 @@ fun PillField(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .let { if (focusRequester != null) it.focusRequester(focusRequester) else it },
+                        .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
+                        .onKeyEvent { event ->
+                            if (event.key != Key.Escape || value.isEmpty()) return@onKeyEvent false
+                            if (event.type == KeyEventType.KeyDown) onValueChange("")
+                            true
+                        },
             )
         }
         // The in-box fill sets buttons off from the field's own fill.

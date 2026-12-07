@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -52,6 +51,7 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,7 +66,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -85,6 +95,8 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
+import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
@@ -436,7 +448,59 @@ fun <T> ChoiceSheet(
 }
 
 /**
- * Dropdown that fades in below its button, or above when there is no room, without growing.
+ * Where an item sits in the window, so a menu it opens can stand beside it. Kept out of the composition, so
+ * scrolling the item costs nothing; the bounds are read only when the menu opens.
+ */
+@Stable
+class MenuAnchor {
+    private var coordinates: LayoutCoordinates? = null
+
+    /** The item's bounds in the window, or null while it is not laid out. */
+    fun bounds(): IntRect? = coordinates?.takeIf { it.isAttached }?.boundsInWindow()?.roundToIntRect()
+
+    internal fun place(coordinates: LayoutCoordinates) {
+        this.coordinates = coordinates
+    }
+}
+
+@Composable
+fun rememberMenuAnchor(): MenuAnchor = remember { MenuAnchor() }
+
+/** Lets [anchor] know where this item sits. */
+fun Modifier.menuAnchor(anchor: MenuAnchor): Modifier = onPlaced(anchor::place)
+
+/**
+ * A right click opens the item's menu, as holding it does, but at the pointer: [onOpen] gets that point in the
+ * window. The click is taken before the item sees it, so it never also opens the item.
+ */
+fun Modifier.onRightClick(onOpen: (IntRect) -> Unit): Modifier = this then RightClickElement(onOpen)
+
+private data class RightClickElement(val onOpen: (IntRect) -> Unit) : ModifierNodeElement<RightClickNode>() {
+    override fun create() = RightClickNode(onOpen)
+
+    override fun update(node: RightClickNode) {
+        node.onOpen = onOpen
+    }
+}
+
+private class RightClickNode(var onOpen: (IntRect) -> Unit) :
+    Modifier.Node(),
+    PointerInputModifierNode {
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+        val rightPress = pointerEvent.type == PointerEventType.Press && pointerEvent.buttons.isSecondaryPressed
+        if (pass != PointerEventPass.Initial || !rightPress) return
+        val change = pointerEvent.changes.firstOrNull() ?: return
+        change.consume()
+        val point = requireLayoutCoordinates().localToWindow(change.position).round()
+        onOpen(IntRect(point, IntSize.Zero))
+    }
+
+    override fun onCancelPointerInput() = Unit
+}
+
+/**
+ * Dropdown that fades in below its button, or above when there is no room, without growing. With an [anchor], the
+ * bounds of an item in the window, it stands at that item instead, as a menu opened by holding the item.
  * The popup is padded by the shadow's reach and offset back, so the shadow is not clipped.
  */
 @Composable
@@ -444,6 +508,7 @@ fun AromaDropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    anchor: IntRect? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shown = remember { MutableTransitionState(false) }
@@ -454,8 +519,8 @@ fun AromaDropdownMenu(
     val density = LocalDensity.current
     val below = remember { mutableStateOf(true) }
     val position =
-        remember(density) {
-            MenuPosition(with(density) { ShadowRoom.roundToPx() }, with(density) { MenuMargin.roundToPx() }) { below.value = it }
+        remember(density, anchor) {
+            MenuPosition(with(density) { ShadowRoom.roundToPx() }, with(density) { MenuMargin.roundToPx() }, anchor) { below.value = it }
         }
     val drift = if (reducedMotion()) 0.dp else Motion.Drift
     Popup(popupPositionProvider = position, onDismissRequest = onDismissRequest, properties = PopupProperties(focusable = true)) {
@@ -482,26 +547,32 @@ fun AromaDropdownMenu(
 }
 
 /**
- * Below the button, start-aligned if it fits, else end-aligned; above when there is no room below.
- * [room] is the shadow padding around the menu; [margin] keeps it off the window edges.
+ * Below the button, start-aligned if it fits, else end-aligned; above when there is no room below. [anchor] stands
+ * in for the button where the menu belongs to another item. [room] is the shadow padding around the menu; [margin]
+ * keeps it off the window edges.
  */
-private class MenuPosition(private val room: Int, private val margin: Int, private val onBelow: (Boolean) -> Unit) :
-    PopupPositionProvider {
+private class MenuPosition(
+    private val room: Int,
+    private val margin: Int,
+    private val anchor: IntRect?,
+    private val onBelow: (Boolean) -> Unit,
+) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowSize: IntSize,
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize,
     ): IntOffset {
+        val item = anchor ?: anchorBounds
         val width = popupContentSize.width - room * 2
         val height = popupContentSize.height - room * 2
         val ltr = layoutDirection == LayoutDirection.Ltr
-        val fromStart = if (ltr) anchorBounds.left else anchorBounds.right - width
-        val fromEnd = if (ltr) anchorBounds.right - width else anchorBounds.left
+        val fromStart = if (ltr) item.left else item.right - width
+        val fromEnd = if (ltr) item.right - width else item.left
         val fits = fromStart >= margin && fromStart + width <= windowSize.width - margin
         val x = (if (fits) fromStart else fromEnd).coerceIn(margin, maxOf(margin, windowSize.width - margin - width))
-        val below = anchorBounds.bottom + height <= windowSize.height - margin || anchorBounds.top - height < margin
-        val y = if (below) anchorBounds.bottom else anchorBounds.top - height
+        val below = item.bottom + height <= windowSize.height - margin || item.top - height < margin
+        val y = if (below) item.bottom else item.top - height
         onBelow(below)
         return IntOffset(x - room, y - room)
     }

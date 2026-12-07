@@ -37,7 +37,14 @@ class AppTourTest {
     val compose = createEmptyComposeRule()
 
     @Test
-    fun `a tour of every tab, a recipe, cooking and the settings ends with all data deleted, on Home as on a first launch`() {
+    fun `a tour of every tab, a recipe, cooking and the settings ends with all data deleted, on Home as on a first launch`() = tour()
+
+    /** With the tabs at the side, the recipe and cook mode in two panes, the collections beside the library and the whole week. */
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land")
+    fun `the same tour runs in a tablet's window held sideways`() = tour()
+
+    private fun tour() {
         val soup =
             screen.addRecipe(
                 "Linsensuppe",

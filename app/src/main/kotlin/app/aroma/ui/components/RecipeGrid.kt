@@ -8,10 +8,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -21,13 +21,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import app.aroma.core.model.RecipeSummary
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.ContentMaxWidth
 import app.aroma.ui.theme.GridColumnGap
 import app.aroma.ui.theme.GridRowGap
 import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.PageMaxWidth
 import app.aroma.ui.theme.Space
 import kotlin.math.max
 
@@ -40,46 +41,55 @@ import kotlin.math.max
 fun RecipeGrid(
     recipes: List<RecipeSummary>,
     onOpen: (RecipeSummary) -> Unit,
-    onLongPress: (RecipeSummary) -> Unit,
+    onLongPress: (RecipeSummary, IntRect?) -> Unit,
     state: LazyListState,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     asRows: Boolean = false,
     empty: (@Composable (cardWidth: Dp) -> Unit)? = null,
-    header: LazyListScope.() -> Unit,
+    header: LazyListScope.(columns: Int) -> Unit,
 ) {
     BoxWithConstraints(modifier) {
-        val room = minOf(maxWidth, ContentMaxWidth) - PageMargin * 2
+        val room = minOf(maxWidth, PageMaxWidth) - PageMargin * 2
         val columns = gridColumns(room)
         val cardWidth = (room - GridColumnGap * (columns - 1)) / columns
         val rows = remember(recipes, columns) { recipes.chunked(columns) }
-        LazyColumn(state = state, contentPadding = contentPadding, horizontalAlignment = Alignment.CenterHorizontally) {
-            header()
+        LazyColumn(
+            state = state,
+            contentPadding = contentPadding,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            header(columns)
             if (recipes.isEmpty() && empty != null) {
                 item(key = "empty") {
                     Box(
                         Modifier
-                            .widthIn(max = ContentMaxWidth)
-                            .fillMaxWidth()
+                            .pageColumn(PageMaxWidth)
                             .padding(horizontal = PageMargin)
                             .animateRow(this),
                     ) { empty(cardWidth) }
                 }
             }
             if (asRows) {
+                // A list of names reads best in the reading column, kept to the page's edge.
                 itemsIndexed(recipes, key = { _, recipe -> "row-${recipe.id}" }, contentType = { _, _ -> "row" }) { index, recipe ->
-                    RecipeRow(
-                        recipe = recipe,
-                        onClick = { onOpen(recipe) },
-                        onLongClick = { onLongPress(recipe) },
-                        modifier =
-                            Modifier
-                                .widthIn(max = ContentMaxWidth)
-                                .fillMaxWidth()
-                                .padding(horizontal = PageMargin)
-                                .padding(top = if (index == 0) 0.dp else Space.s12)
-                                .animateRow(this),
-                    )
+                    Box(
+                        Modifier
+                            .pageColumn(PageMaxWidth)
+                            .padding(top = if (index == 0) 0.dp else Space.s12)
+                            .animateRow(this),
+                    ) {
+                        RecipeRow(
+                            recipe = recipe,
+                            onClick = { onOpen(recipe) },
+                            onLongClick = { onLongPress(recipe, it) },
+                            modifier =
+                                Modifier
+                                    .pageColumn()
+                                    .padding(horizontal = PageMargin),
+                        )
+                    }
                 }
             }
             if (!asRows) {
@@ -95,8 +105,7 @@ fun RecipeGrid(
                     val lines = rememberTitleLines(row.map { it.name }, cardWidth)
                     Row(
                         Modifier
-                            .widthIn(max = ContentMaxWidth)
-                            .fillMaxWidth()
+                            .pageColumn(PageMaxWidth)
                             .padding(horizontal = PageMargin)
                             .padding(top = if (index == 0) 0.dp else GridRowGap)
                             .animateRow(this),
@@ -106,7 +115,7 @@ fun RecipeGrid(
                             RecipeCard(
                                 recipe = recipe,
                                 onClick = { onOpen(recipe) },
-                                onLongClick = { onLongPress(recipe) },
+                                onLongClick = { onLongPress(recipe, it) },
                                 saved = recipe.isFavorite,
                                 titleLines = lines,
                                 modifier = Modifier.weight(1f),
@@ -130,8 +139,7 @@ private val GridCardMinWidth = 160.dp
 fun SkeletonCards(columns: Int, modifier: Modifier = Modifier) {
     Row(
         modifier
-            .widthIn(max = ContentMaxWidth)
-            .fillMaxWidth()
+            .pageColumn(PageMaxWidth)
             .padding(horizontal = PageMargin),
         horizontalArrangement = Arrangement.spacedBy(GridColumnGap),
     ) {
@@ -159,10 +167,10 @@ fun SkeletonCards(columns: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** Loading rows matching [RecipeGrid]'s layout; they fade out under the arriving cards. */
-fun LazyListScope.recipeGridSkeletons(rows: Int = 3) {
+/** Loading rows with the [columns] of the [RecipeGrid] they stand in for; they fade out under the arriving cards. */
+fun LazyListScope.recipeGridSkeletons(columns: Int, rows: Int = 3) {
     items(rows, key = { "skeleton$it" }, contentType = { "skeleton" }) { index ->
-        SkeletonCards(columns = 2, modifier = Modifier.skeletonRow(this).padding(top = if (index == 0) 0.dp else GridRowGap))
+        SkeletonCards(columns = columns, modifier = Modifier.skeletonRow(this).padding(top = if (index == 0) 0.dp else GridRowGap))
     }
 }
 

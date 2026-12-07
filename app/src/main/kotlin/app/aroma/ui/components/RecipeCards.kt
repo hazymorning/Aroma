@@ -34,6 +34,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.core.model.CookbookCover
@@ -51,27 +52,33 @@ private const val CARD_PHOTO = 4f / 5f
 const val MIN_TITLE_LINES = 2
 private const val MAX_TITLE_LINES = 3
 
-/** [titleLines] keeps the meta lines of cards in a row aligned; see [rememberTitleLines]. */
+/**
+ * [titleLines] keeps the meta lines of cards in a row aligned; see [rememberTitleLines]. [onLongClick] gets the
+ * card's bounds in the window, for a menu beside it.
+ */
 @Composable
 fun RecipeCard(
     recipe: RecipeSummary,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null,
+    onLongClick: ((IntRect?) -> Unit)? = null,
     saved: Boolean = false,
     titleLines: Int = MIN_TITLE_LINES,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val anchor = rememberMenuAnchor()
     Column(
         modifier =
             modifier
+                .menuAnchor(anchor)
+                .then(if (onLongClick != null) Modifier.onRightClick(onLongClick) else Modifier)
                 .pressScale(interaction)
                 .combinedClickable(
                     interactionSource = interaction,
                     indication = null,
                     role = Role.Button,
                     onLongClickLabel = onLongClick?.let { stringResource(R.string.action_more) },
-                    onLongClick = onLongClick,
+                    onLongClick = onLongClick?.let { open -> { open(anchor.bounds()) } },
                     onClick = onClick,
                 ),
     ) {
@@ -172,8 +179,76 @@ fun CookbookCard(cover: CookbookCover, onClick: () -> Unit, modifier: Modifier =
     }
 }
 
+/**
+ * A planned meal in a column of the week: photo, name and meta as on a [RecipeCard], with a wider photo, so a day
+ * of three meals still fits the window. [dimmed] marks a past day, and [onLongClick] gets the card's bounds in the
+ * window, for a menu beside it.
+ */
+@Composable
+fun MealCard(
+    title: String,
+    image: Photo?,
+    meta: List<String>,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: ((IntRect?) -> Unit)? = null,
+    dimmed: Boolean = false,
+    @DrawableRes fallbackIcon: Int = R.drawable.ic_plate,
+) {
+    val colors = AromaTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val anchor = rememberMenuAnchor()
+    Column(
+        modifier =
+            modifier
+                .menuAnchor(anchor)
+                .then(if (onLongClick != null) Modifier.onRightClick(onLongClick) else Modifier)
+                .pressScale(interaction)
+                .combinedClickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onLongClickLabel = onLongClick?.let { stringResource(R.string.action_more) },
+                    onLongClick = onLongClick?.let { open -> { open(anchor.bounds()) } },
+                    onClick = onClick,
+                ),
+    ) {
+        RecipeImage(
+            image = image,
+            size = PhotoSize.Small,
+            shape = AromaTheme.shapes.cardImage,
+            fallbackIcon = fallbackIcon,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(MEAL_PHOTO)
+                    .alpha(if (dimmed) DIMMED_PHOTO else 1f)
+                    .indication(interaction, PressTint),
+        )
+        Spacer(Modifier.height(Space.s8))
+        Text(
+            text = title,
+            style = AromaTheme.type.cardTitle,
+            color = if (dimmed) colors.inkTertiary else colors.ink,
+            maxLines = MAX_TITLE_LINES,
+            overflow = TextOverflow.Ellipsis,
+        )
+        MetaLine(
+            items = meta,
+            color = if (dimmed) colors.inkTertiary else colors.inkSecondary,
+            maxLines = ROW_META_LINES,
+            modifier = Modifier.padding(top = Space.s4),
+        )
+    }
+}
+
+private const val MEAL_PHOTO = 4f / 3f
+
 /** Card width in a horizontal row; the third card is cut off at the edge to hint at more. */
 val CarouselCardWidth: Dp = 148.dp
+
+/** Halfway down the photo of a card in such a row, where arrows over the row stand. */
+val CarouselPhotoMiddle: Dp = CarouselCardWidth / CARD_PHOTO / 2
 
 /** Lines the longest of [names] needs at [width], so cards in a row can reserve equal title height. */
 @Composable
@@ -191,7 +266,10 @@ fun rememberTitleLines(names: List<String>, width: Dp, least: Int = MIN_TITLE_LI
     }
 }
 
-/** [dimmed] marks a past day; [trailing] moves below when it would squeeze the title too narrow. */
+/**
+ * [dimmed] marks a past day; [trailing] moves below when it would squeeze the title too narrow. [onLongClick] gets
+ * the row's bounds in the window, for a menu beside it.
+ */
 @Composable
 fun RecipeRow(
     title: String,
@@ -200,7 +278,7 @@ fun RecipeRow(
     modifier: Modifier = Modifier,
     meta: List<String> = emptyList(),
     @DrawableRes metaIcon: Int? = null,
-    onLongClick: (() -> Unit)? = null,
+    onLongClick: ((IntRect?) -> Unit)? = null,
     dimmed: Boolean = false,
     thumbnail: Dp = ThumbnailSize,
     @DrawableRes fallbackIcon: Int = R.drawable.ic_plate,
@@ -208,16 +286,20 @@ fun RecipeRow(
 ) {
     val colors = AromaTheme.colors
     val interaction = remember { MutableInteractionSource() }
+    val anchor = rememberMenuAnchor()
     val tap =
         if (onClick != null) {
-            Modifier.combinedClickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onLongClickLabel = onLongClick?.let { stringResource(R.string.action_more) },
-                onLongClick = onLongClick,
-                onClick = onClick,
-            )
+            Modifier
+                .menuAnchor(anchor)
+                .then(if (onLongClick != null) Modifier.onRightClick(onLongClick) else Modifier)
+                .combinedClickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onLongClickLabel = onLongClick?.let { stringResource(R.string.action_more) },
+                    onLongClick = onLongClick?.let { open -> { open(anchor.bounds()) } },
+                    onClick = onClick,
+                )
         } else {
             Modifier
         }
@@ -299,7 +381,7 @@ fun RecipeRow(
     recipe: RecipeSummary,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null,
+    onLongClick: ((IntRect?) -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val time = recipeTime(recipe)

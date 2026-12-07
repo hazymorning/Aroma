@@ -111,6 +111,7 @@ fun AromaTheme(darkTheme: Boolean = isSystemInDarkTheme(), dynamicColor: Boolean
     val locale = LocalLocale.current.platformLocale
     val type = remember(colors, locale) { AromaTypography(colors, textLocale(locale)) }
     val shadows = remember(darkTheme) { AromaShadows(darkTheme) }
+    val window = rememberWindowLayout()
     MaterialTheme(
         colorScheme = colors.toMaterial(),
         motionScheme = AromaMotionScheme,
@@ -121,6 +122,7 @@ fun AromaTheme(darkTheme: Boolean = isSystemInDarkTheme(), dynamicColor: Boolean
             LocalAromaColors provides colors,
             LocalAromaTypography provides type,
             LocalAromaShadows provides shadows,
+            LocalWindowLayout provides window,
             LocalContentColor provides colors.ink,
             LocalTextStyle provides type.body,
             LocalIndication provides PressTint,

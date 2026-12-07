@@ -147,6 +147,9 @@ class AromaTypography(colors: AromaColors, private val locale: LocaleList) {
     /** Cook mode step, sized for reading at arm's length. */
     val cookStep = text(24, 34)
 
+    /** Cook mode step on a tablet, which stands further off than a phone in the hand. */
+    val cookStepLarge = text(30, 42)
+
     /**
      * Roles in Material's slots, uncoloured: Material colours text by its container (the snackbar's paper on
      * ink), and a role's own secondary ink would override that.

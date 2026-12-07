@@ -24,8 +24,10 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.aroma.R
@@ -111,3 +113,15 @@ fun RecipeImage(
 
 /** Alpha of the photo's inner outline. */
 private const val OUTLINE = 0.06f
+
+/**
+ * As wide as there is room for and [ratio] wide to high, but at most [maxHeight] tall: on a short window the
+ * photo is cut down rather than pushing everything after it out of view.
+ */
+fun Modifier.photoSize(ratio: Float, maxHeight: Dp): Modifier =
+    layout { measurable, constraints ->
+        val width = constraints.maxWidth
+        val height = minOf((width / ratio).roundToInt(), maxHeight.roundToPx())
+        val placeable = measurable.measure(Constraints.fixed(width, height))
+        layout(width, height) { placeable.place(0, 0) }
+    }

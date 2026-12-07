@@ -158,7 +158,9 @@ class DesignRulesTest {
                 "Card|ElevatedCard|OutlinedCard|" +
                 "AlertDialog|ModalBottomSheet|DropdownMenu|DropdownMenuItem|Switch|Checkbox|RadioButton|FilterChip|AssistChip|" +
                 "SuggestionChip|InputChip|Snackbar|CircularProgressIndicator|LinearProgressIndicator|TextField|OutlinedTextField|" +
-                "NavigationBar|NavigationBarItem|TopAppBar|LargeTopAppBar|CenterAlignedTopAppBar|Scaffold|Surface|Divider"
+                "NavigationBar|NavigationBarItem|TopAppBar|LargeTopAppBar|CenterAlignedTopAppBar|Scaffold|Surface|Divider|" +
+                "NavigationRail|NavigationRailItem|WideNavigationRail|WideNavigationRailItem|ShortNavigationBar|ShortNavigationBarItem|" +
+                "HorizontalFloatingToolbar|VerticalFloatingToolbar|FlexibleBottomAppBar"
 
         val Bans =
             listOf(
@@ -191,6 +193,18 @@ class DesignRulesTest {
                 ),
                 Ban("Use a duration of Motion:", Regex("""tween\(\s*\d"""), "feature", "ui/components", "ui/navigation"),
                 Ban("Move rows of a list with animateRow:", Regex("""\.animateItem\("""), "feature", "ui/navigation"),
+                Ban(
+                    "Decide by LocalWindowLayout, by the window and not the screen or its orientation:",
+                    Regex("""screenWidthDp|screenHeightDp|\.orientation\b|ORIENTATION_(LANDSCAPE|PORTRAIT)"""),
+                    "feature",
+                    "ui",
+                ),
+                Ban(
+                    "Keep clear of the top of the window with WindowInsets.pageTop, which knows a desktop window's caption bar:",
+                    Regex("""WindowInsets\.statusBars\b|statusBarsPadding\(|windowInsetsTopHeight\(WindowInsets\.statusBars"""),
+                    "feature",
+                    "ui",
+                ),
             )
     }
 }

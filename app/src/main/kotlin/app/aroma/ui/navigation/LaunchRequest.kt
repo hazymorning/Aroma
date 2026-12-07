@@ -17,7 +17,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeParseException
 import java.util.UUID
 
-/** Why the app was opened: a share, a launcher shortcut, a notification or a widget. */
+/** Why the app was opened or what it was asked to show: a share, a launcher or keyboard shortcut, a notification or a widget. */
 sealed interface LaunchRequest {
     /** A shared link, imported right away. */
     data class Import(val url: String) : LaunchRequest
@@ -43,6 +43,9 @@ sealed interface LaunchRequest {
     data object Search : LaunchRequest
 
     data object AddRecipe : LaunchRequest
+
+    /** From the keyboard: one of the tabs, as it was left. */
+    data class ShowTab(val tab: Tab) : LaunchRequest
 
     /** From a shortcut, or from a widget at [day]. */
     data class MealPlan(val day: LocalDate? = null) : LaunchRequest {

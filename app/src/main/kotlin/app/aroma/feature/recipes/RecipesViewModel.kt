@@ -31,20 +31,21 @@ import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID
 
-/** [cookbook] limits the library to one cookbook; [cookbooks] adds the cookbook shelf. */
+/** [cookbook] limits the library to one cookbook, which [showCookbook] changes; [cookbooks] adds the cookbook shelf. */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class RecipesViewModel(
     private val recipes: RecipeRepository,
     organizers: OrganizerRepository,
     cookbooks: CookbookRepository? = null,
     initial: RecipeFilter = RecipeFilter(),
-    private val cookbook: String? = null,
+    cookbook: String? = null,
     private val clock: Clock = Clock.systemDefaultZone(),
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(RecipesUiState(filter = initial))
     val state: StateFlow<RecipesUiState> = mutableState.asStateFlow()
 
     private val filter = MutableStateFlow(initial)
+    private val inCookbook = MutableStateFlow(cookbook)
     private var randomSeed = UUID.randomUUID().toString()
 
     init {
@@ -63,7 +64,7 @@ class RecipesViewModel(
                 .debounce(SEARCH_SETTLE_MILLIS)
                 .onStart { emit(initial.query) }
         viewModelScope.launch {
-            combine(filter, typed, all) { filter, query, known -> queryOf(filter.copy(query = query), known) }
+            combine(filter, typed, all, inCookbook) { filter, query, known, book -> queryOf(filter.copy(query = query), known, book) }
                 .distinctUntilChanged()
                 .flatMapLatest { query -> query?.let(recipes::recipes) ?: flowOf(emptyList()) }
                 .collect { found -> mutableState.update { it.copy(recipes = found, isLoading = false) } }
@@ -71,7 +72,7 @@ class RecipesViewModel(
     }
 
     /** Null when nothing can match, such as a meal no recipe is filed under. */
-    private fun queryOf(filter: RecipeFilter, known: Organizers): RecipeQuery? {
+    private fun queryOf(filter: RecipeFilter, known: Organizers, cookbook: String?): RecipeQuery? {
         val names = filter.meal?.namesIn(known)
         if (names != null && names.isEmpty()) return null
         return RecipeQuery(
@@ -86,6 +87,13 @@ class RecipesViewModel(
             sort = filter.sort,
             seed = randomSeed,
         )
+    }
+
+    /** Shows another cookbook, loading afresh. */
+    fun showCookbook(id: String) {
+        if (inCookbook.value == id) return
+        mutableState.update { it.copy(recipes = emptyList(), isLoading = true) }
+        inCookbook.value = id
     }
 
     fun onQueryChange(text: String) = changeFilter { it.copy(query = text) }

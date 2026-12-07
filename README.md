@@ -36,12 +36,14 @@ Connecting a Mealie server is optional, as is using AI for better recipe import.
 - Timers start from a step and ring even when the screen is off
 - Shopping mode keeps every row in place while you tick things off
 - Amounts in metric or US units, however the recipe was written
-- Recipes from web pages, texts and social media posts through the share menu, read on the phone
+- Recipes from web pages, texts and social media posts through the share menu, read on the device
 - AI if you want it, with your own key at a service of your choice or with your Mealie's AI, also for photos of recipes
 - Recipes shared as text that reads well anywhere and comes back whole when shared to Aroma
 - Backups by hand or on a schedule, in the Nextcloud Cookbook format that Mealie can import
 - Two-way sync with your own Mealie server, if you like
 - Widgets for the meal plan and the shopping list
+- Laid out for phones, tablets and desktop windows, upright or sideways
+- Keyboard shortcuts and right-click menus
 - Everything works offline and without an account
 - In English and German
 
@@ -68,7 +70,7 @@ Download the APK from the [latest release](https://github.com/hazymorning/Aroma/
 
 <br>
 
-Your recipes stay on your phone. Aroma goes online only where you ask it to: to the pages and posts you import, to the AI service you set up, to your Mealie server if you connect one, and to GitHub for the update check, when started manually or, if switched on, at app start. Before the first request to an AI, Aroma tells you what goes there, and Privacy in the settings shows it all for the way you have Aroma set up. No account, no analytics, no ads, no tracking. If you see anything that could be more private, please share it in a [discussion](https://github.com/hazymorning/Aroma/discussions).
+Your recipes stay on your device. Aroma goes online only where you ask it to: to the pages and posts you import, to the AI service you set up, to your Mealie server if you connect one, and to GitHub for the update check, when started manually or, if switched on, at app start. Before the first request to an AI, Aroma tells you what goes there, and Privacy in the settings shows it all for the way you have Aroma set up. No account, no analytics, no ads, no tracking. If you see anything that could be more private, please share it in a [discussion](https://github.com/hazymorning/Aroma/discussions).
 
 </details>
 <details>
@@ -76,7 +78,7 @@ Your recipes stay on your phone. Aroma goes online only where you ask it to: to 
 
 <br>
 
-Your Mealie password is only used for connecting. Tokens and AI keys are kept encrypted on the phone, only sent to the server they belong to, and never part of a backup or a move to a new phone. Only official Aroma updates can be installed. Found a security problem? Please start a discussion saying you found one, and we'll take it from there in private.
+Your Mealie password is only used for connecting. Tokens and AI keys are kept encrypted on the device, only sent to the server they belong to, and never part of a backup or a move to a new device. Only official Aroma updates can be installed. Found a security problem? Please start a discussion saying you found one, and we'll take it from there in private.
 
 </details>
 <details>

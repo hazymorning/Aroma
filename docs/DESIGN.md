@@ -19,15 +19,17 @@ shapes at least 3 : 1 against their ground.
 ## Rules
 
 - **Space.** 4, 8, 12, 16, 20, 24, 32, 40, 48, 64 dp. Page margin 24, box padding 16, boxes 12
-  apart, sections 40 apart, 12 from a section's title to its content. From the status bar to a title
+  apart, sections 40 apart, 12 from a section's title to its content. Box padding runs to what is
+  seen, such as a button's pill rather than its touch target. Home's week strip centres each day in
+  its column, so it keeps as much room under the days as beside them. From the status bar to a title
   16, title to subtitle 4, head to content 24, back button row to title 16, eyebrow to title 8.
-  Recipe grid: 2 columns, 16 apart, rows 28 apart. The 28 is the one distance off the scale: a row
-  of cards carries its names and times under the photos and needs a little more than 24. Content
-  that scrolls ends 64 above any bar, so its last lines never sit against it. The settings end with
-  the emblem, with as much space above it as below, the gesture bar included. Touch targets at least
-  48. The ingredients on a recipe's page are lines of 40, as a cookbook sets its list: at 48 they
-  read like a list of settings. They meet without a gap across the page, so a tap still finds its
-  line.
+  Recipe grid: as many columns as fit at 160 dp or more, 2 on a phone, 16 apart, rows 28 apart. The
+  28 is the one distance off the scale: a row of cards carries its names and times under the photos
+  and needs a little more than 24. Content that scrolls ends 64 above any bar, so its last lines
+  never sit against it. The settings end with the emblem, with as much space above it as below, the
+  gesture bar included. Touch targets at least 48. The ingredients on a recipe's page are lines of
+  40, as a cookbook sets its list: at 48 they read like a list of settings. They meet without a gap
+  across the page, so a tap still finds its line.
 - **Edges.** Text, boxes, fields and the first pill of a row of choices all start on the page
   margin, with nothing reaching past it. The meal plan sets its days on that margin, every row as
   tall as a meal's 64 dp picture; today says "Heute" in sage over its date in full ink. Only the
@@ -42,19 +44,37 @@ shapes at least 3 : 1 against their ground.
   one does not melt into the paper. A recipe's photo at the head of its page is shaded at the top,
   so the status bar and the buttons read on it.
 - **Bars.** Navigation bar 80 dp (16 above the pill, 12 below the label), labels grow to 130 %.
-  Action bars have 16 dp all around their buttons. The collapsed head is 64 dp, so its circles keep
-  12 dp of air above and below and never crowd its foot.
+  From 600 dp the tabs stand in a rail at the window's side instead, 104 dp wide, on the page's
+  paper and in the middle of its height. Action bars have 16 dp all around their buttons. From
+  600 dp they float in the window's bottom right corner, 24 from its edges, with 8 around their
+  buttons and the main one at least 160 wide. The page runs on beneath a floating bar, and a field
+  that takes focus stops above it. The collapsed head is 64 dp, so its circles keep 12 dp of air
+  above and below and never crowd its foot.
+- **Larger windows.** The window decides, never the device, at Material's widths of 600, 840, 1200
+  and 1600 dp; under 480 dp it counts as short. Text and forms keep to a column of 600 dp, grids
+  to 1400, both centred. From 840 dp a page with two kinds of content shows them side by side: what
+  is looked up on the left, 40 % of the page from 320 to 480 dp, and what is read on the right, up
+  to 600. Each side scrolls on its own and keeps its margin, so the texts stand 48 apart. A recipe
+  has its photo and ingredients on the left and its head over both sides. Cook mode has its timers
+  and ingredients beside the step, the editor the photo and ingredients beside the rest, and "What
+  can I cook?" the foods beside the recipes. Home sets its boxes in two columns, with the ideas
+  running across under them. The shopping lists stand beside the open list where the window is
+  tall enough. From 1200 dp the library's collections stand beside its grid, and the plan shows its
+  week in seven columns. A short window keeps photos small: the recipe sets its photo beside the
+  title, Home's takes at most 45 % of the height, and cook mode names the step in its head instead
+  of setting its number large. A row that scrolls sideways runs on to the page's edges.
 - **Icons.** Aroma draws its own on a 24 dp grid, in 1.5 dp strokes with round ends, and a new one
   is drawn the same way, so they stay one set. A chosen tab's icon has 2 dp strokes. An icon button
   on the page stands on a 40 dp circle, on photos too, 48 in the bottom bars and 56 beside cook
-  mode's taller buttons, always in a 48 dp target. In a page's head, large or collapsed, icon
-  buttons are bare 24 dp glyphs whose circle shows only while pressed, so every head looks alike
-  and stays quiet. Home's way to the settings is the user's initial in the serif inside a hairline
-  ring, the one outlined element in the app; without a name it holds a person. A field's button
-  stands in the middle of the field's round end, and a field of one line stays 48 dp as long as its
-  line fits in it. The back button keeps one size and place as the head collapses: over a recipe's
-  photo, its buttons stand in the row the collapsed head will have. Icons in a button with words, a
-  row or a line of meta have no circle of their own.
+  mode's taller buttons, always in a 48 dp target. On a floating bar it stands bare, since the bar
+  is its ground. In a page's head, large or collapsed, icon buttons are bare 24 dp glyphs whose
+  circle shows only while pressed, so every head looks alike and stays quiet. Home's way to the
+  settings is the user's initial in the serif inside a hairline ring, the one outlined element in
+  the app; without a name it holds a person. A field's button stands in the middle of the field's
+  round end, and a field of one line stays 48 dp as long as its line fits in it. The back button
+  keeps one size and place as the head collapses: over a recipe's photo, its buttons stand in the
+  row the collapsed head will have. Icons in a button with words, a row or a line of meta have no
+  circle of their own.
 - **Sheets.** A sheet has a title like a section's. A sheet about one thing, such as a planned dish,
   is titled with its name. Choices come in groups 24 apart, each 12 under its label. A choice is a
   filled pill. The pills wrap within the margins, so all choices stay visible, and the chosen one
@@ -120,7 +140,8 @@ shapes at least 3 : 1 against their ground.
   collapsed head fades in with its paper. A skeleton shows only after 150 ms and fades out as the
   content fades in. A new look dissolves in 250 ms. Cards and boxes give way to 0.98 when pressed
   and tint with ink at 6 %, and a quick tap shows the whole press. With the system's animations
-  off, pages only cross-fade.
+  off, pages only cross-fade. A resting pointer tints with ink at 4 %, and the keyboard's focus with
+  sage at 16 %, in the shape of what has it.
 - **Motion in a page.** A change happens where it is. A figure that changes rolls 40 % of its line,
   up as it counts up and down as it counts down, and the words around it stand still. A label that
   changes in its place fades out before the new one fades in. A row that comes fades in where it
@@ -136,6 +157,11 @@ shapes at least 3 : 1 against their ground.
   slow down smoothly into their usual turn, and the name writes itself once the leaves are half
   open. The phone gives a tap where something is done: a tick, a switch, a step reached, a timer
   started, a dish planned.
+- **Keyboard and mouse.** Everything works without touch. Esc goes back, out of a mode, a sheet or a
+  page, and clears a field first; where there is no way back it does nothing rather than close
+  Aroma. Ctrl with F searches, with N adds a recipe and with 1 to 4 opens a tab; in cook mode the
+  arrows, space and the page keys turn the steps. A right click opens what holding opens, at the
+  pointer. A row that scrolls sideways shows arrows at its ends while the pointer rests on it.
 - **Access.** Everything that takes a tap has words or a description for TalkBack; the screenshot
   tool checks it on every screen it renders. Up to 130 % font size, Android's largest before
   version 14, text reads in full; rows move an action under their words where the column would get
@@ -191,4 +217,7 @@ Screenshots of every screen, sheet and widget render on demand for a design revi
 Screenshots workflow; the images land in `app/build/outputs/roborazzi`. Each screen shows in
 German, light and dark, in English, and at 130 % font size on a 360 dp phone, with the sample
 content and with German edge cases, such as long compound titles and a recipe with nothing but its
-name. The tool lives in `app/src/screenshots` and builds only with `-Pscreenshots`.
+name. The screens that change in larger windows also show in German and light as a phone held
+sideways (891 × 411 dp), a tablet held upright (800 × 1280), tablets held sideways (1024 × 768 and
+1280 × 800) and a desktop window (1600 × 1000). The tool lives in `app/src/screenshots` and builds
+only with `-Pscreenshots`.

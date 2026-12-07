@@ -31,6 +31,8 @@
     <string name="action_save">Speichern</string>
     <string name="action_share">Teilen</string>
     <string name="action_show_all">Alle</string>
+    <string name="action_scroll_left">Nach links blättern</string>
+    <string name="action_scroll_right">Nach rechts blättern</string>
     <string name="action_unfavorite">Nicht mehr merken</string>
 
     <!-- Durations -->
@@ -213,7 +215,7 @@
     <string name="recipe_open_source">Original öffnen</string>
     <string name="recipe_share_source">Quelle: %1$s</string>
     <string name="recipe_delete_title">Rezept löschen?</string>
-    <string name="recipe_delete_message">„%1$s“ und sein Foto werden von diesem Handy gelöscht.</string>
+    <string name="recipe_delete_message">„%1$s“ und sein Foto werden von diesem Gerät gelöscht.</string>
     <string name="recipe_rework">Mit KI überarbeiten</string>
     <string name="recipe_rework_hint">Die KI räumt Zutaten und Schritte auf, ordnet jedem Schritt seine Zutaten zu und schlägt Kategorien und Schlagwörter vor. Foto, Bewertung und Link bleiben erhalten. Du kannst alles rückgängig machen.</string>
     <string name="recipe_rework_start">Überarbeiten</string>
@@ -319,6 +321,8 @@
 
     <!-- Cooking mode -->
     <string name="cook_close">Kochmodus beenden</string>
+    <!-- The group of cook mode's keys in Android's overview of keyboard shortcuts. -->
+    <string name="shortcuts_cook">Kochmodus</string>
     <string name="cook_step_of">Schritt %1$d von %2$d</string>
     <string name="cook_of_count">von %1$d</string>
     <string name="cook_next_step">Als Nächstes</string>
@@ -556,7 +560,7 @@
     <string name="settings_name_add">Namen hinzufügen</string>
     <string name="settings_name_title">Dein Name</string>
     <string name="settings_name_placeholder">Vorname</string>
-    <string name="settings_name_hint">Damit begrüßt dich die Startseite. Dein Name bleibt auf diesem Handy.</string>
+    <string name="settings_name_hint">Damit begrüßt dich die Startseite. Dein Name bleibt auf diesem Gerät.</string>
     <string name="settings_name_reason">Damit begrüßt dich die Startseite</string>
     <string name="settings_look">Aussehen und Sprache</string>
     <string name="settings_theme">Design</string>
@@ -593,7 +597,7 @@
     <string name="settings_privacy">Datenschutz</string>
     <string name="settings_privacy_status">Kein Konto, kein Tracking</string>
     <string name="privacy_title">Datenschutz</string>
-    <string name="privacy_lead">Deine Rezepte, Pläne und Listen bleiben auf deinem Handy. Aroma kommt ohne Konto und ohne eigenen Server aus.</string>
+    <string name="privacy_lead">Deine Rezepte, Pläne und Listen bleiben auf deinem Gerät. Aroma kommt ohne Konto und ohne eigenen Server aus.</string>
     <string name="privacy_out">Was ins Internet geht</string>
     <string name="privacy_imports">Importe</string>
     <string name="privacy_imports_text">Aroma lädt nur die Seite oder den Beitrag, den du importierst.</string>
@@ -608,7 +612,7 @@
     <string name="privacy_no_tracking_text">Keine Werbung, keine Nutzungsstatistik und keine Absturzberichte an Dritte.</string>
     <string name="privacy_kept">So schützt Aroma deine Daten</string>
     <string name="privacy_keys">Schlüssel und Passwörter</string>
-    <string name="privacy_keys_text">Liegen verschlüsselt auf dem Handy und gehen nur an den Dienst, zu dem sie gehören.</string>
+    <string name="privacy_keys_text">Liegen verschlüsselt auf dem Gerät und gehen nur an den Dienst, zu dem sie gehören.</string>
     <string name="privacy_photos">Fotos</string>
     <string name="privacy_photos_text">Werden ohne Standort und Kameradaten gespeichert.</string>
     <string name="privacy_backups_text">Nur in den Ordner, den du auswählst. Schlüssel und Passwörter sind nie dabei.</string>
@@ -654,9 +658,9 @@
         <item quantity="other">%d Rezepte</item>
     </plurals>
     <string name="backup_merge">Zusammenführen</string>
-    <string name="backup_merge_hint">Behält alles auf dem Handy und ergänzt es um die Sicherung. Gibt es etwas doppelt, bleibt die neuere Fassung.</string>
+    <string name="backup_merge_hint">Behält alles auf dem Gerät und ergänzt es um die Sicherung. Gibt es etwas doppelt, bleibt die neuere Fassung.</string>
     <string name="backup_replace">Ersetzen</string>
-    <string name="backup_replace_hint">Löscht alles auf dem Handy und spielt die Sicherung samt Einstellungen ein.</string>
+    <string name="backup_replace_hint">Löscht alles auf dem Gerät und spielt die Sicherung samt Einstellungen ein.</string>
     <string name="backup_channel">Sicherungen</string>
     <string name="backup_channel_description">Meldet, wenn eine automatische Sicherung fehlschlägt</string>
     <string name="backup_failed_title">Sicherung hat nicht geklappt</string>
@@ -678,7 +682,7 @@
     <string name="ai_key_saved">Gespeichert</string>
     <string name="ai_key_missing">Fehlt</string>
     <string name="ai_key_optional">Optional</string>
-    <string name="ai_key_hint">Wird verschlüsselt auf dem Handy gespeichert und nur an %1$s geschickt.</string>
+    <string name="ai_key_hint">Wird verschlüsselt auf dem Gerät gespeichert und nur an %1$s geschickt.</string>
     <string name="ai_key_replace_hint">Ein neuer Schlüssel ersetzt den gespeicherten.</string>
     <string name="ai_key_show">Schlüssel anzeigen</string>
     <string name="ai_key_hide">Schlüssel ausblenden</string>
@@ -694,7 +698,7 @@
     <string name="ai_test_works">Die Verbindung klappt und das Modell ist verfügbar.</string>
     <string name="ai_test_no_model">Die Verbindung klappt. Wähle jetzt ein Modell.</string>
     <string name="ai_test_model_missing">Die Verbindung klappt, aber der Dienst bietet dieses Modell nicht an.</string>
-    <string name="ai_privacy">An diesen Dienst geht nur, was die KI lesen soll. Dein Schlüssel bleibt verschlüsselt auf dem Handy.</string>
+    <string name="ai_privacy">An diesen Dienst geht nur, was die KI lesen soll. Dein Schlüssel bleibt verschlüsselt auf dem Gerät.</string>
     <string name="ai_mealie">KI in Mealie</string>
     <string name="ai_mealie_disconnected">Nicht verbunden</string>
     <string name="ai_mealie_none">Nicht eingerichtet</string>
@@ -702,12 +706,12 @@
     <string name="ai_mealie_ready_no_photos">Ohne Fotos</string>
     <string name="ai_privacy_mealie">An dein Mealie geht nur, was die KI lesen soll. Einen eigenen Schlüssel brauchst du nicht.</string>
     <string name="ai_disclose_title">Was an die KI geht</string>
-    <string name="ai_disclose_message">An %1$s geht nur, was die KI lesen soll: die Seite oder dein Text, deine Fotos ohne Standort oder das Rezept, das du überarbeiten lässt. Dazu kommen deine Kategorien und Schlagwörter, damit die KI das Rezept einordnen kann. Alles andere bleibt auf deinem Handy.</string>
+    <string name="ai_disclose_message">An %1$s geht nur, was die KI lesen soll: die Seite oder dein Text, deine Fotos ohne Standort oder das Rezept, das du überarbeiten lässt. Dazu kommen deine Kategorien und Schlagwörter, damit die KI das Rezept einordnen kann. Alles andere bleibt auf deinem Gerät.</string>
     <string name="ai_disclose_message_mealie">An dein Mealie unter %1$s geht nur, was die KI lesen soll: der Link, dein Text, deine Fotos ohne Standort oder das Rezept, das du überarbeiten lässt. Mealie gibt es an die dort eingerichtete KI weiter.</string>
     <string name="ai_disclose_continue">Weiter</string>
     <string name="settings_delete_all">Alle Daten löschen</string>
     <string name="settings_delete_all_title">Alle Daten löschen?</string>
-    <string name="settings_delete_all_message">Alle Rezepte, Fotos, Pläne und Einkaufslisten werden von diesem Handy gelöscht, ebenso dein Name und die KI samt Schlüssel. Mealie wird vorher getrennt und behält seine Daten. Deine Einstellungen für Aussehen und Kochen bleiben erhalten.</string>
+    <string name="settings_delete_all_message">Alle Rezepte, Fotos, Pläne und Einkaufslisten werden von diesem Gerät gelöscht, ebenso dein Name und die KI samt Schlüssel. Mealie wird vorher getrennt und behält seine Daten. Deine Einstellungen für Aussehen und Kochen bleiben erhalten.</string>
     <string name="settings_version">Version</string>
     <string name="settings_updates_checking">Suche nach Updates …</string>
     <string name="settings_updates_current">Du hast die neueste Version.</string>
@@ -814,8 +818,8 @@
         <item quantity="other">%d Bereiche</item>
     </plurals>
     <plurals name="settings_recipes_here">
-        <item quantity="one">%d Rezept auf diesem Handy</item>
-        <item quantity="other">%d Rezepte auf diesem Handy</item>
+        <item quantity="one">%d Rezept auf diesem Gerät</item>
+        <item quantity="other">%d Rezepte auf diesem Gerät</item>
     </plurals>
     <!-- The sync with Mealie: the timeline's line for a recipe cooked on the phone, and a version of a recipe kept beside it where both sides changed it, with the day. -->
     <string name="sync_made_this">%1$s hat das gekocht</string>
@@ -858,9 +862,9 @@
     <string name="mealie_read_links">Links über Mealie importieren</string>
     <string name="mealie_disconnect">Trennen</string>
     <string name="mealie_disconnect_title">Von Mealie trennen?</string>
-    <string name="mealie_disconnect_text">Aroma beendet den Abgleich mit %1$s und widerruft sein Token. In Mealie bleibt alles erhalten. Was soll mit den Mealie-Daten auf diesem Handy passieren?</string>
-    <string name="mealie_keep">Auf dem Handy behalten</string>
-    <string name="mealie_keep_hint">Rezepte, Plan und Listen bleiben auf dem Handy, ohne Verbindung zu Mealie.</string>
-    <string name="mealie_remove">Vom Handy entfernen</string>
-    <string name="mealie_remove_hint">Löscht alles vom Handy, was auch in Mealie liegt. Was nur auf dem Handy ist, bleibt.</string>
+    <string name="mealie_disconnect_text">Aroma beendet den Abgleich mit %1$s und widerruft sein Token. In Mealie bleibt alles erhalten. Was soll mit den Mealie-Daten auf diesem Gerät passieren?</string>
+    <string name="mealie_keep">Auf dem Gerät behalten</string>
+    <string name="mealie_keep_hint">Rezepte, Plan und Listen bleiben auf dem Gerät, ohne Verbindung zu Mealie.</string>
+    <string name="mealie_remove">Vom Gerät entfernen</string>
+    <string name="mealie_remove_hint">Löscht alles vom Gerät, was auch in Mealie liegt. Was nur auf dem Gerät ist, bleibt.</string>
 </resources>

@@ -90,6 +90,10 @@ class ShoppingViewModel(
                     mutableState.update { it.copy(lists = lists, list = list, isLoading = false, settlingChecks = checks) }
                 }
         }
+        // Apart from the list shown, so ticking an item off does not reload it.
+        viewModelScope.launch {
+            shopping.openCounts().collect { counts -> mutableState.update { it.copy(openCounts = counts) } }
+        }
         mealPlans?.let { plans ->
             viewModelScope.launch {
                 plans

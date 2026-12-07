@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntRect
 import app.aroma.R
 import app.aroma.core.model.RecipeSummary
 import app.aroma.ui.components.BackButton
@@ -28,6 +29,7 @@ import app.aroma.ui.components.Subtitle
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.TopBar
 import app.aroma.ui.components.animateOpenRow
+import app.aroma.ui.components.pageColumn
 import app.aroma.ui.components.recipeGridSkeletons
 import app.aroma.ui.components.rememberHeaderState
 import app.aroma.ui.components.scrolledBeneath
@@ -35,6 +37,7 @@ import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.EndSpace
 import app.aroma.ui.theme.HeaderGap
 import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.PageMaxWidth
 import app.aroma.ui.theme.Space
 
 /** Part of [app.aroma.ui.navigation.CollectionRoute]; navigation looks it up by class name, hence @Keep. */
@@ -42,9 +45,10 @@ import app.aroma.ui.theme.Space
 enum class CollectionKind { Cookbook, Meal }
 
 data class CollectionActions(
-    val onBack: () -> Unit = {},
+    /** Null beside the collections, which stay in view. */
+    val onBack: (() -> Unit)? = {},
     val onOpenRecipe: (RecipeSummary) -> Unit = {},
-    val onRecipeMenu: (RecipeSummary) -> Unit = {},
+    val onRecipeMenu: (RecipeSummary, IntRect?) -> Unit = { _, _ -> },
     /** Null for collections that cannot be edited, such as meals. */
     val onEdit: (() -> Unit)? = null,
 )
@@ -69,17 +73,25 @@ fun CollectionScreen(
                 state = list,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = EndSpace + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
-                header = {
+                header = { columns ->
                     item(key = "header") { Header(kind, name, description, state, header, actions.onBack, actions.onEdit) }
                     when {
                         state.isLoading -> {
-                            recipeGridSkeletons()
+                            recipeGridSkeletons(columns)
                         }
 
                         state.recipes.isEmpty() -> {
                             item(
                                 key = "empty",
-                            ) { EmptyState(text = stringResource(kind.emptyRes()), modifier = Modifier.animateOpenRow(this)) }
+                            ) {
+                                EmptyState(
+                                    text = stringResource(kind.emptyRes()),
+                                    modifier =
+                                        Modifier
+                                            .animateOpenRow(this)
+                                            .pageColumn(PageMaxWidth),
+                                )
+                            }
                         }
                     }
                 },
@@ -89,8 +101,9 @@ fun CollectionScreen(
             title = name,
             collapsed = header.collapsed,
             raised = list.canScrollBackward,
+            columnWidth = PageMaxWidth,
             scrolled = list::scrolledBeneath,
-            navigation = { BackButton(actions.onBack) },
+            navigation = actions.onBack?.let { back -> { BackButton(back) } },
             actions = {
                 actions.onEdit?.let { edit ->
                     IconButton(R.drawable.ic_edit, stringResource(R.string.cookbook_edit), edit, place = IconButtonPlace.Header)
@@ -107,7 +120,7 @@ private fun Header(
     description: String,
     state: RecipesUiState,
     header: HeaderState,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onEdit: (() -> Unit)?,
 ) {
     val count =
@@ -115,11 +128,15 @@ private fun Header(
             .takeIf { it > 0 }
             ?.let { pluralStringResource(R.plurals.recipe_count, it, it) }
     val kindName = kind.labelRes()?.let { stringResource(it) }
-    Column(Modifier.padding(bottom = HeaderGap)) {
+    Column(
+        Modifier
+            .pageColumn(PageMaxWidth)
+            .padding(bottom = HeaderGap),
+    ) {
         LargeHeader(
             title = name,
             state = header,
-            navigation = { BackButton(onBack) },
+            navigation = onBack?.let { back -> { BackButton(back) } },
             actions = {
                 onEdit?.let {
                     IconButton(
@@ -139,7 +156,10 @@ private fun Header(
             Text(
                 text = description,
                 style = AromaTheme.type.bodySmall,
-                modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s12),
+                modifier =
+                    Modifier
+                        .pageColumn()
+                        .padding(start = PageMargin, end = PageMargin, top = Space.s12),
             )
         }
     }

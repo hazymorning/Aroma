@@ -63,6 +63,9 @@ class ShoppingRepository(
     /** Number of unchecked items. */
     fun openCount(listId: String): Flow<Int> = database.observe("shopping_item") { dao.openCount(listId) }
 
+    /** Unchecked items by list id; a list with none is missing. */
+    fun openCounts(): Flow<Map<String, Int>> = database.observe("shopping_item") { dao.openCounts().associate { it.listId to it.open } }
+
     /** In the order new lists start from. */
     fun aisles(): Flow<List<Aisle>> = database.observe("aisle") { dao.aisles().map { Aisle(it.id, it.name) } }
 
