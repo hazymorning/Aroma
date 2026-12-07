@@ -4,12 +4,12 @@
 
 **Better**
 - Redesigned widgets
-- Plan or move dishes up to two weeks ahead
+- Planning and moving dishes up to two weeks ahead
 - An easier start for new users
 - A few design improvements
 
 **Fixed**
-- A new recipe you don't save no longer stays in your recipes
+- Unsaved new recipes no longer stay in the recipe list
 
 ## 1.2.0 – 2026-12-06
 

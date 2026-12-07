@@ -170,10 +170,12 @@ requests and the app's own words.
 - **Length.** As short as it can be while it still reads at first glance. A clear sentence beats a
   short one. In the README, details go into toggles, and only if a reader needs them. The owner's
   own sentences stay as they are.
-- **Release notes.** One short line for each change a user notices and cares about, as in 1.2.0:
-  "Backups by hand or on a schedule", "Two-way sync with Mealie, if you use it". Design polish gets
-  one line, such as "A few design improvements". Nothing about how it is built, nothing a user would
-  not notice, no reasons and no summary sentence unless the version changes what Aroma is.
+- **Release notes.** One short line for each change a user notices and cares about, as in "Backups
+  by hand or on a schedule". They describe the app, never the reader: no "you", no "your" and no
+  instructions, so "Planning dishes up to two weeks ahead", not "Plan dishes up to two weeks ahead".
+  Design polish gets one line, such as "A few design improvements". Nothing about how it is built,
+  nothing a user would not notice, no reasons and no summary sentence unless the version changes
+  what Aroma is.
 - **Review.** Before a text is shown, every line is checked: is it about Aroma, is it true, does a
   reader need it, and would they get it on first reading? Then the whole text is read again. It is
   shown in full before it is merged or released, release notes included.
