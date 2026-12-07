@@ -41,6 +41,7 @@ class KeyboardShortcutsTest {
             }
             shows(title("Recipes"))
 
+            shows(reads("Lentil soup"))
             compose.onAllNodes(reads("Lentil soup")).onFirst().performClick()
             shows(reads("Start cooking"))
 

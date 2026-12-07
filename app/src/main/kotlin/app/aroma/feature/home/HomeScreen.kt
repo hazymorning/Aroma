@@ -142,6 +142,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** Time of day for the greeting; [asks] is the meal a greeting may ask about unless today's plan has it. */
 enum class Greeting(val asks: MealType?) {
@@ -799,6 +800,8 @@ private fun WeekBox(state: HomeUiState, onOpenPlan: (LocalDate?) -> Unit, modifi
     val locale = currentLocale()
     val planned = remember(state.week) { state.week.map { it.date }.toSet() }
     val days = remember(state.weekStart) { (0L until DAYS).map { state.weekStart.plusDays(it) } }
+    // A week with nothing planned has no row of marks, so no empty row stands under its dates.
+    val marked = days.any { it in planned }
     TonalBox(modifier, contentPadding = PaddingValues(start = BoxPadding, end = BoxPadding, bottom = Space.s12)) {
         BoxHeader(
             title = stringResource(R.string.home_this_week),
@@ -823,6 +826,7 @@ private fun WeekBox(state: HomeUiState, onOpenPlan: (LocalDate?) -> Unit, modifi
                     day = day,
                     today = state.date,
                     planned = day in planned,
+                    marked = marked,
                     locale = locale,
                     onClick = { onOpenPlan(day) },
                     modifier = Modifier.weight(1f),
@@ -841,7 +845,8 @@ private const val DAYS = 7L
 private fun Modifier.balancedBelow(): Modifier =
     layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
-        val inset = ((placeable.width / DAYS.toInt() - TodayCircle.roundToPx()) / 2).coerceAtLeast(0)
+        // Rounded as the circle's place in its column is, so the two match to the pixel.
+        val inset = ((placeable.width / DAYS.toFloat() - TodayCircle.toPx()) / 2).roundToInt().coerceAtLeast(0)
         layout(placeable.width, placeable.height + inset) { placeable.place(0, 0) }
     }
 
@@ -850,6 +855,7 @@ private fun WeekDay(
     day: LocalDate,
     today: LocalDate,
     planned: Boolean,
+    marked: Boolean,
     locale: Locale,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -892,12 +898,14 @@ private fun WeekDay(
                 modifier = Modifier.figuresCentred(figureStyle.fontSize),
             )
         }
-        Box(
-            Modifier
-                .padding(top = Space.s4)
-                .size(PlannedDot)
-                .then(if (planned) Modifier.background(colors.accent, CircleShape) else Modifier),
-        )
+        if (marked) {
+            Box(
+                Modifier
+                    .padding(top = Space.s4)
+                    .size(PlannedDot)
+                    .then(if (planned) Modifier.background(colors.accent, CircleShape) else Modifier),
+            )
+        }
     }
 }
 
