@@ -414,7 +414,12 @@ private fun rememberSteps(recipe: Recipe?, state: RecipeUiState): Steps {
     // Scaled and converted like the ingredient list.
     val lines =
         remember(ingredients, state.scale, state.measures, locale) {
-            ingredients.map { ingredientText(IngredientFormatter.format(it, state.scale, locale, state.measures), NARROW_NO_BREAK_SPACE.toString()) }
+            ingredients.map {
+                ingredientText(
+                    IngredientFormatter.format(it, state.scale, locale, state.measures),
+                    NARROW_NO_BREAK_SPACE.toString(),
+                )
+            }
         }
     val uses = remember(byStep, lines) { byStep.map { used -> used.mapNotNull(lines::getOrNull) } }
     val texts = rememberStepTexts(recipe, state.scale, state.measures, state.amountsInSteps)
@@ -766,7 +771,7 @@ private fun LazyListScope.recipeBody(
                     .padding(top = SectionGap),
             )
         }
-        itemsIndexed(recipe.steps, key = { index, step -> step.id ?: "step$index" }) { index, step ->
+        itemsIndexed(recipe.steps, key = { _, step -> step.id }) { index, step ->
             StepItem(
                 index = index,
                 step = step,
