@@ -42,14 +42,14 @@ import app.aroma.ui.theme.Space
 
 /** Part of [app.aroma.ui.navigation.CollectionRoute]; navigation looks it up by class name, hence @Keep. */
 @Keep
-enum class CollectionKind { Cookbook, Meal }
+enum class CollectionKind { Cookbook, Meal, Saved }
 
 data class CollectionActions(
     /** Null beside the collections, which stay in view. */
     val onBack: (() -> Unit)? = {},
     val onOpenRecipe: (RecipeSummary) -> Unit = {},
     val onRecipeMenu: (RecipeSummary, IntRect?) -> Unit = { _, _ -> },
-    /** Null for collections that cannot be edited, such as meals. */
+    /** Null for collections that cannot be edited, such as meals and the saved recipes. */
     val onEdit: (() -> Unit)? = null,
 )
 
@@ -159,11 +159,12 @@ private fun Header(
 private fun CollectionKind.labelRes(): Int? =
     when (this) {
         CollectionKind.Cookbook -> R.string.collection_cookbook
-        CollectionKind.Meal -> null
+        CollectionKind.Meal, CollectionKind.Saved -> null
     }
 
 private fun CollectionKind.emptyRes(): Int =
     when (this) {
         CollectionKind.Cookbook -> R.string.cookbook_empty_title
         CollectionKind.Meal -> R.string.recipes_meal_empty_title
+        CollectionKind.Saved -> R.string.saved_empty_title
     }

@@ -44,6 +44,7 @@ import app.aroma.core.model.Organizer
 import app.aroma.core.model.Organizers
 import app.aroma.core.model.PantryMatch
 import app.aroma.core.model.Recipe
+import app.aroma.core.model.RecipeSummary
 import app.aroma.core.model.ShoppingList
 import app.aroma.core.model.ShoppingListInfo
 import app.aroma.core.model.Staple
@@ -114,6 +115,8 @@ import app.aroma.feature.recipes.CollectionScreen
 import app.aroma.feature.recipes.CollectionsPane
 import app.aroma.feature.recipes.CollectionsWidth
 import app.aroma.feature.recipes.CookbookEditorSheet
+import app.aroma.feature.recipes.CookbooksActions
+import app.aroma.feature.recipes.CookbooksScreen
 import app.aroma.feature.recipes.RecipeFilter
 import app.aroma.feature.recipes.RecipesActions
 import app.aroma.feature.recipes.RecipesScreen
@@ -863,6 +866,36 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     @Test
     @InWindows
     fun cookbook() = shoot("cookbook", content = cookbookPage())
+
+    /** Every cookbook by its cover, opened from the library's head. */
+    @Test
+    @InWindows
+    fun cookbooks() = shoot("cookbooks") { PushedFrame(Tab.Recipes) { CookbooksScreen(sample.cookbookCovers, CookbooksActions()) } }
+
+    /** No cookbook yet: the page offers to start one. */
+    @Test
+    fun cookbooksNone() = shoot("cookbooks_none") { PushedFrame(Tab.Recipes) { CookbooksScreen(emptyList(), CookbooksActions()) } }
+
+    /** The saved recipes, opened from the library's head. */
+    private fun savedPage(recipes: List<RecipeSummary>): @Composable () -> Unit =
+        {
+            PushedFrame(Tab.Recipes) {
+                CollectionScreen(
+                    kind = CollectionKind.Saved,
+                    name = t("Gemerkt", "Saved"),
+                    description = "",
+                    state = RecipesUiState(recipes = recipes, isLoading = false),
+                    actions = CollectionActions(),
+                )
+            }
+        }
+
+    @Test
+    @InWindows
+    fun saved() = shoot("saved", content = savedPage(sample.recipes.take(3).map { it.copy(isFavorite = true) }))
+
+    @Test
+    fun savedNone() = shoot("saved_none", content = savedPage(emptyList()))
 
     /** Editing a cookbook: name, description, and the categories and tags it collects. */
     @Test

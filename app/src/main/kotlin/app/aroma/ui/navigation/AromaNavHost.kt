@@ -215,6 +215,7 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
                 val route = entry.toRoute<CookRoute>()
                 task(entry) { CookDestination(route.id, route.scale, nav) }
             }
+            composable<CookbooksRoute> { entry -> pushed(entry) { CookbooksDestination(nav, snackbar) } }
             composable<CollectionRoute> { entry -> pushed(entry) { CollectionDestination(entry.toRoute(), nav, snackbar) } }
             composable<PantryRoute> { entry -> pushed(entry) { PantryDestination(nav, snackbar) } }
             composable<AddRecipeRoute> { entry ->

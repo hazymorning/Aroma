@@ -128,8 +128,8 @@ fun RecipeGrid(
     }
 }
 
-/** At least two columns, more while each card keeps [GridCardMinWidth]. */
-private fun gridColumns(room: Dp): Int = max(2, ((room + GridColumnGap) / (GridCardMinWidth + GridColumnGap)).toInt())
+/** At least two columns, more while each card keeps [GridCardMinWidth]; the cookbooks' grid has as many. */
+internal fun gridColumns(room: Dp): Int = max(2, ((room + GridColumnGap) / (GridCardMinWidth + GridColumnGap)).toInt())
 
 private val GridCardMinWidth = 160.dp
 

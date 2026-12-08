@@ -12,9 +12,9 @@ text colour, and its other words use the system's sans.
 The values live in `ui/theme` (`Color.kt`, `Type.kt`, `Tokens.kt`, `Shadows.kt`, `Theme.kt`), the
 pieces in `ui/components`, one of each. Screens under `feature/` are built from those two only, and
 `DesignRulesTest` keeps them to it: colours from the theme, text set with Aroma's `Text` in roles
-that hyphenate, controls, shapes and motion from Aroma instead of Material, no outlines but the monogram's, no dividers
-but the separator, no FABs, no capitals or letter spacing, text at least 4.5 : 1 and meaningful
-shapes at least 3 : 1 against their ground.
+that hyphenate, controls, shapes and motion from Aroma instead of Material, no outlines but the
+monogram's, no dividers but the separator, no floating button but the library's "Add", no capitals
+or letter spacing, text at least 4.5 : 1 and meaningful shapes at least 3 : 1 against their ground.
 
 ## Rules
 
@@ -50,9 +50,13 @@ shapes at least 3 : 1 against their ground.
   600 dp they float in the window's bottom right corner, 24 from its edges, with 8 around their
   buttons and the main one at least 160 wide. The page runs on beneath a floating bar, and a field
   that takes focus stops above it. The collapsed head is 64 dp, so its circles keep 12 dp of air
-  above and below and never crowd its foot. A tab chosen from another one opens its page at the top,
-  as Android has it, and a tab chosen again scrolls its page back up. Going back returns to where
-  one was.
+  above and below and never crowd its foot. One button floats: "Add" in the library's bottom end
+  corner, an ink pill 56 dp tall with a plus before the word, 24 dp from the page's end and 16
+  above the tab bar, or 24 above the window's foot beside the rail. It hides with the tab bar while
+  typing, and the library leaves room at its end, so the last row scrolls clear of it. The library's
+  head leads to its cookbooks and its saved recipes, unless the collections stand beside it. A tab
+  chosen from another one opens its page at the top, as Android has it, and a tab chosen again
+  scrolls its page back up. Going back returns to where one was.
 - **Larger windows.** The window decides, never the device, at Material's widths of 600, 840 and
   1200 dp; under 480 dp it counts as short. Text and forms keep to a column of 600 dp, grids to
   1400, both centred. From 840 dp a page with two kinds of content shows them side by side: what

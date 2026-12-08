@@ -286,6 +286,9 @@
     <string name="recipes_all_kinds">All</string>
     <string name="recipes_narrow">Narrow to</string>
     <string name="recipes_saved">Saved</string>
+    <string name="recipes_saved_open">Saved recipes</string>
+    <string name="saved_empty_title">Nothing saved yet</string>
+    <string name="recipes_add_short">Add</string>
     <string name="recipes_long_ago">Not cooked in a while</string>
     <string name="recipes_quick">Quick</string>
     <string name="recipes_categories">Categories</string>

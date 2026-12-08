@@ -16,9 +16,12 @@ import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,9 +49,12 @@ import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Glyph
+import app.aroma.ui.theme.LocalWindowLayout
 import app.aroma.ui.theme.Motion
+import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.TouchTarget
+import app.aroma.ui.theme.layeredShadow
 
 val ButtonHeight: Dp = 48.dp
 
@@ -117,6 +123,41 @@ private data class ButtonWords(
     @param:DrawableRes val icon: Int?,
     @param:DrawableRes val trailingIcon: Int?,
 )
+
+/**
+ * The one button that floats: the library's way to add a recipe, in the bottom end corner of the page, which runs on
+ * beneath it. An ink pill with a glyph and a word, tall as cook mode's buttons, it casts the shadow of what floats. It
+ * keeps clear of the tab bar, and hides with it while the keyboard is up.
+ */
+@Composable
+fun BoxScope.FloatingButton(
+    text: String,
+    @DrawableRes icon: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val above = if (LocalWindowLayout.current.floatingActions) PageMargin else Space.s16
+    AnimatedVisibility(
+        visible = !WindowInsets.isImeVisible,
+        enter = fadeIn(Motion.edge()),
+        exit = fadeOut(Motion.edge()),
+        modifier =
+            modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = PageMargin, bottom = LocalBottomBarInset.current + above),
+    ) {
+        PrimaryButton(
+            text = text,
+            onClick = onClick,
+            tall = true,
+            icon = icon,
+            modifier = Modifier.layeredShadow(AromaTheme.shadows.menu, CircleShape),
+        )
+    }
+}
+
+/** Room a page leaves at its end, so what ends it scrolls clear of a [FloatingButton] and the shadow it casts. */
+val FloatingButtonRoom: Dp = TallButtonHeight + Space.s16 * 2
 
 /** Action beside the main one. */
 @Composable

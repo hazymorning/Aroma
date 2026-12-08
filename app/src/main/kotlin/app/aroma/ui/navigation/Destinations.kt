@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -101,6 +102,9 @@ import app.aroma.feature.recipes.CollectionsWidth
 import app.aroma.feature.recipes.CookbookEditorSheet
 import app.aroma.feature.recipes.CookbookEditorViewModel
 import app.aroma.feature.recipes.CookbookEvent
+import app.aroma.feature.recipes.CookbooksActions
+import app.aroma.feature.recipes.CookbooksScreen
+import app.aroma.feature.recipes.CookbooksViewModel
 import app.aroma.feature.recipes.RecipeFilter
 import app.aroma.feature.recipes.RecipesActions
 import app.aroma.feature.recipes.RecipesScreen
@@ -211,6 +215,7 @@ fun RecipesDestination(
     // A deleted cookbook gives way to the whole library.
     val beside = besideId?.let { id -> state.cookbooks.firstOrNull { it.cookbook.id == id }?.cookbook }
     val openPage: (Cookbook) -> Unit = { nav.navigate(CollectionRoute(CollectionKind.Cookbook, it.name, it.id, it.description)) }
+    val savedName = stringResource(R.string.recipes_saved)
     LaunchedEffect(wide) {
         if (!wide) {
             beside?.let(openPage)
@@ -234,6 +239,8 @@ fun RecipesDestination(
             onRecipeMenu = menu::open,
             onOpenCookbook = { if (wide) besideId = it.id else openPage(it) },
             onNewCookbook = { newCookbook = true },
+            onOpenCookbooks = { nav.navigate(CookbooksRoute) },
+            onOpenSaved = { nav.navigate(CollectionRoute(CollectionKind.Saved, savedName)) },
             onAddRecipe = { nav.navigate(AddRecipeRoute()) },
         )
     if (wide) {
@@ -352,6 +359,10 @@ fun CollectionDestination(route: CollectionRoute, nav: NavController, snackbar: 
                 CollectionKind.Meal -> {
                     RecipesViewModel(recipes, organizers, initial = RecipeFilter(meal = enumOrNull<Meal>(route.id)))
                 }
+
+                CollectionKind.Saved -> {
+                    RecipesViewModel(recipes, organizers, initial = RecipeFilter(favoritesOnly = true))
+                }
             }
         }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -378,6 +389,23 @@ fun CollectionDestination(route: CollectionRoute, nav: NavController, snackbar: 
     RecipeMenu(menu, nav, snackbar)
     val book = cookbook
     if (editing && book != null) CookbookEditor(book, nav, snackbar, onClose = { editing = false }, onDelete = { nav.popBackStack() })
+}
+
+@Composable
+fun CookbooksDestination(nav: NavController, snackbar: SnackbarHostState) {
+    val vm = aromaViewModel { CookbooksViewModel(cookbooks) }
+    val covers by vm.covers.collectAsStateWithLifecycle()
+    var newCookbook by rememberSaveable { mutableStateOf(false) }
+    CookbooksScreen(
+        cookbooks = covers,
+        actions =
+            CookbooksActions(
+                onBack = { nav.popBackStack() },
+                onOpen = { nav.navigate(CollectionRoute(CollectionKind.Cookbook, it.name, it.id, it.description)) },
+                onNew = { newCookbook = true },
+            ),
+    )
+    if (newCookbook) CookbookEditor(null, nav, snackbar, onClose = { newCookbook = false })
 }
 
 @Composable

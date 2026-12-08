@@ -279,6 +279,9 @@
     <string name="recipes_all_kinds">Alle</string>
     <string name="recipes_narrow">Nur anzeigen</string>
     <string name="recipes_saved">Gemerkt</string>
+    <string name="recipes_saved_open">Gemerkte Rezepte</string>
+    <string name="saved_empty_title">Noch nichts gemerkt</string>
+    <string name="recipes_add_short">Hinzufügen</string>
     <string name="recipes_long_ago">Lange nicht gekocht</string>
     <string name="recipes_quick">Schnell</string>
     <string name="recipes_categories">Kategorien</string>

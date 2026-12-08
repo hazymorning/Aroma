@@ -164,7 +164,13 @@ class DesignRulesTest {
 
         val Bans =
             listOf(
-                Ban("Aroma has no floating buttons:", Regex("""FloatingActionButton"""), "feature", "ui", "widget"),
+                Ban(
+                    "Use Aroma's FloatingButton, the one button that floats, instead of Material's:",
+                    Regex("""FloatingActionButton"""),
+                    "feature",
+                    "ui",
+                    "widget",
+                ),
                 Ban(
                     "Lines stand only between the rows of a grouped list in a box, as Separator draws them:",
                     Regex("""\b(Horizontal|Vertical)?Divider\b"""),
