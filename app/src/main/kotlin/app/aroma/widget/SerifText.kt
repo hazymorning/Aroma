@@ -38,11 +38,11 @@ internal enum class Serif(
     val lineHeight: Float,
     val tabular: Boolean = false,
 ) {
-    /** The lead meal where it has the room, as in Home's Today box. */
+    /**
+     * The lead meal where it has the room, as in Home's Today box, and a list's or the plan's name, as atop shopping
+     * mode.
+     */
     Section(R.font.newsreader_subhead, 22f, 28f),
-
-    /** A list's or the plan's name, as atop shopping mode. */
-    BarTitle(R.font.newsreader_subhead, 20f, 24f),
 
     /** Recipe names in rows, and messages. */
     CardTitle(R.font.newsreader_text, 17f, 22f),

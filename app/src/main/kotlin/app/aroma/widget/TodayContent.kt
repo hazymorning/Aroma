@@ -479,9 +479,9 @@ private fun Caption(
     val context = LocalContext.current
     Column(modifier, verticalAlignment = verticalAlignment) {
         if (labelled) {
-            val label = if (context.fitsLine(lead.label, WidgetType.label, width)) lead.label else lead.short
+            val label = if (context.fitsLine(lead.label, WidgetType.meta, width)) lead.label else lead.short
             val color = if (onPhoto) photoColor(R.color.widget_on_photo_variant) else WidgetColors.onSurfaceVariant
-            Text(label, style = WidgetType.label.copy(color = color), maxLines = 1)
+            Text(label, style = WidgetType.meta.copy(color = color), maxLines = 1)
             Spacer(GlanceModifier.height(EyebrowGap))
         }
         SerifText(

@@ -124,7 +124,7 @@ internal fun WidgetHeader(
     // An action's target runs on to the widget's edge.
     val end = if (action != null) 0.dp else WidgetPadding
     val width = size.width - WidgetPadding - end - if (action != null) TargetSize else 0.dp
-    val serif = if (width >= LargeTitleWidth) Serif.BarTitle else Serif.CardTitle
+    val serif = if (width >= LargeTitleWidth) Serif.Section else Serif.CardTitle
     val room = size.height - HeaderInset * 2
     val lines = context.serifLines(title, serif, width, maxLines = if (room >= context.linesHeight(serif, 2)) 2 else 1)
     val subtitle =

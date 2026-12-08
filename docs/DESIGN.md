@@ -128,12 +128,18 @@ or letter spacing, text at least 4.5 : 1 and meaningful shapes at least 3 : 1 ag
   button, or in its place, while its action runs. What a recipe does not have is left out, not shown
   empty: empty stars would read as a poor rating, and "0 min" as a dish that takes no time. A recipe
   without a photo opens like any pushed page.
-- **Type.** Only the roles in `Type.kt`. The serif names: page titles, recipe names, section titles,
-  group labels, figures. Everything else is the sans. Titles hyphenate and break balanced; words of
-  four to seven letters are never hyphenated. A compound breaks after a hyphen, never before one,
-  and each part hyphenates on its own: by itself, Android never hyphenates a word that holds a
-  hyphen and would break it anywhere. Text that is cut ends after a whole word with "…", not in the
-  middle of one.
+- **Type.** Only the roles in `Type.kt`, on one scale of six sizes: 13, 15, 17, 22, 28 and 34 sp.
+  The serif names: page titles at 34, a recipe's title and figures at 28, section titles and the
+  collapsed head at 22, names in cards and rows, group labels and headnotes at 17. Everything else
+  is the sans: running text at 17, buttons, descriptions and the line under a title at 15, meta and
+  the tab labels at 13. Home's greeting takes 28 where 34 would cost it a line. Cook mode sets its
+  step at 22, or 28 on a tablet, and its step number at 64, the one size off the scale. The sans
+  has two weights: medium for buttons, links, the heads of boxes and groups and the chosen tab,
+  regular for everything else, so the small line above a name, such as "Heute Abend", is meta.
+  Titles hyphenate and break balanced; words of four to seven letters are never hyphenated. A
+  compound breaks after a hyphen, never before one, and each part hyphenates on its own: by itself,
+  Android never hyphenates a word that holds a hyphen and would break it anywhere. Text that is cut
+  ends after a whole word with "…", not in the middle of one.
 - **Numbers.** Set as a typesetter sets them. Amounts, times and counts have tabular figures, so
   they stand in columns and do not jitter. A narrow no-break space holds a number to its unit,
   "500 g", so the two never part at a line's end. A span takes an en dash, "10–15 min", and a
