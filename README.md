@@ -96,7 +96,7 @@ AI is one of the tools behind Aroma, mostly used for research and to write code 
 
 Missing a feature, or want to build one yourself? Both are more than welcome. Please start a [discussion](https://github.com/hazymorning/Aroma/discussions) first, so we can talk it through together before any code is written. Questions are welcome there too.
 
-Privacy, speed and an app the whole household finds easy matter most here. If something falls short, like a slow screen, a confusing step or data going somewhere it shouldn't, sharing it in a discussion helps a lot. Bugs can go straight to the [issues](https://github.com/hazymorning/Aroma/issues).
+Privacy, speed and an app the whole household finds easy matter most here. If something falls short, like a slow screen, a confusing step or data going somewhere it shouldn't, sharing it in a discussion helps a lot.
 
 </details>
 <details>
