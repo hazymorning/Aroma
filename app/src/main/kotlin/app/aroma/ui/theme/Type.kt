@@ -44,8 +44,9 @@ const val TABULAR = "tnum"
 
 /**
  * Serif for names and titles, sans for UI, never all caps or tracked out. One scale of six sizes, 13, 15, 17, 22, 28
- * and 34 sp, with cook mode's step number the one figure beyond it; the sans in two weights, medium only for what acts
- * and for the heads of boxes and groups. Every role hyphenates in the reader's language; titles balance their lines.
+ * and 34 sp; only the tab labels, at 12 so the longest fits at large text, and cook mode's step number stand off it.
+ * The sans has two weights, medium only for what acts, for the heads of boxes and groups and for what is chosen.
+ * Every role hyphenates in the reader's language; titles balance their lines.
  */
 @Immutable
 class AromaTypography(colors: AromaColors, private val locale: LocaleList) {
@@ -139,11 +140,11 @@ class AromaTypography(colors: AromaColors, private val locale: LocaleList) {
     /** Times, counts, sources. */
     val meta = text(13, 18, colors.inkSecondary, tabular = true)
 
-    /** Selected navigation bar label. */
-    val navSelected = text(13, 16, weight = FontWeight.Medium)
+    /** Selected navigation bar label, at 12 as on Android, so "Wochenplan" keeps its tab at large text on a phone. */
+    val navSelected = text(12, 16, weight = FontWeight.Medium)
 
     /** Unselected navigation bar labels. */
-    val nav = text(13, 16)
+    val nav = text(12, 16)
 
     /** Cook mode step, sized for reading at arm's length. */
     val cookStep = text(22, 32)

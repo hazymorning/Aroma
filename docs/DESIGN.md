@@ -131,11 +131,13 @@ or letter spacing, text at least 4.5 : 1 and meaningful shapes at least 3 : 1 ag
 - **Type.** Only the roles in `Type.kt`, on one scale of six sizes: 13, 15, 17, 22, 28 and 34 sp.
   The serif names: page titles at 34, a recipe's title and figures at 28, section titles and the
   collapsed head at 22, names in cards and rows, group labels and headnotes at 17. Everything else
-  is the sans: running text at 17, buttons, descriptions and the line under a title at 15, meta and
-  the tab labels at 13. Home's greeting takes 28 where 34 would cost it a line. Cook mode sets its
-  step at 22, or 28 on a tablet, and its step number at 64, the one size off the scale. The sans
-  has two weights: medium for buttons, links, the heads of boxes and groups and the chosen tab,
-  regular for everything else, so the small line above a name, such as "Heute Abend", is meta.
+  is the sans: running text at 17, buttons, descriptions and the line under a title at 15, meta at
+  13. Home's greeting takes 28 where 34 would cost it a line. Cook mode sets its step at 22, or 28
+  on a tablet. Two sizes stand off the scale: cook mode's step number at 64, and the tab labels at
+  12, as on Android, so "Wochenplan" keeps its tab at 130 % text on a phone. The sans has two
+  weights: medium for buttons, links, the heads of boxes and groups, the chosen tab and today in a
+  week, regular for everything else, so the small line above a name, such as "Heute Abend", is
+  meta.
   Titles hyphenate and break balanced; words of four to seven letters are never hyphenated. A
   compound breaks after a hyphen, never before one, and each part hyphenates on its own: by itself,
   Android never hyphenates a word that holds a hyphen and would break it anywhere. Text that is cut
