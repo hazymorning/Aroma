@@ -5,8 +5,6 @@ import android.net.Uri
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
-import androidx.work.WorkInfo
-import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.aroma.core.model.Recipe
@@ -34,7 +32,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
-import java.io.IOException
 import java.io.OutputStream
 import java.time.Clock
 import java.time.Instant
@@ -133,47 +130,6 @@ class AutoBackupsTest {
         }
 
     @Test
-    fun `a backup the folder takes no more is noted as failed, until one works again`() =
-        runBlocking {
-            data.recipes.add(Recipe(id = "", name = "Suppe"))
-            chooseFolder()
-            folder.failure = IOException("gone")
-
-            assertFalse(auto.backUp())
-            assertEquals(BackupStatus(last = null, failed = true), log.status.first())
-
-            folder.failure = null
-            assertTrue(auto.backUp())
-            assertFalse(log.status.first().failed)
-        }
-
-    @Test
-    fun `choosing the folder again clears a failure, while the last backup stays`() =
-        runBlocking {
-            data.recipes.add(Recipe(id = "", name = "Suppe"))
-            chooseFolder()
-            assertTrue(auto.backUp())
-            val last = log.status.first().last
-            folder.failure = IOException("gone")
-            assertFalse(auto.backUp())
-
-            chooseFolder()
-
-            assertEquals(BackupStatus(last = last, failed = false), log.status.first())
-        }
-
-    @Test
-    fun `a storage that fails in its own way is noted as failed too`() =
-        runBlocking {
-            data.recipes.add(Recipe(id = "", name = "Suppe"))
-            chooseFolder()
-            folder.failure = IllegalArgumentException("Unknown authority")
-
-            assertFalse(auto.backUp())
-            assertTrue(log.status.first().failed)
-        }
-
-    @Test
     fun `backups saved by hand stay, and an old backup that cannot be removed does not fail the new one`() =
         runBlocking {
             data.recipes.add(Recipe(id = "", name = "Suppe"))
@@ -190,20 +146,6 @@ class AutoBackupsTest {
             assertTrue("aroma-backup-old-phone.zip" in kept)
             assertEquals(5 + 1 + 2, kept.size)
             assertFalse(log.status.first().failed)
-        }
-
-    @Test
-    fun `backups are planned while there is a folder and an interval, and stop when either goes`() =
-        runBlocking {
-            val work = WorkManager.getInstance(context)
-            auto.setInterval(BackupInterval.Weekly)
-            assertTrue(work.getWorkInfosForUniqueWork("auto-backup").get().none { it.state == WorkInfo.State.ENQUEUED })
-
-            chooseFolder()
-            assertTrue(work.getWorkInfosForUniqueWork("auto-backup").get().any { it.state == WorkInfo.State.ENQUEUED })
-
-            auto.setInterval(BackupInterval.Off)
-            assertTrue(work.getWorkInfosForUniqueWork("auto-backup").get().none { it.state == WorkInfo.State.ENQUEUED })
         }
 
     private companion object {

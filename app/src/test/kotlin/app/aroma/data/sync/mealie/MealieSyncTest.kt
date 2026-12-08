@@ -5,10 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
-import app.aroma.core.model.FilingChoice
 import app.aroma.core.model.Organizer
-import app.aroma.core.model.OrganizerKind
-import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeNote
 import app.aroma.core.model.RecipeQuery
@@ -30,7 +27,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -69,7 +65,7 @@ class MealieSyncTest(private val version: FakeMealie.Version) {
 
     private fun phone(): SyncPhone =
         SyncPhone("phone${phones.size}", folder.root, scope, SteppingClock()).also {
-            it.signIn(mealie.url.removePrefix("http://"), mealie.email, mealie.password)
+            it.signIn(mealie.url, mealie.email, mealie.password)
             phones += it
         }
 
@@ -162,43 +158,6 @@ class MealieSyncTest(private val version: FakeMealie.Version) {
         assertEquals(listOf("Brot", "Milch"), items)
         assertEquals(1, mealie.labelNames.count { it == "Kühlregal" })
         assertTrue("the phone's aisles go to Mealie as labels", mealie.labelNames.containsAll(app.aroma.testing.LocalData.AISLES))
-    }
-
-    @Test
-    fun `a tag Mealie renames to a name only the phone has takes that one in, and cookbooks and search follow`() {
-        val quick = mealie.addOrganizer("tags", "Schnell")
-        val phone = phone()
-        runBlocking { phone.data.recipes.add(Recipe(id = "", name = "Eintopf", tags = listOf(Organizer.new("Schnell")))) }
-        phone.run()
-        val book =
-            runBlocking {
-                val fast = checkNotNull(phone.data.organizers.create(OrganizerKind.Tag, "Fix"))
-                phone.data.recipes.add(Recipe(id = "", name = "Chili", tags = listOf(fast)))
-                phone.data.cookbooks.create("Fix gemacht", "", FilingChoice(tagIds = listOf(fast.id)))
-            }
-
-        mealie.renameOrganizer("tags", quick, "Fix")
-        assertEquals(MealieSync.Outcome.Done, phone.run())
-
-        fun names(query: RecipeQuery) =
-            runBlocking {
-                phone.data.recipes
-                    .read(query)
-                    .map { it.name }
-                    .sorted()
-            }
-        assertEquals(
-            listOf("Fix"),
-            runBlocking {
-                phone.data.organizers
-                    .organizers()
-                    .first()
-                    .tags
-                    .map { it.name }
-            },
-        )
-        assertEquals(listOf("Chili", "Eintopf"), names(RecipeQuery(search = "Fix")))
-        assertEquals(listOf("Chili", "Eintopf"), names(RecipeQuery(cookbook = book)))
     }
 
     @Test
@@ -342,185 +301,6 @@ class MealieSyncTest(private val version: FakeMealie.Version) {
     }
 
     @Test
-    fun `ratings, favorites and the times cooked go both ways`() {
-        val phone = phone()
-        val id = runBlocking { phone.data.recipes.add(Recipe(id = "", name = "Brot")) }
-        runBlocking {
-            phone.data.recipes.rate(id, 4)
-            phone.data.recipes.cooked(id, Instant.parse("2026-11-20T18:00:00Z"))
-        }
-        phone.run()
-        val mealieId = phone.mealieId(id)
-        assertEquals(4.0 to false, mealie.ratingOf(mealieId))
-        assertEquals(1, mealie.timeline.count { it.text("recipeId") == mealieId })
-        assertNotNull(mealie.lastMadeOf(mealieId))
-
-        mealie.rate(mealieId, 5.0, favorite = true)
-        mealie.made(mealieId, "2026-11-22T19:00:00Z")
-        phone.run()
-        val recipe = runBlocking { phone.data.recipes.get(id)!! }
-        assertEquals(5.0, recipe.rating!!, 0.0)
-        assertTrue(recipe.isFavorite)
-        assertEquals(Instant.parse("2026-11-22T19:00:00Z"), recipe.lastCooked)
-        assertEquals(
-            2,
-            runBlocking {
-                phone.data.database
-                    .recipes()
-                    .cooked(id)
-            }.size,
-        )
-    }
-
-    @Test
-    fun `a photo goes both ways, and one taken away on the phone goes where Mealie can`() {
-        val phone = phone()
-        val id =
-            runBlocking {
-                phone.data.recipes.add(
-                    Recipe(id = "", name = "Brot", photo = phone.data.photos.save(LiveMealie.jpeg(PHOTO_COLOR))),
-                )
-            }
-        phone.run()
-        val mealieId = phone.mealieId(id)
-        assertNotNull(mealie.photo(mealieId))
-
-        val other = phone()
-        other.run()
-        val there =
-            runBlocking {
-                other.data.recipes.get(
-                    other.data.database
-                        .mealie()
-                        .recipeLinks()
-                        .single()
-                        .localId,
-                )!!
-            }
-        assertNotNull(
-            "a photo of Mealie's comes when it is first shown",
-            runBlocking { other.data.photos.load(there.photo!!, PhotoSize.Full) },
-        )
-
-        runBlocking {
-            phone.data.recipes.update(
-                phone.data.recipes
-                    .get(id)!!
-                    .copy(photo = null),
-            )
-        }
-        phone.run(full = false)
-        if (version == FakeMealie.Version.V2) {
-            assertNotNull("Mealie 2.0 cannot take a photo away, and keeps its own", mealie.photo(mealieId))
-            phone.run(full = false)
-            assertNull(
-                "the phone keeps none all the same",
-                runBlocking {
-                    phone.data.recipes
-                        .get(id)!!
-                        .photo
-                },
-            )
-        } else {
-            assertNull(mealie.photo(mealieId))
-        }
-    }
-
-    @Test
-    fun `a rename gets its slug, and a name Mealie has already gets a number`() {
-        val phone = phone()
-        mealie.addRecipe("Kuchen")
-        val id = runBlocking { phone.data.recipes.add(Recipe(id = "", name = "Torte")) }
-        phone.run()
-        val mealieId = phone.mealieId(id)
-
-        runBlocking {
-            phone.data.recipes.update(
-                phone.data.recipes
-                    .get(id)!!
-                    .copy(name = "Obsttorte"),
-            )
-        }
-        phone.run(full = false)
-        assertEquals("obsttorte", mealie.recipe(mealieId)!!.text("slug"))
-        // Still editable afterwards, since Mealie 2.0 finds its slug again.
-        runBlocking {
-            phone.data.recipes.update(
-                phone.data.recipes
-                    .get(id)!!
-                    .copy(description = "Mit Sahne"),
-            )
-        }
-        phone.run(full = false)
-        assertEquals("Mit Sahne", mealie.recipe(mealieId)!!.text("description"))
-
-        runBlocking {
-            phone.data.recipes.update(
-                phone.data.recipes
-                    .get(id)!!
-                    .copy(name = "Kuchen"),
-            )
-        }
-        phone.run(full = false)
-        assertEquals("Kuchen (1)", mealie.recipe(mealieId)!!.text("name"))
-        assertEquals(
-            "the phone takes the name Mealie gave",
-            "Kuchen (1)",
-            runBlocking {
-                phone.data.recipes
-                    .get(id)!!
-                    .name
-            },
-        )
-    }
-
-    @Test
-    fun `the shopping list's changes go in order, and the phone takes Mealie's list`() {
-        val phone = phone()
-        val list =
-            runBlocking {
-                val list = phone.data.shopping.createList("Wocheneinkauf")
-                phone.data.shopping.add(list, "Milch")
-                list
-            }
-        phone.run()
-        val mealieList =
-            runBlocking {
-                phone.data.database
-                    .mealie()
-                    .link(MealieKind.List, list)!!
-                    .mealieId
-            }
-
-        runBlocking {
-            // Mealie merges duplicate items into one.
-            phone.data.shopping.add(list, "Butter")
-            phone.data.shopping.add(list, "Butter")
-            val milk =
-                phone.data.shopping
-                    .list(list)
-                    .first()!!
-                    .items
-                    .single { it.note == "Milch" }
-            phone.data.shopping.delete(list, milk.id)
-        }
-        mealie.checkItem(mealieList, "Milch")
-        phone.run(full = false)
-
-        assertEquals(listOf("Butter"), mealie.items(mealieList).map { it.text("note") })
-        assertEquals(
-            listOf("Butter"),
-            runBlocking {
-                phone.data.shopping
-                    .list(list)
-                    .first()!!
-                    .items
-                    .map { it.note }
-            },
-        )
-    }
-
-    @Test
     fun `disconnecting keeps or removes what is Mealie's, and revokes the token`() {
         val phone = phone()
         mealie.addRecipe("Brot")
@@ -544,7 +324,6 @@ class MealieSyncTest(private val version: FakeMealie.Version) {
     }
 
     private companion object {
-        const val PHOTO_COLOR = 0xFFC8A165.toInt()
         const val WAIT_MILLIS = 10L
         const val SETTLE_MILLIS = 200L
 

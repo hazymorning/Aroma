@@ -16,9 +16,9 @@ update check against GitHub releases. Mealie is a sync partner, never where the 
   [DESIGN.md](DESIGN.md)). **`widget`**: home screen widgets. **`timer`**: cooking timers.
 - `AppContainer` creates the long-lived objects and hands them to screens and workers.
 
-`ArchitectureTest` keeps the model free of storage and UI, and Mealie's types inside
-`data/sync/mealie`; the rest of the app sees a server only through `ServerSync` and `ServerImports`.
-`DesignRulesTest` keeps screens to `ui/components` and `ui/theme`.
+The model stays free of storage and UI, and Mealie's types stay inside `data/sync/mealie`; the rest
+of the app sees a server only through `ServerSync` and `ServerImports`. Screens use only
+`ui/components` and `ui/theme`.
 
 ## Data
 
@@ -94,8 +94,9 @@ creates a recipe twice.
 
 ## Tests
 
-Unit and Robolectric tests cover the model, the database and its migration, imports, the AI,
-backups and view models. `FakeMealie` replays recorded answers of Mealie 2.0 and the latest Mealie
+Unit and Robolectric tests cover the sync, backups, the database migration, keys and tokens,
+imports, updates and the reading of amounts and times. `AppTourTest` goes through every tab, a
+recipe, cooking and the settings on a phone and on a tablet held sideways. `FakeMealie` replays recorded answers of Mealie 2.0 and the latest Mealie
 (`test/resources/mealie`); live tests run the same sync against real Mealie servers in the Mealie
 workflow. The Screenshots workflow renders every screen, sheet and widget for design review, and
 `SignatureMotionScreenshotTest` captures the settings emblem and its name frame by frame.

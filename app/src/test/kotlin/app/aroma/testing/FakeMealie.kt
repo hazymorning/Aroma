@@ -35,16 +35,12 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
     private val log = CopyOnWriteArrayList<Request>()
     private val holds = CopyOnWriteArrayList<Hold>()
     private val failures = mutableMapOf<String, Int>()
-    private val quiet = CountDownLatch(1)
     private val recorded = Recorded(version.folder)
 
     val requests: List<Request> get() = log
 
     /** Requests the fake doesn't model; tests fail on any rather than rely on a guess. */
     val problems = CopyOnWriteArrayList<String>()
-
-    /** Accepts requests but never answers, like an unreachable server. */
-    @Volatile var silent = false
 
     /** Drops every connection at once, like a server that is down. */
     @Volatile var refusing = false
@@ -75,8 +71,6 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     /** The group's AI, if any; it returns null when it finds no recipe. */
     @Volatile var ai: ((AiInput) -> Made?)? = null
-
-    @Volatile var aiReadsPhotos = true
 
     init {
         server.dispatcher = Answering()
@@ -145,8 +139,6 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     fun rate(id: String, rating: Double?, favorite: Boolean) = synchronized(this) { ratings[id] = rating to favorite }
 
-    fun ratingOf(id: String): Pair<Double?, Boolean>? = synchronized(this) { ratings[id] }
-
     /** Adds a timeline event like Mealie's "I made this"; returns its id. */
     fun made(id: String, timestamp: String): String =
         synchronized(this) {
@@ -155,27 +147,14 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
             event.string("id")
         }
 
-    val timeline: List<JsonObject> get() = synchronized(this) { events.toList() }
-
-    fun lastMadeOf(id: String): String? =
-        synchronized(this) { if (version == Version.V2) recipeById(id)?.stringOrNull("lastMade") else lastMade[id] }
-
     fun addOrganizer(kind: String, name: String, id: String = UUID.randomUUID().toString()): String =
         synchronized(this) { newOrganizer(kind, name, id).string("id") }
 
     fun organizerNames(kind: String): List<String> = synchronized(this) { organizers.getValue(kind).map { it.string("name") } }
 
-    fun renameOrganizer(kind: String, id: String, name: String) =
-        synchronized(this) {
-            val known = organizers.getValue(kind)
-            replace(known, id, known.first { it.string("id") == id }.with("name" to name, "slug" to slugOf(name)))
-        }
-
     fun addLabel(name: String, id: String = UUID.randomUUID().toString()): String = synchronized(this) { newLabel(name, id).string("id") }
 
     val labelNames: List<String> get() = synchronized(this) { labels.map { it.string("name") } }
-
-    fun renameLabel(id: String, name: String) = synchronized(this) { updateLabel(id, obj("name" to name)) }
 
     fun addCookbook(name: String, filter: String): String =
         synchronized(this) { newCookbook(name, filter, cookbooks.size + 1).string("id") }
@@ -220,23 +199,6 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     val listNames: List<String> get() = synchronized(this) { lists.map { it.json.string("name") } }
 
-    fun changeItem(listId: String, note: String, to: String) =
-        synchronized(this) {
-            val list = lists.first { it.id == listId }
-            val index = list.items.indexOfFirst { it.stringOrNull("note") == note }
-            list.items[index] = list.items[index].with("note" to to, "display" to to, "updatedAt" to tick())
-        }
-
-    fun checkItem(listId: String, note: String) =
-        synchronized(this) {
-            val list = lists.first { it.id == listId }
-            val index = list.items.indexOfFirst { it.stringOrNull("note") == note }
-            list.items[index] = list.items[index].with("checked" to true, "updatedAt" to tick())
-        }
-
-    fun removeItem(listId: String, note: String) =
-        synchronized(this) { lists.first { it.id == listId }.items.removeAll { it.stringOrNull("note") == note } }
-
     /** Mealie's importer finds [made] at [url]; unknown links hold no recipe. */
     fun page(url: String, made: Made) = synchronized(this) { pages[url] = made }
 
@@ -271,7 +233,6 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
     }
 
     override fun close() {
-        quiet.countDown()
         holds.forEach { it.release() }
         server.close()
     }
@@ -282,10 +243,6 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
             val call = Request(request.method, request.url, token, request.body?.utf8().orEmpty())
             log += call
             if (refusing) return dropped()
-            if (silent) {
-                quiet.await()
-                return dropped()
-            }
             holds.filter { it.matches(call) }.forEach { it.await() }
             return synchronized(this@FakeMealie) {
                 val answer =
@@ -553,8 +510,6 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
     /** A valid token, as if created in Mealie's settings. */
     fun token(): String = synchronized(this) { "user-token-${++serial}".also { tokens += it } }
 
-    fun revokeAll() = synchronized(this) { tokens.clear() }
-
     // Recipes.
 
     private fun newRecipe(name: String): JsonObject {
@@ -795,7 +750,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
         val group = recorded.load("group")
         val settings = group["aiProviderSettings"] as? JsonObject ?: return group
         val on = ai != null
-        return group.with("aiProviderSettings" to settings.with("aiEnabled" to on, "imageProviderEnabled" to (on && aiReadsPhotos)))
+        return group.with("aiProviderSettings" to settings.with("aiEnabled" to on, "imageProviderEnabled" to on))
     }
 
     /** Imports a page registered with [page], keeping its URL as the source. */
@@ -814,7 +769,6 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
     private fun importWithAi(request: RecordedRequest, stream: Boolean): MockResponse {
         val reads = ai ?: return importRefused("AI services are not enabled", stream)
         val photos = parts(request, "images")
-        if (photos.isNotEmpty() && !aiReadsPhotos) return importRefused("AI image services are not enabled", stream)
         val words = { name: String -> part(request, name)?.decodeToString() }
         val input = AiInput(words("content"), words("url"), words("translateLanguage"), photos.size)
         val made = reads(input) ?: return importRefused("No recipe was found in the provided source", stream)

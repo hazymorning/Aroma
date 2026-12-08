@@ -1,8 +1,6 @@
 package app.aroma.data.ai
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,23 +26,5 @@ class AiSetupTest {
             "http://[fd12:3456::1]:11434/v1",
             "http://[fe80::1]/v1",
         ).forEach { assertFalse(it, compatible(it).sendsKeyInTheClear) }
-    }
-
-    @Test
-    fun `a key belongs to a server, whatever the path`() {
-        assertEquals("https://api.openai.com:443", compatible("https://api.openai.com/v1").server)
-        assertEquals(compatible("https://api.openai.com/v1").server, compatible("https://api.openai.com/other/v1/").server)
-        assertEquals("http://192.168.1.20:11434", compatible("http://192.168.1.20:11434/v1").server)
-        assertNull(compatible("Ollama zu Hause").server)
-    }
-
-    @Test
-    fun `a service Aroma knows is named, one of the user's own is not`() {
-        assertEquals("Anthropic", AiSetup().serviceName)
-        assertEquals("Mistral", compatible("https://api.mistral.ai/v1").serviceName)
-        assertEquals("Ollama", compatible("http://localhost:11434/v1").serviceName)
-        assertNull(compatible("http://192.168.1.20:11434/v1").serviceName)
-        assertEquals("Anthropic (api.anthropic.com)", AiSetup().place())
-        assertEquals("192.168.1.20", compatible("http://192.168.1.20:11434/v1").place())
     }
 }

@@ -10,8 +10,8 @@ don't let a widget use its own fonts, so its names and figures are drawn as News
 text colour, and its other words use the system's sans.
 
 The values live in `ui/theme` (`Color.kt`, `Type.kt`, `Tokens.kt`, `Shadows.kt`, `Theme.kt`), the
-pieces in `ui/components`, one of each. Screens under `feature/` are built from those two only, and
-`DesignRulesTest` keeps them to it: colours from the theme, text set with Aroma's `Text` in roles
+pieces in `ui/components`, one of each. Screens under `feature/` are built from those two only:
+colours from the theme, text set with Aroma's `Text` in roles
 that hyphenate, controls, shapes and motion from Aroma instead of Material, no outlines but the
 monogram's, no dividers but the separator, no floating button but the library's "Add", no capitals
 or letter spacing, text at least 4.5 : 1 and meaningful shapes at least 3 : 1 against their ground.
