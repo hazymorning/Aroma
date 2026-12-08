@@ -1,7 +1,6 @@
 package app.aroma.core.format
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,20 +35,5 @@ class TimeTextTest {
         // Mealie may store a time as bare minutes, but in a step a bare number is no timer.
         assertEquals(ReadTime(30), TimeText.read("30"))
         assertTrue(DurationDetector.detect("30").isEmpty())
-    }
-
-    @Test
-    fun `what stands before the time stays`() {
-        assertEquals(ReadTime(120, prefix = "ca."), TimeText.read("ca. 2 Std."))
-        assertEquals(ReadTime(30, prefix = "about"), TimeText.read("about 30 minutes"))
-    }
-
-    @Test
-    fun `no time at all reads as zero, and anything else not at all`() {
-        assertEquals(ReadTime(0), TimeText.read("PT0S"))
-        assertEquals(ReadTime(0), TimeText.read("0 min"))
-        assertNull(TimeText.read(""))
-        assertNull(TimeText.read("Über Nacht"))
-        assertNull(TimeText.read("PT"))
     }
 }

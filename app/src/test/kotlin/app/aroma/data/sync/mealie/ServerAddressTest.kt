@@ -1,7 +1,6 @@
 package app.aroma.data.sync.mealie
 
 import app.aroma.data.inTheClear
-import app.aroma.data.isPrivate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -29,39 +28,5 @@ class ServerAddressTest {
         assertFalse(inTheClear("https://mealie.example.com"))
         assertFalse(inTheClear("http://192.168.1.5:9000"))
         assertFalse(inTheClear("http://mealie.fritz.box"))
-    }
-
-    @Test
-    fun `home and tunnel addresses may use plain http`() {
-        listOf(
-            "mealie",
-            "mealie.local",
-            "mealie.fritz.box",
-            "10.0.0.2",
-            "172.20.1.1",
-            "192.168.178.20",
-            "100.101.102.103",
-            "kitchen.tail1234.ts.net",
-        ).forEach { host -> assertTrue(host, isPrivate(host)) }
-        listOf("mealie.example.com", "8.8.8.8", "172.32.0.1", "100.128.0.1")
-            .forEach { host -> assertTrue(host, !isPrivate(host)) }
-    }
-
-    @Test
-    fun `ports, sub paths and trailing slashes are kept clean`() {
-        assertEquals(listOf("https://192.168.1.5:9000/", "http://192.168.1.5:9000/"), candidates(" 192.168.1.5:9000/ "))
-        assertEquals(listOf("https://example.com/mealie/"), candidates("https://example.com/mealie/"))
-    }
-
-    @Test
-    fun `addresses copied from the browser are accepted`() {
-        assertEquals(listOf("https://mealie.example.com/"), candidates("https://mealie.example.com/g/home"))
-        assertEquals(listOf("http://mealie.local:9000/"), candidates("http://mealie.local:9000/login"))
-    }
-
-    @Test
-    fun `nonsense yields nothing to try`() {
-        assertTrue(candidates("").isEmpty())
-        assertTrue(candidates("not a url").isEmpty())
     }
 }

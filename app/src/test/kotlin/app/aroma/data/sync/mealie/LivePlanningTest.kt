@@ -8,6 +8,7 @@ import app.aroma.core.model.Organizer
 import app.aroma.core.model.OrganizerKind
 import app.aroma.core.model.Recipe
 import app.aroma.data.ai.AiSettings
+import app.aroma.data.backup.BackupLog
 import app.aroma.data.backup.Backups
 import app.aroma.data.settings.SettingsRepository
 import app.aroma.data.sync.ServerReading
@@ -266,6 +267,7 @@ class LivePlanningTest {
                 phone.data.photos,
                 SettingsRepository(store),
                 AiSettings(store, PlainCipher, flowOf(ServerReading())),
+                BackupLog(store),
                 "1.2.0",
             )
         val zip = ByteArrayOutputStream().also { runBlocking { backups.export(it) } }.toByteArray()

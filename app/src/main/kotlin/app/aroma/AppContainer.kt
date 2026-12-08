@@ -14,6 +14,7 @@ import app.aroma.data.ai.Ai
 import app.aroma.data.ai.AiSettings
 import app.aroma.data.attempt
 import app.aroma.data.backup.AutoBackups
+import app.aroma.data.backup.BackupLog
 import app.aroma.data.backup.Backups
 import app.aroma.data.backup.ContentDocuments
 import app.aroma.data.backup.Documents
@@ -200,9 +201,21 @@ class AppContainer(
 
     val reworks = RecipeReworks(appContext, RecipeReworker(recipes, organizers, ai::reader))
 
+    /** When the last backup was made, by hand or automatically, as every screen shows it. */
+    val backupLog = BackupLog(dataStore)
     val backups =
-        Backups(database, recipes, photos, settings, aiSettings, BuildConfig.VERSION_NAME, clock, onReplaced = database.mealie()::forgetAll)
-    val autoBackups = AutoBackups(appContext, dataStore, database, backups)
+        Backups(
+            database,
+            recipes,
+            photos,
+            settings,
+            aiSettings,
+            backupLog,
+            BuildConfig.VERSION_NAME,
+            clock,
+            onReplaced = database.mealie()::forgetAll,
+        )
+    val autoBackups = AutoBackups(appContext, dataStore, database, backups, backupLog)
     val documents: Documents = ContentDocuments(appContext.contentResolver)
 
     private val mutableDataGeneration = MutableStateFlow(0)
@@ -277,6 +290,7 @@ class AppContainer(
                 settings.forgetData()
                 aiSettings.forget()
                 autoBackups.forget()
+                backupLog.forget()
                 ratingReminder.clear()
                 SingletonImageLoader.get(appContext).memoryCache?.clear()
                 // Import and timer notifications show recipe names.

@@ -10,11 +10,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -27,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Motion
+import app.aroma.ui.theme.layeredShadow
+import app.aroma.ui.theme.reach
 
 /** Bookmark ribbon: a strip with a V notch cut into its bottom edge. */
 @Immutable
@@ -52,7 +55,10 @@ enum class RibbonSize(val size: DpSize) {
     Hero(DpSize(16.dp, 52.dp)),
 }
 
-/** [hang] extends the ribbon up behind the status bar so its visible length stays the same. */
+/**
+ * [hang] extends the ribbon up behind the status bar so its visible length stays the same. The ribbon casts a small
+ * shadow, so it stands off the photo beneath it, whatever its colours.
+ */
 @Composable
 fun Ribbon(
     saved: Boolean,
@@ -70,11 +76,13 @@ fun Ribbon(
         } else {
             Modifier
         }
+    val shadow = AromaTheme.shadows.ribbon
     val strip =
         @Composable {
             Box(
                 Modifier
                     .size(size.size.width, size.size.height + hang)
+                    .layeredShadow(shadow, RibbonShape)
                     .background(AromaTheme.colors.accent, RibbonShape)
                     .then(tap)
                     .semantics { contentDescription = savedLabel },
@@ -84,10 +92,20 @@ fun Ribbon(
         if (saved) Box(modifier) { strip() }
         return
     }
+    // It slides out from under the photo's top edge, so nothing shows above that.
     AnimatedVisibility(
         visible = saved,
-        modifier = modifier.clipToBounds(),
+        modifier = modifier.clipAbove(room = shadow.reach()),
         enter = slideInVertically(Motion.state()) { -it },
         exit = slideOutVertically(Motion.state()) { -it },
     ) { strip() }
 }
+
+/** Clips whatever is drawn above the top edge, and leaves [room] at the sides and below, as for a shadow. */
+private fun Modifier.clipAbove(room: Dp) =
+    drawWithContent {
+        val reach = room.toPx()
+        clipRect(left = -reach, top = 0f, right = size.width + reach, bottom = size.height + reach) {
+            this@drawWithContent.drawContent()
+        }
+    }

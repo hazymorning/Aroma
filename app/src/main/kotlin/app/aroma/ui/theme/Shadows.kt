@@ -39,9 +39,15 @@ class AromaShadows(dark: Boolean) {
 
     val sheet = layers(ShadowLayer((-2).dp, 8.dp, 0.06f), ShadowLayer((-12).dp, 40.dp, 0.10f))
 
-    /** Menus and the snackbar. */
+    /** Menus, the snackbar and the floating button. */
     val menu = layers(ShadowLayer(2.dp, 6.dp, 0.06f), ShadowLayer(12.dp, 32.dp, 0.10f))
+
+    /** A saved recipe's ribbon, close and dense, so it stands off any photo it hangs over. */
+    val ribbon = layers(ShadowLayer(1.dp, 2.dp, 0.20f), ShadowLayer(2.dp, 8.dp, 0.16f))
 }
+
+/** How far the deepest [ShadowLayer] of a stack reaches past its shape, for the room a clip must leave. */
+fun List<ShadowLayer>.reach(): Dp = maxOf { it.blur + it.offsetY }
 
 /**
  * Draws [layers] in the theme's shadow colour. [alpha] fades the whole stack and is read while drawing, so an

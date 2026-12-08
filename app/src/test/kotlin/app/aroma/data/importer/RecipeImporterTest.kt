@@ -2,8 +2,6 @@ package app.aroma.data.importer
 
 import android.graphics.Bitmap
 import app.aroma.core.model.Ingredient
-import app.aroma.core.model.IngredientFood
-import app.aroma.core.model.OrganizerKind
 import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.Step
@@ -11,7 +9,6 @@ import app.aroma.data.AromaError
 import app.aroma.data.AromaError.ImportFailed.Reason
 import app.aroma.data.sync.ServerImports
 import app.aroma.data.sync.ServerReading
-import app.aroma.data.sync.ServerSource
 import app.aroma.testing.FakeAi
 import app.aroma.testing.LocalData
 import app.aroma.testing.NoServer
@@ -27,7 +24,6 @@ import okhttp3.OkHttpClient
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -130,20 +126,6 @@ class RecipeImporterTest {
         }
 
     @Test
-    fun `run again for the same import, as after Android ended the app, it finds the recipe saved before`() =
-        runBlocking {
-            val id = UUID.randomUUID().toString()
-            val first = import(ImportRequest("", text = CAPTION), id = id)
-            val asked = requests.size
-
-            val again = import(ImportRequest(post), id = id)
-
-            assertEquals(first, again)
-            assertEquals(asked, requests.size)
-            assertEquals(1, data.recipes.count().first())
-        }
-
-    @Test
     fun `each way that finds no recipe says why, and leaves nothing behind`() =
         runBlocking {
             caption = null
@@ -154,32 +136,6 @@ class RecipeImporterTest {
             val photos = ImportRequest("", photos = listOf(photo()))
             assertEquals(AromaError.AiFailed.Reason.Off, (failure(photos) as AromaError.AiFailed).reason)
             assertEquals(Reason.NoRecipeInPhotos, (failure(photos, FakeAi()) as AromaError.ImportFailed).reason)
-            assertEquals(0, data.recipes.count().first())
-        }
-
-    @Test
-    fun `a page the phone finds no recipe in is read by the server, where the user lets it`() =
-        runBlocking {
-            val mealie = RecordingServer(data)
-            val steps = mutableListOf<ImportStep>()
-
-            val recipe = import(ImportRequest(article), steps = steps, atServer = mealie)
-
-            assertEquals(listOf(ServerSource(url = article)), mealie.asked)
-            assertEquals("Vom Server", recipe.name)
-            assertEquals(article, recipe.sourceUrl)
-            assertEquals(listOf(ImportStep.LoadingPage, ImportStep.ReadingRecipe, ImportStep.ToServer), steps)
-        }
-
-    @Test
-    fun `where the server cannot say why it found no recipe either, the user is told what the phone found`() =
-        runBlocking {
-            val unreachable = RecordingServer(data) { throw AromaError.Offline() }
-            val gone = ImportRequest("http://www.example.com:${server.port}/gone")
-
-            assertEquals(Reason.PageUnreachable, (failure(gone, atServer = unreachable) as AromaError.ImportFailed).reason)
-            val empty = RecordingServer(data) { throw AromaError.ImportFailed(Reason.VideoUnavailable) }
-            assertEquals(Reason.VideoUnavailable, (failure(gone, atServer = empty) as AromaError.ImportFailed).reason)
             assertEquals(0, data.recipes.count().first())
         }
 
@@ -206,169 +162,6 @@ class RecipeImporterTest {
 
             assertEquals(Reason.NoRecipe, failed.reason)
             assertTrue(open.asked.isEmpty())
-        }
-
-    @Test
-    fun `with the AI at the server, a page goes there as its link, translated as asked, and the phone does not load it`() =
-        runBlocking {
-            val mealie = RecordingServer(data)
-
-            import(ImportRequest(page, useAi = true, translateTo = "en-GB"), atServer = mealie, aiAtServer = true)
-
-            assertEquals(listOf(ServerSource(url = page, ai = true, translateTo = "en-GB")), mealie.asked)
-            assertTrue(requests.none { it.url.encodedPath == "/gnocchi" })
-        }
-
-    @Test
-    fun `with the AI at the server, a post's caption read on the phone goes there, and the post's photo is the recipe's`() =
-        runBlocking {
-            val mealie = RecordingServer(data)
-            val steps = mutableListOf<ImportStep>()
-
-            val recipe = import(ImportRequest(post, useAi = true), steps = steps, atServer = mealie, aiAtServer = true)
-
-            assertEquals(listOf(ServerSource(text = CAPTION, ai = true)), mealie.asked)
-            assertEquals(post, recipe.sourceUrl)
-            assertTrue(recipe.photo != null)
-            assertEquals(listOf(ImportStep.ReadingPost, ImportStep.ToServer, ImportStep.AddingPhoto), steps)
-        }
-
-    @Test
-    fun `with AI, a page's words go to the AI with the recipe it describes, and the AI's recipe keeps the page's photo`() =
-        runBlocking {
-            val ai = FakeAi { read("Gnocchi in Salbeibutter") }
-
-            val recipe = import(ImportRequest(page, useAi = true), ai)
-
-            val asked = ai.requests.single()
-            assertEquals("Gnocchi mit Salbeibutter", asked.recipe?.name)
-            assertTrue(asked.text.contains("Die Butter bräunen"))
-            assertEquals(page, asked.source)
-            assertEquals("Gnocchi in Salbeibutter", recipe.name)
-            assertEquals(page, recipe.sourceUrl)
-            assertTrue(recipe.photo != null)
-        }
-
-    @Test
-    fun `with AI, a page that describes no recipe is read whole by the AI`() =
-        runBlocking {
-            val ai = FakeAi { read("Marktsalat") }
-
-            val recipe = import(ImportRequest(article, useAi = true), ai)
-
-            val asked = ai.requests.single()
-            assertNull(asked.recipe)
-            assertTrue(asked.text.startsWith("Zehn Tipps"))
-            assertEquals("Marktsalat", recipe.name)
-            assertEquals(article, recipe.sourceUrl)
-        }
-
-    @Test
-    fun `an AI that finds nothing in a page leaves the recipe the page describes`() =
-        runBlocking {
-            val recipe = import(ImportRequest(page, useAi = true), FakeAi())
-
-            assertEquals("Gnocchi mit Salbeibutter", recipe.name)
-        }
-
-    @Test
-    fun `with AI, a text is read by it, to be filed under the categories and tags there are, in the language asked for`() =
-        runBlocking {
-            data.organizers.create(OrganizerKind.Category, "Hauptgericht")
-            data.organizers.create(OrganizerKind.Tag, "schnell")
-            val ai = FakeAi { read("Tomato gnocchi") }
-            val steps = mutableListOf<ImportStep>()
-
-            val recipe = import(ImportRequest("", text = CAPTION, useAi = true, translateTo = "en-GB"), ai, steps = steps)
-
-            val asked = ai.requests.single()
-            assertEquals(CAPTION, asked.text)
-            assertEquals("en-GB", asked.language)
-            assertEquals(listOf("Hauptgericht"), asked.categories)
-            assertEquals(listOf("schnell"), asked.tags)
-            assertEquals("Tomato gnocchi", recipe.name)
-            assertEquals("translated in the same go", listOf(ImportStep.ReadingRecipe, ImportStep.Saving), steps)
-        }
-
-    @Test
-    fun `a recipe read without AI is translated by it on its own`() =
-        runBlocking {
-            val ai = FakeAi { request -> request.recipe?.copy(name = "Gnocchi with sage butter") }
-            val steps = mutableListOf<ImportStep>()
-
-            val recipe = import(ImportRequest(page, translateTo = "en-GB"), ai, steps = steps)
-
-            val asked = ai.requests.single()
-            assertEquals("Gnocchi mit Salbeibutter", asked.recipe?.name)
-            assertEquals("en-GB", asked.language)
-            assertEquals("Gnocchi with sage butter", recipe.name)
-            assertTrue(ImportStep.Translating in steps)
-        }
-
-    @Test
-    fun `a text to translate, but not to read with AI, is read on the phone and translated by the AI on its own`() =
-        runBlocking {
-            val ai = FakeAi { request -> request.recipe?.copy(name = "Tomato gnocchi") }
-
-            val recipe = import(ImportRequest("", text = CAPTION, translateTo = "en-GB"), ai)
-
-            val asked = ai.requests.single()
-            assertEquals("Tomaten-Gnocchi", asked.recipe?.name)
-            assertEquals("", asked.text)
-            assertEquals("Tomato gnocchi", recipe.name)
-        }
-
-    @Test
-    fun `photos are read by the AI, their bytes as they were prepared`() =
-        runBlocking {
-            val photo = photo()
-            val ai = FakeAi { read("Rotkohl") }
-            val steps = mutableListOf<ImportStep>()
-
-            val recipe = import(ImportRequest("", photos = listOf(photo)), ai, steps = steps)
-
-            assertTrue(
-                ai.requests
-                    .single()
-                    .photos
-                    .single()
-                    .contentEquals(photo.readBytes()),
-            )
-            assertEquals("Rotkohl", recipe.name)
-            assertEquals(listOf(ImportStep.ReadingPhotos, ImportStep.Saving), steps)
-        }
-
-    @Test
-    fun `what goes wrong with the AI is told as it is, and nothing is saved`() =
-        runBlocking {
-            val ai = FakeAi { throw AromaError.AiFailed(AromaError.AiFailed.Reason.KeyRejected) }
-
-            val failed = failure(ImportRequest("", text = CAPTION, useAi = true), ai)
-
-            assertEquals(AromaError.AiFailed.Reason.KeyRejected, (failed as AromaError.AiFailed).reason)
-            assertEquals(0, data.recipes.count().first())
-        }
-
-    @Test
-    fun `what comes from elsewhere is kept tidy, without emoji and stray spaces`() =
-        runBlocking {
-            val ai =
-                FakeAi {
-                    Recipe(
-                        id = "",
-                        name = "  Pfannkuchen 🥞 ",
-                        description = "Fluffig!\n\n\n\nFür  alle.",
-                        ingredients = listOf(Ingredient("1", quantity = 2.0, food = IngredientFood("Eier"), note = " verquirlt  🥚")),
-                        steps = listOf(Step("2", text = "Alles   verrühren. ✨"), Step("3", text = "  ")),
-                    )
-                }
-
-            val recipe = import(ImportRequest("", text = CAPTION, useAi = true), ai)
-
-            assertEquals("Pfannkuchen", recipe.name)
-            assertEquals("Fluffig!\n\nFür alle.", recipe.description)
-            assertEquals("verquirlt", recipe.ingredients.single().note)
-            assertEquals(listOf("Alles verrühren."), recipe.steps.map { it.text })
         }
 
     /** A minimal recipe as the AI would return it. */

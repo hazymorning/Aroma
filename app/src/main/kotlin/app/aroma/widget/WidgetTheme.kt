@@ -189,7 +189,7 @@ internal object WidgetColors {
  * The system's sans runs wider than Instrument Sans, so items step down a size to fit one line in a two-cell widget.
  */
 internal object WidgetType {
-    /** Eyebrows such as "Tonight", group labels such as an aisle, and buttons. */
+    /** Group labels such as an aisle, and buttons. */
     val label: TextStyle
         @Composable @ReadOnlyComposable
         get() = TextStyle(color = WidgetColors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
@@ -204,7 +204,7 @@ internal object WidgetType {
         @Composable @ReadOnlyComposable
         get() = TextStyle(color = WidgetColors.onSurfaceVariant, fontSize = 14.sp)
 
-    /** Weekdays, and a meal's type and time under its name. */
+    /** Weekdays, eyebrows such as "Tonight", and a meal's time under its name. */
     val meta: TextStyle
         @Composable @ReadOnlyComposable
         get() = TextStyle(color = WidgetColors.onSurfaceVariant, fontSize = 13.sp)

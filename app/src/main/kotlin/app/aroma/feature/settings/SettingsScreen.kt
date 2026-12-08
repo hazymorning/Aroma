@@ -44,7 +44,7 @@ import app.aroma.R
 import app.aroma.core.format.MeasureSystem
 import app.aroma.data.ai.AiSettingsState
 import app.aroma.data.ai.AiSetup
-import app.aroma.data.backup.AutoBackupState
+import app.aroma.data.backup.BackupStatus
 import app.aroma.data.settings.AppLanguage
 import app.aroma.data.settings.HomeSection
 import app.aroma.data.settings.IngredientsInSteps
@@ -96,7 +96,7 @@ data class SettingsUiState(
     val update: UpdateState = UpdateState.Unknown,
     val checkUpdatesAtStart: Boolean = false,
     val ai: AiSettingsState = AiSettingsState(AiSetup(), on = false, hasKey = false, disclosed = false),
-    val backup: AutoBackupState = AutoBackupState(),
+    val backup: BackupStatus = BackupStatus(),
     val sync: SyncStatus = SyncStatus(),
 )
 
@@ -411,10 +411,10 @@ private fun StatusRow(
 }
 
 @Composable
-private fun backupStatus(backup: AutoBackupState): String =
+private fun backupStatus(backup: BackupStatus): String =
     when {
         backup.failed -> stringResource(R.string.settings_backup_failed)
-        backup.lastBackup != null -> stringResource(R.string.settings_backup_last, dateTime(backup.lastBackup))
+        backup.last != null -> stringResource(R.string.settings_backup_last, dateTime(backup.last))
         else -> stringResource(R.string.settings_backup_none)
     }
 

@@ -32,7 +32,11 @@ data class ShoppingModeRoute(val listId: String)
 @Serializable
 data object PantryRoute
 
-/** A cookbook or meal page; [id] is the cookbook id or the meal's name. */
+/** Every cookbook, by its cover. */
+@Serializable
+data object CookbooksRoute
+
+/** A cookbook, meal or the saved recipes; [id] is the cookbook id or the meal's name. */
 @Serializable
 data class CollectionRoute(
     val kind: CollectionKind,

@@ -48,6 +48,8 @@ import app.aroma.ui.components.CarouselPhotoMiddle
 import app.aroma.ui.components.ChoicePills
 import app.aroma.ui.components.CookbookCard
 import app.aroma.ui.components.EmptyState
+import app.aroma.ui.components.FloatingButton
+import app.aroma.ui.components.FloatingButtonRoom
 import app.aroma.ui.components.HeaderState
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.IconButtonPlace
@@ -59,7 +61,7 @@ import app.aroma.ui.components.PrimaryButton
 import app.aroma.ui.components.RaiseTabBarOver
 import app.aroma.ui.components.RecipeGrid
 import app.aroma.ui.components.SEPARATOR
-import app.aroma.ui.components.ScrollToTopOnReselect
+import app.aroma.ui.components.ScrollToTopFromTab
 import app.aroma.ui.components.SectionTitle
 import app.aroma.ui.components.Segment
 import app.aroma.ui.components.SheetGroup
@@ -82,7 +84,6 @@ import app.aroma.ui.components.requestWhenAttached
 import app.aroma.ui.components.scrolledBeneath
 import app.aroma.ui.components.shareTip
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.EndSpace
 import app.aroma.ui.theme.GridColumnGap
 import app.aroma.ui.theme.GridRowGap
 import app.aroma.ui.theme.HeaderGap
@@ -172,13 +173,18 @@ data class RecipesActions(
     val onRecipeMenu: (RecipeSummary, IntRect?) -> Unit = { _, _ -> },
     val onOpenCookbook: (Cookbook) -> Unit = {},
     val onNewCookbook: () -> Unit = {},
+    val onOpenCookbooks: () -> Unit = {},
+    val onOpenSaved: () -> Unit = {},
     val onAddRecipe: () -> Unit = {},
 )
 
 /** Every meal [Meal.at] returns for some hour of the day. */
 private val MealsOfTheDay: Set<Meal> = (0..23).mapTo(mutableSetOf()) { Meal.at(LocalTime.of(it, 0)) }
 
-/** [shelf] is false beside the collections, which list the cookbooks already. */
+/**
+ * [shelf] is false beside the collections, which list the cookbooks and the saved recipes already; otherwise the
+ * head leads to them.
+ */
 @Composable
 fun RecipesScreen(
     state: RecipesUiState,
@@ -190,7 +196,7 @@ fun RecipesScreen(
 ) {
     var filtering by rememberSaveable { mutableStateOf(false) }
     val list = rememberLazyListState()
-    ScrollToTopOnReselect(list)
+    ScrollToTopFromTab(list)
     RaiseTabBarOver(list)
     val searchFocus = remember { FocusRequester() }
     val consumeFocusSearch by rememberUpdatedState(onFocusSearchConsume)
@@ -208,6 +214,20 @@ fun RecipesScreen(
     val barInset = LocalBottomBarInset.current
     val headActions: @Composable () -> Unit = {
         if (!state.isEmptyLibrary) {
+            if (shelf) {
+                IconButton(
+                    R.drawable.ic_book,
+                    stringResource(R.string.recipes_cookbooks),
+                    actions.onOpenCookbooks,
+                    place = IconButtonPlace.Header,
+                )
+                IconButton(
+                    R.drawable.ic_bookmark,
+                    stringResource(R.string.recipes_saved_open),
+                    actions.onOpenSaved,
+                    place = IconButtonPlace.Header,
+                )
+            }
             IconButton(
                 R.drawable.ic_sliders,
                 stringResource(R.string.recipes_filter),
@@ -216,7 +236,6 @@ fun RecipesScreen(
                 dot = state.filter.hasFiltersOrSort,
             )
         }
-        IconButton(R.drawable.ic_add, stringResource(R.string.recipes_add), actions.onAddRecipe, place = IconButtonPlace.Header)
     }
     Box(modifier.fillMaxSize()) {
         RecipeGrid(
@@ -228,7 +247,7 @@ fun RecipesScreen(
             asRows = state.filter.query.isNotBlank(),
             empty = if (state.isEmptyLibrary) ({ cardWidth -> FirstRecipe(cardWidth, actions.onAddRecipe) }) else null,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = barInset + EndSpace),
+            contentPadding = PaddingValues(bottom = barInset + FloatingButtonRoom),
             header = { columns ->
                 item(key = "header") { Header(state, actions, header, searchFocus, headActions) }
                 if (shelf && state.showsCookbooks) {
@@ -256,6 +275,7 @@ fun RecipesScreen(
             scrolled = list::scrolledBeneath,
             actions = { headActions() },
         )
+        FloatingButton(stringResource(R.string.recipes_add_short), R.drawable.ic_add, actions.onAddRecipe)
     }
     if (filtering) FilterSheet(state = state, actions = actions, onDismiss = { filtering = false })
 }

@@ -95,7 +95,7 @@ import app.aroma.ui.components.RecipeRow
 import app.aroma.ui.components.RollingText
 import app.aroma.ui.components.RoomCloses
 import app.aroma.ui.components.RoomOpens
-import app.aroma.ui.components.ScrollToTopOnReselect
+import app.aroma.ui.components.ScrollToTopFromTab
 import app.aroma.ui.components.SecondaryButton
 import app.aroma.ui.components.SectionTitle
 import app.aroma.ui.components.SideArrows
@@ -126,6 +126,7 @@ import app.aroma.ui.components.weekdayShort
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.BoxGap
 import app.aroma.ui.theme.BoxPadding
+import app.aroma.ui.theme.CardCaptionTop
 import app.aroma.ui.theme.EndSpace
 import app.aroma.ui.theme.EyebrowGap
 import app.aroma.ui.theme.Glyph
@@ -264,7 +265,7 @@ private val MealType.hour: Int
 @Composable
 fun HomeScreen(state: HomeUiState, actions: HomeActions, modifier: Modifier = Modifier) {
     val listState = rememberLazyListState()
-    ScrollToTopOnReselect(listState)
+    ScrollToTopFromTab(listState)
     RaiseTabBarOver(listState)
     val inspiration = remember(state.week, state.date, state.suggestions, state.quick, state.recent, state.sections) { state.inspiration() }
     val shown = HomeBoxes(state, inspiration)
@@ -580,11 +581,12 @@ private fun HomeHeader(state: HomeUiState, actions: HomeActions, modifier: Modif
         // The greeting stays beside the buttons, as large as it can be in as few lines as it can take there.
         BoxWithConstraints {
             val measurer = rememberTextMeasurer()
-            val display = AromaTheme.type.display
+            val type = AromaTheme.type
+            val sizes = remember(type) { listOf(type.display, type.recipeTitle) }
             val beside = maxWidth - PageMargin - (PageMargin - IconButtonReach) - Space.s8 - TouchTarget * (if (withSearch) 2 else 1)
             val style =
                 with(LocalDensity.current) {
-                    remember(greeting, display, beside) { greetingStyle(measurer, greeting, display, beside.roundToPx()) }
+                    remember(greeting, sizes, beside) { greetingStyle(measurer, greeting, sizes, beside.roundToPx()) }
                 }
             LargeHeader(title = greeting, titleStyle = style, subtitle = { Subtitle(date) }) { buttons() }
         }
@@ -592,27 +594,16 @@ private fun HomeHeader(state: HomeUiState, actions: HomeActions, modifier: Modif
 }
 
 /**
- * Of the [greetingSizes], the largest at which [greeting] takes the fewest lines in [width] with every word whole,
- * as titles are set without hyphens; the smallest if a word is too wide even there.
+ * Of [sizes], the page title's and the next on the scale, the largest at which [greeting] takes the fewest lines in
+ * [width] with every word whole, as titles are set without hyphens; the smallest if a word is too wide even there.
  */
-private fun greetingStyle(measurer: TextMeasurer, greeting: String, display: TextStyle, width: Int): TextStyle {
-    val sizes = greetingSizes(display)
+private fun greetingStyle(measurer: TextMeasurer, greeting: String, sizes: List<TextStyle>, width: Int): TextStyle {
     val whole = sizes.map { it.copy(hyphens = Hyphens.None) }.filter { measurer.longestWord(greeting, it) <= width }
     if (whole.isEmpty()) return sizes.last()
     val lines = whole.map { it to measurer.measure(greeting.breakable(), it, constraints = Constraints(maxWidth = width)).lineCount }
     val fewest = lines.minOf { it.second }
     return lines.first { it.second == fewest }.first
 }
-
-/** The page title's style and a few steps smaller, down to four fifths of its size. */
-private fun greetingSizes(display: TextStyle): List<TextStyle> =
-    (0..GREETING_STEPS).map { step ->
-        val scale = 1f - step * GREETING_STEP
-        display.copy(fontSize = display.fontSize * scale, lineHeight = display.lineHeight * scale)
-    }
-
-private const val GREETING_STEPS = 4
-private const val GREETING_STEP = 0.05f
 
 /** "Dienstag, 24. November" in German, "Tuesday, November 24" in English. */
 private fun longDate(date: LocalDate, locale: Locale): String =
@@ -666,11 +657,11 @@ private fun PlannedToday(next: MealPlanEntry, others: List<MealPlanEntry>, actio
         // The buttons stand as far from the box's foot as from its side, measured from their pills.
         val foot = if (recipe != null) BoxPadding - CompactButtonReach else BoxPadding
         Column(Modifier.padding(start = BoxPadding, end = BoxPadding, top = BoxPadding, bottom = foot)) {
+            // A small line above the name, as on a card.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = LocalResources.current.todayMealLabel(next.type),
-                    style = AromaTheme.type.label,
-                    color = AromaTheme.colors.inkSecondary,
+                    style = AromaTheme.type.meta,
                     modifier = Modifier.weight(1f),
                 )
                 if (recipe != null) recipeTime(recipe)?.let { MetaLine(listOf(it), icon = R.drawable.ic_clock) }
@@ -1041,11 +1032,11 @@ private fun Newest(recipe: RecipeSummary, actions: HomeActions, modifier: Modifi
                         .fillMaxWidth()
                         .aspectRatio(NEWEST_PHOTO),
             )
-            Text(
-                recipe.name,
-                style = AromaTheme.type.section,
-                modifier = Modifier.padding(top = Space.s12),
-            )
+            // Meta, then name, as on a card.
+            Column(Modifier.padding(top = CardCaptionTop)) {
+                RecipeMetaLine(recipe, Modifier.padding(bottom = EyebrowGap))
+                Text(recipe.name, style = AromaTheme.type.section)
+            }
             if (recipe.description.isNotBlank()) {
                 Text(
                     text = recipe.description,
@@ -1055,12 +1046,15 @@ private fun Newest(recipe: RecipeSummary, actions: HomeActions, modifier: Modifi
                     modifier = Modifier.padding(top = Space.s4),
                 )
             }
-            RecipeMetaLine(recipe, Modifier.padding(top = Space.s8))
         }
     }
 }
 
-private const val TODAY_PHOTO = 16f / 10f
+/**
+ * Twice as wide as tall: on a phone the week still shows under today's dish, and the photo grows with its box on
+ * larger windows.
+ */
+private const val TODAY_PHOTO = 2f
 
 /** Today's photo takes at most this share of the window's height. */
 private const val TODAY_PHOTO_MAX_SHARE = 0.45f
@@ -1113,11 +1107,10 @@ private fun RatePrompt(toRate: RateReminder, actions: HomeActions, modifier: Mod
                 Spacer(Modifier.width(Space.s16))
                 // Text clears the close button, but the stars may pass under it so five fit on small phones.
                 Column(Modifier.weight(1f)) {
-                    // Same eyebrow style as today's box.
+                    // A small line above the name, as in today's box.
                     Text(
                         text = stringResource(R.string.cook_rate_question),
-                        style = AromaTheme.type.label,
-                        color = AromaTheme.colors.inkSecondary,
+                        style = AromaTheme.type.meta,
                         modifier = Modifier.padding(end = TouchTarget, bottom = EyebrowGap),
                     )
                     Text(

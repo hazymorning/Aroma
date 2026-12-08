@@ -51,6 +51,9 @@ val SubtitleGap: Dp = Space.s4
 /** From the small line above a title (e.g. "Heute Abend") to the title. */
 val EyebrowGap: Dp = Space.s8
 
+/** From a card's photo to the meta under it, as far as from a box's edge to its words. */
+val CardCaptionTop: Dp = Space.s16
+
 /** From a page header to its content. */
 val HeaderGap: Dp = Space.s24
 
@@ -59,7 +62,7 @@ val EndSpace: Dp = Space.s64
 
 val GridColumnGap: Dp = Space.s16
 
-/** Off the scale on purpose: cards carry title and meta under the photo and need a bit more than 24 dp. */
+/** Off the scale on purpose: cards carry meta and title under the photo and need a bit more than 24 dp. */
 val GridRowGap: Dp = 28.dp
 
 /** The column for text, boxes and forms. Wider windows centre it, so lines stay 45 to 75 characters long. */

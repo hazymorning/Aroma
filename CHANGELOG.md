@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.5.0 – 2026-12-08
+
+**New**
+- Cookbooks and saved recipes on pages of their own
+
+**Better**
+- A floating "Add" button in the recipe list
+- Tabs open their page at the top
+- A few design improvements
+
+**Fixed**
+- Backups made by hand show as the last backup
+
 ## 1.4.0 – 2026-12-07
 
 **New**

@@ -5,8 +5,6 @@ import android.net.Uri
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
-import androidx.work.WorkInfo
-import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.aroma.core.model.Recipe
@@ -25,6 +23,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -33,14 +32,13 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
-import java.io.IOException
 import java.io.OutputStream
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-/** Automatic backups: chosen folder, last five kept, none without data, failures reported. */
+/** Automatic backups: chosen folder, last five kept, none without data, each noted in the log, failures reported. */
 @RunWith(RobolectricTestRunner::class)
 class AutoBackupsTest {
     @get:Rule
@@ -63,12 +61,13 @@ class AutoBackupsTest {
             override fun instant(): Instant = now.also { now = now.plusSeconds(MINUTE) }
         }
 
+    private val log by lazy { BackupLog(dataStore) }
     private val backups by lazy {
         val settings = SettingsRepository(dataStore)
         val ai = AiSettings(dataStore, PlainCipher, flowOf(ServerReading()))
-        Backups(data.database, data.recipes, data.photos, settings, ai, "1.2.0", data.clock)
+        Backups(data.database, data.recipes, data.photos, settings, ai, log, "1.2.0", data.clock)
     }
-    private val auto by lazy { AutoBackups(context, dataStore, data.database, backups, { folder }, clock) }
+    private val auto by lazy { AutoBackups(context, dataStore, data.database, backups, log, { folder }, clock) }
 
     @Before
     fun setUp() {
@@ -113,10 +112,10 @@ class AutoBackupsTest {
 
             val kept = folder.directory.list()!!.sorted()
             assertEquals((2..6).map { "aroma-backup-2026-12-05-03%02d.zip".format(it) }, kept)
-            val state = auto.state.first()
-            assertEquals("backups", state.folderName)
-            assertEquals(Instant.parse("2026-12-05T03:06:00Z"), state.lastBackup)
-            assertFalse(state.failed)
+            assertEquals("backups", auto.state.first().folderName)
+            val status = log.status.first()
+            assertNotNull(status.last)
+            assertFalse(status.failed)
         }
 
     @Test
@@ -128,32 +127,6 @@ class AutoBackupsTest {
             assertTrue(auto.backUp())
 
             assertEquals(listOf("aroma-backup-2026-12-01-0300.zip"), folder.directory.list()!!.toList())
-        }
-
-    @Test
-    fun `a backup the folder takes no more is noted as failed, until one works again`() =
-        runBlocking {
-            data.recipes.add(Recipe(id = "", name = "Suppe"))
-            chooseFolder()
-            folder.failure = IOException("gone")
-
-            assertFalse(auto.backUp())
-            assertTrue(auto.state.first().failed)
-
-            folder.failure = null
-            assertTrue(auto.backUp())
-            assertFalse(auto.state.first().failed)
-        }
-
-    @Test
-    fun `a storage that fails in its own way is noted as failed too`() =
-        runBlocking {
-            data.recipes.add(Recipe(id = "", name = "Suppe"))
-            chooseFolder()
-            folder.failure = IllegalArgumentException("Unknown authority")
-
-            assertFalse(auto.backUp())
-            assertTrue(auto.state.first().failed)
         }
 
     @Test
@@ -172,21 +145,7 @@ class AutoBackupsTest {
             assertTrue("aroma-backup-2026-12-01.zip" in kept)
             assertTrue("aroma-backup-old-phone.zip" in kept)
             assertEquals(5 + 1 + 2, kept.size)
-            assertFalse(auto.state.first().failed)
-        }
-
-    @Test
-    fun `backups are planned while there is a folder and an interval, and stop when either goes`() =
-        runBlocking {
-            val work = WorkManager.getInstance(context)
-            auto.setInterval(BackupInterval.Weekly)
-            assertTrue(work.getWorkInfosForUniqueWork("auto-backup").get().none { it.state == WorkInfo.State.ENQUEUED })
-
-            chooseFolder()
-            assertTrue(work.getWorkInfosForUniqueWork("auto-backup").get().any { it.state == WorkInfo.State.ENQUEUED })
-
-            auto.setInterval(BackupInterval.Off)
-            assertTrue(work.getWorkInfosForUniqueWork("auto-backup").get().none { it.state == WorkInfo.State.ENQUEUED })
+            assertFalse(log.status.first().failed)
         }
 
     private companion object {

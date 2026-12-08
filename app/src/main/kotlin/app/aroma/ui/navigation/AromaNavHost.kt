@@ -26,6 +26,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,7 @@ import app.aroma.ui.components.AromaSnackbarHost
 import app.aroma.ui.components.LocalBottomBarInset
 import app.aroma.ui.components.LocalScrollToTop
 import app.aroma.ui.components.LocalTabBarLift
+import app.aroma.ui.components.ScrollToTop
 import app.aroma.ui.components.TabBarLift
 import app.aroma.ui.components.actionBarInset
 import app.aroma.ui.components.reducedMotion
@@ -213,6 +215,7 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
                 val route = entry.toRoute<CookRoute>()
                 task(entry) { CookDestination(route.id, route.scale, nav) }
             }
+            composable<CookbooksRoute> { entry -> pushed(entry) { CookbooksDestination(nav, snackbar) } }
             composable<CollectionRoute> { entry -> pushed(entry) { CollectionDestination(entry.toRoute(), nav, snackbar) } }
             composable<PantryRoute> { entry -> pushed(entry) { PantryDestination(nav, snackbar) } }
             composable<AddRecipeRoute> { entry ->
@@ -300,8 +303,8 @@ fun AromaNavHost(launch: LaunchRequest?, onLaunchConsume: () -> Unit, modifier: 
 }
 
 /**
- * Reserves the bar's space at the [bottom], or the rail's width at the [start], scrolls to top on reselect, and reports
- * its visibility and its list to [presence].
+ * Reserves the bar's space at the [bottom], or the rail's width at the [start], scrolls to top on reselect and when
+ * [navigateToTab] opens the tab anew, and reports its visibility and its list to [presence].
  */
 @Composable
 private fun AnimatedVisibilityScope.TabPage(
@@ -319,7 +322,9 @@ private fun AnimatedVisibilityScope.TabPage(
         presence[entry.id] = PageInView(tab, keepsRail = true, shown, lift)
         onDispose { presence.remove(entry.id) }
     }
-    val scrollToTop = remember(tab, reselected) { reselected.filter { it == tab }.map { } }
+    val reselectedHere = remember(tab, reselected) { reselected.filter { it == tab }.map { } }
+    val visit by remember(entry) { entry.savedStateHandle.getStateFlow(VISIT, 0) }.collectAsState()
+    val scrollToTop = remember(reselectedHere, visit) { ScrollToTop(reselectedHere, visit) }
     CompositionLocalProvider(
         LocalBottomBarInset provides bottom,
         LocalScrollToTop provides scrollToTop,
@@ -367,11 +372,21 @@ private class PageInView(
     val lift: TabBarLift?,
 )
 
-/** One entry per tab, with state saved and restored across switches. */
+/**
+ * One entry per tab, with its pages and their state kept across switches. The tab's own page, opened from elsewhere,
+ * starts at the top again, as on Android, while going back still returns to where one was. A page opened from the
+ * tab, which only the rail beside it can leave, comes back as it was.
+ */
 fun NavController.navigateToTab(tab: Tab) {
+    val before = currentBackStackEntry
     navigate(tab.route) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
         restoreState = true
     }
+    val page = currentBackStackEntry?.takeIf { it != before && it.destination.hasRoute(tab.route::class) } ?: return
+    page.savedStateHandle[VISIT] = (page.savedStateHandle.get<Int>(VISIT) ?: 0) + 1
 }
+
+/** How often a tab's own page was opened from elsewhere, for [ScrollToTop.visit]. */
+private const val VISIT = "visit"

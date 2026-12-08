@@ -43,7 +43,9 @@ private val Centred = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeig
 const val TABULAR = "tnum"
 
 /**
- * Serif for names and titles, sans for UI, never all caps or tracked out.
+ * Serif for names and titles, sans for UI, never all caps or tracked out. One scale of six sizes, 13, 15, 17, 22, 28
+ * and 34 sp; only the tab labels, at 12 as on Android, and cook mode's step number stand off it.
+ * The sans has two weights, medium only for what acts, for the heads of boxes and groups and for what is chosen.
  * Every role hyphenates in the reader's language; titles balance their lines.
  */
 @Immutable
@@ -91,8 +93,8 @@ class AromaTypography(colors: AromaColors, private val locale: LocaleList) {
     /** Page titles. */
     val display = title(SerifDisplay, 34, 40, tracking = -0.005)
 
-    /** Title on the recipe page. */
-    val recipeTitle = title(SerifDisplay, 30, 36, tracking = -0.005)
+    /** Title on the recipe page, and Home's greeting where the page title's size would crowd it. */
+    val recipeTitle = title(SerifDisplay, 28, 34, tracking = -0.005)
 
     /** Section titles, and the recipe in the Today box. */
     val section = title(SerifSubhead, 22, 28)
@@ -112,22 +114,22 @@ class AromaTypography(colors: AromaColors, private val locale: LocaleList) {
     val numeral = title(SerifDisplay, 28, 32).tabular()
 
     /** Collapsed header title. */
-    val barTitle = title(SerifSubhead, 20, 24)
+    val barTitle = section
 
     /** The user's initial on Home's settings button. */
-    val monogram = title(SerifSubhead, 20, 24)
+    val monogram = section
 
     /** The user's initial at the top of the settings page. */
     val monogramLarge = title(SerifDisplay, 28, 32)
 
+    /** Descriptions and explanations. */
+    val bodySmall = text(15, 20, colors.inkSecondary)
+
     /** The line under a page or recipe title. */
-    val subtitle = text(15, 20, colors.inkSecondary)
+    val subtitle = bodySmall
 
     /** Running text: ingredients, steps, settings. */
-    val body = text(16, 24)
-
-    /** Descriptions and explanations. */
-    val bodySmall = text(14, 20, colors.inkSecondary)
+    val body = text(17, 24)
 
     /** The profile name. */
     val labelLarge = text(17, 22, weight = FontWeight.Medium)
@@ -145,10 +147,10 @@ class AromaTypography(colors: AromaColors, private val locale: LocaleList) {
     val nav = text(12, 16)
 
     /** Cook mode step, sized for reading at arm's length. */
-    val cookStep = text(24, 34)
+    val cookStep = text(22, 32)
 
     /** Cook mode step on a tablet, which stands further off than a phone in the hand. */
-    val cookStepLarge = text(30, 42)
+    val cookStepLarge = text(28, 40)
 
     /**
      * Roles in Material's slots, uncoloured: Material colours text by its container (the snackbar's paper on

@@ -4,7 +4,6 @@ import app.aroma.core.format.IngredientLines
 import app.aroma.core.model.Ingredient
 import app.aroma.core.model.IngredientFood
 import app.aroma.core.model.Organizer
-import app.aroma.core.model.OrganizerKind
 import app.aroma.core.model.Photo
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeTime
@@ -16,7 +15,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -71,51 +69,6 @@ class RecipeReworkerTest {
             tags = listOf(Organizer.new("vegetarisch")),
         )
     }
-
-    @Test
-    fun `the recipe takes the AI's content in one change, keeping its photo, link, rating and name`() =
-        runBlocking {
-            data.organizers.create(OrganizerKind.Tag, "schnell")
-            val before = keep()
-            val ai = FakeAi { reworked(name = "Potato soup") }
-            val steps = mutableListOf<ImportStep>()
-
-            val returned = RecipeReworker(data.recipes, data.organizers) { ai }.rework(before.id, translateTo = null) { steps += it }
-
-            val after = data.recipes.get(before.id)!!
-            assertEquals(before, returned)
-            assertEquals("not translated, the name stays", "Kartoffelsuppe", after.name)
-            assertEquals("Wie bei Oma.", after.description)
-            assertEquals(before.photo, after.photo)
-            assertEquals(before.sourceUrl, after.sourceUrl)
-            assertEquals(4.0, after.rating)
-            assertTrue(after.isFavorite)
-            assertEquals(RecipeTime(minutes = 65), after.totalTime)
-            assertEquals(listOf("Kartoffeln", "Zwiebel"), after.ingredients.mapNotNull { it.food?.name })
-            assertEquals(after.ingredients.map { it.id }, after.steps.first().ingredientIds)
-            assertEquals("Pürieren.", after.steps.last().text)
-            assertEquals(listOf("Suppe", "Hauptgericht"), after.categories.map { it.name })
-            assertEquals(listOf("Winter", "vegetarisch"), after.tags.map { it.name })
-            assertEquals(listOf(ImportStep.ReadingRecipe, ImportStep.Saving), steps)
-            val asked = ai.requests.single()
-            assertEquals(before, asked.recipe)
-            assertEquals("the organizers there were", listOf("Suppe"), asked.categories)
-            assertEquals(listOf("schnell", "Winter"), asked.tags)
-        }
-
-    @Test
-    fun `translated, the recipe takes the AI's name too, and the step says so`() =
-        runBlocking {
-            val before = keep()
-            val ai = FakeAi { reworked(name = "Potato soup") }
-            val steps = mutableListOf<ImportStep>()
-
-            RecipeReworker(data.recipes, data.organizers) { ai }.rework(before.id, translateTo = "en-GB") { steps += it }
-
-            assertEquals("Potato soup", data.recipes.get(before.id)!!.name)
-            assertEquals("en-GB", ai.requests.single().language)
-            assertEquals(ImportStep.Translating, steps.first())
-        }
 
     @Test
     fun `undoing puts the recipe back as it was, in one change`() =

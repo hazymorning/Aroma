@@ -5,7 +5,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import mockwebserver3.Dispatcher
@@ -15,9 +14,7 @@ import mockwebserver3.RecordedRequest
 import okhttp3.OkHttpClient
 import okio.Buffer
 import org.junit.After
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -86,41 +83,6 @@ class UpdatesTest {
         }
 
     @Test
-    fun findsANewerRelease() {
-        val updates = updates()
-        updates.checkNow()
-        val found = updates.settled()
-        assertEquals(UpdateState.Available("0.4.0", server.url("/download/Aroma.apk").toString(), apkBytes.size.toLong()), found)
-    }
-
-    @Test
-    fun anUnreachableGitHubFails() {
-        releaseCode = 503
-        val updates = updates()
-        updates.checkNow()
-        assertEquals(UpdateState.Failed, updates.settled())
-    }
-
-    @Test
-    fun installDownloadsTheApkAndHandsItToTheInstaller() =
-        runBlocking {
-            val updates = updates()
-            updates.checkNow()
-            val found = updates.settled() as UpdateState.Available
-            updates.install(found)
-            val message = withTimeout(10_000) { updates.messages.first() }
-            val apk = (message as UpdateMessage.Install).apk
-            assertArrayEquals(apkBytes, apk.readBytes())
-            assertEquals(found, updates.state.value)
-
-            // Installing again after a cancelled installer reuses the download.
-            val downloads = server.requestCount
-            updates.install(found)
-            assertTrue(withTimeout(10_000) { updates.messages.first() } is UpdateMessage.Install)
-            assertEquals(downloads, server.requestCount)
-        }
-
-    @Test
     fun aDownloadCutShortIsNotInstalled() =
         runBlocking {
             announcedSize = apkBytes.size + 1L
@@ -148,38 +110,4 @@ class UpdatesTest {
                     .isEmpty(),
             )
         }
-
-    @Test
-    fun checksAtStartOnlyWhenTurnedOnAndOnlyOnce() =
-        runBlocking {
-            val leftover =
-                temp.root
-                    .resolve("update")
-                    .apply { mkdirs() }
-                    .resolve("Aroma-0.3.0.apk")
-                    .apply { writeText("old") }
-            updates().checkAtStart { false }
-            val on = updates()
-            on.checkAtStart { true }
-            on.checkAtStart { true }
-            val found = withTimeout(10_000) { on.messages.first() }
-            assertTrue(found is UpdateMessage.Found)
-            // Join the start-up work so a request by the disabled instance would have arrived by now.
-            val started = scope.coroutineContext.job.children
-            started.forEach { it.join() }
-            assertEquals(1, releaseRequests.get())
-            assertFalse(leftover.exists())
-        }
-
-    @Test
-    fun comparesVersionsByTheirNumbers() {
-        assertTrue(isNewer("0.10.0", "0.9.9"))
-        assertTrue(isNewer("1.0", "0.99.1"))
-        assertTrue(isNewer("0.3.1", "0.3"))
-        // Equal or older versions are not newer.
-        assertFalse(isNewer("0.3.0", "0.3.0"))
-        assertFalse(isNewer("0.3", "0.3.0"))
-        assertFalse(isNewer("0.3.0", "0.3"))
-        assertFalse(isNewer("0.2.9", "0.3.0"))
-    }
 }

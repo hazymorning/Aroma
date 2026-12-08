@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import app.aroma.core.model.RecipeSummary
 import app.aroma.ui.theme.AromaTheme
+import app.aroma.ui.theme.CardCaptionTop
 import app.aroma.ui.theme.GridColumnGap
 import app.aroma.ui.theme.GridRowGap
 import app.aroma.ui.theme.PageMargin
@@ -128,8 +129,8 @@ fun RecipeGrid(
     }
 }
 
-/** At least two columns, more while each card keeps [GridCardMinWidth]. */
-private fun gridColumns(room: Dp): Int = max(2, ((room + GridColumnGap) / (GridCardMinWidth + GridColumnGap)).toInt())
+/** At least two columns, more while each card keeps [GridCardMinWidth]; the cookbooks' grid has as many. */
+internal fun gridColumns(room: Dp): Int = max(2, ((room + GridColumnGap) / (GridCardMinWidth + GridColumnGap)).toInt())
 
 private val GridCardMinWidth = 160.dp
 
@@ -150,15 +151,16 @@ fun SkeletonCards(columns: Int, modifier: Modifier = Modifier) {
                         .aspectRatio(CARD_PHOTO),
                     shape = AromaTheme.shapes.cardImage,
                 )
+                // Meta, then name, as on a card.
+                SkeletonLine(
+                    Modifier
+                        .padding(top = CardCaptionTop)
+                        .fillMaxWidth(META_SHARE),
+                )
                 SkeletonLine(
                     Modifier
                         .padding(top = Space.s12)
                         .fillMaxWidth(TITLE_SHARE),
-                )
-                SkeletonLine(
-                    Modifier
-                        .padding(top = Space.s8)
-                        .fillMaxWidth(META_SHARE),
                 )
                 Spacer(Modifier.height(Space.s4))
             }

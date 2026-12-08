@@ -22,6 +22,7 @@ import app.aroma.ui.navigation.Shortcut
 import app.aroma.ui.navigation.Tab
 import app.aroma.ui.theme.AromaActivityTheme
 import app.aroma.ui.theme.Motion
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -56,9 +57,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContent {
-            val settings = container.appSettings.collectAsStateWithLifecycle().value ?: return@setContent
-            val ready by container.isReady.collectAsStateWithLifecycle()
-            val generation by container.dataGeneration.collectAsStateWithLifecycle()
+            // On the main thread: these come from background work and bring up pages, which only it may build.
+            val main = Dispatchers.Main.immediate
+            val settings = container.appSettings.collectAsStateWithLifecycle(context = main).value ?: return@setContent
+            val ready by container.isReady.collectAsStateWithLifecycle(context = main)
+            val generation by container.dataGeneration.collectAsStateWithLifecycle(context = main)
             val pendingLaunch by launch.collectAsStateWithLifecycle()
             AromaActivityTheme(settings) {
                 Surface(color = MaterialTheme.colorScheme.background) {

@@ -44,6 +44,7 @@ import app.aroma.core.model.Organizer
 import app.aroma.core.model.Organizers
 import app.aroma.core.model.PantryMatch
 import app.aroma.core.model.Recipe
+import app.aroma.core.model.RecipeSummary
 import app.aroma.core.model.ShoppingList
 import app.aroma.core.model.ShoppingListInfo
 import app.aroma.core.model.Staple
@@ -54,6 +55,7 @@ import app.aroma.data.ai.AiSetup
 import app.aroma.data.backup.AutoBackupState
 import app.aroma.data.backup.BackupInterval
 import app.aroma.data.backup.BackupPreview
+import app.aroma.data.backup.BackupStatus
 import app.aroma.data.importer.ImportRequest
 import app.aroma.data.importer.ImportStep
 import app.aroma.data.repository.OrganizerUse
@@ -113,6 +115,8 @@ import app.aroma.feature.recipes.CollectionScreen
 import app.aroma.feature.recipes.CollectionsPane
 import app.aroma.feature.recipes.CollectionsWidth
 import app.aroma.feature.recipes.CookbookEditorSheet
+import app.aroma.feature.recipes.CookbooksActions
+import app.aroma.feature.recipes.CookbooksScreen
 import app.aroma.feature.recipes.RecipeFilter
 import app.aroma.feature.recipes.RecipesActions
 import app.aroma.feature.recipes.RecipesScreen
@@ -863,6 +867,36 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     @InWindows
     fun cookbook() = shoot("cookbook", content = cookbookPage())
 
+    /** Every cookbook by its cover, opened from the library's head. */
+    @Test
+    @InWindows
+    fun cookbooks() = shoot("cookbooks") { PushedFrame(Tab.Recipes) { CookbooksScreen(sample.cookbookCovers, CookbooksActions()) } }
+
+    /** No cookbook yet: the page offers to start one. */
+    @Test
+    fun cookbooksNone() = shoot("cookbooks_none") { PushedFrame(Tab.Recipes) { CookbooksScreen(emptyList(), CookbooksActions()) } }
+
+    /** The saved recipes, opened from the library's head. */
+    private fun savedPage(recipes: List<RecipeSummary>): @Composable () -> Unit =
+        {
+            PushedFrame(Tab.Recipes) {
+                CollectionScreen(
+                    kind = CollectionKind.Saved,
+                    name = t("Gemerkt", "Saved"),
+                    description = "",
+                    state = RecipesUiState(recipes = recipes, isLoading = false),
+                    actions = CollectionActions(),
+                )
+            }
+        }
+
+    @Test
+    @InWindows
+    fun saved() = shoot("saved", content = savedPage(sample.recipes.take(3).map { it.copy(isFavorite = true) }))
+
+    @Test
+    fun savedNone() = shoot("saved_none", content = savedPage(emptyList()))
+
     /** Editing a cookbook: name, description, and the categories and tags it collects. */
     @Test
     fun cookbookEdit() =
@@ -1167,15 +1201,17 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     /** The built-in AI service, on, with a saved key. */
     private val ownAi = AiSettingsState(AiSetup(), on = true, hasKey = true, disclosed = true, configured = true, server = mealieReading)
 
-    /** Weekly automatic backup to a folder, last run at night. */
+    /** Weekly automatic backup to a folder. */
     private val autoBackup
         get() =
             AutoBackupState(
                 folder = "content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FAroma",
                 folderName = t("Aroma-Backups", "Aroma backups"),
                 interval = BackupInterval.Weekly,
-                lastBackup = at(sample.today, 3, 12),
             )
+
+    /** The last backup, made at night. */
+    private val backupStatus get() = BackupStatus(last = at(sample.today, 3, 12))
 
     /** Named household, AI on, Mealie connected and weekly backups. */
     private val settingsState
@@ -1186,7 +1222,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                 dynamicColorAvailable = true,
                 version = "1.2.0",
                 ai = ownAi,
-                backup = autoBackup,
+                backup = backupStatus,
                 sync = connectedMealie.status,
             )
 
@@ -1355,7 +1391,10 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     /** Manual backup, and weekly automatic backups with the last run time. */
     @Test
     @InWindows
-    fun backup() = shoot("backup") { PushedFrame(Tab.Home) { BackupScreen(BackupUiState(auto = autoBackup), BackupActions()) } }
+    fun backup() =
+        shoot("backup") {
+            PushedFrame(Tab.Home) { BackupScreen(BackupUiState(status = backupStatus, auto = autoBackup), BackupActions()) }
+        }
 
     /** A backup to restore: contents, creation time and app version, and both restore modes. */
     @Test
@@ -1370,7 +1409,9 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                     meals = 12,
                     shoppingLists = 2,
                 )
-            PushedFrame(Tab.Home) { BackupScreen(BackupUiState(auto = autoBackup, preview = preview), BackupActions()) }
+            PushedFrame(
+                Tab.Home,
+            ) { BackupScreen(BackupUiState(status = backupStatus, auto = autoBackup, preview = preview), BackupActions()) }
         }
 
     @Test

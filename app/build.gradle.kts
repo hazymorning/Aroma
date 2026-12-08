@@ -21,8 +21,8 @@ android {
         applicationId = "app.aroma"
         minSdk = 26
         targetSdk = 36
-        versionCode = 21
-        versionName = "1.4.0"
+        versionCode = 22
+        versionName = "1.5.0"
     }
 
     signingConfigs {
@@ -145,18 +145,14 @@ dependencies {
     lintChecks(libs.compose.lint.checks)
 
     testImplementation(platform(libs.compose.bom))
-    testImplementation(libs.androidx.glance.appwidget.testing)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.work.testing)
     testImplementation(libs.coil.test)
     testImplementation(libs.compose.ui.test.junit4)
     testImplementation(libs.junit)
-    testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
-    testImplementation(libs.roborazzi.junit.rule)
-    testImplementation(libs.turbine)
     debugImplementation(libs.compose.ui.test.manifest)
 }

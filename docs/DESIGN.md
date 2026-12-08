@@ -10,11 +10,11 @@ don't let a widget use its own fonts, so its names and figures are drawn as News
 text colour, and its other words use the system's sans.
 
 The values live in `ui/theme` (`Color.kt`, `Type.kt`, `Tokens.kt`, `Shadows.kt`, `Theme.kt`), the
-pieces in `ui/components`, one of each. Screens under `feature/` are built from those two only, and
-`DesignRulesTest` keeps them to it: colours from the theme, text set with Aroma's `Text` in roles
-that hyphenate, controls, shapes and motion from Aroma instead of Material, no outlines but the monogram's, no dividers
-but the separator, no FABs, no capitals or letter spacing, text at least 4.5 : 1 and meaningful
-shapes at least 3 : 1 against their ground.
+pieces in `ui/components`, one of each. Screens under `feature/` are built from those two only:
+colours from the theme, text set with Aroma's `Text` in roles
+that hyphenate, controls, shapes and motion from Aroma instead of Material, no outlines but the
+monogram's, no dividers but the separator, no floating button but the library's "Add", no capitals
+or letter spacing, text at least 4.5 : 1 and meaningful shapes at least 3 : 1 against their ground.
 
 ## Rules
 
@@ -23,8 +23,9 @@ shapes at least 3 : 1 against their ground.
   seen, such as a button's pill rather than its touch target. Home's week strip centres each day in
   its column, so it keeps as much room under the days as beside them. From the status bar to a title
   16, title to subtitle 4, head to content 24, back button row to title 16, eyebrow to title 8.
+  A card's meta stands above its name, 16 below the photo and 8 above the name.
   Recipe grid: as many columns as fit at 160 dp or more, 2 on a phone, 16 apart, rows 28 apart. The
-  28 is the one distance off the scale: a row of cards carries its names and times under the photos
+  28 is the one distance off the scale: a row of cards carries its times and names under the photos
   and needs a little more than 24. Content that scrolls ends 64 above any bar, so its last lines
   never sit against it. The settings end with the emblem, with as much space above it as below, the
   gesture bar included. Touch targets at least 48. The ingredients on a recipe's page are lines of
@@ -40,8 +41,9 @@ shapes at least 3 : 1 against their ground.
   The one line is `separator`, inset to the text, between rows of a grouped list in a box. Bottom
   bars and sheets cast a soft warm shadow, twice as dense in the dark, and have no line. The tab bar
   casts it only while content scrolls beneath it, like the head's edge. Only what floats over the
-  page casts a shadow, never a box. Photos have a fine outline at 6 % inside their edge, so a light
-  one does not melt into the paper. A recipe's photo at the head of its page is shaded at the top,
+  page casts a shadow, never a box. A saved recipe's ribbon casts a small, close one. Photos have a
+  fine outline at 6 % inside their edge, so a light one does not melt into the paper. Today's photo
+  on Home is twice as wide as tall. A recipe's photo at the head of its page is shaded at the top,
   so the status bar and the buttons read on it.
 - **Bars.** Navigation bar 80 dp (16 above the pill, 12 below the label), labels grow to 130 %.
   From 600 dp the tabs stand in a rail at the window's side instead, 104 dp wide, on the page's
@@ -49,7 +51,10 @@ shapes at least 3 : 1 against their ground.
   600 dp they float in the window's bottom right corner, 24 from its edges, with 8 around their
   buttons and the main one at least 160 wide. The page runs on beneath a floating bar, and a field
   that takes focus stops above it. The collapsed head is 64 dp, so its circles keep 12 dp of air
-  above and below and never crowd its foot.
+  above and below and never crowd its foot. One button floats: "Add", an ink pill with a plus, in
+  the library's bottom end corner. It hides while typing. The library's head leads to its cookbooks
+  and saved recipes, unless they stand beside it. A tab chosen from another opens its page at the
+  top. Chosen again, it scrolls back up.
 - **Larger windows.** The window decides, never the device, at Material's widths of 600, 840 and
   1200 dp; under 480 dp it counts as short. Text and forms keep to a column of 600 dp, grids to
   1400, both centred. From 840 dp a page with two kinds of content shows them side by side: what
@@ -118,12 +123,18 @@ shapes at least 3 : 1 against their ground.
   button, or in its place, while its action runs. What a recipe does not have is left out, not shown
   empty: empty stars would read as a poor rating, and "0 min" as a dish that takes no time. A recipe
   without a photo opens like any pushed page.
-- **Type.** Only the roles in `Type.kt`. The serif names: page titles, recipe names, section titles,
-  group labels, figures. Everything else is the sans. Titles hyphenate and break balanced; words of
-  four to seven letters are never hyphenated. A compound breaks after a hyphen, never before one,
-  and each part hyphenates on its own: by itself, Android never hyphenates a word that holds a
-  hyphen and would break it anywhere. Text that is cut ends after a whole word with "…", not in the
-  middle of one.
+- **Type.** Only the roles in `Type.kt`, on one scale of six sizes: 13, 15, 17, 22, 28 and 34 sp.
+  The serif names: page titles at 34, a recipe's title and figures at 28, section titles and the
+  collapsed head at 22, names in cards and rows, group labels and headnotes at 17. Everything else
+  is the sans: running text at 17, buttons, descriptions and the line under a title at 15, meta at
+  13. Home's greeting takes 28 where 34 would cost it a line. Cook mode sets its step at 22, or 28
+  on a tablet. Off the scale are only cook mode's step number at 64 and the tab labels at 12, as on
+  Android. The sans has two weights: medium for buttons, links, the heads of boxes and groups, the
+  chosen tab and today in a week, regular for everything else.
+  Titles hyphenate and break balanced; words of four to seven letters are never hyphenated. A
+  compound breaks after a hyphen, never before one, and each part hyphenates on its own: by itself,
+  Android never hyphenates a word that holds a hyphen and would break it anywhere. Text that is cut
+  ends after a whole word with "…", not in the middle of one.
 - **Numbers.** Set as a typesetter sets them. Amounts, times and counts have tabular figures, so
   they stand in columns and do not jitter. A narrow no-break space holds a number to its unit,
   "500 g", so the two never part at a line's end. A span takes an en dash, "10–15 min", and a

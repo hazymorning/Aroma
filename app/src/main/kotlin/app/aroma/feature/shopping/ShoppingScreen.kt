@@ -72,7 +72,7 @@ import app.aroma.ui.components.Panes
 import app.aroma.ui.components.PillField
 import app.aroma.ui.components.RaiseTabBarOver
 import app.aroma.ui.components.SEPARATOR
-import app.aroma.ui.components.ScrollToTopOnReselect
+import app.aroma.ui.components.ScrollToTopFromTab
 import app.aroma.ui.components.Skeleton
 import app.aroma.ui.components.SkeletonLine
 import app.aroma.ui.components.StatusBarEdge
@@ -169,7 +169,7 @@ fun ShoppingScreen(
     var showDone by rememberSaveable { mutableStateOf(false) }
     // Fresh scroll state per list, so another list starts at its top.
     val listState = key(state.list?.id) { rememberLazyListState() }
-    ScrollToTopOnReselect(listState)
+    ScrollToTopFromTab(listState)
     RaiseTabBarOver(listState)
     val header = rememberHeaderState()
     val addFocus = remember { FocusRequester() }

@@ -87,7 +87,7 @@ import app.aroma.ui.components.RaiseTabBarOver
 import app.aroma.ui.components.RecipeRow
 import app.aroma.ui.components.RowsInMotion
 import app.aroma.ui.components.SEPARATOR
-import app.aroma.ui.components.ScrollToTopOnReselect
+import app.aroma.ui.components.ScrollToTopFromTab
 import app.aroma.ui.components.SecondaryButton
 import app.aroma.ui.components.Skeleton
 import app.aroma.ui.components.SkeletonLine
@@ -112,6 +112,7 @@ import app.aroma.ui.components.weekday
 import app.aroma.ui.components.weekdayShort
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.BoxPadding
+import app.aroma.ui.theme.CardCaptionTop
 import app.aroma.ui.theme.EndSpace
 import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.GridColumnGap
@@ -371,7 +372,7 @@ private fun WeekPage(
     pulled: () -> Float,
 ) {
     val listState = rememberLazyListState()
-    ScrollToTopOnReselect(listState)
+    ScrollToTopFromTab(listState)
     RaiseTabBarOver(listState)
     val bygone = if (state.showsToday) state.days.filter { it.date < state.today } else emptyList()
     // A past day of this week with nothing on it is left out: there is nothing to look back on, and no more to plan.
@@ -579,7 +580,7 @@ private fun MealPlace(label: String, invited: Boolean, onClick: () -> Unit) {
                 stringResource(R.string.plan_dish),
                 style = AromaTheme.type.label,
                 color = colors.accent,
-                modifier = Modifier.padding(top = Space.s8),
+                modifier = Modifier.padding(top = CardCaptionTop),
             )
         }
     }
