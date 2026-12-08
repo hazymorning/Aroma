@@ -12,8 +12,6 @@ import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.util.Locale
 import java.util.concurrent.TimeUnit
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
 
 val MealieJson =
     Json {
@@ -28,8 +26,6 @@ data class Credentials(val server: HttpUrl, val token: String)
 /** Creates Mealie APIs on one shared HTTP client; credentials are read per request. */
 class MealieClientFactory(
     private val userAgent: String,
-    /** Read and write timeout; tests lower it so a silent server doesn't block for a minute. */
-    answerTimeout: Duration = AnswerTimeout,
     /** Mealie's language tag (see [mealieLanguage]); read per request, as the user may change it. */
     private val language: () -> String = { mealieLanguage(appLocales()) },
     private val credentials: () -> Credentials?,
@@ -39,8 +35,8 @@ class MealieClientFactory(
         OkHttpClient
             .Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(answerTimeout.inWholeMilliseconds, TimeUnit.MILLISECONDS)
-            .writeTimeout(answerTimeout.inWholeMilliseconds, TimeUnit.MILLISECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
             .addInterceptor(HeadersInterceptor())
             .addInterceptor(ImportTimeouts)
             .build()
@@ -68,10 +64,6 @@ class MealieClientFactory(
             }
             return chain.proceed(builder.build())
         }
-    }
-
-    companion object {
-        val AnswerTimeout = 60.seconds
     }
 }
 
