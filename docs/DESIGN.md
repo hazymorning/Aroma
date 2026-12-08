@@ -40,7 +40,8 @@ shapes at least 3 : 1 against their ground.
   The one line is `separator`, inset to the text, between rows of a grouped list in a box. Bottom
   bars and sheets cast a soft warm shadow, twice as dense in the dark, and have no line. The tab bar
   casts it only while content scrolls beneath it, like the head's edge. Only what floats over the
-  page casts a shadow, never a box. Photos have a fine outline at 6 % inside their edge, so a light
+  page casts a shadow, never a box. The ribbon of a saved recipe casts a small, close one, so it
+  stands off any photo it hangs over. Photos have a fine outline at 6 % inside their edge, so a light
   one does not melt into the paper. A recipe's photo at the head of its page is shaded at the top,
   so the status bar and the buttons read on it.
 - **Bars.** Navigation bar 80 dp (16 above the pill, 12 below the label), labels grow to 130 %.
