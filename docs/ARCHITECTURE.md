@@ -55,6 +55,8 @@ Shared recipes are plain text that reads well in messengers and imports back los
 A backup is a ZIP with one folder per recipe (`recipe.json`, photo `full.jpg`), the Nextcloud
 Cookbook layout that Mealie can import, plus `.aroma.json` for everything else. Backups run by hand
 or on a schedule into a folder picked through the system file picker; the last five are kept.
+`BackupLog` notes every backup written in full, of either kind, and a scheduled one that failed;
+the settings and the backup page both show what it holds.
 Restore merges or replaces in one transaction. Backup files are untrusted input: entries, sizes and
 paths are limited, and a damaged or foreign file changes nothing. Keys and tokens are never included.
 

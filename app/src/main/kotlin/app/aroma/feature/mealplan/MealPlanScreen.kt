@@ -87,7 +87,7 @@ import app.aroma.ui.components.RaiseTabBarOver
 import app.aroma.ui.components.RecipeRow
 import app.aroma.ui.components.RowsInMotion
 import app.aroma.ui.components.SEPARATOR
-import app.aroma.ui.components.ScrollToTopOnReselect
+import app.aroma.ui.components.ScrollToTopFromTab
 import app.aroma.ui.components.SecondaryButton
 import app.aroma.ui.components.Skeleton
 import app.aroma.ui.components.SkeletonLine
@@ -371,7 +371,7 @@ private fun WeekPage(
     pulled: () -> Float,
 ) {
     val listState = rememberLazyListState()
-    ScrollToTopOnReselect(listState)
+    ScrollToTopFromTab(listState)
     RaiseTabBarOver(listState)
     val bygone = if (state.showsToday) state.days.filter { it.date < state.today } else emptyList()
     // A past day of this week with nothing on it is left out: there is nothing to look back on, and no more to plan.

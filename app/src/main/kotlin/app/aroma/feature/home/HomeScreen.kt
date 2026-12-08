@@ -95,7 +95,7 @@ import app.aroma.ui.components.RecipeRow
 import app.aroma.ui.components.RollingText
 import app.aroma.ui.components.RoomCloses
 import app.aroma.ui.components.RoomOpens
-import app.aroma.ui.components.ScrollToTopOnReselect
+import app.aroma.ui.components.ScrollToTopFromTab
 import app.aroma.ui.components.SecondaryButton
 import app.aroma.ui.components.SectionTitle
 import app.aroma.ui.components.SideArrows
@@ -264,7 +264,7 @@ private val MealType.hour: Int
 @Composable
 fun HomeScreen(state: HomeUiState, actions: HomeActions, modifier: Modifier = Modifier) {
     val listState = rememberLazyListState()
-    ScrollToTopOnReselect(listState)
+    ScrollToTopFromTab(listState)
     RaiseTabBarOver(listState)
     val inspiration = remember(state.week, state.date, state.suggestions, state.quick, state.recent, state.sections) { state.inspiration() }
     val shown = HomeBoxes(state, inspiration)

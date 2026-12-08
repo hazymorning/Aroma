@@ -59,7 +59,7 @@ import app.aroma.ui.components.PrimaryButton
 import app.aroma.ui.components.RaiseTabBarOver
 import app.aroma.ui.components.RecipeGrid
 import app.aroma.ui.components.SEPARATOR
-import app.aroma.ui.components.ScrollToTopOnReselect
+import app.aroma.ui.components.ScrollToTopFromTab
 import app.aroma.ui.components.SectionTitle
 import app.aroma.ui.components.Segment
 import app.aroma.ui.components.SheetGroup
@@ -190,7 +190,7 @@ fun RecipesScreen(
 ) {
     var filtering by rememberSaveable { mutableStateOf(false) }
     val list = rememberLazyListState()
-    ScrollToTopOnReselect(list)
+    ScrollToTopFromTab(list)
     RaiseTabBarOver(list)
     val searchFocus = remember { FocusRequester() }
     val consumeFocusSearch by rememberUpdatedState(onFocusSearchConsume)
