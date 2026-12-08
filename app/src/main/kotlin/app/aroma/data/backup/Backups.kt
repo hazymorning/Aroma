@@ -69,6 +69,7 @@ class Backups(
     private val photos: PhotoStore,
     private val settings: SettingsRepository,
     private val ai: AiSettings,
+    private val log: BackupLog,
     appVersion: String,
     private val clock: Clock = Clock.systemUTC(),
     /** Runs inside a replacing restore's transaction so sync state is cleared with the data. */
@@ -78,9 +79,15 @@ class Backups(
     private val dao = database.backup()
     private val writer = BackupWriter(database, recipes, photos, ::settingsOf, appVersion)
 
-    /** Returns the number of recipes written; [onProgress] gets (done, total). */
+    /**
+     * Returns the number of recipes written; [onProgress] gets (done, total). [out] is closed on return, so the
+     * backup noted in the [log], by hand or automatic alike, is one written in full.
+     */
     suspend fun export(out: OutputStream, onProgress: (Int, Int) -> Unit = { _, _ -> }): Int =
-        withContext(Dispatchers.IO) { writer.write(out, clock.millis(), onProgress) }
+        withContext(Dispatchers.IO) {
+            val begun = clock.millis()
+            writer.write(out, begun, onProgress).also { log.made(begun) }
+        }
 
     /** Reads the backup without its photos. */
     suspend fun preview(open: () -> InputStream): BackupPreview =

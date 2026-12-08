@@ -616,7 +616,6 @@
     <string name="privacy_photos_text">Werden ohne Standort und Kameradaten gespeichert.</string>
     <string name="privacy_backups_text">Nur in den Ordner, den du auswählst. Schlüssel und Passwörter sind nie dabei.</string>
     <string name="backup_title">Sicherung</string>
-    <string name="backup_manual">Von Hand</string>
     <string name="backup_export">Jetzt sichern</string>
     <string name="backup_exporting">Rezept %1$d von %2$d wird gesichert …</string>
     <plurals name="backup_exported">
@@ -636,7 +635,7 @@
     <string name="backup_interval_weekly">Wöchentlich</string>
     <string name="backup_last">Letzte Sicherung</string>
     <string name="backup_last_none">Noch keine</string>
-    <string name="backup_last_failed">Die letzte Sicherung ist fehlgeschlagen, weil der Ordner nicht erreichbar war. Wähle ihn noch einmal aus.</string>
+    <string name="backup_last_failed">Die letzte automatische Sicherung ist fehlgeschlagen, weil der Ordner nicht erreichbar war. Wähle ihn unten noch einmal aus.</string>
     <string name="backup_auto_hint">Aroma hebt die letzten fünf auf. Schlüssel und Passwörter sind nie dabei.</string>
     <string name="backup_preview_title">Diese Sicherung wiederherstellen?</string>
     <string name="backup_preview_made">Erstellt am %1$s mit Aroma %2$s:</string>

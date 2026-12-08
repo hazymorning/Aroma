@@ -8,7 +8,9 @@ import app.aroma.data.attempt
 import app.aroma.data.backup.AutoBackupState
 import app.aroma.data.backup.AutoBackups
 import app.aroma.data.backup.BackupInterval
+import app.aroma.data.backup.BackupLog
 import app.aroma.data.backup.BackupPreview
+import app.aroma.data.backup.BackupStatus
 import app.aroma.data.backup.Backups
 import app.aroma.data.backup.Documents
 import app.aroma.data.backup.RestoreMode
@@ -37,6 +39,8 @@ sealed interface BackupWork {
 }
 
 data class BackupUiState(
+    /** The last backup, by hand or automatic, as the settings show it too. */
+    val status: BackupStatus = BackupStatus(),
     val auto: AutoBackupState = AutoBackupState(),
     val work: BackupWork? = null,
     /** The picked backup, awaiting the user's choice of [RestoreMode]. */
@@ -56,6 +60,7 @@ sealed interface BackupEvent {
 class BackupViewModel(
     private val backups: Backups,
     private val autoBackups: AutoBackups,
+    log: BackupLog,
     private val documents: Documents,
     private val settings: SettingsRepository,
 ) : ViewModel() {
@@ -64,8 +69,9 @@ class BackupViewModel(
     private var running: Job? = null
 
     val state: StateFlow<BackupUiState> =
-        combine(autoBackups.state, work, preview) { auto, work, preview -> BackupUiState(auto, work, preview?.second) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BackupUiState())
+        combine(log.status, autoBackups.state, work, preview) { status, auto, work, preview ->
+            BackupUiState(status, auto, work, preview?.second)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BackupUiState())
 
     private val outbox = Channel<BackupEvent>(Channel.BUFFERED)
     val events: Flow<BackupEvent> = outbox.receiveAsFlow()

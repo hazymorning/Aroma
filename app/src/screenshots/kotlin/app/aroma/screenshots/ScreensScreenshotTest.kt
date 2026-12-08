@@ -54,6 +54,7 @@ import app.aroma.data.ai.AiSetup
 import app.aroma.data.backup.AutoBackupState
 import app.aroma.data.backup.BackupInterval
 import app.aroma.data.backup.BackupPreview
+import app.aroma.data.backup.BackupStatus
 import app.aroma.data.importer.ImportRequest
 import app.aroma.data.importer.ImportStep
 import app.aroma.data.repository.OrganizerUse
@@ -1167,15 +1168,17 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     /** The built-in AI service, on, with a saved key. */
     private val ownAi = AiSettingsState(AiSetup(), on = true, hasKey = true, disclosed = true, configured = true, server = mealieReading)
 
-    /** Weekly automatic backup to a folder, last run at night. */
+    /** Weekly automatic backup to a folder. */
     private val autoBackup
         get() =
             AutoBackupState(
                 folder = "content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FAroma",
                 folderName = t("Aroma-Backups", "Aroma backups"),
                 interval = BackupInterval.Weekly,
-                lastBackup = at(sample.today, 3, 12),
             )
+
+    /** The last backup, made at night. */
+    private val backupStatus get() = BackupStatus(last = at(sample.today, 3, 12))
 
     /** Named household, AI on, Mealie connected and weekly backups. */
     private val settingsState
@@ -1186,7 +1189,7 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                 dynamicColorAvailable = true,
                 version = "1.2.0",
                 ai = ownAi,
-                backup = autoBackup,
+                backup = backupStatus,
                 sync = connectedMealie.status,
             )
 
@@ -1355,7 +1358,10 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
     /** Manual backup, and weekly automatic backups with the last run time. */
     @Test
     @InWindows
-    fun backup() = shoot("backup") { PushedFrame(Tab.Home) { BackupScreen(BackupUiState(auto = autoBackup), BackupActions()) } }
+    fun backup() =
+        shoot("backup") {
+            PushedFrame(Tab.Home) { BackupScreen(BackupUiState(status = backupStatus, auto = autoBackup), BackupActions()) }
+        }
 
     /** A backup to restore: contents, creation time and app version, and both restore modes. */
     @Test
@@ -1370,7 +1376,9 @@ class ScreensScreenshotTest(private val look: Look) : ScreenshotTest() {
                     meals = 12,
                     shoppingLists = 2,
                 )
-            PushedFrame(Tab.Home) { BackupScreen(BackupUiState(auto = autoBackup, preview = preview), BackupActions()) }
+            PushedFrame(
+                Tab.Home,
+            ) { BackupScreen(BackupUiState(status = backupStatus, auto = autoBackup, preview = preview), BackupActions()) }
         }
 
     @Test

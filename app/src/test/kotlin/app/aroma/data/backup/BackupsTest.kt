@@ -108,7 +108,7 @@ class BackupsTest {
         }
     }
 
-    /** A simulated phone with its data, settings, AI and backups capped by [limits]. */
+    /** A simulated phone with its data, settings, AI, its log of backups and backups capped by [limits]. */
     private inner class Phone(name: String, limits: BackupLimits = BackupLimits()) : Closeable {
         val data = LocalData(clock)
         val store = Breakable(PreferenceDataStoreFactory.create(scope = scope) { File(folder.root, "$name.preferences_pb") })
@@ -119,8 +119,9 @@ class BackupsTest {
                 PlainCipher,
                 flowOf(ServerReading()),
             )
+        val log = BackupLog(store)
         val backups =
-            Backups(data.database, data.recipes, data.photos, settings, ai, "1.2.0", clock, data.database.mealie()::forgetAll, limits)
+            Backups(data.database, data.recipes, data.photos, settings, ai, log, "1.2.0", clock, data.database.mealie()::forgetAll, limits)
 
         fun export(): ByteArray = ByteArrayOutputStream().also { runBlocking { backups.export(it) } }.toByteArray()
 
@@ -596,6 +597,30 @@ class BackupsTest {
         assertEquals("1.2.0", preview.app)
         assertNotNull(preview.createdAt)
         assertTrue(other.tables().all { (it as List<*>).isEmpty() })
+    }
+
+    @Test
+    fun `a backup made by hand is the last backup, with the time it holds, and a restore is none`() {
+        phone.fill()
+        assertEquals(BackupStatus(), runBlocking { phone.log.status.first() })
+
+        val backup = phone.export()
+        other.restore(backup, RestoreMode.Replace)
+
+        val made = runBlocking { other.backups.preview { ByteArrayInputStream(backup) } }.createdAt
+        assertEquals(BackupStatus(last = made), runBlocking { phone.log.status.first() })
+        assertEquals(BackupStatus(), runBlocking { other.log.status.first() })
+    }
+
+    @Test
+    fun `a backup is whole even when there is no room left to note it`() {
+        phone.fill()
+        phone.store.full = true
+
+        val backup = phone.export()
+
+        assertEquals(2, runBlocking { other.backups.preview { ByteArrayInputStream(backup) } }.recipes)
+        assertEquals(BackupStatus(), runBlocking { phone.log.status.first() })
     }
 
     @Test

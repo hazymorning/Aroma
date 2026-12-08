@@ -1,6 +1,7 @@
 package app.aroma.feature.settings
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -28,6 +29,7 @@ import app.aroma.ui.components.Separator
 import app.aroma.ui.components.SettingsRow
 import app.aroma.ui.components.SheetAction
 import app.aroma.ui.components.Text
+import app.aroma.ui.components.TonalBox
 import app.aroma.ui.components.hideThen
 import app.aroma.ui.components.rememberFullSheetState
 import app.aroma.ui.theme.AromaTheme
@@ -50,7 +52,15 @@ fun BackupScreen(state: BackupUiState, actions: BackupActions, modifier: Modifie
     val busy = state.work != null
     DetailPage(title = stringResource(R.string.backup_title), onBack = actions.onBack, modifier = modifier) {
         Column(Modifier.padding(horizontal = PageMargin)) {
-            Group(stringResource(R.string.backup_manual), first = true) {
+            // The last backup heads the page, as either kind counts; the settings page shows the same.
+            TonalBox(contentPadding = PaddingValues()) {
+                SettingsRow(
+                    title = stringResource(R.string.backup_last),
+                    value = state.status.last?.let { dateTime(it) } ?: stringResource(R.string.backup_last_none),
+                    description = stringResource(R.string.backup_last_failed).takeIf { state.status.failed },
+                    modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                )
+                Separator()
                 val exporting = state.work as? BackupWork.Exporting
                 SettingsRow(
                     title = stringResource(R.string.backup_export),
@@ -82,12 +92,6 @@ fun BackupScreen(state: BackupUiState, actions: BackupActions, modifier: Modifie
                     title = stringResource(R.string.backup_interval),
                     value = stringResource(auto.interval.labelRes()),
                     onClick = { choosingInterval = true },
-                )
-                Separator()
-                SettingsRow(
-                    title = stringResource(R.string.backup_last),
-                    value = auto.lastBackup?.let { dateTime(it) } ?: stringResource(R.string.backup_last_none),
-                    description = stringResource(R.string.backup_last_failed).takeIf { auto.failed },
                 )
             }
             Note(stringResource(R.string.backup_auto_hint))

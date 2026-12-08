@@ -980,7 +980,7 @@ fun EditorDestination(route: EditorRoute, nav: NavController) {
 @Composable
 fun SettingsDestination(nav: NavController) {
     val context = LocalContext.current
-    val vm = aromaViewModel { SettingsViewModel(settings, updates, aiSettings, autoBackups, sync, recipes) }
+    val vm = aromaViewModel { SettingsViewModel(settings, updates, aiSettings, backupLog, sync, recipes) }
     val state by vm.state.collectAsStateWithLifecycle()
     SettingsScreen(
         state = state,
@@ -1082,7 +1082,7 @@ fun MealieDestination(nav: NavController) {
 /** Manual and automatic backups and restore, through the system file pickers. */
 @Composable
 fun BackupDestination(nav: NavController, snackbar: SnackbarHostState) {
-    val vm = aromaViewModel { BackupViewModel(backups, autoBackups, documents, settings) }
+    val vm = aromaViewModel { BackupViewModel(backups, autoBackups, backupLog, documents, settings) }
     val state by vm.state.collectAsStateWithLifecycle()
     val resources = LocalResources.current
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_TYPE)) { uri -> uri?.let(vm::export) }
@@ -1118,7 +1118,7 @@ fun BackupDestination(nav: NavController, snackbar: SnackbarHostState) {
 /** What leaves the phone and what stays, with the ways to change it. */
 @Composable
 fun PrivacyDestination(nav: NavController) {
-    val vm = aromaViewModel { SettingsViewModel(settings, updates, aiSettings, autoBackups, sync, recipes) }
+    val vm = aromaViewModel { SettingsViewModel(settings, updates, aiSettings, backupLog, sync, recipes) }
     val state by vm.state.collectAsStateWithLifecycle()
     val imports = appContainer().serverImports
     val reading by remember(imports) { imports.reading }.collectAsStateWithLifecycle(ServerReading())

@@ -28,7 +28,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 
-/** Manual backup to a file and restore after preview, as on the backup page. */
+/** Manual backup to a file and restore after preview, as on the backup page, which shows the last backup made. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = TestApp::class)
 class BackupViewModelTest {
@@ -77,7 +77,7 @@ class BackupViewModelTest {
 
     private fun open(): Pair<BackupViewModel, List<BackupEvent>> {
         val container = app.container
-        val vm = BackupViewModel(container.backups, container.autoBackups, files, container.settings).also(opened::add)
+        val vm = BackupViewModel(container.backups, container.autoBackups, container.backupLog, files, container.settings).also(opened::add)
         vm.state.launchIn(screen)
         return vm to app.collect(vm.events)
     }
@@ -88,11 +88,14 @@ class BackupViewModelTest {
         app.addRecipe("Brot")
         val (vm, events) = open()
         val file = Uri.parse("content://test/aroma-backup.zip")
+        assertNull(vm.state.value.status.last)
 
         vm.export(file)
         app.until { events.isNotEmpty() }
         assertEquals(BackupEvent.Exported(2), events.single())
         assertTrue(files.file(file).length() > 0)
+        app.until { vm.state.value.status.last != null }
+        assertFalse(vm.state.value.status.failed)
 
         vm.pick(file)
         app.until { vm.state.value.preview != null }
@@ -140,6 +143,7 @@ class BackupViewModelTest {
 
         assertTrue((events.single() as BackupEvent.Failed).error is AromaError.FileFailed)
         assertFalse(files.file(file).exists())
+        assertNull(vm.state.value.status.last)
     }
 
     private companion object {

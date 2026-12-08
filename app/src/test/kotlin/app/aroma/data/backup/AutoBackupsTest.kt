@@ -25,6 +25,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -40,7 +41,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-/** Automatic backups: chosen folder, last five kept, none without data, failures reported. */
+/** Automatic backups: chosen folder, last five kept, none without data, each noted in the log, failures reported. */
 @RunWith(RobolectricTestRunner::class)
 class AutoBackupsTest {
     @get:Rule
@@ -63,12 +64,13 @@ class AutoBackupsTest {
             override fun instant(): Instant = now.also { now = now.plusSeconds(MINUTE) }
         }
 
+    private val log by lazy { BackupLog(dataStore) }
     private val backups by lazy {
         val settings = SettingsRepository(dataStore)
         val ai = AiSettings(dataStore, PlainCipher, flowOf(ServerReading()))
-        Backups(data.database, data.recipes, data.photos, settings, ai, "1.2.0", data.clock)
+        Backups(data.database, data.recipes, data.photos, settings, ai, log, "1.2.0", data.clock)
     }
-    private val auto by lazy { AutoBackups(context, dataStore, data.database, backups, { folder }, clock) }
+    private val auto by lazy { AutoBackups(context, dataStore, data.database, backups, log, { folder }, clock) }
 
     @Before
     fun setUp() {
@@ -113,10 +115,10 @@ class AutoBackupsTest {
 
             val kept = folder.directory.list()!!.sorted()
             assertEquals((2..6).map { "aroma-backup-2026-12-05-03%02d.zip".format(it) }, kept)
-            val state = auto.state.first()
-            assertEquals("backups", state.folderName)
-            assertEquals(Instant.parse("2026-12-05T03:06:00Z"), state.lastBackup)
-            assertFalse(state.failed)
+            assertEquals("backups", auto.state.first().folderName)
+            val status = log.status.first()
+            assertNotNull(status.last)
+            assertFalse(status.failed)
         }
 
     @Test
@@ -138,11 +140,26 @@ class AutoBackupsTest {
             folder.failure = IOException("gone")
 
             assertFalse(auto.backUp())
-            assertTrue(auto.state.first().failed)
+            assertEquals(BackupStatus(last = null, failed = true), log.status.first())
 
             folder.failure = null
             assertTrue(auto.backUp())
-            assertFalse(auto.state.first().failed)
+            assertFalse(log.status.first().failed)
+        }
+
+    @Test
+    fun `choosing the folder again clears a failure, while the last backup stays`() =
+        runBlocking {
+            data.recipes.add(Recipe(id = "", name = "Suppe"))
+            chooseFolder()
+            assertTrue(auto.backUp())
+            val last = log.status.first().last
+            folder.failure = IOException("gone")
+            assertFalse(auto.backUp())
+
+            chooseFolder()
+
+            assertEquals(BackupStatus(last = last, failed = false), log.status.first())
         }
 
     @Test
@@ -153,7 +170,7 @@ class AutoBackupsTest {
             folder.failure = IllegalArgumentException("Unknown authority")
 
             assertFalse(auto.backUp())
-            assertTrue(auto.state.first().failed)
+            assertTrue(log.status.first().failed)
         }
 
     @Test
@@ -172,7 +189,7 @@ class AutoBackupsTest {
             assertTrue("aroma-backup-2026-12-01.zip" in kept)
             assertTrue("aroma-backup-old-phone.zip" in kept)
             assertEquals(5 + 1 + 2, kept.size)
-            assertFalse(auto.state.first().failed)
+            assertFalse(log.status.first().failed)
         }
 
     @Test

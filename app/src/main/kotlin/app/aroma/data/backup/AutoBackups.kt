@@ -10,7 +10,6 @@ import androidx.core.net.toUri
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -42,14 +41,8 @@ enum class BackupInterval(val days: Long) {
     Weekly(7),
 }
 
-/** Automatic backup settings; [failed] means the latest attempt failed. */
-data class AutoBackupState(
-    val folder: String? = null,
-    val folderName: String? = null,
-    val interval: BackupInterval = BackupInterval.Off,
-    val lastBackup: Instant? = null,
-    val failed: Boolean = false,
-)
+/** Automatic backup settings; how the backups went is in the [BackupLog]. */
+data class AutoBackupState(val folder: String? = null, val folderName: String? = null, val interval: BackupInterval = BackupInterval.Off)
 
 /** A user-picked folder for automatic backups. */
 interface BackupFolder {
@@ -64,14 +57,15 @@ interface BackupFolder {
 }
 
 /**
- * Periodic backups into a user-picked folder, keeping the newest [KEEP].
- * An empty database is skipped so it cannot rotate out backups that hold data.
+ * Periodic backups into a user-picked folder, keeping the newest [KEEP]. [Backups] notes each backup in the [log],
+ * and a failed one is noted here. An empty database is skipped so it cannot rotate out backups that hold data.
  */
 class AutoBackups(
     private val context: Context,
     private val dataStore: DataStore<Preferences>,
     private val database: AromaDatabase,
     private val backups: Backups,
+    private val log: BackupLog,
     private val folderOf: (String) -> BackupFolder = { DocumentFolder(context.contentResolver, it.toUri()) },
     private val clock: Clock = Clock.systemDefaultZone(),
 ) {
@@ -79,19 +73,14 @@ class AutoBackups(
         val folder = stringPreferencesKey("backup_folder")
         val folderName = stringPreferencesKey("backup_folder_name")
         val interval = stringPreferencesKey("backup_interval")
-        val last = longPreferencesKey("backup_last")
-        val failed = longPreferencesKey("backup_failed")
     }
 
     val state: Flow<AutoBackupState> =
         dataStore.data.map { prefs ->
-            val last = prefs[Keys.last]
             AutoBackupState(
                 folder = prefs[Keys.folder],
                 folderName = prefs[Keys.folderName],
                 interval = enumOrNull<BackupInterval>(prefs[Keys.interval]) ?: BackupInterval.Off,
-                lastBackup = last?.let(Instant::ofEpochMilli),
-                failed = prefs[Keys.failed]?.let { it > (last ?: 0L) } ?: false,
             )
         }
 
@@ -105,8 +94,8 @@ class AutoBackups(
         dataStore.edit {
             it[Keys.folder] = folder.toString()
             if (name != null) it[Keys.folderName] = name else it.remove(Keys.folderName)
-            it.remove(Keys.failed)
         }
+        log.clearFailure()
         before?.takeIf { it != folder.toString() }?.let { old ->
             runCatching { resolver.releasePersistableUriPermission(old.toUri(), flags) }
         }
@@ -138,7 +127,7 @@ class AutoBackups(
         work.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
 
-    /** Returns false if the backup failed; the failure is recorded for the settings screen. */
+    /** Returns false if the backup failed; the failure is noted in the [log] for the settings to show. */
     suspend fun backUp(): Boolean {
         val folder = state.first().folder?.let(folderOf) ?: return true
         val now = clock.millis()
@@ -149,10 +138,9 @@ class AutoBackups(
             throw error
         } catch (_: Exception) {
             // Storage providers fail in many ways: revoked access, an uninstalled provider app, a full disk.
-            dataStore.edit { it[Keys.failed] = now }
+            log.failed(now)
             return false
         }
-        dataStore.edit { it[Keys.last] = now }
         prune(folder)
         return true
     }
@@ -176,7 +164,7 @@ class AutoBackups(
     /** Clears the settings, releases the folder grant and stops backups; existing backup files stay. */
     suspend fun forget() {
         val folder = state.first().folder
-        dataStore.edit { prefs -> listOf(Keys.folder, Keys.folderName, Keys.interval, Keys.last, Keys.failed).forEach { prefs.remove(it) } }
+        dataStore.edit { prefs -> listOf(Keys.folder, Keys.folderName, Keys.interval).forEach { prefs.remove(it) } }
         WorkManager.getInstance(context).cancelUniqueWork(WORK)
         folder?.let { uri ->
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION

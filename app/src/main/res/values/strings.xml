@@ -625,7 +625,6 @@
     <string name="privacy_photos_text">Saved without location or camera details.</string>
     <string name="privacy_backups_text">Only into the folder you choose. Keys and passwords are never included.</string>
     <string name="backup_title">Backup</string>
-    <string name="backup_manual">By hand</string>
     <string name="backup_export">Back up now</string>
     <string name="backup_exporting">Backing up recipe %1$d of %2$d …</string>
     <plurals name="backup_exported">
@@ -645,7 +644,7 @@
     <string name="backup_interval_weekly">Weekly</string>
     <string name="backup_last">Last backup</string>
     <string name="backup_last_none">None yet</string>
-    <string name="backup_last_failed">The last try failed: the folder couldn’t be reached. Choose it again.</string>
+    <string name="backup_last_failed">The last automatic backup failed: the folder couldn’t be reached. Choose it again below.</string>
     <string name="backup_auto_hint">Aroma keeps the last five. Keys and passwords are never included.</string>
     <string name="backup_preview_title">Restore this backup?</string>
     <string name="backup_preview_made">Made on %1$s with Aroma %2$s:</string>
