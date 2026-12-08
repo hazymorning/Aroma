@@ -44,7 +44,8 @@ or letter spacing, text at least 4.5 : 1 and meaningful shapes at least 3 : 1 ag
   casts it only while content scrolls beneath it, like the head's edge. Only what floats over the
   page casts a shadow, never a box. The ribbon of a saved recipe casts a small, close one, so it
   stands off any photo it hangs over. Photos have a fine outline at 6 % inside their edge, so a light
-  one does not melt into the paper. A recipe's photo at the head of its page is shaded at the top,
+  one does not melt into the paper. A card's photo stands upright, 4 : 5, like a cookbook page;
+  today's dish on Home lies twice as wide as tall, so on a phone the week still shows under it. A recipe's photo at the head of its page is shaded at the top,
   so the status bar and the buttons read on it.
 - **Bars.** Navigation bar 80 dp (16 above the pill, 12 below the label), labels grow to 130 %.
   From 600 dp the tabs stand in a rail at the window's side instead, 104 dp wide, on the page's

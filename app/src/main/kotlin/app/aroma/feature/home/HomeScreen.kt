@@ -1060,7 +1060,11 @@ private fun Newest(recipe: RecipeSummary, actions: HomeActions, modifier: Modifi
     }
 }
 
-private const val TODAY_PHOTO = 16f / 10f
+/**
+ * Twice as wide as tall: on a phone the week still shows under today's dish, and the photo grows with its box on
+ * larger windows.
+ */
+private const val TODAY_PHOTO = 2f
 
 /** Today's photo takes at most this share of the window's height. */
 private const val TODAY_PHOTO_MAX_SHARE = 0.45f
