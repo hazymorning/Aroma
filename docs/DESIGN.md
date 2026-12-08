@@ -23,8 +23,7 @@ or letter spacing, text at least 4.5 : 1 and meaningful shapes at least 3 : 1 ag
   seen, such as a button's pill rather than its touch target. Home's week strip centres each day in
   its column, so it keeps as much room under the days as beside them. From the status bar to a title
   16, title to subtitle 4, head to content 24, back button row to title 16, eyebrow to title 8.
-  Under a card's photo its line of meta leads, 16 below the photo and 8 above the name, so the
-  names of a row start on one line however long they are.
+  A card's meta stands above its name, 16 below the photo and 8 above the name.
   Recipe grid: as many columns as fit at 160 dp or more, 2 on a phone, 16 apart, rows 28 apart. The
   28 is the one distance off the scale: a row of cards carries its times and names under the photos
   and needs a little more than 24. Content that scrolls ends 64 above any bar, so its last lines
@@ -42,10 +41,9 @@ or letter spacing, text at least 4.5 : 1 and meaningful shapes at least 3 : 1 ag
   The one line is `separator`, inset to the text, between rows of a grouped list in a box. Bottom
   bars and sheets cast a soft warm shadow, twice as dense in the dark, and have no line. The tab bar
   casts it only while content scrolls beneath it, like the head's edge. Only what floats over the
-  page casts a shadow, never a box. The ribbon of a saved recipe casts a small, close one, so it
-  stands off any photo it hangs over. Photos have a fine outline at 6 % inside their edge, so a light
-  one does not melt into the paper. A card's photo stands upright, 4 : 5, like a cookbook page;
-  today's dish on Home lies twice as wide as tall, so on a phone the week still shows under it. A recipe's photo at the head of its page is shaded at the top,
+  page casts a shadow, never a box. A saved recipe's ribbon casts a small, close one. Photos have a
+  fine outline at 6 % inside their edge, so a light one does not melt into the paper. Today's photo
+  on Home is twice as wide as tall. A recipe's photo at the head of its page is shaded at the top,
   so the status bar and the buttons read on it.
 - **Bars.** Navigation bar 80 dp (16 above the pill, 12 below the label), labels grow to 130 %.
   From 600 dp the tabs stand in a rail at the window's side instead, 104 dp wide, on the page's
@@ -53,13 +51,10 @@ or letter spacing, text at least 4.5 : 1 and meaningful shapes at least 3 : 1 ag
   600 dp they float in the window's bottom right corner, 24 from its edges, with 8 around their
   buttons and the main one at least 160 wide. The page runs on beneath a floating bar, and a field
   that takes focus stops above it. The collapsed head is 64 dp, so its circles keep 12 dp of air
-  above and below and never crowd its foot. One button floats: "Add" in the library's bottom end
-  corner, an ink pill 56 dp tall with a plus before the word, 24 dp from the page's end and 16
-  above the tab bar, or 24 above the window's foot beside the rail. It hides with the tab bar while
-  typing, and the library leaves room at its end, so the last row scrolls clear of it. The library's
-  head leads to its cookbooks and its saved recipes, unless the collections stand beside it. A tab
-  chosen from another one opens its page at the top, as Android has it, and a tab chosen again
-  scrolls its page back up. Going back returns to where one was.
+  above and below and never crowd its foot. One button floats: "Add", an ink pill with a plus, in
+  the library's bottom end corner. It hides while typing. The library's head leads to its cookbooks
+  and saved recipes, unless they stand beside it. A tab chosen from another opens its page at the
+  top. Chosen again, it scrolls back up.
 - **Larger windows.** The window decides, never the device, at Material's widths of 600, 840 and
   1200 dp; under 480 dp it counts as short. Text and forms keep to a column of 600 dp, grids to
   1400, both centred. From 840 dp a page with two kinds of content shows them side by side: what
@@ -133,11 +128,9 @@ or letter spacing, text at least 4.5 : 1 and meaningful shapes at least 3 : 1 ag
   collapsed head at 22, names in cards and rows, group labels and headnotes at 17. Everything else
   is the sans: running text at 17, buttons, descriptions and the line under a title at 15, meta at
   13. Home's greeting takes 28 where 34 would cost it a line. Cook mode sets its step at 22, or 28
-  on a tablet. Two sizes stand off the scale: cook mode's step number at 64, and the tab labels at
-  12, as on Android, so "Wochenplan" keeps its tab at 130 % text on a phone. The sans has two
-  weights: medium for buttons, links, the heads of boxes and groups, the chosen tab and today in a
-  week, regular for everything else, so the small line above a name, such as "Heute Abend", is
-  meta.
+  on a tablet. Off the scale are only cook mode's step number at 64 and the tab labels at 12, as on
+  Android. The sans has two weights: medium for buttons, links, the heads of boxes and groups, the
+  chosen tab and today in a week, regular for everything else.
   Titles hyphenate and break balanced; words of four to seven letters are never hyphenated. A
   compound breaks after a hyphen, never before one, and each part hyphenates on its own: by itself,
   Android never hyphenates a word that holds a hyphen and would break it anywhere. Text that is cut
