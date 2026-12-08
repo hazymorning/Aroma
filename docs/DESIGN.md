@@ -23,8 +23,10 @@ or letter spacing, text at least 4.5 : 1 and meaningful shapes at least 3 : 1 ag
   seen, such as a button's pill rather than its touch target. Home's week strip centres each day in
   its column, so it keeps as much room under the days as beside them. From the status bar to a title
   16, title to subtitle 4, head to content 24, back button row to title 16, eyebrow to title 8.
+  Under a card's photo its line of meta leads, 16 below the photo and 8 above the name, so the
+  names of a row start on one line however long they are.
   Recipe grid: as many columns as fit at 160 dp or more, 2 on a phone, 16 apart, rows 28 apart. The
-  28 is the one distance off the scale: a row of cards carries its names and times under the photos
+  28 is the one distance off the scale: a row of cards carries its times and names under the photos
   and needs a little more than 24. Content that scrolls ends 64 above any bar, so its last lines
   never sit against it. The settings end with the emblem, with as much space above it as below, the
   gesture bar included. Touch targets at least 48. The ingredients on a recipe's page are lines of

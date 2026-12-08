@@ -126,6 +126,7 @@ import app.aroma.ui.components.weekdayShort
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.BoxGap
 import app.aroma.ui.theme.BoxPadding
+import app.aroma.ui.theme.CardCaptionTop
 import app.aroma.ui.theme.EndSpace
 import app.aroma.ui.theme.EyebrowGap
 import app.aroma.ui.theme.Glyph
@@ -1041,11 +1042,11 @@ private fun Newest(recipe: RecipeSummary, actions: HomeActions, modifier: Modifi
                         .fillMaxWidth()
                         .aspectRatio(NEWEST_PHOTO),
             )
-            Text(
-                recipe.name,
-                style = AromaTheme.type.section,
-                modifier = Modifier.padding(top = Space.s12),
-            )
+            // Meta, then name, as on a card.
+            Column(Modifier.padding(top = CardCaptionTop)) {
+                RecipeMetaLine(recipe, Modifier.padding(bottom = EyebrowGap))
+                Text(recipe.name, style = AromaTheme.type.section)
+            }
             if (recipe.description.isNotBlank()) {
                 Text(
                     text = recipe.description,
@@ -1055,7 +1056,6 @@ private fun Newest(recipe: RecipeSummary, actions: HomeActions, modifier: Modifi
                     modifier = Modifier.padding(top = Space.s4),
                 )
             }
-            RecipeMetaLine(recipe, Modifier.padding(top = Space.s8))
         }
     }
 }

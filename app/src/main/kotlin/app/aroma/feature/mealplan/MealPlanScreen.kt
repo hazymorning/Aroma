@@ -112,6 +112,7 @@ import app.aroma.ui.components.weekday
 import app.aroma.ui.components.weekdayShort
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.BoxPadding
+import app.aroma.ui.theme.CardCaptionTop
 import app.aroma.ui.theme.EndSpace
 import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.GridColumnGap
@@ -579,7 +580,7 @@ private fun MealPlace(label: String, invited: Boolean, onClick: () -> Unit) {
                 stringResource(R.string.plan_dish),
                 style = AromaTheme.type.label,
                 color = colors.accent,
-                modifier = Modifier.padding(top = Space.s8),
+                modifier = Modifier.padding(top = CardCaptionTop),
             )
         }
     }

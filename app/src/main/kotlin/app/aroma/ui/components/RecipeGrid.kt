@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import app.aroma.core.model.RecipeSummary
 import app.aroma.ui.theme.AromaTheme
+import app.aroma.ui.theme.CardCaptionTop
 import app.aroma.ui.theme.GridColumnGap
 import app.aroma.ui.theme.GridRowGap
 import app.aroma.ui.theme.PageMargin
@@ -150,15 +151,16 @@ fun SkeletonCards(columns: Int, modifier: Modifier = Modifier) {
                         .aspectRatio(CARD_PHOTO),
                     shape = AromaTheme.shapes.cardImage,
                 )
+                // Meta, then name, as on a card.
+                SkeletonLine(
+                    Modifier
+                        .padding(top = CardCaptionTop)
+                        .fillMaxWidth(META_SHARE),
+                )
                 SkeletonLine(
                     Modifier
                         .padding(top = Space.s12)
                         .fillMaxWidth(TITLE_SHARE),
-                )
-                SkeletonLine(
-                    Modifier
-                        .padding(top = Space.s8)
-                        .fillMaxWidth(META_SHARE),
                 )
                 Spacer(Modifier.height(Space.s4))
             }

@@ -9,10 +9,8 @@ import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -42,6 +41,8 @@ import app.aroma.core.model.Photo
 import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.RecipeSummary
 import app.aroma.ui.theme.AromaTheme
+import app.aroma.ui.theme.CardCaptionTop
+import app.aroma.ui.theme.EyebrowGap
 import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.ThumbnailSize
@@ -53,8 +54,8 @@ const val MIN_TITLE_LINES = 2
 private const val MAX_TITLE_LINES = 3
 
 /**
- * [titleLines] keeps the meta lines of cards in a row aligned; see [rememberTitleLines]. [onLongClick] gets the
- * card's bounds in the window, for a menu beside it.
+ * [titleLines] keeps the cards of a row equally tall; see [rememberTitleLines]. [onLongClick] gets the card's
+ * bounds in the window, for a menu beside it.
  */
 @Composable
 fun RecipeCard(
@@ -83,17 +84,37 @@ fun RecipeCard(
             )
             Ribbon(saved, Modifier.align(Alignment.TopEnd).padding(end = Space.s12), animated = true)
         }
-        Spacer(Modifier.height(Space.s8))
-        Text(
-            text = recipe.name,
-            style = AromaTheme.type.cardTitle,
-            minLines = titleLines.coerceIn(MIN_TITLE_LINES, MAX_TITLE_LINES),
-            maxLines = MAX_TITLE_LINES,
-            overflow = TextOverflow.Ellipsis,
-        )
-        RecipeMetaLine(recipe, Modifier.padding(top = Space.s4))
+        CardCaption(recipe.name, titleLines.coerceIn(MIN_TITLE_LINES, MAX_TITLE_LINES)) { RecipeMetaLine(recipe) }
     }
 }
+
+/**
+ * What stands under a card's photo: the [meta] first, in a line held even while it is empty, then the [title], so
+ * the names of a row start on one line however long they are. [titleLines] keeps a row's cards equally tall.
+ */
+@Composable
+private fun CardCaption(title: String, titleLines: Int = 1, color: Color = Color.Unspecified, meta: @Composable () -> Unit) {
+    val metaLine =
+        with(LocalDensity.current) {
+            AromaTheme.type.meta.lineHeight
+                .toDp()
+        }
+    Column(Modifier.padding(top = CardCaptionTop)) {
+        Box(Modifier.heightIn(min = metaLine), contentAlignment = Alignment.CenterStart) { meta() }
+        Text(
+            text = title,
+            style = AromaTheme.type.cardTitle,
+            color = color,
+            minLines = titleLines,
+            maxLines = MAX_TITLE_LINES,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = CaptionGap),
+        )
+    }
+}
+
+/** From a card's meta to its name, as from any small line above a title. */
+private val CaptionGap: Dp = EyebrowGap
 
 /**
  * Sized like [RecipeCard], where a card is still to come: a tonal place with a sage plus where the photo will be,
@@ -124,9 +145,7 @@ fun SlotCard(title: String, meta: String, onClick: () -> Unit, modifier: Modifie
                 modifier = Modifier.size(Glyph.nav),
             )
         }
-        Spacer(Modifier.height(Space.s8))
-        Text(text = title, style = AromaTheme.type.cardTitle, maxLines = MAX_TITLE_LINES, overflow = TextOverflow.Ellipsis)
-        Text(text = meta, style = AromaTheme.type.meta, modifier = Modifier.padding(top = Space.s4))
+        CardCaption(title) { Text(text = meta, style = AromaTheme.type.meta) }
     }
 }
 
@@ -152,20 +171,14 @@ fun CookbookCard(cover: CookbookCover, onClick: () -> Unit, modifier: Modifier =
                     .aspectRatio(CARD_PHOTO)
                     .indication(interaction, PressTint),
         )
-        Spacer(Modifier.height(Space.s8))
-        Text(
-            text = cover.cookbook.name,
-            style = AromaTheme.type.cardTitle,
-            minLines = titleLines.coerceIn(1, MAX_TITLE_LINES),
-            maxLines = MAX_TITLE_LINES,
-            overflow = TextOverflow.Ellipsis,
-        )
-        MetaLine(items = listOf(count), icon = R.drawable.ic_recipes, modifier = Modifier.padding(top = Space.s4))
+        CardCaption(cover.cookbook.name, titleLines.coerceIn(1, MAX_TITLE_LINES)) {
+            MetaLine(items = listOf(count), icon = R.drawable.ic_recipes)
+        }
     }
 }
 
 /**
- * A planned meal in a column of the week: photo, name and meta as on a [RecipeCard], with a wider photo, so a day
+ * A planned meal in a column of the week: photo, meta and name as on a [RecipeCard], with a wider photo, so a day
  * of three meals still fits the window. [dimmed] marks a past day, and [onLongClick] gets the card's bounds in the
  * window, for a menu beside it.
  */
@@ -195,20 +208,9 @@ fun MealCard(
                     .alpha(if (dimmed) DIMMED_PHOTO else 1f)
                     .indication(interaction, PressTint),
         )
-        Spacer(Modifier.height(Space.s8))
-        Text(
-            text = title,
-            style = AromaTheme.type.cardTitle,
-            color = if (dimmed) colors.inkTertiary else colors.ink,
-            maxLines = MAX_TITLE_LINES,
-            overflow = TextOverflow.Ellipsis,
-        )
-        MetaLine(
-            items = meta,
-            color = if (dimmed) colors.inkTertiary else colors.inkSecondary,
-            maxLines = ROW_META_LINES,
-            modifier = Modifier.padding(top = Space.s4),
-        )
+        CardCaption(title, color = if (dimmed) colors.inkTertiary else colors.ink) {
+            MetaLine(items = meta, color = if (dimmed) colors.inkTertiary else colors.inkSecondary, maxLines = ROW_META_LINES)
+        }
     }
 }
 
@@ -221,7 +223,7 @@ val CarouselCardWidth: Dp = 148.dp
 /** Halfway down the photo of a card in such a row, where arrows over the row stand. */
 val CarouselPhotoMiddle: Dp = CarouselCardWidth / CARD_PHOTO / 2
 
-/** Lines the longest of [names] needs at [width], so cards in a row can reserve equal title height. */
+/** Lines the longest of [names] needs at [width], so the cards of a row can be equally tall. */
 @Composable
 fun rememberTitleLines(names: List<String>, width: Dp, least: Int = MIN_TITLE_LINES): Int {
     val measurer = rememberTextMeasurer()
