@@ -10,8 +10,6 @@ Aroma is an Android recipe manager with Mealie support, made for daily cooking. 
 
 The idea is an app the whole household enjoys using, which is why usability gets special attention. It comes with recipe import, meal plans, a shopping list and more. Everything works offline and all data stays on the device, so no server is needed.
 
-Connecting a Mealie server is optional, as is using AI for better recipe import.
-
 <a href="https://github.com/hazymorning/Aroma/releases/latest/download/aroma.apk"><img src="docs/assets/download.png" width="260" alt="Download for Android"></a><br>
 <sub>Only for the [installation](#installation). The app can update itself.</sub>
 
