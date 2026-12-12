@@ -105,4 +105,4 @@ Aroma is free and open source (GPL-3.0).
 </details>
 
 
-<sub>Enjoying Aroma? Ideas in the [discussions](https://github.com/hazymorning/Aroma/discussions), pull requests and stars are all very much appreciated ❤️</sub>
+<sub>Ideas in the [discussions](https://github.com/hazymorning/Aroma/discussions), pull requests and stars are all very much appreciated ❤️</sub>
