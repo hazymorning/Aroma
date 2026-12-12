@@ -6,7 +6,7 @@
 <br>
 <br>
 
-Aroma is a free, open-source recipe manager for Android with Mealie support. It has no ads, no tracking and no paid extras. Mealie is fully supported, but almost every feature also works without it.
+Aroma is a free, open-source recipe manager for Android, with no ads, no tracking, and no paid extras. It works on its own or with full Mealie support if you run a server.
 
 <a href="https://github.com/hazymorning/Aroma/releases/latest/download/aroma.apk"><img src="docs/assets/download.png" width="260" alt="Download for Android"></a><br>
 <sub>Only for the [installation](#installation). The app can update itself.</sub>
