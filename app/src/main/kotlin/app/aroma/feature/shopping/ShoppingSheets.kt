@@ -1,10 +1,6 @@
 package app.aroma.feature.shopping
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,113 +8,75 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import app.aroma.R
+import app.aroma.core.format.IngredientFormatter
 import app.aroma.core.model.Aisle
 import app.aroma.core.model.ShoppingItem
-import app.aroma.feature.settings.Edit
-import app.aroma.feature.settings.EditDialog
+import app.aroma.core.model.ShoppingSection
 import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.AromaDropdownMenu
-import app.aroma.ui.components.AromaMenuItem
 import app.aroma.ui.components.ChoicePills
+import app.aroma.ui.components.Edit
+import app.aroma.ui.components.EditDialog
 import app.aroma.ui.components.LabeledTextField
-import app.aroma.ui.components.PrimaryButton
+import app.aroma.ui.components.ReorderSheet
 import app.aroma.ui.components.SecondaryButton
-import app.aroma.ui.components.SheetFooter
+import app.aroma.ui.components.SheetButton
 import app.aroma.ui.components.SheetGroup
 import app.aroma.ui.components.SheetGroups
 import app.aroma.ui.components.Text
-import app.aroma.ui.components.animateRow
-import app.aroma.ui.components.currentLocale
-import app.aroma.ui.components.hideThen
-import app.aroma.ui.components.rememberFullSheetState
-import app.aroma.ui.components.rememberListReorder
+import app.aroma.ui.components.editActions
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.Glyph
-import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.RowHeight
 import app.aroma.ui.theme.Space
-import app.aroma.ui.theme.TouchTarget
-import app.aroma.ui.theme.layeredShadow
+import app.aroma.ui.theme.currentLocale
 import java.util.Locale
 
-/**
- * Edits an item's text and aisle. Text is sent only if it changed, and the aisle is remembered
- * for the next time the same item is added.
- */
-@OptIn(ExperimentalMaterial3Api::class)
+/** The amount stays apart from the name as long as the text is left as it was. */
 @Composable
 internal fun ItemSheet(item: ShoppingItem, aisles: List<Aisle>, onSave: (String?, Aisle?) -> Unit, onDismiss: () -> Unit) {
-    val sheetState = rememberFullSheetState()
-    val scope = rememberCoroutineScope()
     val locale = currentLocale()
-    val initial = remember(item, locale) { itemLine(item, locale).toPlainText() }
+    val initial = remember(item, locale) { IngredientFormatter.format(item, locale).readable() }
     var text by rememberSaveable { mutableStateOf(initial) }
     var aisleId by rememberSaveable { mutableStateOf(item.aisle?.id) }
-    val save = {
-        if (text.isNotBlank()) {
-            onSave(text.trim().takeIf { it != initial.trim() }, aisles.firstOrNull { it.id == aisleId })
-            scope.hideThen(sheetState, onDismiss)
+    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.shopping_edit_item)) { hideThen ->
+        val save = {
+            if (text.isNotBlank()) {
+                onSave(text.trim().takeIf { it != initial.trim() }, aisles.firstOrNull { it.id == aisleId })
+                hideThen(onDismiss)
+            }
         }
-    }
-    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.shopping_edit_item), sheetState = sheetState) {
         SheetGroups(
             button = {
-                PrimaryButton(
-                    stringResource(R.string.action_save),
-                    onClick = save,
-                    enabled = text.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                SheetButton(stringResource(R.string.action_save), onClick = save, enabled = text.isNotBlank())
             },
         ) {
             LabeledTextField(
                 value = text,
                 onValueChange = { text = it },
                 label = null,
+                spokenName = stringResource(R.string.shopping_edit_item),
                 modifier = Modifier.padding(horizontal = PageMargin),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { save() }),
+                onSubmit = save,
             )
             if (aisles.isNotEmpty()) {
                 SheetGroup(stringResource(R.string.shopping_aisle), description = stringResource(R.string.shopping_aisle_hint)) {
-                    // An aisle deleted meanwhile is saved as none, so it shows as such.
                     val chosen = aisles.indexOfFirst { it.id == aisleId }
                     ChoicePills(
                         options = aisles.map { it.name } + stringResource(R.string.shopping_other),
@@ -131,223 +89,75 @@ internal fun ItemSheet(item: ShoppingItem, aisles: List<Aisle>, onSave: (String?
     }
 }
 
-/**
- * Reorders aisles by handle or long press; a tap offers rename and delete. The order is saved on any close
- * and before any add, rename or delete, which would otherwise reset it.
- */
-@OptIn(ExperimentalMaterial3Api::class)
+/** In the order of the shop. A tap on an aisle offers to rename it or to take it off all lists. */
 @Composable
-internal fun AislesSheet(
-    aisles: List<Aisle>,
-    onOrder: (List<String>) -> Unit,
-    onCreate: (String) -> Unit,
-    onRename: (Aisle, String) -> Unit,
-    onDelete: (Aisle) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val sheetState = rememberFullSheetState()
-    val scope = rememberCoroutineScope()
-    val order = remember(aisles) { aisles.toMutableStateList() }
-    val list = rememberLazyListState()
-    val haptics = LocalHapticFeedback.current
-    val reorder =
-        rememberListReorder(
-            list = list,
-            onMove = { from, to ->
-                val fromIndex = order.indexOfFirst { it.id == from }
-                val toIndex = order.indexOfFirst { it.id == to }
-                if (fromIndex >= 0 && toIndex >= 0) {
-                    order.add(toIndex, order.removeAt(fromIndex))
-                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                }
-            },
-            canMove = { _, to -> order.any { it.id == to } },
-        )
-    val keepOrder = {
-        val ids = order.map { it.id }
-        if (ids != aisles.map { it.id }) onOrder(ids)
-    }
-    val close = {
-        keepOrder()
-        onDismiss()
-    }
+internal fun AislesSheet(aisles: List<Aisle>, actions: ShoppingActions, onDismiss: () -> Unit) {
     var menuFor by remember { mutableStateOf<String?>(null) }
     var dialog by rememberSaveable(stateSaver = Edit.Saver) { mutableStateOf(null) }
-    val up = stringResource(R.string.shopping_move_up)
-    val down = stringResource(R.string.shopping_move_down)
-    AromaBottomSheet(
-        onDismiss = close,
+    ReorderSheet(
         title = stringResource(R.string.shopping_aisles),
-        sheetState = sheetState,
-        meta = {
-            Text(stringResource(R.string.shopping_order_aisles_hint), style = AromaTheme.type.bodySmall)
-        },
-    ) {
-        LazyColumn(state = list, modifier = Modifier.weight(1f, fill = false)) {
-            items(order, key = { it.id }) { aisle ->
-                val lifted = reorder.isLifted(aisle.id)
-                val lift by animateFloatAsState(if (reorder.held == aisle.id) 1f else 0f, Motion.state(), label = "aisleLift")
-                val moves = order.movesOf(aisle, up, down)
-                AisleRow(
-                    name = aisle.name,
-                    menuOpen = menuFor == aisle.id,
-                    onOpen = { menuFor = aisle.id },
-                    onCloseMenu = { menuFor = null },
-                    onRename = {
-                        menuFor = null
-                        keepOrder()
-                        dialog = Edit(Edit.Kind.Rename, aisle.id, aisle.name)
-                    },
-                    onDelete = {
-                        menuFor = null
-                        keepOrder()
-                        dialog = Edit(Edit.Kind.Delete, aisle.id, aisle.name)
-                    },
-                    lift = { lift },
-                    modifier =
-                        Modifier
-                            .animateRow(this, glides = !lifted)
-                            .zIndex(if (lifted) 1f else 0f)
-                            .graphicsLayer { translationY = reorder.shift(aisle.id) }
-                            .semantics { customActions = moves },
-                    onHold = {
-                        if (reorder.lift(aisle.id)) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    },
-                    onMove = reorder::drag,
-                    onLetGo = reorder::drop,
-                )
-            }
-        }
-        SheetFooter {
+        hint = stringResource(R.string.shopping_order_aisles_hint),
+        items = aisles,
+        key = { it.id },
+        onOrder = actions.onOrderAisles,
+        onDismiss = onDismiss,
+        footer = {
             SecondaryButton(
                 stringResource(R.string.shopping_add_aisle),
-                onClick = {
-                    keepOrder()
-                    dialog = Edit(Edit.Kind.Create)
-                },
+                onClick = { dialog = Edit(Edit.Kind.Create) },
                 icon = R.drawable.ic_add,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(Space.s12))
-            PrimaryButton(
-                stringResource(R.string.action_done),
-                onClick = { scope.hideThen(sheetState, close) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-    val shown = dialog ?: return
-    EditDialog(
-        kind = shown.kind,
-        name = shown.name,
-        createTitle = stringResource(R.string.shopping_add_aisle),
-        renameTitle = stringResource(R.string.shopping_rename_aisle),
-        deleteTitle = stringResource(R.string.shopping_delete_aisle_title),
-        deleteText = stringResource(R.string.shopping_delete_aisle_message, shown.name),
-        onCreate = onCreate,
-        onRename = { name -> aisles.firstOrNull { it.id == shown.id }?.let { onRename(it, name) } },
-        onDelete = { aisles.firstOrNull { it.id == shown.id }?.let(onDelete) },
-        onDismiss = { dialog = null },
-    )
-}
-
-/** Accessibility actions that move [aisle] one place, as a drag would. */
-private fun MutableList<Aisle>.movesOf(aisle: Aisle, up: String, down: String): List<CustomAccessibilityAction> {
-    val index = indexOf(aisle)
-    return buildList {
-        if (index > 0) add(CustomAccessibilityAction(up) { add(index - 1, removeAt(index)).let { true } })
-        if (index < lastIndex) add(CustomAccessibilityAction(down) { add(index + 1, removeAt(index)).let { true } })
-    }
-}
-
-/** [lift] fades in the floating shadow while the row is held. */
-@Composable
-private fun AisleRow(
-    name: String,
-    menuOpen: Boolean,
-    onOpen: () -> Unit,
-    onCloseMenu: () -> Unit,
-    onRename: () -> Unit,
-    onDelete: () -> Unit,
-    lift: () -> Float,
-    onHold: () -> Unit,
-    onMove: (Float) -> Unit,
-    onLetGo: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val hold by rememberUpdatedState(onHold)
-    val move by rememberUpdatedState(onMove)
-    val letGo by rememberUpdatedState(onLetGo)
-    val shape = AromaTheme.shapes.box
-    val handle = stringResource(R.string.shopping_drag_hint)
-    Row(
-        modifier =
+        },
+    ) { aisle, modifier, handle ->
+        Row(
             modifier
-                .padding(horizontal = PageMargin - Space.s12)
-                .layeredShadow(AromaTheme.shadows.menu, shape) { lift() }
-                .clip(shape)
-                .background(AromaTheme.colors.bar)
-                .pointerInput(Unit) {
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = { hold() },
-                        onDrag = { change, amount ->
-                            change.consume()
-                            move(amount.y)
-                        },
-                        onDragEnd = { letGo() },
-                        onDragCancel = { letGo() },
-                    )
-                }.clickable(role = Role.Button, onClick = onOpen)
+                .clickable(role = Role.Button) { menuFor = aisle.id }
                 .fillMaxWidth()
-                .heightIn(min = AisleHeight)
+                .heightIn(min = RowHeight.oneLine)
                 .padding(start = Space.s12),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.weight(1f)) {
-            Text(name, style = AromaTheme.type.body)
-            AromaDropdownMenu(expanded = menuOpen, onDismiss = onCloseMenu) {
-                AromaMenuItem(stringResource(R.string.shopping_rename_aisle), R.drawable.ic_edit, onRename)
-                AromaMenuItem(stringResource(R.string.shopping_delete_aisle), R.drawable.ic_delete, onDelete, destructive = true)
-            }
-        }
-        Spacer(Modifier.width(Space.s16))
-        // The handle drags at once, without the row's long press.
-        Box(
-            Modifier
-                .size(TouchTarget)
-                .semantics { contentDescription = handle }
-                .pointerInput(Unit) {
-                    detectDragGestures(
-                        onDragStart = { hold() },
-                        onDrag = { change, amount ->
-                            change.consume()
-                            move(amount.y)
-                        },
-                        onDragEnd = { letGo() },
-                        onDragCancel = { letGo() },
-                    )
-                },
-            contentAlignment = Alignment.Center,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                painterResource(R.drawable.ic_drag_handle),
-                contentDescription = null,
-                tint = AromaTheme.colors.inkSecondary,
-                modifier = Modifier.size(Glyph.control),
-            )
+            Box(Modifier.weight(1f)) {
+                Text(aisle.name, style = AromaTheme.type.body)
+                AromaDropdownMenu(
+                    expanded = menuFor == aisle.id,
+                    onDismiss = { menuFor = null },
+                    actions =
+                        editActions(
+                            stringResource(R.string.shopping_rename_aisle),
+                            stringResource(R.string.shopping_delete_aisle),
+                        ) { kind ->
+                            dialog = Edit(kind, aisle.id, aisle.name)
+                        },
+                )
+            }
+            Spacer(Modifier.width(Space.s16))
+            handle()
         }
+    }
+    dialog?.let { edit ->
+        EditDialog(
+            edit = edit,
+            createTitle = stringResource(R.string.shopping_add_aisle),
+            renameTitle = stringResource(R.string.shopping_rename_aisle),
+            deleteTitle = stringResource(R.string.shopping_delete_aisle_title),
+            deleteText = stringResource(R.string.shopping_delete_aisle_message, edit.name),
+            onCreate = actions.onCreateAisle,
+            onRename = { actions.onRenameAisle(edit.id, it) },
+            onDelete = { actions.onDeleteAisle(edit.id) },
+            onDismiss = { dialog = null },
+        )
     }
 }
 
-/** As tall as other sheet choices. */
-private val AisleHeight = 56.dp
-
-/** Open items by aisle, one per line; checked items are left out as already bought. */
-internal fun shareText(name: String, groups: ShoppingGroups, other: String, locale: Locale): String =
+/** What is still to buy, by aisle and one item per line. */
+internal fun shareText(name: String, open: List<ShoppingSection>, other: String, locale: Locale): String =
     buildString {
         append(name)
-        groups.sections.forEach { section ->
+        open.forEach { section ->
             append("\n\n").append(section.aisle?.name ?: other)
-            section.items.forEach { item -> append("\n• ").append(itemLine(item, locale).toPlainText()) }
+            section.items.forEach { item -> append("\n• ").append(IngredientFormatter.format(item, locale).readable()) }
         }
     }

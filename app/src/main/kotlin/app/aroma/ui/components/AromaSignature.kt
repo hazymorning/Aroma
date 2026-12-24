@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,10 +46,6 @@ import app.aroma.R
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Space
 
-/**
- * Aroma's emblem over its name. Each time the emblem comes into view, its leaves grow out of the mark, and each time
- * the name does, its letters rise one after another. A tap does [onClick].
- */
 @Composable
 fun AromaSignature(emblemSize: Dp, onClick: () -> Unit, onClickLabel: String, modifier: Modifier = Modifier) {
     val ink = AromaTheme.colors.inkTertiary
@@ -79,49 +75,34 @@ fun AromaSignature(emblemSize: Dp, onClick: () -> Unit, onClickLabel: String, mo
     }
 }
 
-/**
- * A visit begins once [share] of a part is in view and ends once it is out of view. Each visit runs [Visits.progress]
- * to [end] from the start.
- */
 @Composable
 private fun rememberVisits(share: Float, end: Float, spec: AnimationSpec<Float>): Visits {
     val visits = remember { Visits(share) }
-    LaunchedEffect(visits.away) { if (visits.away) visits.progress.snapTo(0f) }
-    LaunchedEffect(visits.count) { if (visits.count > 0) visits.progress.animateTo(end, spec) }
+    LaunchedEffect(visits.visiting) { if (visits.visiting) visits.progress.animateTo(end, spec) else visits.progress.snapTo(0f) }
     return visits
 }
 
 private class Visits(private val share: Float) {
     val progress = Animatable(0f)
-
-    /** At least [share] of the part is in view. */
     var inView by mutableStateOf(false)
         private set
-    var away by mutableStateOf(true)
-        private set
-    var count by mutableIntStateOf(0)
+    var visiting by mutableStateOf(false)
         private set
 
     fun see(part: LayoutCoordinates) {
         val seen = part.boundsInWindow().height / part.size.height
         inView = seen >= share
-        if (seen <= 0f) {
-            away = true
-        } else if (away && inView) {
-            away = false
-            count++
-        }
+        visiting = seen > 0f && (visiting || inView)
     }
 }
 
-/** The emblem's size at [share] of the window's width, at most [max], the largest it is drawn at there. */
 @Composable
+@ReadOnlyComposable
 fun emblemSize(share: Float, max: Dp): Dp {
     val window = LocalWindowInfo.current.containerSize.width
     return with(LocalDensity.current) { (window * share).toDp() }.coerceAtMost(max)
 }
 
-/** Flattens [vector] into paths, applying group translations only. */
 internal fun pathsOf(vector: ImageVector): List<Path> {
     val paths = mutableListOf<Path>()
 
@@ -147,7 +128,6 @@ internal fun pathsOf(vector: ImageVector): List<Path> {
     return paths
 }
 
-/** Letters fade in and rise into place one after another, [millis] into the writing; [unit] is a viewport unit in px. */
 private fun DrawScope.drawName(letters: List<Path>, unit: Float, millis: Float, ink: Color) {
     val rise = LetterRise.toPx()
     letters.forEachIndexed { index, letter ->
@@ -163,14 +143,10 @@ private fun DrawScope.drawName(letters: List<Path>, unit: Float, millis: Float, 
 private val Ease = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
 
 private val LetterRise = 6.dp
-
-/** Visible share that counts as in view, for the emblem and for its name. */
 private const val SEEN_SHARE = 0.6f
 private const val NAME_SEEN_SHARE = 0.9f
 
 private const val LETTER_STEP = 90f
 private const val LETTER_MILLIS = 520f
 private const val NAME_MILLIS = 1000
-
-/** The name waits until the emblem's leaves are about half open, so the two do not compete. */
 private const val NAME_DELAY_MILLIS = 700

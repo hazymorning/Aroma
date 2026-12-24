@@ -1,35 +1,51 @@
 package app.aroma.core.model
 
-/** Which recipes a cookbook holds; with a [Filed] rule, filing a recipe adds it or takes it out. */
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/** Filing a recipe under categories and tags also puts it into the cookbooks that ask for them, or takes it out. */
+@Serializable
 sealed interface CookbookRule {
+    @Serializable
+    @SerialName("everything")
     data object Everything : CookbookRule
 
-    /** All [conditions] on categories and tags must hold. */
-    data class Filed(val conditions: List<FilingCondition>) : CookbookRule {
-        fun holds(filing: Filing): Boolean = conditions.all { it.holds(filing) }
+    @Serializable
+    @SerialName("filed")
+    data class Filed(val conditions: List<FilingCondition> = emptyList()) : CookbookRule {
+        fun holds(organizers: Organizers): Boolean = conditions.all { it.holds(organizers) }
 
-        /** [filing] plus what the cookbook asks for; null where adding cannot meet it, as with a NoneOf condition. */
-        fun adding(filing: Filing, available: Organizers): Filing? =
-            conditions.fold(filing as Filing?) { filed, condition -> filed?.let { condition.meetBy(it, available) } }
+        /** Null where the cookbook asks for something that filing cannot give, such as not being under a tag. */
+        fun adding(organizers: Organizers, available: Organizers): Organizers? =
+            conditions.fold(organizers as Organizers?) { filed, condition -> filed?.let { condition.meetBy(it, available) } }
 
-        /** Drops what the first holding condition names, taking the recipe out; null if the cookbook only excludes. */
-        fun removing(filing: Filing): Filing? =
-            conditions.firstOrNull { it.match != FilingCondition.Match.NoneOf && it.holds(filing) }?.let { condition ->
-                filing.without(condition.kind) { condition.names(it) }
+        fun removing(organizers: Organizers): Organizers? =
+            conditions.firstOrNull { it.match != FilingCondition.Match.NoneOf && it.holds(organizers) }?.let { condition ->
+                organizers.without(condition.kind) { condition.names(it) }
             }
+
+        fun missing(known: Organizers): OrganizerKind? =
+            conditions.firstOrNull { it.match != FilingCondition.Match.NoneOf && it.meetBy(Organizers(), known) == null }?.kind
     }
 
-    /** A Mealie rule Aroma cannot evaluate, e.g. on ratings, dates or tools, or an OR; it holds what Mealie last listed. */
+    /** A rule only Mealie can follow, such as one on ratings, dates or tools. The cookbook holds what Mealie last listed. */
+    @Serializable
+    @SerialName("own")
     data object Own : CookbookRule
 }
 
-data class FilingCondition(val kind: OrganizerKind, val match: Match, val organizerIds: List<String>) {
+@Serializable
+data class FilingCondition(
+    val kind: OrganizerKind,
+    val match: Match,
+    @SerialName("ids") val organizerIds: List<String>,
+) {
     enum class Match { AnyOf, AllOf, NoneOf }
 
     fun names(organizer: Organizer): Boolean = organizer.id in organizerIds
 
-    fun holds(filing: Filing): Boolean {
-        val filed = filing.of(kind)
+    fun holds(organizers: Organizers): Boolean {
+        val filed = organizers.of(kind)
         return when (match) {
             Match.AnyOf -> filed.any(::names)
             Match.AllOf -> organizerIds.all { id -> filed.any { it.id == id } }
@@ -37,54 +53,23 @@ data class FilingCondition(val kind: OrganizerKind, val match: Match, val organi
         }
     }
 
-    /** Null when adding from [available] cannot meet the condition. */
-    fun meetBy(filing: Filing, available: Organizers): Filing? {
-        if (holds(filing)) return filing
+    fun meetBy(organizers: Organizers, available: Organizers): Organizers? {
+        if (holds(organizers)) return organizers
         val named = organizerIds.map { id -> available.of(kind).firstOrNull { it.id == id } }
         val wanted =
             when (match) {
                 Match.AnyOf -> listOfNotNull(named.firstOrNull { it != null })
-
-                // A deleted organizer makes AllOf impossible to meet.
                 Match.AllOf -> if (named.any { it == null }) return null else named.filterNotNull()
-
                 Match.NoneOf -> return null
             }
         if (wanted.isEmpty()) return null
-        return filing.with(kind, wanted)
+        return organizers.with(kind, wanted)
     }
 }
-
-fun Filing.of(kind: OrganizerKind): List<Organizer> =
-    when (kind) {
-        OrganizerKind.Category -> categories
-        OrganizerKind.Tag -> tags
-    }
-
-fun Organizers.of(kind: OrganizerKind): List<Organizer> =
-    when (kind) {
-        OrganizerKind.Category -> categories
-        OrganizerKind.Tag -> tags
-    }
-
-private fun Filing.with(kind: OrganizerKind, added: List<Organizer>): Filing {
-    val now = of(kind)
-    val more = now + added.filter { organizer -> now.none(organizer::sameAs) }
-    return when (kind) {
-        OrganizerKind.Category -> copy(categories = more)
-        OrganizerKind.Tag -> copy(tags = more)
-    }
-}
-
-private fun Filing.without(kind: OrganizerKind, leaves: (Organizer) -> Boolean): Filing =
-    when (kind) {
-        OrganizerKind.Category -> copy(categories = categories.filterNot(leaves))
-        OrganizerKind.Tag -> copy(tags = tags.filterNot(leaves))
-    }
 
 /**
- * A user-made cookbook's filter: any of [categoryIds] and any of [tagIds], one of each when both are set.
- * With neither, it holds the recipes tagged with its own name.
+ * Any of the categories and any of the tags, one of each where both are chosen. Without a choice the cookbook holds what
+ * is tagged with its own name.
  */
 data class FilingChoice(val categoryIds: List<String> = emptyList(), val tagIds: List<String> = emptyList()) {
     val isEmpty: Boolean get() = categoryIds.isEmpty() && tagIds.isEmpty()
@@ -98,7 +83,7 @@ data class FilingChoice(val categoryIds: List<String> = emptyList(), val tagIds:
         )
 
     companion object {
-        /** Null for rules the user cannot make in Aroma, such as Mealie's NoneOf or AllOf, which only Mealie edits. */
+        /** Null for a rule made in Mealie that Aroma has no choice for. */
         fun of(rule: CookbookRule): FilingChoice? {
             if (rule !is CookbookRule.Filed || rule.conditions.isEmpty()) return null
             val byKind = rule.conditions.groupBy { it.kind }

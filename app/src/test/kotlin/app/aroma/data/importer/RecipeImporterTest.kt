@@ -1,29 +1,35 @@
 package app.aroma.data.importer
 
-import android.graphics.Bitmap
-import app.aroma.core.model.Ingredient
+import android.media.ExifInterface
+import app.aroma.core.format.ImportInput
+import app.aroma.core.model.NutritionKind
+import app.aroma.core.model.NutritionValue
 import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.Recipe
+import app.aroma.core.model.RecipeTime
 import app.aroma.core.model.Step
 import app.aroma.data.AromaError
 import app.aroma.data.AromaError.ImportFailed.Reason
+import app.aroma.data.ai.ServerReading
+import app.aroma.data.sync.ImportStep
 import app.aroma.data.sync.ServerImports
-import app.aroma.data.sync.ServerReading
 import app.aroma.testing.FakeAi
 import app.aroma.testing.LocalData
-import app.aroma.testing.NoServer
-import app.aroma.testing.RecordingServer
+import app.aroma.testing.UnaskedServer
 import app.aroma.testing.importer
+import app.aroma.testing.jpeg
 import app.aroma.testing.testServer
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.RecordedRequest
-import okhttp3.Dns
+import okhttp3.Headers.Companion.headersOf
 import okhttp3.OkHttpClient
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -31,28 +37,20 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.GraphicsMode
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.InetAddress
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** Local imports, with and without AI; failed imports explain why and leave nothing behind. */
 @RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RecipeImporterTest {
     @get:Rule
     val folder = TemporaryFolder()
 
     private val data = LocalData()
     private val requests = CopyOnWriteArrayList<RecordedRequest>()
-
-    /** Null makes the post's page redirect to sign-in. */
-    @Volatile
-    private var caption: String? = CAPTION
-
     private val server = testServer { answer(it.also(requests::add)) }
+    private val client = OkHttpClient.Builder().dns { InetAddress.getAllByName(server.hostName).toList() }.build()
 
     @After
     fun tearDown() {
@@ -60,37 +58,54 @@ class RecipeImporterTest {
         server.close()
     }
 
-    private val post get() = "http://www.instagram.com:${server.port}/p/AromaTest02/"
-    private val page get() = "http://www.example.com:${server.port}/gnocchi"
-    private val article get() = "http://www.example.com:${server.port}/article"
+    private val site = "http://www.example.com:${server.port}"
+    private val page = "$site/gnocchi"
+    private val article = "$site/article"
+    private val post = "http://www.instagram.com:${server.port}/p/Embedded/"
+    private val previewedPost = "http://www.instagram.com:${server.port}/p/Previewed/"
+    private val lockedPost = "http://www.instagram.com:${server.port}/p/Locked/"
+    private val readsLinks = UnaskedServer(ServerReading("https://mealie.test", links = true))
 
-    private fun importer(ai: FakeAi? = null, atServer: ServerImports = NoServer, aiAtServer: Boolean = false): RecipeImporter {
-        // Resolve every host to the test server so the post and pages keep their real URLs.
-        val client = OkHttpClient.Builder().dns(Dns { InetAddress.getAllByName(server.hostName).toList() }).build()
-        return data.importer(client, ai, atServer, aiAtServer)
+    private val photoTakenAtHome: File by lazy {
+        folder.newFile().apply {
+            writeBytes(jpeg())
+            ExifInterface(path).run {
+                setAttribute(ExifInterface.TAG_GPS_LATITUDE, "52/1,31/1,12/1")
+                setAttribute(ExifInterface.TAG_GPS_LATITUDE_REF, "N")
+                saveAttributes()
+            }
+        }
     }
+
+    private fun placeIn(photo: File): String? = ExifInterface(photo.path).getAttribute(ExifInterface.TAG_GPS_LATITUDE)
 
     private suspend fun import(
         request: ImportRequest,
         ai: FakeAi? = null,
-        id: String = UUID.randomUUID().toString(),
+        server: ServerImports = UnaskedServer(),
         steps: MutableList<ImportStep> = mutableListOf(),
-        atServer: ServerImports = NoServer,
-        aiAtServer: Boolean = false,
-    ) = importer(ai, atServer, aiAtServer).import(id, request) { steps += it }
+    ): Recipe = data.importer(client, ai, server).import(UUID.randomUUID().toString(), request) { steps += it }
 
-    private fun failure(request: ImportRequest, ai: FakeAi? = null, atServer: ServerImports = NoServer): AromaError =
-        assertThrows(AromaError::class.java) { runBlocking { import(request, ai, atServer = atServer) } }
+    private fun failure(request: ImportRequest, ai: FakeAi? = null, server: ServerImports = UnaskedServer()): Any? {
+        val error = assertThrows(AromaError::class.java) { runBlocking { import(request, ai, server) } }
+        return (error as? AromaError.ImportFailed)?.reason ?: (error as? AromaError.AiFailed)?.reason
+    }
+
+    private fun assertGnocchi(recipe: Recipe) {
+        assertEquals("Tomaten-Gnocchi", recipe.name)
+        assertEquals(listOf("500 g Gnocchi", "250 g Kirschtomaten"), recipe.ingredients.map { it.note })
+        assertEquals(listOf("Gnocchi braten.", "Tomaten dazu."), recipe.steps.map { it.text })
+    }
 
     @Test
     fun `a text becomes a recipe with its ingredients and steps, the link pasted with it kept as its source`() =
         runBlocking {
-            val recipe = import(ImportRequest(PAGE, text = CAPTION))
+            val pasted = ImportInput.of("$CAPTION\n\n(Von $page)")
 
-            assertEquals("Tomaten-Gnocchi", recipe.name)
-            assertEquals(listOf("500 g Gnocchi", "250 g Kirschtomaten"), recipe.ingredients.map { it.note })
-            assertEquals(listOf("Gnocchi braten.", "Tomaten dazu."), recipe.steps.map { it.text })
-            assertEquals(PAGE, recipe.sourceUrl)
+            val recipe = import(ImportRequest(pasted.link.orEmpty(), text = pasted.text))
+
+            assertGnocchi(recipe)
+            assertEquals(page, recipe.sourceUrl)
             assertTrue("nothing was asked of the web", requests.isEmpty())
         }
 
@@ -101,11 +116,21 @@ class RecipeImporterTest {
 
             val recipe = import(ImportRequest(post), steps = steps)
 
-            assertEquals("Tomaten-Gnocchi", recipe.name)
+            assertGnocchi(recipe)
             assertEquals(post, recipe.sourceUrl)
             val photo = checkNotNull(recipe.photo)
-            assertTrue(PhotoSize.entries.all { data.photos.has(photo, it) })
+            assertNotNull(placeIn(photoTakenAtHome))
+            PhotoSize.entries.forEach { assertNull(placeIn(data.photos.file(photo, it))) }
             assertEquals(listOf(ImportStep.ReadingPost, ImportStep.AddingPhoto, ImportStep.Saving), steps)
+        }
+
+    @Test
+    fun `a post is read from its link preview where nothing else shows its caption`() =
+        runBlocking {
+            val recipe = import(ImportRequest(previewedPost))
+
+            assertGnocchi(recipe)
+            assertNotNull(recipe.photo)
         }
 
     @Test
@@ -120,125 +145,115 @@ class RecipeImporterTest {
             assertEquals(listOf("500 g Gnocchi", "60 g Butter", "8 Blätter Salbei"), recipe.ingredients.map { it.note })
             assertEquals(2, recipe.steps.size)
             assertEquals(page, recipe.sourceUrl)
-            assertTrue(recipe.photo != null)
+            assertNotNull(recipe.photo)
             assertEquals(listOf(ImportStep.LoadingPage, ImportStep.ReadingRecipe, ImportStep.AddingPhoto, ImportStep.Saving), steps)
             assertTrue(ai.requests.isEmpty())
         }
 
     @Test
+    fun `the page a link leads to becomes the source, without what would track the cook`() =
+        runBlocking {
+            assertEquals(page, import(ImportRequest("$site/newsletter")).sourceUrl)
+        }
+
+    @Test
+    fun `a page the AI reads or translates keeps its link, photo, nutrition values and a time in words`() =
+        runBlocking {
+            val answer = Recipe(id = "", name = "Gnocchi with sage", steps = listOf(Step("1", text = "Boil.")))
+            listOf(ImportRequest(page, useAi = true), ImportRequest(page, translateTo = "en")).forEach { request ->
+                val recipe = import(request, FakeAi { answer })
+
+                assertEquals("Gnocchi with sage", recipe.name)
+                assertEquals(page, recipe.sourceUrl)
+                assertNotNull(recipe.photo)
+                assertEquals(listOf(NutritionValue(NutritionKind.Calories, "512 kcal")), recipe.nutrition)
+                assertEquals(RecipeTime(text = "über Nacht"), recipe.totalTime)
+            }
+        }
+
+    @Test
     fun `each way that finds no recipe says why, and leaves nothing behind`() =
         runBlocking {
-            caption = null
-            assertEquals(Reason.PostUnreadable, (failure(ImportRequest(post)) as AromaError.ImportFailed).reason)
-            assertEquals(Reason.NoRecipe, (failure(ImportRequest(article)) as AromaError.ImportFailed).reason)
-            val gone = ImportRequest("http://www.example.com:${server.port}/gone")
-            assertEquals(Reason.PageUnreachable, (failure(gone) as AromaError.ImportFailed).reason)
-            val photos = ImportRequest("", photos = listOf(photo()))
-            assertEquals(AromaError.AiFailed.Reason.Off, (failure(photos) as AromaError.AiFailed).reason)
-            assertEquals(Reason.NoRecipeInPhotos, (failure(photos, FakeAi()) as AromaError.ImportFailed).reason)
+            assertEquals(Reason.PostUnreadable, failure(ImportRequest(lockedPost)))
+            assertEquals(Reason.NoRecipe, failure(ImportRequest(article)))
+            assertEquals(Reason.PageUnreachable, failure(ImportRequest("$site/gone")))
+            val photos = ImportRequest("", photos = listOf(folder.newFile().apply { writeBytes(jpeg()) }))
+            assertEquals(AromaError.AiFailed.Reason.Off, failure(photos))
+            assertEquals(Reason.NoRecipeInPhotos, failure(photos, FakeAi()))
             assertEquals(0, data.recipes.count().first())
+        }
+
+    @Test
+    fun `a photo that can't be read stops the import, as the recipe would miss a page`() {
+        val request = ImportRequest("", photos = listOf(folder.newFile(), File(folder.root, "gone.jpg")))
+
+        assertThrows(AromaError.FileFailed::class.java) { runBlocking { import(request, FakeAi()) } }
+    }
+
+    @Test
+    fun `a page that claims an endless recipe has none, and the AI never gets to read it`() =
+        runBlocking {
+            val ai = FakeAi()
+
+            assertEquals(Reason.NoRecipe, failure(ImportRequest("$site/endless")))
+            assertEquals(Reason.NoRecipe, failure(ImportRequest("$site/endless", useAi = true), ai))
+            assertNull(ai.requests.single().recipe)
         }
 
     @Test
     fun `where the user does not let it, the server reads nothing, and a pasted text never goes there`() =
         runBlocking {
-            val closed = RecordingServer(data, ServerReading("https://mealie.test"))
-            val failed = failure(ImportRequest(article), atServer = closed) as AromaError.ImportFailed
-            val open = RecordingServer(data)
-
-            import(ImportRequest(article, text = "Zehn Tipps für den Markt"), atServer = open)
-
-            assertEquals(Reason.NoRecipe, failed.reason)
-            assertTrue(closed.asked.isEmpty())
-            assertTrue(open.asked.isEmpty())
+            assertEquals("Zehn Tipps", import(ImportRequest(article, text = "Zehn Tipps"), server = readsLinks).name)
+            assertEquals(Reason.NoRecipe, failure(ImportRequest(article), server = UnaskedServer(ServerReading("https://mealie.test"))))
         }
 
     @Test
     fun `a shared link queued without a tap stays on the phone, even where the server may read links`() =
-        runBlocking {
-            val open = RecordingServer(data)
-
-            val failed = failure(ImportRequest(article, serverMayRead = false), atServer = open) as AromaError.ImportFailed
-
-            assertEquals(Reason.NoRecipe, failed.reason)
-            assertTrue(open.asked.isEmpty())
-        }
-
-    /** A minimal recipe as the AI would return it. */
-    private fun read(name: String): Recipe =
-        Recipe(
-            id = "",
-            name = name,
-            ingredients = listOf(Ingredient(UUID.randomUUID().toString(), note = "500 g Gnocchi")),
-            steps = listOf(Step(UUID.randomUUID().toString(), text = "Kochen.")),
-        )
+        assertEquals(Reason.NoRecipe, failure(ImportRequest(article, serverMayRead = false), server = readsLinks))
 
     private fun answer(request: RecordedRequest): MockResponse =
         when (request.url.encodedPath) {
-            "/p/AromaTest02/embed/captioned/" -> {
-                html(caption?.let(::embedPage).orEmpty())
-            }
-
-            "/p/AromaTest02/" -> {
-                html(caption?.let(::postPage).orEmpty())
-            }
-
-            "/gnocchi" -> {
-                html(RECIPE_PAGE.replace("PHOTO", "http://www.example.com:${server.port}/photo.jpg"))
-            }
-
-            "/article" -> {
-                html(ARTICLE)
-            }
-
-            "/photo.jpg" -> {
-                MockResponse
-                    .Builder()
-                    .addHeader("Content-Type", "image/jpeg")
-                    .body(Buffer().write(jpeg()))
-                    .build()
-            }
-
-            else -> {
-                MockResponse.Builder().code(NOT_FOUND).build()
-            }
+            "/p/Embedded/embed/captioned/" -> html(embedPage())
+            "/p/Previewed/" -> html(previewPage("Koch mit mir on Instagram: &quot;${CAPTION.replace("\n", "&#10;")}&quot;"))
+            "/p/Locked/" -> html(previewPage("Login • Instagram"))
+            "/newsletter" -> MockResponse(302, headersOf("Location", "$page?utm_source=newsletter"))
+            "/gnocchi" -> html(recipePage())
+            "/endless" -> html(recipePage(description = "sehr ".repeat(20_000)))
+            "/article" -> html("<article><h1>Zehn Tipps für den Wochenmarkt</h1><p>Ein Salat aus allem, was es gibt.</p></article>")
+            "/photo.jpg" -> photo()
+            else -> MockResponse(404)
         }
 
     private fun html(body: String) =
+        MockResponse(headers = headersOf("Content-Type", "text/html; charset=utf-8"), body = "<html><body>$body</body></html>")
+
+    private fun photo() =
         MockResponse
             .Builder()
-            .addHeader("Content-Type", "text/html; charset=utf-8")
-            .body("<html><body>$body</body></html>")
+            .addHeader("Content-Type", "image/jpeg")
+            .body(Buffer().write(photoTakenAtHome.readBytes()))
             .build()
 
-    /** The post's embed page as Instagram serves it to Aroma, with caption and photo. */
-    private fun embedPage(caption: String) =
-        """<img class="EmbeddedMediaImage" alt="" src="http://www.instagram.com:${server.port}/photo.jpg">""" +
-            """<div class="Caption"><a class="CaptionUsername" href="/kochmitmir/">kochmitmir</a><br /><br />""" +
-            caption.replace("&", "&amp;").replace("<", "&lt;").replace("\n", "<br />") +
-            """<div class="CaptionComments"><a href="#">View all comments</a></div></div>"""
+    private fun embedPage() =
+        """
+        <img class="EmbeddedMediaImage" alt="" src="$site/photo.jpg"><div class="Caption">
+        <a class="CaptionUsername" href="/kochmitmir/">kochmitmir</a><br /><br />${CAPTION.replace("\n", "<br />")}
+        <div class="CaptionComments"><a href="#">View all comments</a></div></div>
+        """.trimIndent()
 
-    /** The post's page, with the caption only in the link preview's og:title. */
-    private fun postPage(caption: String) =
-        """<meta property="og:title" content="Koch mit mir on Instagram: &quot;${caption.replace("\n", "&#10;")}&quot;">""" +
-            """<meta property="og:image" content="http://www.instagram.com:${server.port}/photo.jpg">"""
+    private fun previewPage(title: String) =
+        """<meta property="og:title" content="$title"><meta property="og:image" content="$site/photo.jpg">"""
 
-    private fun jpeg(): ByteArray {
-        val out = ByteArrayOutputStream()
-        Bitmap.createBitmap(PHOTO_WIDTH, PHOTO_HEIGHT, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, QUALITY, out)
-        return out.toByteArray()
-    }
-
-    /** A JPEG file, as the import screen prepares one. */
-    private fun photo(): File = folder.newFile().apply { writeBytes(jpeg()) }
+    private fun recipePage(description: String = "") =
+        """
+        <script type="application/ld+json">{"@context":"https://schema.org","@type":"Recipe","name":"Gnocchi mit Salbeibutter",
+        "description":"$description","image":"$site/photo.jpg","recipeIngredient":["500 g Gnocchi","60 g Butter","8 Blätter Salbei"],
+        "recipeInstructions":[{"@type":"HowToStep","text":"Die Gnocchi kochen."},{"@type":"HowToStep","text":"Die Butter bräunen."}],
+        "totalTime":"über Nacht","nutrition":{"calories":"512 kcal"}}</script>
+        <article><h1>Gnocchi mit Salbeibutter</h1><p>Die Butter bräunen, bis sie nach Nuss duftet.</p></article>
+        """.trimIndent()
 
     private companion object {
-        const val PAGE = "https://www.example.com/gnocchi"
-        const val NOT_FOUND = 404
-        const val PHOTO_WIDTH = 64
-        const val PHOTO_HEIGHT = 48
-        const val QUALITY = 90
-
         val CAPTION =
             """
             Tomaten-Gnocchi
@@ -250,19 +265,6 @@ class RecipeImporterTest {
             Zubereitung:
             1. Gnocchi braten.
             2. Tomaten dazu.
-            """.trimIndent()
-
-        val RECIPE_PAGE =
-            """
-            <script type="application/ld+json">{"@context":"https://schema.org","@type":"Recipe","name":"Gnocchi mit Salbeibutter",
-            "image":"PHOTO","recipeIngredient":["500 g Gnocchi","60 g Butter","8 Blätter Salbei"],
-            "recipeInstructions":[{"@type":"HowToStep","text":"Die Gnocchi kochen."},{"@type":"HowToStep","text":"Die Butter bräunen."}]}</script>
-            <article><h1>Gnocchi mit Salbeibutter</h1><p>Die Butter bräunen, bis sie nach Nuss duftet.</p></article>
-            """.trimIndent()
-
-        val ARTICLE =
-            """
-            <article><h1>Zehn Tipps für den Wochenmarkt</h1><p>Ein Salat aus allem, was es gibt.</p></article>
             """.trimIndent()
     }
 }

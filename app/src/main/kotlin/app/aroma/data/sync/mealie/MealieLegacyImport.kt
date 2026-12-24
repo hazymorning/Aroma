@@ -6,25 +6,24 @@ import app.aroma.core.model.CookbookRule
 import app.aroma.core.model.Organizer
 import app.aroma.core.model.Photo
 import app.aroma.core.model.PhotoSize
-import app.aroma.core.model.Recipe
-import app.aroma.data.local.AisleEntity
+import app.aroma.data.attempt
 import app.aroma.data.local.AisleMemoryEntity
 import app.aroma.data.local.AromaDatabase
 import app.aroma.data.local.CookbookEntity
-import app.aroma.data.local.CookbookRules
 import app.aroma.data.local.ItemRecipeEntity
-import app.aroma.data.local.ListAisleEntity
 import app.aroma.data.local.MealPlanEntity
-import app.aroma.data.local.OrganizerEntity
-import app.aroma.data.local.PantryNeedsEntity
-import app.aroma.data.local.ShoppingItemEntity
+import app.aroma.data.local.MealieItemLink
+import app.aroma.data.local.MealieKind
+import app.aroma.data.local.MealieLink
+import app.aroma.data.local.MealieQueuedChange
+import app.aroma.data.local.MealieRecipeLink
+import app.aroma.data.local.OrganizerType
 import app.aroma.data.local.ShoppingListEntity
 import app.aroma.data.local.nameKey
-import app.aroma.data.local.rowsOf
-import app.aroma.data.local.searchRow
-import app.aroma.data.local.toColumns
+import app.aroma.data.local.toOrganizer
 import app.aroma.data.photo.PhotoStore
-import app.aroma.data.repository.PantryRepository
+import app.aroma.data.repository.RecipeRepository
+import app.aroma.data.repository.resolve
 import coil3.disk.DiskCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -34,439 +33,307 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 import java.io.File
 import java.time.Clock
-import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
 /**
- * One-time migration of Aroma 1.1's Mealie cache into local data, linked so the sync duplicates nothing. It runs in
- * one transaction that also drops the old tables, so an interrupted migration restarts cleanly.
+ * Takes over what Aroma 1.1 kept of Mealie as the phone's own data, linked to Mealie so that the sync makes nothing twice.
+ * It goes over all at once, together with the end of the old tables: an import that is cut short starts anew.
  */
 class MealieLegacyImport(
     private val database: AromaDatabase,
+    private val recipes: RecipeRepository,
     private val photos: PhotoStore,
-    /** Aroma 1.1's image loader cache. */
-    private val imageCache: File,
-    private val clock: Clock = Clock.systemUTC(),
+    private val sessions: SessionStore,
+    private val oldPhotos: File,
+    private val clock: Clock,
 ) {
-    /** Local list ids by Mealie id. */
-    data class Result(val lists: Map<String, String>)
+    private val links = database.mealie()
 
-    /** Returns null if there was nothing to migrate. */
-    suspend fun run(): Result? {
-        if (LegacyTables.none { exists(it) }) return null
+    suspend fun run(): Map<String, String>? {
+        if (!hasOldTables()) return null
         return database.withTransaction {
             val db = database.openHelper.writableDatabase
-            val result = Importer(db, clock.instant()).run()
-            LegacyTables.forEach { db.execSQL("DROP TABLE IF EXISTS `$it`") }
-            result
+            val lists = Import(db).run()
+            OldTables.forEach { db.execSQL("DROP TABLE `$it`") }
+            lists
         }
     }
 
-    private suspend fun exists(table: String): Boolean =
+    private suspend fun hasOldTables(): Boolean =
         withContext(Dispatchers.IO) {
-            database.openHelper.readableDatabase
-                .query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", arrayOf(table))
-                .use { it.moveToFirst() }
+            val db = database.openHelper.readableDatabase
+            db.query("SELECT 1 FROM sqlite_master WHERE name = 'legacy_cache'").use { it.moveToFirst() }
         }
 
-    /** Copies 1.1's cached photos, then deletes the cache; resumes if interrupted. Missing photos load from Mealie later. */
-    suspend fun copyPhotos(address: String?) {
+    /**
+     * Copies the photos 1.1 had loaded and deletes what it kept of them. Cut short, it goes on at the next call. A photo that
+     * is not there is loaded from Mealie when it is shown. False if there was nothing to copy.
+     */
+    suspend fun copyPhotos(): Boolean =
         withContext(Dispatchers.IO) {
-            if (!imageCache.isDirectory) return@withContext
-            if (address != null) {
-                val cache =
-                    DiskCache
-                        .Builder()
-                        .directory(imageCache.toOkioPath())
-                        .build()
-                val recipes = database.recipes()
-                for (link in database.mealie().recipeLinks()) {
-                    val version = link.photoVersion ?: continue
-                    val photo = recipes.recipe(link.localId)?.photoId?.let(::Photo) ?: continue
-                    for ((size, renditions) in Renditions) {
-                        if (photos.has(photo, size)) continue
-                        val bytes =
-                            renditions.firstNotNullOfOrNull { rendition ->
-                                val url = "$address/api/media/recipes/${link.mealieId}/images/$rendition?version=$version"
-                                cache.openSnapshot(url)?.use { snapshot -> FileSystem.SYSTEM.read(snapshot.data) { readByteArray() } }
-                            } ?: continue
-                        photos.put(photo, size, bytes)
+            if (!oldPhotos.isDirectory) return@withContext false
+            sessions.load()?.let { copyPhotos(it.serverUrl) }
+            oldPhotos.deleteRecursively()
+        }
+
+    private suspend fun copyPhotos(address: String) {
+        val cache =
+            DiskCache
+                .Builder()
+                .directory(oldPhotos.toOkioPath())
+                .build()
+        for (link in links.recipeLinks()) {
+            val photo = link.photoId?.let(::Photo) ?: continue
+            for ((size, names) in PhotoNames.filterKeys { !photos.has(photo, it) }) {
+                val loaded =
+                    names.firstNotNullOfOrNull { name ->
+                        val url = "$address/api/media/recipes/${link.mealieId}/images/$name?version=${link.photoVersion}"
+                        cache.openSnapshot(url)?.use { FileSystem.SYSTEM.read(it.data) { readByteArray() } }
                     }
-                }
-                cache.shutdown()
+                loaded?.let { attempt { photos.put(photo, size, it) } }
             }
-            imageCache.deleteRecursively()
         }
+        cache.shutdown()
     }
 
-    /** Must run on the transaction's connection. */
-    private inner class Importer(private val db: SupportSQLiteDatabase, private val now: Instant) {
+    private inner class Import(private val db: SupportSQLiteDatabase) {
+        private val now = clock.instant()
         private val millis = now.toEpochMilli()
+
+        /** Without the pantry's index, which can be too large to read. The app makes its own from the recipes. */
         private val cache: Map<String, String> =
-            rows("SELECT `key`, json FROM legacy_cache").associate { it[0].orEmpty() to it[1].orEmpty() }
-        private val organizers = mutableMapOf<Pair<MealieKind, String>, OrganizerEntity>()
-        private val organizerSlugs = mutableMapOf<Pair<MealieKind, String>, OrganizerEntity>()
+            rows("SELECT `key`, json FROM legacy_cache WHERE `key` != 'pantry-index'").associate { (key, json) -> key to json }
+
+        private val cookbooks = cached("cookbook-covers", ListSerializer(CookbookCopy.serializer())).orEmpty()
+
+        /** 1.1 kept the plan of several ranges of days, which overlap. */
+        private val plan =
+            cachedUnder("mealplan:")
+                .flatMap { json ->
+                    decoded(json, PlanCopy.serializer())?.entries ?: decoded(json, ListSerializer(MealCopy.serializer())).orEmpty()
+                }.distinctBy { it.id }
+
+        private val organizers = mutableMapOf<String, OrganizerLinks.Linked>()
         private val recipeIds = mutableMapOf<String, String>()
 
-        suspend fun run(): Result {
-            importOrganizers()
-            importRecipes()
-            importCookbooks()
-            importPlan()
-            val lists = importShopping()
-            return Result(lists)
+        suspend fun run(): Map<String, String> {
+            addOrganizers()
+            addRecipes()
+            addCookbooks()
+            addPlan()
+            queueChanges()
+            return addLists()
         }
 
-        private fun rows(sql: String): List<List<String?>> =
+        private fun rows(sql: String): List<List<String>> =
             db.query(sql).use { cursor ->
-                buildList {
-                    while (cursor.moveToNext()) {
-                        add((0 until cursor.columnCount).map { if (cursor.isNull(it)) null else cursor.getString(it) })
-                    }
-                }
+                buildList { while (cursor.moveToNext()) add(List(cursor.columnCount) { cursor.getString(it) }) }
             }
 
-        private fun <T> cached(key: String, serializer: KSerializer<T>): T? = decode(cache[key], serializer)
+        private fun <T> cached(key: String, serializer: KSerializer<T>): T? = cache[key]?.let { decoded(it, serializer) }
 
-        private fun <T> decode(json: String?, serializer: KSerializer<T>): T? =
-            json?.let { runCatching { MealieJson.decodeFromString(serializer, it) }.getOrNull() }
+        private fun cachedUnder(prefix: String): Collection<String> = cache.filterKeys { it.startsWith(prefix) }.values
 
-        private suspend fun organizer(kind: MealieKind, dto: OrganizerDto): OrganizerEntity? {
-            organizers[kind to dto.id]?.let { return it }
-            val name = dto.name.trim().takeIf { it.isNotEmpty() } ?: return null
-            val type = kind.organizerType()
-            val dao = database.organizers()
-            val entity =
-                dao.byKey(type, nameKey(name)) ?: OrganizerEntity(UUID.randomUUID().toString(), type, name, nameKey(name), millis).also {
-                    dao.insert(it)
-                    database.mealie().upsertLinks(listOf(MealieLink(kind, it.id, dto.id, millis, null)))
-                }
-            organizers[kind to dto.id] = entity
-            if (dto.slug.isNotBlank()) organizerSlugs[kind to dto.slug] = entity
-            return entity
+        private fun <T> decoded(json: String, serializer: KSerializer<T>): T? =
+            runCatching { MealieJson.decodeFromString(serializer, json) }.getOrNull()
+
+        private suspend fun addOrganizers() {
+            val copy = cached("organizers", OrganizersCopy.serializer()) ?: return
+            copy.categories.forEach { addOrganizer(OrganizerType.Category, it) }
+            copy.tags.forEach { addOrganizer(OrganizerType.Tag, it) }
         }
 
-        private suspend fun importOrganizers() {
-            val copy = cached(ORGANIZERS, OrganizersCopy.serializer()) ?: return
-            copy.categories.forEach { organizer(MealieKind.Category, it) }
-            copy.tags.forEach { organizer(MealieKind.Tag, it) }
+        /** Two names that only differ in case or accents are one on the phone, which goes with Mealie's first. */
+        private suspend fun addOrganizer(type: OrganizerType, theirs: OrganizerDto) {
+            if (theirs.id in organizers) return
+            val here = database.organizers().resolve(type, listOf(Organizer.new(theirs.name)), millis).singleOrNull() ?: return
+            if (links.link(type.kind, here.id) == null) links.upsertLink(MealieLink(type.kind, here.id, theirs.id, millis, null))
+            organizers[theirs.id] = OrganizerLinks.Linked(type, here.toOrganizer(), theirs)
         }
 
-        /** Imports every recipe 1.1 cached, preferring full details over summaries. */
-        private suspend fun importRecipes() {
-            val details =
+        /** 1.1 had some recipes whole, and of the others only what its lists show. The sync adds what is missing. */
+        private suspend fun addRecipes() {
+            val whole =
                 rows("SELECT json FROM legacy_recipe_detail")
-                    .mapNotNull { decode(it[0], RecipeDto.serializer())?.let { dto -> dto to it[0].orEmpty() } }
-                    .associateBy { it.first.id }
-            val summaries = mutableMapOf<String, Pair<RecipeSummaryDto, String>>()
-
-            fun offer(summary: RecipeSummaryDto) {
-                val known = summaries[summary.id]?.first
-                if (known == null || (summary.updatedAt ?: "") > (known.updatedAt ?: "")) {
-                    summaries[summary.id] = summary to MealieJson.encodeToString(RecipeSummaryDto.serializer(), summary)
-                }
+                    .mapNotNull { (json) -> decoded(json, RecipeDto.serializer())?.let { it to json } }
+                    .associateBy { (recipe) -> recipe.id }
+            val listed =
+                rows("SELECT json FROM legacy_recipe_summary").mapNotNull { (json) -> decoded(json, RecipeDto.serializer()) } +
+                    cookbooks.mapNotNull { it.cover } +
+                    plan.mapNotNull { it.recipe }
+            val newest = listed.groupBy { it.id }.mapValues { (_, copies) -> copies.maxBy { it.updatedAt.orEmpty() } }
+            val ratings = cached("ratings", ListSerializer(RatingDto.serializer())).orEmpty().associateBy { it.recipeId }
+            for (mealieId in whole.keys + newest.keys) {
+                val (recipe, base) =
+                    whole[mealieId] ?: newest.getValue(mealieId).let { it to MealieJson.encodeToString(RecipeDto.serializer(), it) }
+                addRecipe(recipe, base, complete = mealieId in whole, newest[mealieId], ratings[mealieId])
             }
-            rows("SELECT json FROM legacy_recipe_summary").forEach { row -> decode(row[0], RecipeSummaryDto.serializer())?.let(::offer) }
-            cache.keys.filter { it.startsWith("home:") }.forEach { key -> cached(key, SummariesSerializer)?.forEach(::offer) }
-            cached(COVERS, ListSerializer(CookbookCoverCopy.serializer()))?.forEach { cover -> cover.cover?.let(::offer) }
-            plans().forEach { entry -> entry.recipe?.let(::offer) }
-            val pantry = cached(PANTRY, PantryCopy.serializer())
-            pantry?.recipes?.forEach { offer(it.summary) }
-            val ratings = cached(RATINGS, ListSerializer(RatingDto.serializer())).orEmpty().associateBy { it.recipeId }
-            val needs =
-                pantry
-                    ?.takeIf { it.format == PantryRepository.FORMAT }
-                    ?.recipes
-                    ?.associate { it.summary.id to it.needs }
-                    .orEmpty()
+        }
 
-            val ids = details.keys + summaries.keys
-            for (mealieId in ids) {
-                val detail = details[mealieId]
-                val summary = summaries[mealieId]
-                val dto = detail?.first ?: decode(summary?.second, RecipeDto.serializer()) ?: continue
-                val listed = summary?.first
-                val id = UUID.randomUUID().toString()
-                recipeIds[mealieId] = id
-                val photoVersion = imageKey(dto.image)
-                val photo = photoVersion?.let { Photo(UUID.randomUUID().toString()) }
-                val created = instantOf(dto.createdAt ?: dto.dateAdded ?: listed?.createdAt ?: listed?.dateAdded) ?: now
-                val content = dto.toFiledRecipe(id, photo, created)
-                val rating = ratings[mealieId]
-                val recipe =
-                    content.copy(
-                        rating = rating?.rating?.takeIf { it > 0 },
-                        isFavorite = rating?.isFavorite == true,
-                        lastCooked = instantOf(dto.lastMade ?: listed?.lastMade)?.takeIf { it.isAfter(EarliestMade) },
-                    )
-                write(recipe)
-                database.mealie().upsertRecipeLinks(
-                    listOf(
-                        MealieRecipeLink(
-                            localId = id,
-                            mealieId = mealieId,
-                            slug = dto.slug,
-                            serverVersion = dto.updatedAt ?: listed?.updatedAt,
-                            localVersion = millis,
-                            base = detail?.second ?: summary?.second.orEmpty(),
-                            complete = detail != null,
-                            photoVersion = photoVersion,
-                            photoId = photo?.id,
-                            rating = recipe.rating,
-                            favorite = recipe.isFavorite,
-                        ),
-                    ),
+        private suspend fun addRecipe(
+            theirs: RecipeDto,
+            base: String,
+            complete: Boolean,
+            listed: RecipeDto?,
+            rating: RatingDto?,
+        ) {
+            theirs.organizers.forEach { (type, organizer) -> addOrganizer(type, organizer) }
+            val photoVersion = imageKey(theirs.image)
+            val recipe =
+                theirs.copy(lastMade = listed?.lastMade).toRecipe(UUID.randomUUID().toString()) { organizers[it.id]?.here }.copy(
+                    photo = photoVersion?.let { Photo(UUID.randomUUID().toString()) },
+                    rating = rating?.rating?.takeIf { it > 0 },
+                    isFavorite = rating?.isFavorite == true,
+                    createdAt = instantOf(listed?.createdAt ?: listed?.dateAdded) ?: now,
+                    updatedAt = now,
                 )
-                // Keep 1.1's pantry data for summary-only recipes until a sync loads them in full.
-                if (detail == null) {
-                    needs[mealieId]?.let { kept ->
-                        val read = PantryRepository.write(kept.map { it.toNeed() })
-                        database.recipes().upsertPantryNeeds(listOf(PantryNeedsEntity(id, PantryRepository.FORMAT, millis, read)))
-                    }
-                }
-            }
+            recipeIds[theirs.id] = recipe.id
+            recipes.write(recipe, userUpdatedAt = millis)
+            links.upsertRecipeLink(
+                MealieRecipeLink(
+                    localId = recipe.id,
+                    mealieId = theirs.id,
+                    slug = theirs.slug,
+                    serverVersion = theirs.updatedAt,
+                    localVersion = millis,
+                    base = base,
+                    complete = complete,
+                    photoVersion = photoVersion,
+                    photoId = recipe.photo?.id,
+                    rating = recipe.rating,
+                    favorite = recipe.isFavorite,
+                ),
+            )
         }
 
-        /** Creates missing organizers first, since the recipe references them. */
-        private suspend fun RecipeDto.toFiledRecipe(id: String, photo: Photo?, created: Instant): Recipe {
-            (recipeCategory.map { MealieKind.Category to it } + tags.map { MealieKind.Tag to it } + tools.map { MealieKind.Tool to it })
-                .forEach { (kind, dto) -> organizer(kind, dto) }
-            val map = OrganizerMap { kind, organizer -> organizers[kind to organizer.id]?.let { Organizer(it.id, it.name) } }
-            return toRecipe(id, map, photo, created, now)
-        }
-
-        private suspend fun write(recipe: Recipe) {
-            val filed =
-                (recipe.categories + recipe.tags + recipe.tools)
-                    .mapNotNull { organizer -> database.organizers().get(organizer.id) }
-                    .distinctBy { it.id }
-            database.recipes().write(rowsOf(recipe, filed, millis), searchRow(recipe))
-        }
-
-        private suspend fun importCookbooks() {
-            val covers = cached(COVERS, ListSerializer(CookbookCoverCopy.serializer())) ?: return
+        private suspend fun addCookbooks() {
             val dao = database.cookbooks()
-            val find =
-                RuleOrganizers { kind, key, value ->
-                    val mealieKind = kind.mealieKind()
-                    when (key) {
-                        "id" -> {
-                            organizers[mealieKind to value]?.id
-                        }
-
-                        "slug" -> {
-                            organizerSlugs[mealieKind to value]?.id
-                        }
-
-                        else -> {
-                            organizers.entries
-                                .firstOrNull { (k, entity) -> k.first == mealieKind && entity.key == nameKey(value) }
-                                ?.value
-                                ?.id
-                        }
-                    }
-                }
-            covers.sortedBy { it.cookbook.position }.forEachIndexed { index, cover ->
-                val book = cover.cookbook
+            val known = OrganizerLinks(organizers.values)
+            cookbooks.map { it.cookbook }.sortedBy { it.position }.forEachIndexed { position, book ->
                 val id = UUID.randomUUID().toString()
-                // Cached before 1.1 parsed filters: fall back to Mealie's member list.
-                val rule =
-                    book.queryFilter?.let { filter -> cookbookRule(filter.parts.map { it.toPart() }, book.queryFilterString, find) }
-                        ?: CookbookRule.Own
-                dao.upsert(CookbookEntity(id, book.name, book.description.orEmpty(), index, CookbookRules.write(rule), millis))
-                val members =
-                    cached("$COOKBOOK_RECIPES${book.id}", ListSerializer(String.serializer())).orEmpty().mapNotNull { recipeIds[it] }
-                if (rule == CookbookRule.Own) dao.setMembers(id, members)
+                val rule = cookbookRule(book, known)
+                dao.upsert(CookbookEntity(id, book.name, book.description.orEmpty(), position, rule, millis))
+                if (rule == CookbookRule.Own) {
+                    val held = cached("cookbook-recipes:${book.id}", ListSerializer(String.serializer())).orEmpty()
+                    dao.setMembers(id, held.mapNotNull(recipeIds::get))
+                }
                 val base = MealieJson.encodeToString(CookbookDto.serializer(), book)
-                database.mealie().upsertLinks(listOf(MealieLink(MealieKind.Cookbook, id, book.id, millis, base)))
+                links.upsertLink(MealieLink(MealieKind.Cookbook, id, book.id, millis, base))
             }
         }
 
-        /** Plan entries from all cached ranges, without duplicates. */
-        private fun plans(): List<MealPlanEntryDto> {
-            val entries = mutableListOf<MealPlanEntryDto>()
-            cache.keys.filter { it.startsWith("mealplan:") }.forEach { key ->
-                val list =
-                    cached(key, PlanCopy.serializer())?.entries ?: cached(key, ListSerializer(MealPlanEntryDto.serializer())).orEmpty()
-                entries += list
-            }
-            return entries.distinctBy { it.id }
-        }
-
-        private suspend fun importPlan() {
-            val dao = database.mealPlan()
-            for (entry in plans()) {
-                val day = entry.date.take(DATE_LENGTH).takeIf { runCatching { LocalDate.parse(it) }.isSuccess } ?: continue
+        private suspend fun addPlan() {
+            for (entry in plan) {
+                val day = runCatching { LocalDate.parse(entry.date.take(DATE_LENGTH)) }.getOrNull() ?: continue
                 val recipe = entry.recipeId?.let { recipeIds[it] ?: continue }
                 val id = UUID.randomUUID().toString()
-                val type = mealTypeOf(entry.entryType).name
-                dao.insert(MealPlanEntity(id, day, type, recipe, entry.title.orEmpty(), entry.text.orEmpty(), millis, millis))
-                database.mealie().upsertLinks(listOf(MealieLink(MealieKind.Plan, id, entry.id.toString(), millis, null)))
+                val meal = mealOf(entry.entryType)
+                val row = MealPlanEntity(id, day, meal, recipe, entry.title.orEmpty(), entry.text.orEmpty(), millis, millis)
+                database.mealPlan().upsert(row)
+                links.upsertLink(MealieLink(MealieKind.Plan, id, entry.id.toString(), millis, null))
             }
         }
 
-        /** Imports lists, items, aisles, aisle memory and pending changes; returns local list ids by Mealie id. */
-        private suspend fun importShopping(): Map<String, String> {
-            val dao = database.shopping()
-            val mealie = database.mealie()
-            val summaries = cached(LISTS, ListSerializer(ShoppingListSummaryDto.serializer())).orEmpty()
-            val raw =
-                cache
-                    .filterKeys { it.startsWith(LIST) }
-                    .mapValues { (_, json) -> runCatching { MealieJson.parseToJsonElement(json).jsonObject }.getOrNull() }
-            val kept =
-                raw.values.filterNotNull().mapNotNull { json ->
-                    runCatching { MealieJson.decodeFromJsonElement(ShoppingListDto.serializer(), json) to json }.getOrNull()
-                }
-            val names = summaries.associate { it.id to it.name.orEmpty() } + kept.associate { (list, _) -> list.id to list.name.orEmpty() }
-
-            // One aisle per label across all lists, ordered as the first list has them.
-            val aisles = mutableMapOf<String, AisleEntity>()
-
-            fun aisle(label: LabelDto?): AisleEntity? {
-                label ?: return null
-                aisles[label.id]?.let { return it }
-                val name = label.name.trim().takeIf { it.isNotEmpty() } ?: return null
-                val existing = aisles.values.firstOrNull { it.key == nameKey(name) }
-                val entity = existing ?: AisleEntity(UUID.randomUUID().toString(), name, nameKey(name), aisles.size, millis)
-                aisles[label.id] = entity
-                return entity
-            }
-            kept.forEach { (list, _) ->
-                list.labelSettings
-                    .sortedBy { it.position }
-                    .forEach { setting -> aisle(setting.label ?: setting.labelId?.let { LabelDto(it) }) }
-                list.listItems.forEach { aisle(it.label) }
-            }
-            val made = aisles.values.distinctBy { it.id }
-            dao.insertAisles(made)
-            val aisleLinks =
-                aisles.entries.distinctBy { it.value.id }.map { (label, entity) ->
-                    MealieLink(MealieKind.Aisle, entity.id, label, millis, null)
-                }
-            mealie.upsertLinks(aisleLinks)
-
-            val listIds = mutableMapOf<String, String>()
-            names.forEach { (mealieId, name) ->
-                val id = UUID.randomUUID().toString()
-                listIds[mealieId] = id
-                dao.insertList(ShoppingListEntity(id, name, millis + listIds.size, millis))
-            }
-            for ((mealieId, id) in listIds) {
-                val pair = kept.firstOrNull { it.first.id == mealieId }
-                val list = pair?.first
-                val order =
-                    list
-                        ?.labelSettings
-                        ?.sortedBy { it.position }
-                        ?.mapNotNull { setting -> aisles[setting.labelId ?: setting.label?.id]?.id }
-                        .orEmpty()
-                        .distinct()
-                val rest = made.map { it.id }.filterNot { it in order }
-                dao.insertListAisles((order + rest).mapIndexed { index, aisleId -> ListAisleEntity(id, aisleId, index) })
-                val listBase = pair?.second?.let { JsonObject(it - "listItems").toString() }
-                mealie.upsertLinks(listOf(MealieLink(MealieKind.List, id, mealieId, millis, listBase)))
-                list ?: continue
-                val recipeNames = list.recipeReferences.associate { it.recipeId to it.recipe?.name.orEmpty() }
-                val rawItems =
-                    pair.second["listItems"]
-                        ?.jsonArray
-                        ?.map { it.jsonObject }
-                        .orEmpty()
-                        .associateBy { it["id"]?.jsonPrimitive?.contentOrNull }
-                for (item in list.listItems) {
-                    val itemId = UUID.randomUUID().toString()
-                    dao.insertItems(
-                        listOf(
-                            ShoppingItemEntity(
-                                id = itemId,
-                                listId = id,
-                                position = item.position,
-                                checked = item.checked,
-                                quantity = item.quantity,
-                                unit = item.unit?.toUnit().toColumns(),
-                                food = item.food?.toFood().toColumns(),
-                                note = item.note.orEmpty(),
-                                aisleId = aisle(item.label)?.id,
-                                createdAt = millis,
-                                updatedAt = millis,
-                            ),
-                        ),
-                    )
-                    // A recipe known only by name gets a fresh id, so the item still shows it.
-                    val forRecipes = item.recipeReferences.mapNotNull { it.recipeId }.distinct()
-                    dao.insertItemRecipes(
-                        forRecipes.map { recipe ->
-                            val recipeId = recipeIds[recipe] ?: UUID.randomUUID().toString()
-                            ItemRecipeEntity(itemId, recipeId, recipeNames[recipe].orEmpty())
-                        },
-                    )
-                    val base = rawItems[item.id]?.toString() ?: "{}"
-                    mealie.upsertItemLinks(listOf(MealieItemLink(itemId, id, item.id, millis, base)))
-                }
-            }
-
-            cached(AISLES, MapSerializer(String.serializer(), String.serializer()))?.forEach { (key, label) ->
-                aisles[label]?.let { dao.remember(AisleMemoryEntity(key, it.id)) }
-            }
-            val pending = rows("SELECT listId, itemId, kind, payload, createdAt FROM legacy_pending_change ORDER BY id")
-            mealie.queue(
-                pending.map { row ->
-                    MealieQueuedChange(
-                        listId = row[0].orEmpty(),
-                        itemId = row[1].orEmpty(),
-                        kind = row[2].orEmpty(),
-                        payload = row[3].orEmpty(),
-                        createdAt = row[4]?.toLongOrNull() ?: millis,
-                    )
+        private suspend fun queueChanges() {
+            val waiting = rows("SELECT listId, itemId, kind, payload, createdAt FROM legacy_pending_change ORDER BY id")
+            links.queue(
+                waiting.map { (list, item, kind, payload, at) ->
+                    MealieQueuedChange(listId = list, itemId = item, kind = kind, payload = payload, createdAt = at.toLong())
                 },
             )
-            return listIds
+        }
+
+        /** Of a list that was never opened, 1.1 had only the name. */
+        private suspend fun addLists(): Map<String, String> {
+            val dao = database.shopping()
+            val opened =
+                cachedUnder("shopping:list:")
+                    .mapNotNull { json -> decoded(json, ShoppingListDto.serializer())?.let { it to json.json() } }
+                    .associateBy { (list) -> list.id }
+            val aisles = addAisles(opened.values.map { (list) -> list })
+            val listed = cached("shopping:lists", ListSerializer(ShoppingListDto.serializer())).orEmpty()
+            val names = listed.associate { it.id to it.name } + opened.mapValues { (_, copy) -> copy.first.name }
+            val ids = mutableMapOf<String, String>()
+            for ((mealieId, name) in names) {
+                val id = UUID.randomUUID().toString()
+                dao.insertList(ShoppingListEntity(id, name.orEmpty(), createdAt = millis + ids.size, updatedAt = millis))
+                ids[mealieId] = id
+                val copy = opened[mealieId]
+                val base = copy?.let { (_, json) -> JsonObject(json - "listItems").toString() }
+                links.upsertLink(MealieLink(MealieKind.List, id, mealieId, millis, base))
+                val order = copy?.first?.labelOrder.orEmpty()
+                dao.orderAisles(id, order.mapNotNull(aisles::get))
+                copy?.let { (list, json) -> addItems(id, list, json, aisles) }
+            }
+            return ids
+        }
+
+        /** Every list has the same aisles on the phone, and labels of the same name are one. */
+        private suspend fun addAisles(lists: List<ShoppingListDto>): Map<String, String> {
+            val dao = database.shopping()
+            val labels =
+                lists.flatMap { list ->
+                    list.labelSettings.sortedBy { it.position }.mapNotNull { it.label } + list.listItems.mapNotNull { it.label }
+                }
+            val aisles = mutableMapOf<String, String>()
+            for (label in labels.distinctBy { it.id }) {
+                val name = label.name.trim().ifEmpty { continue }
+                val same = dao.aisleByKey(nameKey(name))
+                val aisle = same ?: dao.addAisle(name, millis)
+                if (same == null) links.upsertLink(MealieLink(MealieKind.Aisle, aisle.id, label.id, millis, null))
+                aisles[label.id] = aisle.id
+            }
+            val remembered = cached("shopping:aisles", MapSerializer(String.serializer(), String.serializer())).orEmpty()
+            for ((item, label) in remembered) aisles[label]?.let { dao.remember(AisleMemoryEntity(item, it)) }
+            return aisles
+        }
+
+        /** An item keeps the names of its recipes, also of those that are not on the phone. */
+        private suspend fun addItems(listId: String, list: ShoppingListDto, json: JsonObject, aisles: Map<String, String>) {
+            val dao = database.shopping()
+            val names = list.recipeReferences.associate { it.recipeId to it.recipe?.name.orEmpty() }
+            for ((item, base) in list.listItems zip json["listItems"].objects()) {
+                val id = UUID.randomUUID().toString()
+                dao.upsertItems(listOf(item.toEntity(id, listId, item.label?.let { aisles[it.id] }, millis)))
+                val used = item.recipeReferences.mapNotNull { it.recipeId }.distinct()
+                dao.upsertItemRecipes(
+                    used.map { ItemRecipeEntity(id, recipeIds[it] ?: UUID.randomUUID().toString(), names[it].orEmpty()) },
+                )
+                links.upsertItemLink(MealieItemLink(id, listId, item.id, millis, base.toString()))
+            }
         }
     }
 
-    /** 1.1's cached categories and tags. */
     @Serializable
     private data class OrganizersCopy(val categories: List<OrganizerDto> = emptyList(), val tags: List<OrganizerDto> = emptyList())
 
-    /** 1.1's cached cookbook with its cover recipe. */
     @Serializable
-    private data class CookbookCoverCopy(val cookbook: CookbookDto, val cover: RecipeSummaryDto? = null)
-
-    /** 1.1's cached plan of a range of days. */
-    @Serializable
-    private data class PlanCopy(val entries: List<MealPlanEntryDto>)
-
-    /** 1.1's pantry index. */
-    @Serializable
-    private data class PantryCopy(val format: Int, val recipes: List<PantryEntry>)
+    private data class CookbookCopy(val cookbook: CookbookDto, val cover: RecipeDto? = null)
 
     @Serializable
-    private data class PantryEntry(val summary: RecipeSummaryDto, val needs: List<PantryRepository.NeedRecord>)
+    private data class PlanCopy(val entries: List<MealCopy>)
+
+    @Serializable
+    private data class MealCopy(
+        val id: Int,
+        val date: String,
+        val entryType: String? = null,
+        val title: String? = null,
+        val text: String? = null,
+        val recipeId: String? = null,
+        val recipe: RecipeDto? = null,
+    )
 
     private companion object {
-        val LegacyTables = listOf("legacy_recipe_summary", "legacy_recipe_detail", "legacy_cache", "legacy_pending_change")
-        const val ORGANIZERS = "organizers"
-        const val COVERS = "cookbook-covers"
-        const val COOKBOOK_RECIPES = "cookbook-recipes:"
-        const val RATINGS = "ratings"
-        const val PANTRY = "pantry-index"
-        const val LISTS = "shopping:lists"
-        const val LIST = "shopping:list:"
-        const val AISLES = "shopping:aisles"
-        val SummariesSerializer = ListSerializer(RecipeSummaryDto.serializer())
+        val OldTables = listOf("legacy_recipe_summary", "legacy_recipe_detail", "legacy_cache", "legacy_pending_change")
 
-        /** Mealie renditions per local size, closest first. */
-        val Renditions =
+        /** What Mealie calls its versions of a photo that suit each size, the best first. */
+        val PhotoNames =
             mapOf(
                 PhotoSize.Full to listOf(ORIGINAL_PHOTO, SMALL_PHOTO),
                 PhotoSize.Small to listOf(SMALL_PHOTO, "tiny-original.webp", ORIGINAL_PHOTO),

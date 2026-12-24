@@ -1,9 +1,21 @@
 package app.aroma.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -16,18 +28,37 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import app.aroma.R
+import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Motion
+import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.Space
+import app.aroma.ui.theme.TouchTarget
+import app.aroma.ui.theme.layeredShadow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
-/**
- * Drag-to-reorder for lazy list rows. [canMove] limits where a row may go, e.g. within one aisle.
- * Holding a row past [startEdge] or [endEdge] auto-scrolls the list.
- */
 @Stable
 class ListReorder internal constructor(
     private val list: LazyListState,
@@ -35,37 +66,35 @@ class ListReorder internal constructor(
     private val onMove: (from: Any, to: Any) -> Unit,
     private val canMove: (from: Any, to: Any) -> Boolean,
 ) {
-    /** Key of the dragged row, or null. */
     var held: Any? by mutableStateOf(null)
         private set
 
-    /** Key of the row animating into place after a drop. */
     private var settling: Any? by mutableStateOf(null)
-
-    /** Dragged row's top in viewport coordinates. */
     private var top by mutableFloatStateOf(0f)
     private val settle = Animatable(0f)
 
+    /** A row dragged past another stays past it, however fast the finger moves on. */
+    private var last: LazyListItemInfo? = null
+
     internal var startEdge = 0f
     internal var endEdge = 0f
+    internal var topSpeed = 0f
 
-    /** Starts dragging row [key]; false if it is not visible. */
     fun lift(key: Any): Boolean {
         val row = row(key) ?: return false
         settling = null
+        last = null
         held = key
         top = row.offset.toFloat()
         return true
     }
 
-    /** Moves the dragged row [by] pixels. */
     fun drag(by: Float) {
         val key = held ?: return
         top += by
         moveIfPassed(key)
     }
 
-    /** Swaps when the middles cross, so the row never flips back and forth over a taller one. */
     private fun moveIfPassed(key: Any) {
         val row = row(key) ?: return
         val laid = row.offset + row.size / 2f
@@ -78,10 +107,11 @@ class ListReorder internal constructor(
                     canMove(key, other.key)
             }
         val target = (if (dragged > laid) passed.maxByOrNull { it.offset } else passed.minByOrNull { it.offset }) ?: return
+        if (target.key == last?.key && target.index == last?.index) return
+        last = target
         onMove(key, target.key)
     }
 
-    /** Releases the dragged row and animates it into its new place. */
     fun drop() {
         val key = held ?: return
         val from = shiftOf(key)
@@ -94,7 +124,6 @@ class ListReorder internal constructor(
         }
     }
 
-    /** Draw offset of row [key] from its laid-out position; read it in the draw phase. */
     fun shift(key: Any): Float =
         when (key) {
             held -> shiftOf(key)
@@ -102,14 +131,12 @@ class ListReorder internal constructor(
             else -> 0f
         }
 
-    /** True while row [key] is dragged or settling, so it draws above the others. */
     fun isLifted(key: Any): Boolean = key == held || key == settling
 
     private fun shiftOf(key: Any): Float = row(key)?.let { top - it.offset } ?: 0f
 
     private fun row(key: Any): LazyListItemInfo? = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
 
-    /** Auto-scroll speed in px per frame while the dragged row is past an edge. */
     internal fun edgeSpeed(): Float {
         val key = held ?: return 0f
         val row = row(key) ?: return 0f
@@ -122,24 +149,21 @@ class ListReorder internal constructor(
                 top + row.size > end -> top + row.size - end
                 else -> return 0f
             }
-        return (over * EDGE_PACE).coerceIn(-MAX_SPEED, MAX_SPEED)
+        return (over * SPEED_PER_PIXEL).coerceIn(-topSpeed, topSpeed)
     }
 
     internal fun afterScroll() = held?.let(::moveIfPassed)
 
     private companion object {
-        /** Fraction of the overshoot past the edge scrolled per frame. */
-        const val EDGE_PACE = 0.2f
-        const val MAX_SPEED = 40f
+        const val SPEED_PER_PIXEL = 12f
     }
 }
 
-/** [startEdge] and [endEdge]: list areas covered by bars, where a dragged row auto-scrolls. */
 @Composable
 fun rememberListReorder(
     list: LazyListState,
     onMove: (from: Any, to: Any) -> Unit,
-    canMove: (from: Any, to: Any) -> Boolean,
+    canMove: (from: Any, to: Any) -> Boolean = { _, _ -> true },
     startEdge: Dp = 0.dp,
     endEdge: Dp = 0.dp,
 ): ListReorder {
@@ -150,18 +174,160 @@ fun rememberListReorder(
     with(LocalDensity.current) {
         reorder.startEdge = startEdge.toPx()
         reorder.endEdge = endEdge.toPx()
+        reorder.topSpeed = TopSpeed.toPx()
     }
-    // Loops per frame only while a row is held at an edge, so an idle list requests no frames.
     LaunchedEffect(reorder) {
         snapshotFlow { reorder.edgeSpeed() != 0f }.collectLatest { atEdge ->
-            while (atEdge) {
-                val speed = reorder.edgeSpeed()
-                if (speed == 0f) break
-                list.scrollBy(speed)
+            if (!atEdge) return@collectLatest
+            var last = withFrameNanos { it }
+            while (true) {
+                val now = withFrameNanos { it }
+                list.scrollBy(reorder.edgeSpeed() * (now - last) / NANOS_PER_SECOND)
                 reorder.afterScroll()
-                withFrameNanos {}
+                last = now
             }
         }
     }
     return reorder
+}
+
+private val TopSpeed = 800.dp
+private const val NANOS_PER_SECOND = 1_000_000_000f
+
+@Composable
+fun Modifier.dragToMove(
+    reorder: ListReorder?,
+    key: Any,
+    afterHold: Boolean,
+    onDrop: () -> Unit,
+    onHold: () -> Unit = {},
+): Modifier {
+    val haptics = LocalHapticFeedback.current
+    val slop = LocalViewConfiguration.current.touchSlop
+    val mover by rememberUpdatedState(reorder)
+    val drop by rememberUpdatedState(onDrop)
+    val hold by rememberUpdatedState(onHold)
+    return pointerInput(key, afterHold) {
+        var moved = 0f
+        val lift = { _: Offset ->
+            moved = 0f
+            mover?.lift(key)
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        val drag: (PointerInputChange, Offset) -> Unit = { change, amount ->
+            change.consume()
+            moved += abs(amount.x) + abs(amount.y)
+            mover?.drag(amount.y)
+        }
+        val release = {
+            mover?.drop()
+            drop()
+        }
+        if (afterHold) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = lift,
+                onDrag = drag,
+                onDragEnd = {
+                    release()
+                    if (moved < slop) hold()
+                },
+                onDragCancel = release,
+            )
+        } else {
+            detectDragGestures(onDragStart = lift, onDragEnd = release, onDragCancel = release, onDrag = drag)
+        }
+    }
+}
+
+@Composable
+fun DragHandle(reorder: ListReorder, key: Any, onDrop: () -> Unit, modifier: Modifier = Modifier) {
+    Box(modifier.size(TouchTarget).dragToMove(reorder, key, afterHold = false, onDrop), contentAlignment = Alignment.Center) {
+        DecorativeIcon(R.drawable.ic_drag_handle, AromaTheme.colors.inkSecondary)
+    }
+}
+
+@Composable
+fun rememberMoves(index: Int, last: Int, onMove: (from: Int, to: Int) -> Unit): List<CustomAccessibilityAction> {
+    val up = stringResource(R.string.action_move_up)
+    val down = stringResource(R.string.action_move_down)
+    val move by rememberUpdatedState(onMove)
+    return remember(index, last, up, down) {
+        listOfNotNull(
+            CustomAccessibilityAction(up) { move(index, index - 1).let { true } }.takeIf { index > 0 },
+            CustomAccessibilityAction(down) { move(index, index + 1).let { true } }.takeIf { index < last },
+        )
+    }
+}
+
+fun <T> List<T>.moved(from: Int, to: Int): List<T> = toMutableList().apply { add(to, removeAt(from)) }
+
+@Composable
+internal fun <T> ReorderSheet(
+    title: String,
+    hint: String,
+    items: List<T>,
+    key: (T) -> String,
+    onOrder: (List<String>) -> Unit,
+    onDismiss: () -> Unit,
+    contentPadding: PaddingValues = PaddingValues(),
+    empty: String? = null,
+    footer: @Composable ColumnScope.() -> Unit = {},
+    row: @Composable (item: T, modifier: Modifier, handle: @Composable () -> Unit) -> Unit,
+) {
+    // Rows that were moved stay where they are until their new order is stored.
+    var moved by remember { mutableStateOf<List<T>?>(null) }
+    val order = moved ?: items
+    val list = rememberLazyListState()
+    val haptics = LocalHapticFeedback.current
+    val reorder =
+        rememberListReorder(
+            list = list,
+            onMove = { from, to ->
+                val now = moved ?: items
+                moved = now.moved(now.indexOfFirst { key(it) == from }, now.indexOfFirst { key(it) == to })
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            },
+        )
+    LaunchedEffect(items) { if (reorder.held == null) moved = null }
+    val keep: () -> Unit = { moved?.takeIf { it != items }?.let { onOrder(it.map(key)) } }
+    val shape = AromaTheme.shapes.box
+    val handleLabel = stringResource(R.string.action_drag_hint)
+    AromaBottomSheet(
+        onDismiss = onDismiss,
+        title = title,
+        meta = { Text(hint, style = AromaTheme.type.bodySmall) },
+    ) { hideThen ->
+        if (order.isEmpty() && empty != null) {
+            SmallNote(empty)
+        }
+        LazyColumn(Modifier.weight(1f, fill = false), list, contentPadding) {
+            itemsIndexed(order, key = { _, item -> key(item) }) { index, item ->
+                val id = key(item)
+                val lifted = reorder.isLifted(id)
+                val lift by animateFloatAsState(if (reorder.held == id) 1f else 0f, Motion.state(), label = "rowLift")
+                val moves =
+                    rememberMoves(index, order.lastIndex) { from, to ->
+                        moved = order.moved(from, to)
+                        keep()
+                    }
+                row(
+                    item,
+                    Modifier
+                        .animateRow(this, glides = !lifted)
+                        .zIndex(if (lifted) 1f else 0f)
+                        .graphicsLayer { translationY = reorder.shift(id) }
+                        .semantics { customActions = moves }
+                        .padding(horizontal = PageMargin - Space.s12)
+                        .layeredShadow(AromaTheme.shadows.menu, shape) { lift }
+                        .clip(shape)
+                        .background(AromaTheme.colors.bar)
+                        .dragToMove(reorder, id, afterHold = true, onDrop = keep),
+                ) { DragHandle(reorder, id, onDrop = keep, Modifier.semantics { contentDescription = handleLabel }) }
+            }
+        }
+        SheetFooter {
+            footer()
+            SheetButton(stringResource(R.string.action_done), onClick = { hideThen(onDismiss) })
+        }
+    }
 }

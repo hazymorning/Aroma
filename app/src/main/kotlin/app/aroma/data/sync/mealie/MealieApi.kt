@@ -2,12 +2,11 @@ package app.aroma.data.sync.mealie
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import okhttp3.MediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import okhttp3.ResponseBody
-import okio.BufferedSink
 import retrofit2.Call
+import retrofit2.Response
 import retrofit2.SkipCallbackExecutor
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -24,13 +23,11 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 import retrofit2.http.Streaming
 
-/**
- * Paths are relative so servers under a sub-path work. Recipes are addressed by id where Mealie allows it;
- * photo endpoints need the slug in Mealie 2.0.
- */
+internal const val ABOUT = "api/app/about"
+
 interface MealieApi {
-    @GET("api/app/about")
-    suspend fun about(): AboutDto
+    @GET(ABOUT)
+    suspend fun about(): Response<AboutDto>
 
     @FormUrlEncoded
     @POST("api/auth/token")
@@ -47,7 +44,7 @@ interface MealieApi {
 
     @POST("api/users/api-tokens")
     suspend fun createApiToken(
-        @Body body: ApiTokenRequest,
+        @Body body: NameDto,
         @Header("Authorization") authorization: String,
     ): ApiTokenDto
 
@@ -57,14 +54,13 @@ interface MealieApi {
         @Header("Authorization") authorization: String,
     )
 
-    @GET("api/recipes")
+    @GET("api/recipes?orderDirection=desc")
     suspend fun recipes(
         @Query("page") page: Int,
         @Query("perPage") perPage: Int,
         @Query("orderBy") orderBy: String? = null,
-        @Query("orderDirection") orderDirection: String? = null,
         @Query("cookbook") cookbook: String? = null,
-    ): PageDto<RecipeSummaryDto>
+    ): PageDto<RecipeDto>
 
     @GET("api/recipes/{slug}")
     suspend fun recipeJson(
@@ -73,20 +69,15 @@ interface MealieApi {
 
     @POST("api/recipes")
     suspend fun createRecipe(
-        @Body body: CreateRecipeDto,
+        @Body body: NameDto,
     ): String
 
-    /**
-     * Full update; [body] is Mealie's latest JSON with the changes applied. Renames need it, as Mealie 2.0
-     * updates the slug only here.
-     */
     @PUT("api/recipes/{slug}")
     suspend fun updateRecipe(
         @Path("slug") slug: String,
         @Body body: JsonObject,
     ): JsonObject
 
-    /** Returns the whole updated recipe. */
     @PATCH("api/recipes/{slug}")
     suspend fun patchRecipe(
         @Path("slug") slug: String,
@@ -98,45 +89,35 @@ interface MealieApi {
         @Path("slug") slug: String,
     )
 
-    /** [body] wraps an [ImportRecipeDto]; returns the new slug. [Once] prevents retries, as each request creates a recipe. */
     @POST("api/recipes/create/url")
     suspend fun importRecipe(
-        @Body body: Once,
+        @Body body: RequestBody,
     ): String
 
-    /**
-     * [importRecipe] with server-sent progress events (Mealie 3.13+). Returns a [Call] so cancellation can abort
-     * a blocked stream read; answered on OkHttp's thread.
-     */
+    /** Tells how far it is. Mealie can do so since 3.13. */
     @Streaming
     @SkipCallbackExecutor
     @POST("api/recipes/create/url/stream")
     fun importRecipeStream(
-        @Body body: Once,
+        @Body body: RequestBody,
     ): Call<ResponseBody>
-
-    /** AI import from a multipart form with a link, text or photos (Mealie 3.23+). */
-    @POST("api/recipes/create/ai")
-    suspend fun importRecipeWithAi(
-        @Body body: Once,
-    ): String
 
     @Streaming
     @SkipCallbackExecutor
     @POST("api/recipes/create/ai/stream")
-    fun importRecipeWithAiStream(
-        @Body body: Once,
+    fun importRecipeWithAi(
+        @Body body: RequestBody,
     ): Call<ResponseBody>
 
     @GET("api/groups/self")
     suspend fun group(): GroupDto
 
-    /** [file] is a rendition such as "original.webp". */
-    @Streaming
+    /** Mealie does not need the [version], but a proxy that keeps pictures would answer with the one before. */
     @GET("api/media/recipes/{id}/images/{file}")
     suspend fun recipePhoto(
         @Path("id") id: String,
         @Path("file") file: String,
+        @Query("version") version: String?,
     ): ResponseBody
 
     @Multipart
@@ -145,9 +126,8 @@ interface MealieApi {
         @Path("slug") slug: String,
         @Part image: MultipartBody.Part,
         @Part extension: MultipartBody.Part,
-    ): ImageDto
+    )
 
-    /** Not supported by Mealie 2.0. */
     @DELETE("api/recipes/{slug}/image")
     suspend fun deleteImage(
         @Path("slug") slug: String,
@@ -159,24 +139,17 @@ interface MealieApi {
         @Body body: LastMadeDto,
     )
 
-    @GET("api/recipes/timeline/events")
+    @GET("api/recipes/timeline/events?orderBy=created_at&orderDirection=asc")
     suspend fun timelineEvents(
         @Query("page") page: Int,
         @Query("perPage") perPage: Int,
         @Query("queryFilter") queryFilter: String,
-        @Query("orderBy") orderBy: String = "created_at",
-        @Query("orderDirection") orderDirection: String = "asc",
-    ): PageDto<TimelineEventDto>
+    ): PageDto<JsonObject>
 
     @POST("api/recipes/timeline/events")
     suspend fun createTimelineEvent(
         @Body body: CreateTimelineEventDto,
-    ): TimelineEventDto
-
-    @DELETE("api/recipes/timeline/events/{id}")
-    suspend fun deleteTimelineEvent(
-        @Path("id") id: String,
-    )
+    ): JsonObject
 
     @GET("api/users/self/ratings")
     suspend fun ratings(): RatingsDto
@@ -188,20 +161,17 @@ interface MealieApi {
         @Body body: RatingUpdateDto,
     )
 
-    /** [kind] is "categories", "tags" or "tools". */
-    @GET("api/organizers/{kind}")
+    @GET("api/organizers/{kind}?perPage=-1")
     suspend fun organizers(
         @Path("kind") kind: String,
-        @Query("perPage") perPage: Int = -1,
     ): PageDto<JsonObject>
 
     @POST("api/organizers/{kind}")
     suspend fun createOrganizer(
         @Path("kind") kind: String,
-        @Body body: CreateOrganizerDto,
+        @Body body: NameDto,
     ): JsonObject
 
-    /** [body] is Mealie's JSON with the changes applied, so unknown fields survive. */
     @PUT("api/organizers/{kind}/{id}")
     suspend fun updateOrganizer(
         @Path("kind") kind: String,
@@ -216,17 +186,14 @@ interface MealieApi {
     )
 
     /** Labels are Aroma's aisles. */
-    @GET("api/groups/labels")
-    suspend fun labels(
-        @Query("perPage") perPage: Int = -1,
-    ): PageDto<JsonObject>
+    @GET("api/groups/labels?perPage=-1")
+    suspend fun labels(): PageDto<JsonObject>
 
     @POST("api/groups/labels")
     suspend fun createLabel(
-        @Body body: CreateLabelDto,
+        @Body body: NameDto,
     ): JsonObject
 
-    /** [body] is Mealie's JSON with the changes applied. */
     @PUT("api/groups/labels/{id}")
     suspend fun updateLabel(
         @Path("id") id: String,
@@ -238,10 +205,8 @@ interface MealieApi {
         @Path("id") id: String,
     )
 
-    @GET("api/households/cookbooks")
-    suspend fun cookbooks(
-        @Query("perPage") perPage: Int = -1,
-    ): PageDto<JsonObject>
+    @GET("api/households/cookbooks?perPage=-1")
+    suspend fun cookbooks(): PageDto<JsonObject>
 
     @POST("api/households/cookbooks")
     suspend fun createCookbook(
@@ -259,18 +224,15 @@ interface MealieApi {
         @Path("id") id: String,
     )
 
-    @GET("api/households/mealplans")
+    @GET("api/households/mealplans?perPage=-1")
     suspend fun mealPlans(
         @Query("start_date") start: String,
         @Query("end_date") end: String,
-        @Query("perPage") perPage: Int = -1,
-        @Query("orderBy") orderBy: String = "date",
-        @Query("orderDirection") orderDirection: String = "asc",
     ): PageDto<JsonObject>
 
     @POST("api/households/mealplans")
     suspend fun createMealPlanEntry(
-        @Body body: CreateMealPlanDto,
+        @Body body: JsonObject,
     ): JsonObject
 
     @PUT("api/households/mealplans/{id}")
@@ -284,12 +246,8 @@ interface MealieApi {
         @Path("id") id: Int,
     )
 
-    @GET("api/households/shopping/lists")
-    suspend fun shoppingLists(
-        @Query("perPage") perPage: Int = -1,
-        @Query("orderBy") orderBy: String = "created_at",
-        @Query("orderDirection") orderDirection: String = "asc",
-    ): PageDto<ShoppingListSummaryDto>
+    @GET("api/households/shopping/lists?perPage=-1&orderBy=created_at&orderDirection=asc")
+    suspend fun shoppingLists(): PageDto<JsonObject>
 
     @GET("api/households/shopping/lists/{id}")
     suspend fun shoppingList(
@@ -298,10 +256,9 @@ interface MealieApi {
 
     @POST("api/households/shopping/lists")
     suspend fun createShoppingList(
-        @Body body: CreateShoppingListDto,
+        @Body body: NameDto,
     ): JsonObject
 
-    /** Replaces the whole list, items included, so [body] must be Mealie's latest JSON. */
     @PUT("api/households/shopping/lists/{id}")
     suspend fun updateShoppingList(
         @Path("id") id: String,
@@ -313,14 +270,14 @@ interface MealieApi {
         @Path("id") id: String,
     )
 
-    /** Sets the aisle order; [body] needs every label setting of the list with its new position. */
+    /** The order of the aisles in the shop. */
     @PUT("api/households/shopping/lists/{id}/label-settings")
     suspend fun updateLabelSettings(
         @Path("id") id: String,
         @Body body: JsonArray,
     ): JsonObject
 
-    /** Uses the id in [body] if present; Mealie may merge the item into an equal one. */
+    /** If the list has an open item with the same words, Mealie puts the two together. */
     @POST("api/households/shopping/items")
     suspend fun createShoppingItem(
         @Body body: JsonObject,
@@ -336,15 +293,4 @@ interface MealieApi {
     suspend fun deleteShoppingItem(
         @Path("id") id: String,
     )
-}
-
-/** A one-shot body, so OkHttp never retries a request on its own, which could create a recipe twice. */
-class Once(private val body: RequestBody) : RequestBody() {
-    override fun contentType(): MediaType? = body.contentType()
-
-    override fun contentLength(): Long = body.contentLength()
-
-    override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
-
-    override fun isOneShot(): Boolean = true
 }

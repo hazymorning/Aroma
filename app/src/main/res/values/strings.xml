@@ -2,10 +2,7 @@
 <resources>
     <string name="app_name" translatable="false">Aroma</string>
 
-    <!-- Navigation -->
     <string name="shortcut_search">Search</string>
-    <string name="shortcut_search_long">Search recipes</string>
-    <string name="shortcut_add">New recipe</string>
     <string name="shortcut_add_long">Add a recipe</string>
     <string name="shortcut_plan_long">Open the meal plan</string>
     <string name="shortcut_shopping_long">Open the shopping list</string>
@@ -14,7 +11,6 @@
     <string name="nav_meal_plan">Meal plan</string>
     <string name="nav_shopping">Shopping</string>
 
-    <!-- Common actions -->
     <string name="action_back">Back</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_rename">Rename</string>
@@ -36,16 +32,22 @@
     <string name="action_scroll_left">Scroll left</string>
     <string name="action_scroll_right">Scroll right</string>
     <string name="action_unfavorite">Remove from saved</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_move_up">Move up</string>
+    <string name="action_move_down">Move down</string>
+    <string name="action_drag_hint">Drag to move</string>
+    <string name="action_change">Change</string>
+    <string name="action_reset">Reset</string>
+    <string name="action_choose">Choose</string>
+    <string name="action_continue">Continue</string>
 
-    <!-- Durations -->
     <string name="duration_seconds">%1$d\u202Fs</string>
     <string name="duration_minutes">%1$d\u202Fmin</string>
     <string name="duration_hours">%1$d\u202Fh</string>
-    <string name="duration_hours_minutes">%1$d\u202Fh %2$d\u202Fmin</string>
     <string name="duration_minutes_span">%1$d–%2$d\u202Fmin</string>
     <string name="duration_hours_span">%1$d–%2$d\u202Fh</string>
 
-    <!-- Errors -->
     <string name="error_offline_title">No connection</string>
     <string name="error_offline_message">Aroma can’t reach the server right now. Check your connection and try again.</string>
     <string name="error_host_title">Server not found</string>
@@ -87,10 +89,12 @@
     <string name="error_backup_damaged">The backup is damaged. Nothing was changed.</string>
     <string name="error_file_title">File not available</string>
     <string name="error_file_message">Aroma couldn’t read or write the file. Check that there is enough room, then try again.</string>
+    <string name="error_full_title">No room left on the device</string>
+    <string name="error_full_message">Aroma can’t save anything more. Free up some room, then try again.</string>
+    <string name="error_no_app">No app for this found on this device</string>
     <string name="error_generic_title">Something went wrong</string>
     <string name="error_generic_message">That didn’t work. Please try again in a moment.</string>
 
-    <!-- Home -->
     <!-- What Home greets with, by the time of day: one of them each day. -->
     <string-array name="greeting_morning">
         <item>Good morning</item>
@@ -156,7 +160,6 @@
     <string name="home_planned_today">Planned for today</string>
     <string name="search_recipes_hint">Search recipes</string>
     <string name="home_rate_dismiss">Dismiss</string>
-    <!-- Home's sections: their names, what each shows, how it can look and order its recipes, and changing Home. -->
     <string name="home_kind_rating">Rate what you cooked</string>
     <string name="home_kind_random">Surprise me</string>
     <string name="home_kind_not_cooked">Not cooked yet</string>
@@ -204,9 +207,9 @@
     <string name="home_saved_empty">Saved recipes show up here</string>
     <string name="home_to_recipes">Browse recipes</string>
     <string name="home_cookbook_empty">No recipes in it yet</string>
+    <string name="home_to_cookbook">Open cookbook</string>
     <string name="cookbook_add_recipes">Add recipes</string>
     <string name="home_edit_hint">Tap a section to change it, or drag it into place.</string>
-    <string name="home_edit_change">Change</string>
     <string name="home_waits_first">Shows once there are recipes</string>
     <string name="home_waits_shopping">Shows once there is something to buy</string>
     <string name="home_waits_pantry">Shows once there are three recipes</string>
@@ -216,12 +219,10 @@
     <string name="home_waits_recipes">Shows once enough recipes fit</string>
     <string name="home_edit_add">Add section</string>
     <string name="home_edit_empty">Home is empty</string>
-    <string name="home_edit_reset">Reset</string>
     <string name="home_edit_was_reset">Home reset</string>
     <string name="home_removed">Removed “%1$s” from Home</string>
     <string name="home_on_home">On Home</string>
     <string name="home_already">Already on Home</string>
-    <string name="home_block_name">Name</string>
     <string name="home_block_look">Look</string>
     <string name="home_block_order">Order</string>
     <string name="home_block_arrange">Change order</string>
@@ -241,23 +242,15 @@
     <string name="recipe_pin">Pin to Home</string>
     <string name="recipe_pin_hint">The lists on your Home</string>
     <string name="home_lists_none">No lists of your own yet</string>
-    <string name="home_list_new">New list</string>
     <string name="home_list_pin">Pin</string>
     <string name="home_list_empty">Nothing pinned yet</string>
-    <string name="home_block_recipes">Recipes</string>
-    <plurals name="home_list_recipes">
-        <item quantity="one">%d recipe</item>
-        <item quantity="other">%d recipes</item>
-    </plurals>
 
-    <!-- What can I cook: dishes from what is at hand -->
     <string name="pantry_title">What can I cook?</string>
     <string name="pantry_hint">With what you have</string>
     <!-- On Home, the ingredients said today, joined as a sentence joins them: "With zucchini, feta and rice". -->
     <string name="pantry_with">With %1$s</string>
     <string name="pantry_start">Tap what you have.</string>
     <string name="pantry_add_hint">Add an ingredient</string>
-    <string name="pantry_add">Add</string>
     <string name="pantry_yours">Your ingredients</string>
     <!-- The staples, joined as a sentence joins them: "Salt, pepper, oil, water and spices are always there." -->
     <plurals name="pantry_staples">
@@ -269,7 +262,6 @@
         <item quantity="other">%1$s and %2$d more</item>
     </plurals>
     <string name="pantry_staples_none">Nothing counts as always there.</string>
-    <string name="pantry_staples_change">Change</string>
     <string name="pantry_staples_title">Always there</string>
     <string name="pantry_ready">Ready to cook</string>
     <string name="pantry_almost">Almost there</string>
@@ -300,7 +292,6 @@
     <string name="staple_mustard">mustard</string>
     <string name="staple_honey">honey</string>
 
-    <!-- Meal types -->
     <string name="meal_breakfast">Breakfast</string>
     <string name="meal_lunch">Lunch</string>
     <string name="meal_dinner">Dinner</string>
@@ -309,7 +300,6 @@
     <string name="meal_drink">Drink</string>
     <string name="meal_dessert">Dessert</string>
 
-    <!-- Recipe -->
     <string name="recipe_start_cooking">Start cooking</string>
     <string name="recipe_add_to_plan">Add to meal plan</string>
     <string name="recipe_open_source">Open original</string>
@@ -361,8 +351,6 @@
     <string name="nutrition_sodium">Sodium</string>
     <string name="nutrition_cholesterol">Cholesterol</string>
 
-    <string name="action_clear">Clear</string>
-    <string name="action_undo">Undo</string>
     <string name="recipe_unsaved">Removed from saved</string>
     <string name="select_all">Select all</string>
     <string name="deselect_all">Deselect all</string>
@@ -370,9 +358,6 @@
     <string name="recipe_action_plan">Plan</string>
     <string name="recipe_action_shop">Shop</string>
 
-    <!-- Login -->
-
-    <!-- Recipe library -->
     <string name="recipes_cookbooks">Cookbooks</string>
     <string name="recipes_add">Add recipe</string>
     <string name="recipes_filter">Filter</string>
@@ -381,14 +366,12 @@
     <string name="recipes_saved">Saved</string>
     <string name="recipes_saved_open">Saved recipes</string>
     <string name="saved_empty_title">Nothing saved yet</string>
-    <string name="recipes_add_short">Add</string>
     <string name="recipes_long_ago">Not cooked in a while</string>
     <string name="recipes_quick">Quick</string>
     <string name="recipes_categories">Categories</string>
     <string name="recipes_tags">Tags</string>
     <string name="recipes_clear_filters">Clear filters</string>
     <string name="recipes_clear_search">Clear search</string>
-    <string name="recipes_reset">Reset</string>
     <string name="recipes_all">All recipes</string>
     <plurals name="recipes_show">
         <item quantity="one">Show %1$d recipe</item>
@@ -409,9 +392,7 @@
     <string name="sort_rating">Rating</string>
     <string name="sort_last_made">Last cooked</string>
     <string name="sort_most_made">Most cooked</string>
-    <string name="sort_random">Surprise me</string>
 
-    <!-- Recipe -->
     <string name="recipe_added_to_list">Added to “%1$s”</string>
     <string name="recipe_planned">Planned for %1$s</string>
     <string name="planned_tomorrow">Planned for tomorrow</string>
@@ -423,7 +404,6 @@
         <item quantity="other">Add %1$d ingredients</item>
     </plurals>
 
-    <!-- Cooking mode -->
     <string name="cook_close">Leave cooking mode</string>
     <!-- The group of cook mode's keys in Android's overview of keyboard shortcuts. -->
     <string name="shortcuts_cook">Cook mode</string>
@@ -436,7 +416,6 @@
     <string name="cook_start_timer">Timer %1$s</string>
     <string name="cook_previous">Back</string>
     <string name="cook_next">Next</string>
-    <string name="cook_timer_done">Done</string>
     <string name="cook_timer_pause">Pause timer</string>
     <string name="cook_timer_resume">Resume timer</string>
     <string name="cook_timer_stop">Stop timer</string>
@@ -444,19 +423,16 @@
     <string name="cook_rate_question">How was it?</string>
     <string name="cook_mark_cooked">Mark as cooked today</string>
     <string name="cook_marked">Cooked today</string>
-    <string name="cook_mark_failed">Couldn’t save that. Please try again.</string>
     <string name="cook_exact_alarm_hint">Allow exact alarms so timers also ring on time when the screen is off.</string>
     <string name="cook_exact_alarm_allow">Allow</string>
     <string name="timer_channel">Timers</string>
     <string name="timer_channel_description">Rings when a cooking timer is done.</string>
     <string name="timer_finished_title">Timer is done</string>
 
-    <!-- Meal plan -->
     <string name="plan_previous_week">Previous week</string>
     <string name="plan_next_week">Next week</string>
     <string name="plan_this_week">Back to this week</string>
     <string name="plan_week_number">Week %1$d</string>
-    <string name="plan_week_numbers">Weeks %1$d–%2$d</string>
     <string name="plan_add_for">Plan a meal for %1$s</string>
     <string name="plan_dish">Plan a dish</string>
     <string name="plan_nothing_planned">Nothing planned</string>
@@ -466,7 +442,6 @@
     <string name="plan_week_ingredients">This week’s ingredients</string>
     <string name="plan_to_list">Add to list</string>
     <string name="plan_move">Move</string>
-    <string name="plan_shop_week_confirm">Add</string>
     <plurals name="plan_shop_week_message">
         <item quantity="one">The ingredients of the %1$d recipe planned this week go on your shopping list.</item>
         <item quantity="other">The ingredients of the %1$d recipes planned this week go on your shopping list.</item>
@@ -475,7 +450,6 @@
         <item quantity="one">%1$d recipe added to “%2$s”</item>
         <item quantity="other">%1$d recipes added to “%2$s”</item>
     </plurals>
-    <string name="plan_tomorrow">Tomorrow</string>
     <string name="plan_day">Day</string>
     <string name="plan_meal">Meal</string>
     <string name="day_today">Today, %1$s</string>
@@ -490,11 +464,9 @@
     <string name="plan_tap_recipe">Tap a recipe to add it.</string>
     <string name="plan_search_empty">No recipe found</string>
 
-    <!-- Shopping -->
     <string name="shopping_mode_on">Start shopping mode</string>
     <string name="shopping_mode_off">Leave shopping mode</string>
     <string name="shopping_add_hint">Add an item</string>
-    <string name="shopping_add">Add</string>
     <plurals name="shopping_open">
         <item quantity="one">%1$d open</item>
         <item quantity="other">%1$d open</item>
@@ -508,7 +480,6 @@
     <string name="shopping_edit_item">Edit item</string>
     <string name="shopping_item_deleted">Item removed</string>
     <string name="shopping_other">Other</string>
-    <string name="shopping_clear_checked">Clear</string>
     <string name="shopping_done_group">Done (%1$d)</string>
     <string name="shopping_clear_done">Remove what is done</string>
     <string name="shopping_for_recipe">for %1$s</string>
@@ -529,7 +500,6 @@
     <string name="shopping_delete_aisle">Delete aisle</string>
     <string name="shopping_delete_aisle_title">Delete aisle?</string>
     <string name="shopping_delete_aisle_message">What is filed under “%1$s” stays on your lists, without an aisle.</string>
-    <string name="shopping_default_list">Shopping list</string>
     <string-array name="shopping_default_aisles">
         <item>Fruit and vegetables</item>
         <item>Bread and bakery</item>
@@ -546,9 +516,6 @@
     <string name="shopping_aisle_hint">Aroma remembers the aisle for the next time you add it.</string>
     <string name="shopping_all_in_basket">Everything is in the basket.</string>
     <string name="shopping_in_basket">%1$d of %2$d in the basket</string>
-    <string name="shopping_move_up">Move up</string>
-    <string name="shopping_move_down">Move down</string>
-    <string name="shopping_drag_hint">Drag to move</string>
     <plurals name="shopping_checked_all">
         <item quantity="one">%1$d item checked off</item>
         <item quantity="other">%1$d items checked off</item>
@@ -562,9 +529,10 @@
         <item quantity="other">%1$d items removed</item>
     </plurals>
 
-    <!-- Cookbooks -->
     <string name="collection_cookbook">Cookbook</string>
     <string name="cookbook_empty_title">This cookbook is empty</string>
+    <string name="cookbook_category_deleted">Its category was deleted</string>
+    <string name="cookbook_tag_deleted">Its tag was deleted</string>
     <string name="cookbooks_none">No cookbooks yet</string>
     <string name="cookbook_holds_all">Holds every recipe</string>
     <string name="cookbook_by_rule">Mealie fills it by its rules</string>
@@ -578,9 +546,6 @@
     <string name="cookbook_rule_hint">Choose none, and the cookbook gets a tag of its own name: what you add to it is tagged with it.</string>
     <string name="cookbook_rule_both">With both, a recipe needs one of each.</string>
 
-    <!-- Timeline -->
-
-    <!-- Add and edit -->
     <string name="add_input_hint">Paste a link, the text of a recipe, or both</string>
     <string name="add_paste_link">Paste the link you copied</string>
     <string name="add_paste_text">Paste the text you copied</string>
@@ -629,7 +594,6 @@
     <string name="add_manual">Write it yourself</string>
     <string name="add_manual_hint">Start with a name</string>
     <string name="add_create">Create recipe</string>
-    <string name="add_creating">Creating the recipe …</string>
     <string name="editor_title">Edit recipe</string>
     <string name="editor_title_new">New recipe</string>
     <string name="editor_name">Name</string>
@@ -640,6 +604,7 @@
     <string name="editor_total_minutes">Total (min)</string>
     <string name="editor_ingredients_hint">Start a line with # to turn it into a section heading.</string>
     <string name="editor_ingredient_hint">e.g. 200 g flour</string>
+    <string name="editor_ingredient">Ingredient %1$d</string>
     <string name="editor_add_ingredient">Add ingredient</string>
     <string name="editor_remove_ingredient">Remove ingredient %1$d</string>
     <string name="editor_step_hint">Describe this step</string>
@@ -660,7 +625,6 @@
     <string name="organizers_rename_tag">Rename tag</string>
     <string name="organizers_rename_category">Rename category</string>
 
-    <!-- Settings -->
     <string name="settings_title">Settings</string>
     <string name="settings_name_add">Add your name</string>
     <string name="settings_name_title">Your name</string>
@@ -669,15 +633,13 @@
     <string name="settings_name_reason">Home greets you by it</string>
     <string name="settings_look">Look and language</string>
     <string name="settings_theme">Theme</string>
-    <string name="settings_theme_system">System</string>
+    <string name="settings_system">System</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_dynamic_color">Colors from your wallpaper</string>
     <string name="settings_language">Language</string>
-    <string name="settings_language_system">System</string>
     <string name="settings_language_german">Deutsch</string>
     <string name="settings_language_english">English</string>
-    <string name="settings_recipes">Recipes</string>
     <string name="settings_cooking">Cook mode and amounts</string>
     <string name="settings_keep_screen_on">Keep the screen on</string>
     <string name="settings_next_step">Show the next step</string>
@@ -690,7 +652,6 @@
     <string name="settings_amounts_in_steps_hint">“Cook\u00A0the\u00A0couscous” becomes “Cook\u00A075\u00A0g\u00A0couscous”.</string>
     <string name="settings_offer_shopping">Offer ingredients when planning</string>
     <string name="settings_about">About</string>
-    <string name="settings_organizers">Categories and tags</string>
     <string name="settings_ai">AI</string>
     <string name="settings_ai_off">Off</string>
     <string name="settings_your_data">Your data</string>
@@ -700,7 +661,6 @@
     <string name="settings_backup_failed">The last one failed</string>
     <string name="settings_privacy">Privacy</string>
     <string name="settings_privacy_status">No account, no tracking</string>
-    <string name="privacy_title">Privacy</string>
     <string name="privacy_lead">Your recipes, plans and lists stay on your device. Aroma works without an account or a server of its own.</string>
     <string name="privacy_out">What goes online</string>
     <string name="privacy_imports">Imports</string>
@@ -720,19 +680,17 @@
     <string name="privacy_photos">Photos</string>
     <string name="privacy_photos_text">Saved without location or camera details.</string>
     <string name="privacy_backups_text">Only into the folder you choose. Keys and passwords are never included.</string>
-    <string name="backup_title">Backup</string>
     <string name="backup_export">Back up now</string>
-    <string name="backup_exporting">Backing up recipe %1$d of %2$d …</string>
+    <string name="backup_exporting">Backing up recipe %1$d of %2$d…</string>
     <plurals name="backup_exported">
         <item quantity="one">Backed up %d recipe.</item>
         <item quantity="other">Backed up %d recipes.</item>
     </plurals>
     <string name="backup_restore">Restore</string>
-    <string name="backup_restoring">Restoring …</string>
+    <string name="backup_restoring">Restoring…</string>
     <string name="backup_restored">Backup restored.</string>
     <string name="backup_auto">Automatically</string>
     <string name="backup_folder">Folder</string>
-    <string name="backup_folder_choose">Choose</string>
     <string name="backup_folder_chosen">Chosen</string>
     <string name="backup_interval">How often</string>
     <string name="backup_interval_off">Off</string>
@@ -756,10 +714,6 @@
         <item quantity="one">%d cookbook</item>
         <item quantity="other">%d cookbooks</item>
     </plurals>
-    <plurals name="backup_preview_recipes">
-        <item quantity="one">%d recipe</item>
-        <item quantity="other">%d recipes</item>
-    </plurals>
     <string name="backup_merge">Merge</string>
     <string name="backup_merge_hint">Keeps what is on the device and adds the backup; of two versions of a thing, the newer one stays.</string>
     <string name="backup_replace">Replace</string>
@@ -768,22 +722,19 @@
     <string name="backup_channel_description">When a backup into your folder failed</string>
     <string name="backup_failed_title">Backup didn’t work</string>
     <string name="backup_failed_message">Aroma couldn’t write into the backup folder. Tap to choose it again.</string>
-    <string name="ai_title">AI</string>
     <string name="ai_use">Use AI</string>
     <string name="ai_connection">Connection</string>
     <string name="ai_service">Service</string>
-    <string name="ai_service_mealie">Mealie</string>
     <string name="ai_service_claude">Claude (Anthropic)</string>
     <string name="ai_service_other">Other address</string>
     <string name="ai_address">Address</string>
-    <string name="ai_address_missing">Missing</string>
     <string name="ai_address_hint">The address of an API that answers like OpenAI’s, usually ending in /v1.</string>
     <string name="ai_address_invalid">Enter an address starting with http:// or https://.</string>
     <string name="ai_address_in_clear">This address isn’t encrypted: a key would cross the internet readable to anyone along the way.</string>
     <string name="ai_key">Key</string>
     <string name="ai_key_label">API key</string>
     <string name="ai_key_saved">Saved</string>
-    <string name="ai_key_missing">Missing</string>
+    <string name="ai_missing">Missing</string>
     <string name="ai_key_optional">Optional</string>
     <string name="ai_key_hint">Stays encrypted on your device and goes to %1$s only.</string>
     <string name="ai_key_replace_hint">A new key replaces the saved one.</string>
@@ -791,19 +742,17 @@
     <string name="ai_key_hide">Hide key</string>
     <string name="ai_key_remove">Remove key</string>
     <string name="ai_model">Model</string>
-    <string name="ai_model_choose">Choose</string>
     <string name="ai_model_label">Model name</string>
-    <string name="ai_model_loading">Asking the service for its models …</string>
+    <string name="ai_model_loading">Asking the service for its models…</string>
     <string name="ai_model_none">The service lists no models. Type the name of a model.</string>
     <string name="ai_model_type">You can also type the name of a model.</string>
     <string name="ai_test">Test connection</string>
-    <string name="ai_test_running">Checking …</string>
+    <string name="ai_test_running">Checking…</string>
     <string name="ai_test_works">Connection works, and the model is there.</string>
     <string name="ai_test_no_model">Connection works. Now choose a model.</string>
-    <string name="ai_test_model_missing">Connection works, but the service doesn’t offer this model.</string>
+    <string name="ai_test_model_missing">Connection works, but Aroma can’t use this model. Choose another one.</string>
     <string name="ai_privacy">Aroma sends only what the AI is to read to this service. Your key stays encrypted on your device.</string>
     <string name="ai_mealie">AI in Mealie</string>
-    <string name="ai_mealie_disconnected">Not connected</string>
     <string name="ai_mealie_none">Not set up</string>
     <string name="ai_mealie_ready">Ready</string>
     <string name="ai_mealie_ready_no_photos">Without photos</string>
@@ -811,7 +760,6 @@
     <string name="ai_disclose_title">What goes to the AI</string>
     <string name="ai_disclose_message">For this, Aroma sends what the AI is to read to %1$s: a page’s link and text, the text you paste, your photos without location or other details, or the recipe to rework, along with the names of your categories and tags so it can file the recipe. Your key goes there only. Nothing else leaves your device.</string>
     <string name="ai_disclose_message_mealie">For this, Aroma sends what the AI is to read to your Mealie at %1$s, which passes it on to the AI set up there: a page’s link, the text you paste, your photos without location or other details, or the recipe to rework.</string>
-    <string name="ai_disclose_continue">Continue</string>
     <string name="settings_delete_all">Delete all data</string>
     <string name="settings_delete_all_title">Delete all data?</string>
     <string name="settings_delete_all_message">All recipes, photos, plans and shopping lists are removed from this device, along with your name, the AI and its key. A connected Mealie is disconnected first and keeps its data. Your settings for appearance and cooking stay.</string>
@@ -827,11 +775,9 @@
     <string name="settings_source">Source code</string>
     <string name="settings_source_place" translatable="false">GitHub</string>
 
-    <!-- Updates -->
     <string name="update_found">Aroma %1$s is out</string>
     <string name="update_not_downloaded">Aroma %1$s could not be downloaded</string>
     <string name="update_not_aroma">The download is not Aroma, so it was not installed</string>
-    <string name="update_no_installer">No installer found on this device</string>
     <string name="measures_title">Measures</string>
     <string name="measures_link">Units: %1$s</string>
     <string name="measures_short_as_written">as written</string>
@@ -843,24 +789,14 @@
     <string name="measures_hint">Only what you see changes, not the recipe.</string>
     <string name="settings_measures_metric">Metric</string>
 
-    <!-- Widgets -->
-    <string name="widget_today_name">Today</string>
     <string name="widget_today_description">The next meal on your plan, with the rest of the day and the days ahead.</string>
-    <string name="widget_shopping_name">Shopping list</string>
     <string name="widget_shopping_description">Check off items on your home screen, sorted by aisle.</string>
-    <string name="widget_meal_plan">Meal plan</string>
-    <string name="widget_today">Today</string>
-    <string name="widget_tomorrow">Tomorrow</string>
     <string name="widget_tomorrow_meal">Tomorrow\u00A0· %1$s</string>
     <string name="widget_today_empty">Nothing planned for today</string>
     <string name="widget_tomorrow_empty">Nothing planned for tomorrow</string>
-    <string name="widget_day_empty">Nothing planned</string>
     <string name="widget_error">Aroma can’t show this right now.</string>
     <string name="widget_no_lists_title">No shopping list yet</string>
     <string name="widget_no_lists_message">Create one in Aroma.</string>
-    <string name="widget_list_empty">The list is empty</string>
-    <string name="widget_list_done">All done</string>
-    <string name="widget_aisle_other">Other</string>
     <string name="widget_add_item">Add to the list</string>
     <string name="widget_item_open">%1$s, not checked off</string>
     <string name="widget_item_checked">%1$s, checked off</string>
@@ -913,34 +849,27 @@
         <item quantity="one">%1$d\u00A0item</item>
         <item quantity="other">%1$d\u00A0items</item>
     </plurals>
-    <plurals name="plan_past_dishes">
-        <item quantity="one">%1$d\u00A0dish</item>
-        <item quantity="other">%1$d\u00A0dishes</item>
-    </plurals>
     <plurals name="settings_recipes_here">
         <item quantity="one">%d recipe on this device</item>
         <item quantity="other">%d recipes on this device</item>
     </plurals>
-    <!-- The sync with Mealie: the timeline's line for a recipe cooked on the device, and a version of a recipe kept beside it where both sides changed it, with the day. -->
+    <!-- The sync with Mealie: the timeline's line for a recipe cooked on the phone, and a version of a recipe kept beside it where both sides changed it, with the day. -->
     <string name="sync_made_this">%1$s made this</string>
     <string name="sync_other_version">%1$s (other version, %2$s)</string>
-    <!-- Mealie: connecting Aroma with the user's own Mealie server, and how keeping in step goes. -->
     <string name="settings_mealie">Mealie</string>
     <string name="settings_mealie_connected">Connected</string>
     <string name="settings_mealie_off">Not connected</string>
     <string name="settings_mealie_syncing">Syncing…</string>
     <string name="settings_mealie_failed">The last sync failed</string>
+    <string name="settings_mealie_refused">Not everything was synced</string>
     <string name="settings_mealie_synced">Synced %s</string>
-    <string name="mealie_title">Mealie</string>
     <string name="mealie_intro">Keep recipes, the plan and shopping lists in step with your own Mealie, version 2.0 or newer.</string>
     <string name="mealie_address">Address of your Mealie</string>
     <string name="mealie_address_placeholder">mealie.home or 192.168.1.5:9000</string>
     <string name="mealie_in_clear_title">Not encrypted</string>
     <string name="mealie_in_clear">Your password and Aroma’s access to Mealie would cross the internet readable to anyone along the way.</string>
     <string name="mealie_home_in_clear">This address isn’t encrypted. That’s common at home, but on another network a different device could answer at this address and read Aroma’s access to Mealie.</string>
-    <string name="mealie_find">Continue</string>
     <string name="mealie_server">Mealie %1$s</string>
-    <string name="mealie_change_server">Change</string>
     <string name="mealie_username">Email or username</string>
     <string name="mealie_password">Password</string>
     <string name="mealie_token">API token</string>
@@ -949,19 +878,20 @@
     <string name="mealie_use_password">Sign in with your password instead</string>
     <string name="mealie_connect">Connect</string>
     <string name="mealie_connect_note">Nothing is made twice when you first connect. Your password isn’t stored.</string>
-    <string name="mealie_version">Mealie %1$s</string>
     <string name="mealie_sync_group">Keeping in step</string>
     <string name="mealie_last_sync">Last in step</string>
     <string name="mealie_never">Not yet</string>
-    <string name="mealie_running">In progress …</string>
+    <string name="mealie_running">In progress…</string>
     <string name="mealie_failed_unreachable">Mealie couldn’t be reached. Aroma tries again on its own.</string>
     <string name="mealie_failed_signed_out">Mealie no longer accepts the sign-in, for example because the token was revoked. Disconnect and connect again.</string>
     <string name="mealie_failed_server">Mealie reported an error. Aroma tries again on its own.</string>
+    <string name="mealie_failed_refused">Something couldn’t be synced, such as a change Mealie didn’t accept. Everything else is up to date.</string>
     <string name="mealie_sync_now">Sync now</string>
     <string name="mealie_stop">Stop</string>
     <string name="mealie_photos_offline">All photos offline</string>
     <string name="mealie_read_links">Import links through Mealie</string>
     <string name="mealie_disconnect">Disconnect</string>
+    <string name="mealie_disconnecting">Disconnecting…</string>
     <string name="mealie_disconnect_title">Disconnect from Mealie?</string>
     <string name="mealie_disconnect_text">Aroma stops keeping in step with %1$s and revokes its token. Everything stays in Mealie. What should happen to the data from Mealie on this device?</string>
     <string name="mealie_keep">Keep on this device</string>

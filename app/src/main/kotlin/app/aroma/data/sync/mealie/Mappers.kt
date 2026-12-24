@@ -1,24 +1,27 @@
 package app.aroma.data.sync.mealie
 
+import app.aroma.core.format.plain
 import app.aroma.core.format.recipeTime
+import app.aroma.core.format.toNumberOrNull
+import app.aroma.core.format.webLinkOrNull
 import app.aroma.core.model.CookbookRule
 import app.aroma.core.model.FilingCondition
 import app.aroma.core.model.Ingredient
 import app.aroma.core.model.IngredientFood
 import app.aroma.core.model.IngredientUnit
-import app.aroma.core.model.LinkedRecipe
-import app.aroma.core.model.MealType
+import app.aroma.core.model.Meal
 import app.aroma.core.model.NutritionKind
 import app.aroma.core.model.NutritionValue
 import app.aroma.core.model.Organizer
 import app.aroma.core.model.OrganizerKind
-import app.aroma.core.model.Photo
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeNote
 import app.aroma.core.model.RecipeTime
 import app.aroma.core.model.Step
+import app.aroma.data.local.OrganizerType
+import app.aroma.data.local.ShoppingItemEntity
+import app.aroma.data.repository.type
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.time.Instant
@@ -28,124 +31,89 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
 
-/*
- * Mealie data to local models. Mealie ids never reach local data; callers map them to local ids.
- */
+/** Mealie's recipe without its photo and rating, filed under what [organizer] knows of its categories, tags and tools. */
+internal fun RecipeDto.toRecipe(id: String, organizer: (OrganizerDto) -> Organizer?): Recipe =
+    Recipe(
+        id = id,
+        name = name,
+        description = description.orEmpty(),
+        totalTime = timeOf(totalTimeSeconds, totalTime),
+        prepTime = timeOf(prepTimeSeconds, prepTime),
+        cookTime = timeOf(performTimeSeconds, performTime ?: cookTime),
+        servings = servingsOf(recipeServings, recipeYield),
+        yieldText = yieldTextOf(recipeYieldQuantity, recipeYield),
+        lastCooked = instantOf(lastMade)?.takeIf { it.isAfter(EarliestMade) },
+        categories = recipeCategory.mapNotNull(organizer),
+        tags = tags.mapNotNull(organizer),
+        tools = tools.mapNotNull(organizer),
+        sourceUrl = orgURL?.webLinkOrNull(),
+        ingredients = recipeIngredient.map { it.toIngredient() },
+        steps = recipeInstructions.orEmpty().mapNotNull { it.toStep() },
+        notes = notes.orEmpty().map { RecipeNote(it.title.orEmpty().trim(), it.text.orEmpty().trim()) }.filter { it != RecipeNote() },
+        nutrition =
+            NutritionKind.entries.mapNotNull { kind ->
+                nutrition?.text(kind.schemaName).trimmedOrNull()?.let { NutritionValue(kind, it) }
+            },
+    )
 
-/** Prefers Mealie 3's seconds over the text of older servers and imports. */
-internal fun timeOf(seconds: Int?, text: String?): RecipeTime? {
-    if (seconds != null &&
-        seconds > 0
-    ) {
-        return RecipeTime(minutes = ((seconds + SECONDS_PER_MINUTE / 2) / SECONDS_PER_MINUTE).coerceAtLeast(1))
-    }
-    return recipeTime(text)
+internal val RecipeDto.organizers: List<Pair<OrganizerType, OrganizerDto>>
+    get() =
+        recipeCategory.map { OrganizerType.Category to it } +
+            tags.map { OrganizerType.Tag to it } +
+            tools.map { OrganizerType.Tool to it }
+
+/** In whole minutes. Older versions and imports have the time only as text. */
+private fun timeOf(seconds: Int?, text: String?): RecipeTime? {
+    if (seconds == null || seconds <= 0) return recipeTime(text)
+    return RecipeTime(minutes = ((seconds + SECONDS_PER_MINUTE / 2) / SECONDS_PER_MINUTE).coerceAtLeast(1))
 }
 
-/** Mealie 2.0 has no servings field; the count is the leading number of the yield text there. */
-internal fun servingsFrom(servings: Double?, yieldText: String?): Double =
-    servings ?: yieldText?.trim()?.let {
-        LeadingNumber
-            .find(it)
-            ?.value
-            ?.replace(',', '.')
-            ?.toDoubleOrNull()
-    } ?: 0.0
+/** Mealie 2.0 has only the yield as text, such as "4 Portionen". */
+private fun servingsOf(servings: Double?, yieldText: String?): Double =
+    servings ?: LeadingNumber.find(yieldText.orEmpty().trim())?.value?.toNumberOrNull() ?: 0.0
 
 private val LeadingNumber = Regex("""^\d+(?:[.,]\d+)?""")
 
-/** Joins the amount newer servers keep apart ("1" and "Blech") into one yield text. */
-internal fun yieldTextOf(quantity: Double?, text: String?): String? {
-    val written = text?.trim().orEmpty()
-    val amount = quantity?.takeIf { it > 0 }?.let(::number)
-    return listOfNotNull(amount, written.takeIf { it.isNotEmpty() }).joinToString(" ").takeIf { it.isNotEmpty() }
-}
+/** Newer versions keep the "1" of "1 Blech" apart. */
+private fun yieldTextOf(quantity: Double?, text: String?): String? =
+    listOfNotNull(quantity?.takeIf { it > 0 }?.plain(), text.trimmedOrNull()).joinToString(" ").ifEmpty { null }
 
-/** Parses Mealie timestamps with or without zone ("2026-11-24T18:30:00", "…Z", "…+00:00"); no zone means UTC. */
+/** Reads "2026-11-24T18:30:00", "…Z", "…+00:00" and "2026-11-24". Mealie means UTC where it names no zone. */
 internal fun instantOf(value: String?): Instant? {
-    val text = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val text = value.trimmedOrNull() ?: return null
     return runCatching { OffsetDateTime.parse(text).toInstant() }.getOrNull()
         ?: runCatching { LocalDateTime.parse(text).toInstant(ZoneOffset.UTC) }.getOrNull()
         ?: runCatching { LocalDate.parse(text.take(DATE_LENGTH)).atStartOfDay().toInstant(ZoneOffset.UTC) }.getOrNull()
 }
 
-/** Mealie gives a recipe never made a date long before this. */
-internal val EarliestMade: Instant = Instant.parse("2000-01-01T00:00:00Z")
+/** Mealie says of a recipe nobody made yet that it was made long before this. */
+private val EarliestMade: Instant = Instant.parse("2000-01-01T00:00:00Z")
 
-/** The photo key, which changes with each photo; null if there is none (Mealie may send "false"). */
-internal fun imageKey(image: String?): String? = image?.takeIf { it.isNotBlank() && it != "false" }
+/** The key of a recipe's photo, which is new with every photo. Without one Mealie leaves it out or sends "false" or "no image". */
+internal fun imageKey(image: String?): String? = image.trimmedOrNull()?.takeIf { it !in NoImage }
 
-/** Maps Mealie organizers to local ones. */
-internal fun interface OrganizerMap {
-    fun of(kind: MealieKind, organizer: OrganizerDto): Organizer?
-}
+private val NoImage = setOf("false", "no image")
 
-/** Content only; the caller adds rating, favorite and last cooked. */
-internal fun RecipeDto.toRecipe(
-    id: String,
-    organizers: OrganizerMap,
-    photo: Photo?,
-    createdAt: Instant,
-    updatedAt: Instant,
-): Recipe =
-    Recipe(
-        id = id,
-        name = name,
-        description = description.orEmpty(),
-        photo = photo,
-        totalTime = timeOf(totalTimeSeconds, totalTime),
-        prepTime = timeOf(prepTimeSeconds, prepTime),
-        cookTime = timeOf(performTimeSeconds, performTime ?: cookTime),
-        servings = servingsFrom(recipeServings, recipeYield),
-        yieldText = yieldTextOf(recipeYieldQuantity, recipeYield),
-        categories = recipeCategory.mapNotNull { organizers.of(MealieKind.Category, it) },
-        tags = tags.mapNotNull { organizers.of(MealieKind.Tag, it) },
-        tools = tools.mapNotNull { organizers.of(MealieKind.Tool, it) },
-        sourceUrl = orgURL?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
-        ingredients = recipeIngredient.map { it.toIngredient() },
-        steps =
-            recipeInstructions.orEmpty().mapNotNull { step ->
-                step.text?.trim()?.takeIf { it.isNotEmpty() }?.let { text ->
-                    Step(
-                        id = step.id ?: UUID.randomUUID().toString(),
-                        title = step.title?.trim()?.takeIf { it.isNotEmpty() },
-                        text = text,
-                        ingredientIds = step.ingredientReferences.mapNotNull { it.referenceId },
-                        durationSeconds = step.durationSeconds?.takeIf { it > 0 },
-                    )
-                }
-            },
-        notes =
-            notes.orEmpty().mapNotNull { note ->
-                val text = note.text.orEmpty().trim()
-                if (text.isEmpty() && note.title.isNullOrBlank()) null else RecipeNote(note.title.orEmpty().trim(), text)
-            },
-        // Kept regardless of Mealie's setting for showing nutrition.
-        nutrition = nutrition?.let(::nutritionOf).orEmpty(),
-        createdAt = createdAt,
-        updatedAt = updatedAt,
-    )
-
-/** Uses the reference id as the ingredient id, so steps keep pointing at it. */
+/**
+ * Keeps Mealie's id, as its steps name their ingredients by it. A recipe used as an ingredient counts as its food. What
+ * Mealie did not take apart stands in its note or, in older versions, only in the line it shows. Mealie 2.0 has the
+ * amount 1 for each such line, and does not show it.
+ */
 internal fun IngredientDto.toIngredient(): Ingredient {
+    val linked = referencedRecipe?.name?.takeIf { it.isNotBlank() }
     val unit = unit?.toUnit()
-    val food = food?.toFood()
-    val parsed = unit != null || food != null
+    val food = food?.toFood() ?: linked?.let { IngredientFood(it) }
+    val inOnePiece = unit == null && food == null
+    val quantity = quantity?.takeUnless { inOnePiece && disableAmount && it == 1.0 } ?: 0.0
+    val note = if (inOnePiece && quantity == 0.0) listOf(note, display, originalText).firstOrNull { !it.isNullOrBlank() } else note
     return Ingredient(
         id = referenceId ?: UUID.randomUUID().toString(),
-        section = title?.trim()?.takeIf { it.isNotEmpty() },
-        quantity = quantity ?: 0.0,
+        section = title.trimmedOrNull(),
+        quantity = quantity,
         unit = unit,
         food = food,
-        // An unparsed line is all in its note, or only in its display text.
-        note =
-            if (parsed) {
-                note.orEmpty()
-            } else {
-                note?.takeIf { it.isNotBlank() } ?: display?.takeIf { it.isNotBlank() }
-                    ?: originalText.orEmpty()
-            },
-        linkedRecipe = referencedRecipe?.name?.takeIf { it.isNotBlank() }?.let(::LinkedRecipe),
+        note = note.orEmpty(),
+        linkedRecipe = linked,
     )
 }
 
@@ -166,95 +134,69 @@ internal fun UnitDto.toUnit(): IngredientUnit? =
 internal fun FoodDto.toFood(): IngredientFood? =
     name.takeIf { it.isNotBlank() }?.let { IngredientFood(it, pluralName, label?.name?.takeIf { label -> label.isNotBlank() }) }
 
-private fun nutritionOf(json: JsonObject): List<NutritionValue> =
-    NutritionKind.entries.mapNotNull { kind ->
-        json.text(kind.schemaName)?.takeIf { it.isNotBlank() }?.let { NutritionValue(kind, it.trim()) }
-    }
+/** The aisles of a list by the ids of their labels, as they follow each other in the shop. */
+internal val ShoppingListDto.labelOrder: List<String>
+    get() = labelSettings.sortedBy { it.position }.mapNotNull { it.labelId }
 
-internal fun mealTypeOf(value: String?): MealType =
-    when (value) {
-        "breakfast" -> MealType.Breakfast
-        "lunch" -> MealType.Lunch
-        "side" -> MealType.Side
-        "snack" -> MealType.Snack
-        "drink" -> MealType.Drink
-        "dessert" -> MealType.Dessert
-        else -> MealType.Dinner
-    }
-
-internal val MealType.mealieName: String
-    get() =
-        when (this) {
-            MealType.Breakfast -> "breakfast"
-            MealType.Lunch -> "lunch"
-            MealType.Dinner -> "dinner"
-            MealType.Side -> "side"
-            MealType.Snack -> "snack"
-            MealType.Drink -> "drink"
-            MealType.Dessert -> "dessert"
-        }
-
-/** One parsed part of a cookbook filter; [joinedBy] links it to the previous part. */
-internal data class RulePart(
-    val attribute: String?,
-    val operator: String?,
-    val values: List<String>,
-    val joinedBy: String? = null,
-)
-
-internal fun QueryFilterPartDto.toPart() =
-    RulePart(
-        attribute = attributeName,
-        operator = relationalOperator,
-        values =
-            when (val found = value) {
-                is JsonArray -> found.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-                is JsonPrimitive -> listOfNotNull(found.contentOrNull)
-                else -> emptyList()
-            },
-        joinedBy = logicalOperator,
+internal fun ShoppingItemDto.toEntity(id: String, listId: String, aisleId: String?, now: Long): ShoppingItemEntity =
+    ShoppingItemEntity(
+        id = id,
+        listId = listId,
+        position = position,
+        checked = checked,
+        quantity = quantity,
+        unit = unit?.toUnit(),
+        food = food?.toFood(),
+        note = note.orEmpty(),
+        aisleId = aisleId,
+        createdAt = now,
+        updatedAt = now,
     )
 
-/** Resolves a filter value, by Mealie id, slug or name, to a local category or tag id. */
-internal fun interface RuleOrganizers {
-    fun find(kind: OrganizerKind, key: String, value: String): String?
-}
+private fun StepDto.toStep(): Step? =
+    text.trimmedOrNull()?.let {
+        Step(
+            id = id ?: UUID.randomUUID().toString(),
+            title = title.trimmedOrNull(),
+            text = it,
+            ingredientIds = ingredientReferences.mapNotNull { reference -> reference.referenceId },
+            durationSeconds = durationSeconds?.takeIf { seconds -> seconds > 0 },
+        )
+    }
+
+/** A meal Aroma does not know counts as dinner. */
+internal fun mealOf(entryType: String?): Meal = Meal.entries.firstOrNull { it.mealieName == entryType } ?: Meal.Dinner
+
+internal val Meal.mealieName: String get() = name.lowercase()
 
 /**
- * An empty filter is [CookbookRule.Everything]. Only AND-joined category and tag conditions on known organizers become
- * [CookbookRule.Filed]; anything else, including a filter Mealie couldn't parse, is [CookbookRule.Own].
+ * What a cookbook collects by its filter. Without one it holds every recipe. Aroma can ask for categories and tags that
+ * all have to fit; for any other filter the cookbook holds what Mealie finds with it ([CookbookRule.Own]).
  */
-internal fun cookbookRule(parts: List<RulePart>, written: String, organizers: RuleOrganizers): CookbookRule {
-    if (parts.isEmpty()) return if (written.isBlank()) CookbookRule.Everything else CookbookRule.Own
-    val conditions =
-        parts.mapIndexed { index, part ->
-            // OR can't be expressed as a filing rule.
-            if (index > 0 && !part.joinedBy.equals("AND", ignoreCase = true)) return CookbookRule.Own
-            condition(part, organizers) ?: return CookbookRule.Own
-        }
-    return CookbookRule.Filed(conditions)
+internal fun cookbookRule(book: CookbookDto, organizers: OrganizerLinks): CookbookRule {
+    val parts = book.queryFilter?.parts.orEmpty()
+    if (parts.isEmpty()) return if (book.queryFilterString.isBlank()) CookbookRule.Everything else CookbookRule.Own
+    if (parts.drop(1).any { !it.logicalOperator.equals("AND", ignoreCase = true) }) return CookbookRule.Own
+    return CookbookRule.Filed(parts.map { it.condition(organizers) ?: return CookbookRule.Own })
 }
 
-private fun condition(part: RulePart, organizers: RuleOrganizers): FilingCondition? {
-    val attribute = part.attribute?.trim()?.lowercase() ?: return null
+private fun QueryFilterPartDto.condition(organizers: OrganizerLinks): FilingCondition? {
+    val field = attributeName.orEmpty().trim().lowercase()
     val kind =
-        when (attribute.substringBefore('.')) {
+        when (field.substringBefore('.')) {
             "recipe_category", "recipecategory" -> OrganizerKind.Category
             "tags" -> OrganizerKind.Tag
             else -> return null
         }
-    val key = attribute.substringAfter('.', missingDelimiterValue = "").takeIf { it in RuleKeys } ?: return null
     val match =
-        when (part.operator?.trim()?.uppercase()) {
+        when (relationalOperator.orEmpty().trim().uppercase()) {
             "IN", "IS", "=" -> FilingCondition.Match.AnyOf
             "CONTAINS ALL" -> FilingCondition.Match.AllOf
             "NOT IN", "IS NOT", "<>" -> FilingCondition.Match.NoneOf
             else -> return null
         }
-    val values = part.values.filter { it.isNotBlank() }
-    if (values.isEmpty()) return null
-    val ids = values.map { organizers.find(kind, key, it.trim()) ?: return null }
-    return FilingCondition(kind, match, ids.distinct())
+    val named = ((value as? JsonArray) ?: listOfNotNull(value)).mapNotNull { (it as? JsonPrimitive)?.contentOrNull.trimmedOrNull() }
+    val key = field.substringAfter('.', "")
+    val ids = named.map { organizers.find(kind.type, key, it)?.id ?: return null }.distinct()
+    return if (ids.isEmpty()) null else FilingCondition(kind, match, ids)
 }
-
-private val RuleKeys = setOf("id", "slug", "name")

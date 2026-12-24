@@ -1,5 +1,6 @@
 package app.aroma.ui.theme
 
+import android.content.Context
 import android.graphics.Color.TRANSPARENT
 import android.os.Build
 import androidx.activity.ComponentActivity
@@ -14,7 +15,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Shapes
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
@@ -32,12 +32,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.intl.LocaleList
 import app.aroma.data.settings.AppSettings
 import app.aroma.data.settings.ThemeMode
-import app.aroma.ui.components.ButtonHeight
-import app.aroma.ui.components.PressTint
 import java.util.Locale
 
 @Immutable
@@ -47,31 +44,14 @@ object AromaShapes {
     val thumbnail = RoundedCornerShape(Radius.thumbnail)
     val sheet = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet)
     val round = RoundedCornerShape(percent = 50)
-
-    /** For content that grows out of a button, like import steps; as round as the button at one line. */
-    val grown = RoundedCornerShape(ButtonHeight / 2)
 }
 
-private val MaterialShapes =
-    Shapes(
-        extraSmall = RoundedCornerShape(Space.s4),
-        small = RoundedCornerShape(Radius.thumbnail),
-        medium = RoundedCornerShape(Radius.cardImage),
-        large = RoundedCornerShape(Radius.box),
-        extraLarge = RoundedCornerShape(Radius.sheet),
-    )
-
 val LocalAromaColors = staticCompositionLocalOf { LightColors }
-val LocalAromaTypography = staticCompositionLocalOf { AromaTypography(LightColors, LocaleList("de-DE")) }
-val LocalAromaShadows = staticCompositionLocalOf { AromaShadows(dark = false) }
+private val LocalAromaTypography = staticCompositionLocalOf { AromaTypography(LightColors, LocaleList("de-DE")) }
+private val LocalAromaShadows = staticCompositionLocalOf { AromaShadows(dark = false) }
 
-/**
- * Control fill for the surrounding container, set by boxes and sheets for their content
- * so a button never blends into the fill around it.
- */
 val LocalTonalFill = staticCompositionLocalOf { Color.Unspecified }
 
-/** Themed tokens; spacing is not themed and lives in [Space]. */
 object AromaTheme {
     val colors: AromaColors
         @Composable @ReadOnlyComposable
@@ -87,31 +67,28 @@ object AromaTheme {
         @Composable @ReadOnlyComposable
         get() = LocalAromaShadows.current
 
-    /** See [LocalTonalFill]; defaults to [AromaColors.surface]. */
     val tonalFill: Color
         @Composable @ReadOnlyComposable
         get() = LocalTonalFill.current.takeOrElse { colors.surface }
 }
 
-/** [dynamicColor] takes only the accents from the wallpaper; text breaks lines by the app's language. */
+internal fun aromaColors(context: Context, dark: Boolean, dynamicColor: Boolean): AromaColors {
+    val own = if (dark) DarkColors else LightColors
+    if (!dynamicColor || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return own
+    val wallpaper = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    return own.copy(accent = wallpaper.primary, accentSoft = wallpaper.secondaryContainer)
+}
+
 @Composable
-fun AromaTheme(darkTheme: Boolean = isSystemInDarkTheme(), dynamicColor: Boolean = false, content: @Composable () -> Unit) {
-    val context = LocalContext.current
-    val base = if (darkTheme) DarkColors else LightColors
-    val colors =
-        if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            base.withWallpaperAccent(if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context))
-        } else {
-            base
-        }
-    val locale = LocalLocale.current.platformLocale
+fun AromaTheme(darkTheme: Boolean, dynamicColor: Boolean = false, content: @Composable () -> Unit) {
+    val colors = aromaColors(LocalContext.current, darkTheme, dynamicColor)
+    val locale = currentLocale()
     val type = remember(colors, locale) { AromaTypography(colors, textLocale(locale)) }
     val shadows = remember(darkTheme) { AromaShadows(darkTheme) }
     val window = rememberWindowLayout()
     MaterialTheme(
         colorScheme = colors.toMaterial(),
         motionScheme = AromaMotionScheme,
-        shapes = MaterialShapes,
         typography = type.material,
     ) {
         CompositionLocalProvider(
@@ -122,16 +99,14 @@ fun AromaTheme(darkTheme: Boolean = isSystemInDarkTheme(), dynamicColor: Boolean
             LocalContentColor provides colors.ink,
             LocalTextStyle provides type.body,
             LocalIndication provides PressTint,
-            // Material components press with the same tint instead of a ripple.
             LocalRippleConfiguration provides null,
             content = content,
         )
     }
 }
 
-/** Also sets up edge-to-edge system bars to match, and cross-fades look changes ([LookFade]). */
 @Composable
-fun ComponentActivity.AromaActivityTheme(settings: AppSettings, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun ComponentActivity.AromaActivityTheme(settings: AppSettings, content: @Composable () -> Unit) {
     val dark =
         when (settings.themeMode) {
             ThemeMode.System -> isSystemInDarkTheme()
@@ -143,7 +118,6 @@ fun ComponentActivity.AromaActivityTheme(settings: AppSettings, modifier: Modifi
     val fade = remember { LookFade() }
     LaunchedEffect(wanted) {
         if (wanted == look) return@LaunchedEffect
-        // Capture the old look before switching, then fade it out over the new one.
         val covered = fade.cover(window)
         look = wanted
         if (covered) fade.dissolve()
@@ -155,18 +129,15 @@ fun ComponentActivity.AromaActivityTheme(settings: AppSettings, modifier: Modifi
         onDispose { }
     }
     AromaTheme(darkTheme = look.dark, dynamicColor = look.wallpaper) {
-        Box(with(fade) { modifier.fillMaxSize().overlay() }) { content() }
+        Box(with(fade) { Modifier.fillMaxSize().overlay() }) { content() }
     }
 }
 
-/** [wallpaper] takes the accents from the wallpaper. */
 private data class Look(val dark: Boolean, val wallpaper: Boolean)
 
-/** Gives a bare language its home region, so German text breaks by German rules. */
 private fun textLocale(locale: Locale): LocaleList =
-    when {
-        locale.country.isNotEmpty() -> LocaleList(locale.toLanguageTag())
-        locale.language == "de" -> LocaleList("de-DE")
-        locale.language == "en" -> LocaleList("en-US")
-        else -> LocaleList(locale.toLanguageTag())
+    when (val tag = locale.toLanguageTag()) {
+        "de" -> LocaleList("de-DE")
+        "en" -> LocaleList("en-US")
+        else -> LocaleList(tag)
     }

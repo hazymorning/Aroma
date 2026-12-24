@@ -1,39 +1,30 @@
 package app.aroma.feature.recipes
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.layout.Arrangement
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.dp
 import app.aroma.R
+import app.aroma.core.format.SEPARATOR
 import app.aroma.core.model.Cookbook
 import app.aroma.core.model.CookbookCover
 import app.aroma.core.model.Meal
@@ -43,57 +34,51 @@ import app.aroma.core.model.Organizers
 import app.aroma.core.model.RecipeSort
 import app.aroma.core.model.RecipeSummary
 import app.aroma.ui.components.AromaBottomSheet
-import app.aroma.ui.components.CarouselCardWidth
-import app.aroma.ui.components.CarouselPhotoMiddle
+import app.aroma.ui.components.CardCarousel
+import app.aroma.ui.components.CardPage
 import app.aroma.ui.components.ChoicePills
 import app.aroma.ui.components.CookbookCard
-import app.aroma.ui.components.EmptyState
 import app.aroma.ui.components.FloatingButton
 import app.aroma.ui.components.FloatingButtonRoom
+import app.aroma.ui.components.FollowTabBar
+import app.aroma.ui.components.HeaderAction
 import app.aroma.ui.components.HeaderState
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.IconButtonPlace
 import app.aroma.ui.components.LargeHeader
 import app.aroma.ui.components.LocalBottomBarInset
-import app.aroma.ui.components.PillField
 import app.aroma.ui.components.Pills
-import app.aroma.ui.components.PrimaryButton
-import app.aroma.ui.components.RaiseTabBarOver
-import app.aroma.ui.components.RecipeGrid
-import app.aroma.ui.components.SEPARATOR
-import app.aroma.ui.components.ScrollToTopFromTab
+import app.aroma.ui.components.RecipeRow
+import app.aroma.ui.components.ResetAction
+import app.aroma.ui.components.SearchField
 import app.aroma.ui.components.SectionTitle
 import app.aroma.ui.components.Segment
+import app.aroma.ui.components.SheetButton
 import app.aroma.ui.components.SheetGroup
 import app.aroma.ui.components.SheetGroups
-import app.aroma.ui.components.SideArrows
 import app.aroma.ui.components.SlotCard
 import app.aroma.ui.components.Subtitle
 import app.aroma.ui.components.Text
-import app.aroma.ui.components.TextAction
 import app.aroma.ui.components.TopBar
 import app.aroma.ui.components.animateOpenRow
-import app.aroma.ui.components.hideThen
+import app.aroma.ui.components.animateRow
+import app.aroma.ui.components.cardRows
 import app.aroma.ui.components.mealLabel
+import app.aroma.ui.components.noCards
 import app.aroma.ui.components.pageColumn
+import app.aroma.ui.components.recipeCards
 import app.aroma.ui.components.recipeGridSkeletons
-import app.aroma.ui.components.rememberFullSheetState
 import app.aroma.ui.components.rememberHeaderState
-import app.aroma.ui.components.rememberTitleLines
 import app.aroma.ui.components.requestWhenAttached
 import app.aroma.ui.components.scrolledBeneath
 import app.aroma.ui.components.shareTip
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.GridColumnGap
 import app.aroma.ui.theme.GridRowGap
 import app.aroma.ui.theme.HeaderGap
-import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.PageMaxWidth
 import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.Space
-import kotlinx.coroutines.flow.first
-import java.time.LocalTime
 
 data class RecipeFilter(
     val query: String = "",
@@ -102,30 +87,27 @@ data class RecipeFilter(
     val favoritesOnly: Boolean = false,
     /** Cooked before, but not in the last four weeks. */
     val longAgo: Boolean = false,
-    val categories: Set<Organizer> = emptySet(),
-    val tags: Set<Organizer> = emptySet(),
+    /** One of these categories and one of these tags is enough. */
+    val organizers: Organizers = Organizers(),
     val sort: RecipeSort = RecipeSort.Newest,
 ) {
     val hasFilters: Boolean
-        get() = favoritesOnly || quick || longAgo || meal != null || categories.isNotEmpty() || tags.isNotEmpty()
+        get() = favoritesOnly || quick || longAgo || meal != null || organizers != Organizers()
 
-    /** Everything the reset action undoes; the search is not included. */
+    val narrows: Boolean
+        get() = hasFilters || query.isNotBlank()
+
     val hasFiltersOrSort: Boolean
         get() = hasFilters || sort != RecipeSort.Newest
-
-    fun selected(kind: OrganizerKind): Set<Organizer> =
-        when (kind) {
-            OrganizerKind.Category -> categories
-            OrganizerKind.Tag -> tags
-        }
 }
 
 data class RecipesUiState(
     val filter: RecipeFilter = RecipeFilter(),
     val recipes: List<RecipeSummary> = emptyList(),
     val isLoading: Boolean = true,
-    val categories: List<Organizer> = emptyList(),
-    val tags: List<Organizer> = emptyList(),
+    /** No recipe at all, rather than none that matches: there is nothing to search, filter or count yet. */
+    val isEmptyLibrary: Boolean = false,
+    val organizers: Organizers = Organizers(),
     val cookbooks: List<CookbookCover> = emptyList(),
 ) {
     /**
@@ -133,37 +115,25 @@ data class RecipesUiState(
      * Other kinds, such as dessert, appear once a recipe is filed under them.
      */
     val meals: List<Meal>
-        get() {
-            val organizers = Organizers(categories, tags)
-            return Meal.entries.filter { it in MealsOfTheDay || it.namesIn(organizers).isNotEmpty() }
-        }
+        get() = Meal.CHOICES.filter { it in MealsOfTheDay || it.namesIn(organizers).isNotEmpty() }
 
-    /** Organizer names that count as the chosen meal; null without a meal filter. */
-    fun mealNames(): List<String>? = filter.meal?.namesIn(Organizers(categories, tags))
-
-    fun options(kind: OrganizerKind): List<Organizer> =
-        when (kind) {
-            OrganizerKind.Category -> categories
-            OrganizerKind.Tag -> tags
-        }
-
-    /** No recipe at all, rather than none that matches: there is nothing to search, filter or count yet. */
-    val isEmptyLibrary: Boolean
-        get() = !isLoading && recipes.isEmpty() && filter.query.isBlank() && !filter.hasFilters
+    val isMealUnfiled: Boolean
+        get() = filter.meal?.namesIn(organizers)?.isEmpty() == true
 
     /** Hidden while searching or filtering so the matches come first. */
     val showsCookbooks: Boolean
-        get() = cookbooks.isNotEmpty() && filter.query.isBlank() && !filter.hasFilters
+        get() = cookbooks.isNotEmpty() && !filter.narrows
 
     /** Leaves out organizers named for a kind of dish, which has its own filter. */
-    fun choices(kind: OrganizerKind): List<Organizer> = options(kind).filterNot { organizer -> Meal.entries.any { it.matches(organizer) } }
+    fun choices(kind: OrganizerKind): List<Organizer> =
+        organizers.of(kind).filterNot { organizer -> Meal.entries.any { it.matches(organizer) } }
 }
 
 data class RecipesActions(
     val onQueryChange: (String) -> Unit = {},
-    val onToggleMeal: (Meal) -> Unit = {},
+    val onChooseMeal: (Meal?) -> Unit = {},
     val onToggleQuick: () -> Unit = {},
-    val onToggleFavorites: () -> Unit = {},
+    val onFavoritesOnly: (Boolean) -> Unit = {},
     val onToggleLongAgo: () -> Unit = {},
     val onToggleOrganizer: (OrganizerKind, Organizer) -> Unit = { _, _ -> },
     val onSortChange: (RecipeSort) -> Unit = {},
@@ -178,40 +148,30 @@ data class RecipesActions(
     val onAddRecipe: () -> Unit = {},
 )
 
-/** Every meal [Meal.at] returns for some hour of the day. */
-private val MealsOfTheDay: Set<Meal> = (0..23).mapTo(mutableSetOf()) { Meal.at(LocalTime.of(it, 0)) }
+private val MealsOfTheDay = setOf(Meal.Breakfast, Meal.Lunch, Meal.Snack, Meal.Dinner)
 
-/**
- * [shelf] is false beside the collections, which list the cookbooks and the saved recipes already; otherwise the
- * head leads to them.
- */
+/** Without a [shelf] the collections stand beside the page, and list the cookbooks and the saved recipes. */
 @Composable
-fun RecipesScreen(
+internal fun RecipesScreen(
     state: RecipesUiState,
     actions: RecipesActions,
-    modifier: Modifier = Modifier,
     focusSearch: Boolean = false,
     onFocusSearchConsume: () -> Unit = {},
     shelf: Boolean = true,
 ) {
     var filtering by rememberSaveable { mutableStateOf(false) }
     val list = rememberLazyListState()
-    ScrollToTopFromTab(list)
-    RaiseTabBarOver(list)
+    FollowTabBar(list)
+    val header = rememberHeaderState(list)
     val searchFocus = remember { FocusRequester() }
     val consumeFocusSearch by rememberUpdatedState(onFocusSearchConsume)
-    val current by rememberUpdatedState(state)
-    // Home's search lands here; the field is in the first item, so scroll up and focus it once laid out.
-    // An empty library has no field, so the request simply ends.
-    LaunchedEffect(focusSearch) {
-        if (!focusSearch) return@LaunchedEffect
+    // The search on Home leads here, to type at once. A library without recipes has no field to type in.
+    LaunchedEffect(focusSearch, state.isLoading) {
+        if (!focusSearch || state.isLoading) return@LaunchedEffect
         list.scrollToItem(0)
-        snapshotFlow { current.isLoading }.first { !it }
-        if (!current.isEmptyLibrary) searchFocus.requestWhenAttached()
+        if (!state.isEmptyLibrary) searchFocus.requestWhenAttached()
         consumeFocusSearch()
     }
-    val header = rememberHeaderState()
-    val barInset = LocalBottomBarInset.current
     val headActions: @Composable () -> Unit = {
         if (!state.isEmptyLibrary) {
             if (shelf) {
@@ -237,109 +197,95 @@ fun RecipesScreen(
             )
         }
     }
-    Box(modifier.fillMaxSize()) {
-        RecipeGrid(
-            recipes = state.recipes,
-            onOpen = actions.onOpenRecipe,
-            onLongClick = actions.onRecipeMenu,
-            state = list,
-            // Search results scan better as a list of names.
-            asRows = state.filter.query.isNotBlank(),
-            empty = if (state.isEmptyLibrary) ({ cardWidth -> FirstRecipe(cardWidth, actions.onAddRecipe) }) else null,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = barInset + FloatingButtonRoom),
-            header = { columns ->
-                item(key = "header") { Header(state, actions, header, searchFocus, headActions) }
-                if (shelf && state.showsCookbooks) {
-                    item(key = "cookbooks") {
-                        CookbookShelf(state.cookbooks, actions.onOpenCookbook, actions.onNewCookbook, Modifier.animateOpenRow(this))
-                    }
-                    item(key = "allRecipes") {
-                        SectionTitle(
-                            stringResource(R.string.recipes_all),
-                            Modifier
-                                .animateOpenRow(this)
-                                .pageColumn(PageMaxWidth)
-                                .padding(top = SectionGap),
-                        )
-                    }
+    Box(Modifier.fillMaxSize()) {
+        CardPage(list, endSpace = LocalBottomBarInset.current + FloatingButtonRoom) { columns ->
+            item(key = "header") { Header(state, actions, header, searchFocus, headActions) }
+            if (shelf && state.showsCookbooks) {
+                item(key = "cookbooks") {
+                    CookbookShelf(state.cookbooks, actions.onOpenCookbook, actions.onNewCookbook, Modifier.animateOpenRow(this))
                 }
-                body(state, actions, columns)
-            },
-        )
+                item(key = "allRecipes") {
+                    SectionTitle(
+                        stringResource(R.string.recipes_all),
+                        Modifier.animateOpenRow(this).pageColumn(PageMaxWidth).padding(top = SectionGap),
+                    )
+                }
+            }
+            when {
+                state.isLoading -> recipeGridSkeletons(columns)
+                state.recipes.isEmpty() -> nothingToSee(state, actions, columns)
+                state.filter.query.isNotBlank() -> recipeRows(state.recipes, actions)
+                else -> recipeCards(state.recipes, columns, actions.onOpenRecipe, actions.onRecipeMenu)
+            }
+        }
         TopBar(
             title = stringResource(R.string.nav_recipes),
             collapsed = header.collapsed,
-            raised = list.canScrollBackward,
             columnWidth = PageMaxWidth,
             scrolled = list::scrolledBeneath,
-            actions = { headActions() },
+            actions = headActions,
         )
-        FloatingButton(stringResource(R.string.recipes_add_short), R.drawable.ic_add, actions.onAddRecipe)
+        FloatingButton(stringResource(R.string.action_add), R.drawable.ic_add, actions.onAddRecipe)
     }
     if (filtering) FilterSheet(state = state, actions = actions, onDismiss = { filtering = false })
 }
 
-private fun LazyListScope.body(state: RecipesUiState, actions: RecipesActions, columns: Int) {
+/** A library without recipes shows the place of its first one, and how most come in: shared from another app. */
+private fun LazyListScope.nothingToSee(state: RecipesUiState, actions: RecipesActions, columns: Int) {
+    val clear = {
+        actions.onQueryChange("")
+        actions.onClearFilters()
+    }
     when {
-        state.isLoading -> {
-            recipeGridSkeletons(columns)
-        }
-
-        state.recipes.isEmpty() && state.mealNames()?.isEmpty() == true -> {
-            item(key = "mealUnfiled") {
-                EmptyState(
-                    text = stringResource(R.string.recipes_meal_empty_title),
-                    actionLabel = stringResource(R.string.recipes_clear_filters),
-                    onAction = actions.onClearFilters,
+        state.isEmptyLibrary -> {
+            cardRows(listOf("first"), columns, key = { it }) {
+                SlotCard(
+                    title = stringResource(R.string.first_recipe_title),
+                    meta = stringResource(R.string.recipes_first_ways),
+                    onClick = actions.onAddRecipe,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            item(key = "shareTip") {
+                Text(
+                    shareTip(),
+                    style = AromaTheme.type.bodySmall,
                     modifier =
                         Modifier
-                            .animateOpenRow(this)
-                            .pageColumn(PageMaxWidth),
+                            .pageColumn(PageMaxWidth)
+                            .padding(start = PageMargin, end = PageMargin, top = GridRowGap)
+                            .animateRow(this),
                 )
             }
         }
 
-        state.recipes.isEmpty() && (state.filter.hasFilters || state.filter.query.isNotBlank()) -> {
-            item(key = "noResults") {
-                EmptyState(
-                    text = stringResource(R.string.recipes_no_results_title),
-                    // Says what it undoes: a search alone is cleared, filters are reset.
-                    actionLabel =
-                        stringResource(
-                            if (state.filter.hasFilters) R.string.recipes_clear_filters else R.string.recipes_clear_search,
-                        ),
-                    onAction = {
-                        actions.onQueryChange("")
-                        actions.onClearFilters()
-                    },
-                    modifier =
-                        Modifier
-                            .animateOpenRow(this)
-                            .pageColumn(PageMaxWidth),
-                )
-            }
+        state.isMealUnfiled -> {
+            noCards(R.string.recipes_meal_empty_title, R.string.recipes_clear_filters, actions.onClearFilters)
         }
 
-        // An empty library shows where its first recipe will stand, in the grid's own place.
+        state.filter.hasFilters -> {
+            noCards(R.string.recipes_no_results_title, R.string.recipes_clear_filters, clear)
+        }
+
+        state.filter.query.isNotBlank() -> {
+            noCards(R.string.recipes_no_results_title, R.string.recipes_clear_search, clear)
+        }
     }
 }
 
-/** The first card's place, and a word on the way most recipes come in: shared from another app. */
-@Composable
-private fun FirstRecipe(cardWidth: Dp, onAdd: () -> Unit) {
-    Column {
-        SlotCard(
-            title = stringResource(R.string.first_recipe_title),
-            meta = stringResource(R.string.recipes_first_ways),
-            onClick = onAdd,
-            modifier = Modifier.width(cardWidth),
-        )
-        Text(
-            shareTip(),
-            style = AromaTheme.type.bodySmall,
-            modifier = Modifier.padding(top = GridRowGap),
-        )
+/** What a search finds is a list of names, which reads faster than cards. */
+private fun LazyListScope.recipeRows(recipes: List<RecipeSummary>, actions: RecipesActions) {
+    itemsIndexed(recipes, key = { _, recipe -> "row-${recipe.id}" }, contentType = { _, _ -> "row" }) { index, recipe ->
+        Box(
+            Modifier.pageColumn(PageMaxWidth).padding(top = if (index == 0) 0.dp else Space.s12).animateRow(this),
+        ) {
+            RecipeRow(
+                recipe = recipe,
+                onClick = { actions.onOpenRecipe(recipe) },
+                onLongClick = { actions.onRecipeMenu(recipe, it) },
+                modifier = Modifier.pageColumn().padding(horizontal = PageMargin),
+            )
+        }
     }
 }
 
@@ -348,150 +294,96 @@ private fun Header(
     state: RecipesUiState,
     actions: RecipesActions,
     header: HeaderState,
-    searchFocus: FocusRequester?,
+    searchFocus: FocusRequester,
     headActions: @Composable () -> Unit,
 ) {
-    val count =
-        state.recipes.size.takeUnless { state.isLoading || state.isEmptyLibrary }?.let { total ->
-            pluralStringResource(R.plurals.recipe_count, total, total)
-        }
-    val narrowed = narrowedBy(state.filter).joinToString(", ").takeIf { it.isNotEmpty() }
-    val subtitle = listOfNotNull(count, narrowed).joinToString(SEPARATOR).takeIf { it.isNotEmpty() }
-    Column(
-        Modifier
-            .pageColumn(PageMaxWidth)
-            .padding(bottom = HeaderGap),
-    ) {
+    val counted = !state.isLoading && !state.isEmptyLibrary
+    val count = if (counted) pluralStringResource(R.plurals.recipe_count, state.recipes.size, state.recipes.size) else null
+    val narrowed = narrowedBy(state.filter).joinToString(", ").ifEmpty { null }
+    val subtitle = listOfNotNull(count, narrowed).joinToString(SEPARATOR).ifEmpty { null }
+    Column(Modifier.pageColumn(PageMaxWidth).padding(bottom = HeaderGap)) {
         LargeHeader(
             title = stringResource(R.string.nav_recipes),
             state = header,
             subtitle = subtitle?.let { { Subtitle(it) } },
-            actions = { headActions() },
+            actions = headActions,
         )
         if (!state.isEmptyLibrary) {
-            PillField(
+            SearchField(
                 value = state.filter.query,
                 onValueChange = actions.onQueryChange,
-                placeholder = stringResource(R.string.search_recipes_hint),
                 focusRequester = searchFocus,
-                modifier =
-                    Modifier
-                        .pageColumn()
-                        .padding(start = PageMargin, end = PageMargin, top = Space.s16),
+                modifier = Modifier.pageColumn().padding(start = PageMargin, end = PageMargin, top = Space.s16),
             )
         }
     }
 }
 
-/** Labels as the filter sheet names them, the kind of dish first. */
 @Composable
-private fun narrowedBy(filter: RecipeFilter): List<String> {
-    val quick = stringResource(R.string.recipes_quick)
-    val saved = stringResource(R.string.recipes_saved)
-    val longAgo = stringResource(R.string.recipes_long_ago)
-    val meal = filter.meal?.let { mealLabel(it) }
-    return listOfNotNull(meal, quick.takeIf { filter.quick }, saved.takeIf { filter.favoritesOnly }, longAgo.takeIf { filter.longAgo }) +
-        filter.categories.map { it.name } +
-        filter.tags.map { it.name }
-}
+@ReadOnlyComposable
+private fun narrowedBy(filter: RecipeFilter): List<String> =
+    listOfNotNull(
+        filter.meal?.let { mealLabel(it) },
+        stringResource(R.string.recipes_quick).takeIf { filter.quick },
+        stringResource(R.string.recipes_saved).takeIf { filter.favoritesOnly },
+        stringResource(R.string.recipes_long_ago).takeIf { filter.longAgo },
+    ) + (filter.organizers.categories + filter.organizers.tags).map { it.name }
 
 @Composable
 private fun CookbookShelf(cookbooks: List<CookbookCover>, onOpen: (Cookbook) -> Unit, onNew: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.pageColumn(PageMaxWidth)) {
         SectionTitle(
             stringResource(R.string.recipes_cookbooks),
-            actionIcon = R.drawable.ic_add,
-            actionLabel = stringResource(R.string.cookbook_new),
-            onAction = onNew,
+            action = HeaderAction(R.drawable.ic_add, stringResource(R.string.cookbook_new), onNew),
         )
-        // Names are usually short, so covers take only as many title lines as the longest needs.
-        val lines = rememberTitleLines(cookbooks.map { it.cookbook.name }, CarouselCardWidth, least = 1)
-        val row = rememberLazyListState()
-        SideArrows(row, CarouselPhotoMiddle) {
-            LazyRow(
-                state = row,
-                contentPadding = PaddingValues(horizontal = PageMargin),
-                horizontalArrangement = Arrangement.spacedBy(GridColumnGap),
-            ) {
-                items(cookbooks, key = { it.cookbook.id }) { cover ->
-                    CookbookCard(
-                        cover = cover,
-                        onClick = { onOpen(cover.cookbook) },
-                        titleLines = lines,
-                        modifier = Modifier.width(CarouselCardWidth),
-                    )
-                }
-            }
+        CardCarousel(cookbooks, key = { it.cookbook.id }, name = { it.cookbook.name }, leastLines = 1) { cover, titleLines, card ->
+            CookbookCard(cover, onClick = { onOpen(cover.cookbook) }, modifier = card, titleLines = titleLines)
         }
     }
 }
 
-/** Mirrors the filing sheet's groups; choices apply at once and the footer shows the live count. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FilterSheet(state: RecipesUiState, actions: RecipesActions, onDismiss: () -> Unit) {
-    val sheetState = rememberFullSheetState()
-    val scope = rememberCoroutineScope()
     val filter = state.filter
-    val meals = state.meals
+    val kinds = listOf<Meal?>(null) + state.meals
     AromaBottomSheet(
         onDismiss = onDismiss,
         title = stringResource(R.string.recipes_filter),
-        sheetState = sheetState,
-        titleAction = {
-            AnimatedVisibility(visible = filter.hasFiltersOrSort, enter = fadeIn(Motion.edge()), exit = fadeOut(Motion.edge())) {
-                TextAction(stringResource(R.string.recipes_reset), onClick = actions.onResetFilters)
-            }
-        },
-    ) {
+        titleAction = { ResetAction(visible = filter.hasFiltersOrSort, onReset = actions.onResetFilters) },
+    ) { hideThen ->
         SheetGroups(
             button = {
-                PrimaryButton(
-                    text = pluralStringResource(R.plurals.recipes_show, state.recipes.size, state.recipes.size),
-                    onClick = { scope.hideThen(sheetState, onDismiss) },
-                    modifier = Modifier.fillMaxWidth(),
+                SheetButton(
+                    pluralStringResource(R.plurals.recipes_show, state.recipes.size, state.recipes.size),
+                    onClick = { hideThen(onDismiss) },
                 )
             },
         ) {
             SheetGroup(stringResource(R.string.organizers_meal)) {
-                Pills(Modifier.selectableGroup()) {
-                    Segment(
-                        text = stringResource(R.string.recipes_all_kinds),
-                        selected = filter.meal == null,
-                        onClick = { filter.meal?.let(actions.onToggleMeal) },
-                        filled = true,
-                    )
-                    meals.forEach { meal ->
-                        Segment(mealLabel(meal), filter.meal == meal, {
-                            if (filter.meal !=
-                                meal
-                            ) {
-                                actions.onToggleMeal(meal)
-                            }
-                        }, filled = true)
-                    }
-                }
+                ChoicePills(
+                    options = kinds.map { meal -> meal?.let { mealLabel(it) } ?: stringResource(R.string.recipes_all_kinds) },
+                    selectedIndex = kinds.indexOf(filter.meal),
+                    onSelect = { actions.onChooseMeal(kinds[it]) },
+                )
             }
             SheetGroup(stringResource(R.string.recipes_narrow)) {
                 Pills {
-                    Segment(stringResource(R.string.recipes_quick), filter.quick, actions.onToggleQuick, filled = true)
-                    Segment(stringResource(R.string.recipes_saved), filter.favoritesOnly, actions.onToggleFavorites, filled = true)
-                    Segment(stringResource(R.string.recipes_long_ago), filter.longAgo, actions.onToggleLongAgo, filled = true)
+                    Segment(stringResource(R.string.recipes_quick), filter.quick, actions.onToggleQuick)
+                    Segment(
+                        stringResource(R.string.recipes_saved),
+                        filter.favoritesOnly,
+                        { actions.onFavoritesOnly(!filter.favoritesOnly) },
+                    )
+                    Segment(stringResource(R.string.recipes_long_ago), filter.longAgo, actions.onToggleLongAgo)
                 }
             }
-            listOf(OrganizerKind.Category, OrganizerKind.Tag).forEach { kind ->
-                val options = state.choices(kind)
-                if (options.isNotEmpty()) {
-                    val chosen = filter.selected(kind)
-                    SheetGroup(stringResource(kind.labelRes())) {
-                        Pills {
-                            options.forEach { option ->
-                                val isChosen = chosen.any { it.id == option.id }
-                                Segment(option.name, isChosen, { actions.onToggleOrganizer(kind, option) }, filled = true)
-                            }
-                        }
-                    }
-                }
+            OrganizerKind.entries.forEach { kind ->
+                OrganizerChoices(
+                    title = stringResource(kind.labelRes()),
+                    options = state.choices(kind),
+                    isChosen = { option -> filter.organizers.of(kind).any(option::sameAs) },
+                    onToggle = { actions.onToggleOrganizer(kind, it) },
+                )
             }
             SheetGroup(stringResource(R.string.sort_title)) {
                 ChoicePills(
@@ -504,18 +396,28 @@ private fun FilterSheet(state: RecipesUiState, actions: RecipesActions, onDismis
     }
 }
 
-private fun OrganizerKind.labelRes() =
+@Composable
+internal fun OrganizerChoices(title: String, options: List<Organizer>, isChosen: (Organizer) -> Boolean, onToggle: (Organizer) -> Unit) {
+    if (options.isEmpty()) return
+    SheetGroup(title) {
+        Pills { options.forEach { option -> Segment(option.name, isChosen(option), { onToggle(option) }) } }
+    }
+}
+
+@StringRes
+private fun OrganizerKind.labelRes(): Int =
     when (this) {
         OrganizerKind.Category -> R.string.recipes_categories
         OrganizerKind.Tag -> R.string.recipes_tags
     }
 
-private fun RecipeSort.labelRes() =
+@StringRes
+private fun RecipeSort.labelRes(): Int =
     when (this) {
         RecipeSort.Newest -> R.string.sort_newest
         RecipeSort.Name -> R.string.sort_name
         RecipeSort.Rating -> R.string.sort_rating
         RecipeSort.LastMade -> R.string.sort_last_made
         RecipeSort.MostMade -> R.string.sort_most_made
-        RecipeSort.Random -> R.string.sort_random
+        RecipeSort.Random -> R.string.home_kind_random
     }

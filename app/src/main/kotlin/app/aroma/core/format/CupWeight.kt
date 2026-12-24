@@ -7,171 +7,84 @@ import java.util.Locale
  * them too), as are foods whose weight varies, like kosher salt.
  * Dry goods follow King Arthur's ingredient weight chart, fats, syrups and dairy USDA FoodData Central (SR Legacy).
  */
-internal enum class CupWeight(val grams: Double, private vararg val names: String) {
-    Flour(120.0, "flour", "all-purpose flour", "plain flour", "bread flour", "cake flour", "Mehl", "Weizenmehl"),
-    WholeWheatFlour(113.0, "whole wheat flour", "wholemeal flour", "Vollkornmehl", "Weizenvollkornmehl"),
-    Sugar(198.0, "sugar", "caster sugar", "superfine sugar", "Zucker", "Kristallzucker", "Feinzucker"),
-    BrownSugar(213.0, "brown sugar", "brauner Zucker"),
-    PowderedSugar(113.0, "powdered sugar", "confectioners' sugar", "icing sugar", "Puderzucker"),
-    Rice(198.0, "rice", "long-grain rice", "basmati rice", "jasmine rice", "Reis", "Langkornreis", "Basmatireis", "Jasminreis"),
-    Oats(89.0, "oats", "Haferflocken"),
-    Cocoa(84.0, "cocoa", "cocoa powder", "Kakao", "Kakaopulver", "Backkakao"),
-    Salt(288.0, "salt", "table salt", "Salz", "Speisesalz", "Jodsalz"),
-    BakingPowder(192.0, "baking powder", "Backpulver"),
-    BakingSoda(288.0, "baking soda", "bicarbonate of soda", "Natron", "Speisenatron"),
-    ChoppedNuts(
-        113.0,
-        "chopped nuts",
-        "chopped walnuts",
-        "chopped pecans",
-        "gehackte Nüsse",
-        "gehackte Walnüsse",
-        "gehackte Walnusskerne",
-    ),
-    Almonds(142.0, "almonds", "whole almonds", "Mandeln", "ganze Mandeln"),
-    SlicedAlmonds(86.0, "sliced almonds", "flaked almonds", "Mandelblättchen", "gehobelte Mandeln"),
-    SliveredAlmonds(114.0, "slivered almonds", "Mandelstifte"),
+internal enum class CupWeight(val grams: Double, private val names: String) {
+    Flour(120.0, "flour, all-purpose flour, plain flour, bread flour, cake flour, Mehl, Weizenmehl"),
+    WholeWheatFlour(113.0, "whole wheat flour, wholemeal flour, Vollkornmehl, Weizenvollkornmehl"),
+    Sugar(198.0, "sugar, caster sugar, superfine sugar, Zucker, Kristallzucker, Feinzucker"),
+    BrownSugar(213.0, "brown sugar, brauner Zucker"),
+    PowderedSugar(113.0, "powdered sugar, confectioners' sugar, icing sugar, Puderzucker"),
+    Rice(198.0, "rice, long-grain rice, basmati rice, jasmine rice, Reis, Langkornreis, Basmatireis, Jasminreis"),
+    Oats(89.0, "oats, Haferflocken"),
+    Cocoa(84.0, "cocoa, cocoa powder, Kakao, Kakaopulver, Backkakao"),
+    Salt(288.0, "salt, table salt, Salz, Speisesalz, Jodsalz"),
+    BakingPowder(192.0, "baking powder, Backpulver"),
+    BakingSoda(288.0, "baking soda, bicarbonate of soda, Natron, Speisenatron"),
+    ChoppedNuts(113.0, "chopped nuts, chopped walnuts, chopped pecans, gehackte Nüsse, gehackte Walnüsse, gehackte Walnusskerne"),
+    Almonds(142.0, "almonds, whole almonds, Mandeln, ganze Mandeln"),
+    SlicedAlmonds(86.0, "sliced almonds, flaked almonds, Mandelblättchen, gehobelte Mandeln"),
+    SliveredAlmonds(114.0, "slivered almonds, Mandelstifte"),
     GratedCheese(
         113.0,
-        "grated cheese",
-        "grated cheddar",
-        "grated cheddar cheese",
-        "grated mozzarella",
-        "grated mozzarella cheese",
-        "grated swiss cheese",
-        "grated monterey jack",
-        "grated monterey jack cheese",
-        "geriebener Käse",
-        "Reibekäse",
-        "geriebener Gouda",
-        "geriebener Emmentaler",
-        "geriebener Mozzarella",
+        """
+        grated cheese, grated cheddar, grated cheddar cheese, grated mozzarella, grated mozzarella cheese, grated swiss cheese,
+        grated monterey jack, grated monterey jack cheese, Reibekäse, geriebener Käse, geriebener Gouda, geriebener Emmentaler,
+        geriebener Mozzarella
+        """,
     ),
     Parmesan(
         100.0,
-        "parmesan",
-        "parmesan cheese",
-        "parmigiano reggiano",
-        "grated parmesan",
-        "grated parmesan cheese",
-        "grated parmigiano reggiano",
-        "geriebener Parmesan",
+        """
+        parmesan, parmesan cheese, parmigiano reggiano, grated parmesan, grated parmesan cheese, grated parmigiano reggiano,
+        geriebener Parmesan
+        """,
     ),
-    ChocolateChips(170.0, "chocolate chips", "milk chocolate chips", "Schokotropfen", "Schokodrops", "Schokoladentropfen"),
-    Cornstarch(112.0, "cornstarch", "corn starch", "cornflour", "Speisestärke", "Maisstärke"),
-    Breadcrumbs(112.0, "breadcrumbs", "bread crumbs", "Semmelbrösel", "Paniermehl"),
-    Panko(50.0, "panko", "panko breadcrumbs", "panko bread crumbs"),
+    ChocolateChips(170.0, "chocolate chips, milk chocolate chips, Schokotropfen, Schokodrops, Schokoladentropfen"),
+    Cornstarch(112.0, "cornstarch, corn starch, cornflour, Speisestärke, Maisstärke"),
+    Breadcrumbs(112.0, "breadcrumbs, bread crumbs, Semmelbrösel, Paniermehl"),
+    Panko(50.0, "panko, panko breadcrumbs, panko bread crumbs"),
     Butter(227.0, "butter"),
-    Oil(218.0, "oil", "vegetable oil", "canola oil", "sunflower oil", "rapeseed oil", "Öl", "Pflanzenöl", "Rapsöl", "Sonnenblumenöl"),
-    OliveOil(216.0, "olive oil", "Olivenöl"),
-    Honey(339.0, "honey", "Honig"),
-    MapleSyrup(315.0, "maple syrup", "Ahornsirup"),
-    PeanutButter(258.0, "peanut butter", "Erdnussbutter"),
-    Yogurt(245.0, "yogurt", "yoghurt", "Joghurt", "Naturjoghurt"),
-    SourCream(230.0, "sour cream", "saure Sahne", "Sauerrahm", "Schmand"),
-    CreamCheese(232.0, "cream cheese", "Frischkäse"),
+    Oil(218.0, "oil, vegetable oil, canola oil, sunflower oil, rapeseed oil, Öl, Pflanzenöl, Rapsöl, Sonnenblumenöl"),
+    OliveOil(216.0, "olive oil, Olivenöl"),
+    Honey(339.0, "honey, Honig"),
+    MapleSyrup(315.0, "maple syrup, Ahornsirup"),
+    PeanutButter(258.0, "peanut butter, Erdnussbutter"),
+    Yogurt(245.0, "yogurt, yoghurt, Joghurt, Naturjoghurt"),
+    SourCream(230.0, "sour cream, saure Sahne, Sauerrahm, Schmand"),
+    CreamCheese(232.0, "cream cheese, Frischkäse"),
     ;
 
     companion object {
         /** Cut words that change the weight per cup; other words after a comma or in a note are prep. */
         private val Forms = listOf("chopped", "sliced", "slivered", "grated", "ground", "gehackt", "gehobelt", "gerieben", "gemahlen")
 
+        /** Words that say nothing about the weight per cup. */
         private val Neutral =
-            setOf(
-                "packed",
-                "firmly",
-                "lightly",
-                "loosely",
-                "unsifted",
-                "soft",
-                "softened",
-                "melted",
-                "cold",
-                "chilled",
-                "room",
-                "temperature",
-                "unsalted",
-                "salted",
-                "sweet",
-                "semi",
-                "semisweet",
-                "bittersweet",
-                "mini",
-                "dark",
-                "light",
-                "white",
-                "fine",
-                "finely",
-                "coarsely",
-                "freshly",
-                "plain",
-                "pure",
-                "natural",
-                "organic",
-                "raw",
-                "uncooked",
-                "dry",
-                "dried",
-                "toasted",
-                "blanched",
-                "unsweetened",
-                "dutch",
-                "process",
-                "processed",
-                "extra",
-                "virgin",
-                "neutral",
-                "granulated",
-                "unbleached",
-                "bleached",
-                "enriched",
-                "old",
-                "fashioned",
-                "rolled",
-                "quick",
-                "cooking",
-                "instant",
-                "creamy",
-                "smooth",
-                "crunchy",
-                "runny",
-                "sharp",
-                "type",
-                "typ",
-                "weiche",
-                "kalte",
-                "zimmerwarme",
-                "geschmolzene",
-                "zerlassene",
-                "flüssige",
-                "flüssiger",
-                "weißer",
-                "feiner",
-                "feines",
-                "ungesalzene",
-                "gesalzene",
-                "ungesüßtes",
-                "ungesüßter",
-                "zarte",
-                "kernige",
-                "natives",
-                "neutrales",
-                "blanchierte",
+            words(
+                """
+                packed firmly lightly loosely unsifted fine finely coarsely freshly feiner feines mini
+                soft softened melted cold chilled room temperature weiche kalte zimmerwarme geschmolzene zerlassene flüssige flüssiger
+                salted unsalted sweet semi semisweet bittersweet unsweetened gesalzene ungesalzene ungesüßtes ungesüßter
+                plain pure natural organic raw uncooked dry dried toasted blanched blanchierte neutral neutrales
+                dark light white weißer granulated bleached unbleached enriched type typ
+                dutch process processed extra virgin natives sharp creamy smooth crunchy runny
+                old fashioned rolled quick cooking instant zarte kernige
+                """,
             )
 
         private val Parentheses = Regex("""\([^)]*\)""")
         private val NonLetters = Regex("""\P{L}+""")
 
-        private val ByWords: Map<Set<String>, CupWeight> = entries.flatMap { weight -> weight.names.map { words(it) to weight } }.toMap()
+        private val ByName: Map<Set<String>, CupWeight> =
+            entries.flatMap { weight -> weight.names.split(',').map { nameWords(it) to weight } }.toMap()
 
         /** Text after a comma and [note] only add the cut, as for Mealie's food "walnuts" with note "chopped". */
         fun of(food: String, note: String = ""): CupWeight? {
-            val main = food.replace(Parentheses, " ").substringBefore(',')
-            val cut = words("${food.substringAfter(',', "")} $note").filter { it in Forms }
-            return (words(main) + cut).takeIf { it.isNotEmpty() }?.let { ByWords[it] }
+            val name = food.replace(Parentheses, " ").substringBefore(',')
+            val cut = nameWords("${food.substringAfter(',', "")} $note").filter { it in Forms }
+            return ByName[nameWords(name) + cut]
         }
 
-        private fun words(text: String): Set<String> =
+        private fun nameWords(text: String): Set<String> =
             text
                 .lowercase(Locale.ROOT)
                 .replace("'", "")

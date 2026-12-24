@@ -3,18 +3,20 @@
 A well-set cookbook in two colours: warm paper, ink and one sage, a book face (Newsreader) for names
 and recipes, a calm sans (Instrument Sans) for everything that is read or tapped. Ink is for text,
 icons and the one main action. Sage marks amounts, links, progress and what is chosen, and red is
-kept for errors and for the button that confirms removing something for good. The photos bring all
-other colour. Light and dark follow the system; "Colours from your wallpaper" tints only the sage.
-The widgets take the same colours, from `widget_colors.xml`, which follows `Color.kt`. Launchers
-don't let a widget use its own fonts, so its names and figures are drawn as Newsreader images in the
-text colour, and its other words use the system's sans.
+kept for errors and for removing something: in a menu, on a swipe and on the button that confirms
+it. The photos bring all other colour. Light and dark follow the system; "Colours from your
+wallpaper" tints only the sage. The widgets take the same colours. `widget_colors.xml` repeats the
+ones from `Color.kt` that the launcher itself needs: for a widget that is loading or has failed, and
+for the samples in its widget picker. Launchers don't let a widget use its own fonts, so its names
+and figures are drawn as Newsreader images in the text colour, and its other words use the system's
+sans.
 
 The values live in `ui/theme` (`Color.kt`, `Type.kt`, `Tokens.kt`, `Shadows.kt`, `Theme.kt`), the
 pieces in `ui/components`, one of each. Screens under `feature/` are built from those two only:
-colours from the theme, text set with Aroma's `Text` in roles
-that hyphenate, controls, shapes and motion from Aroma instead of Material, no outlines but the
-monogram's, no dividers but the separator, no floating button but the library's "Add", no capitals
-or letter spacing, text at least 4.5 : 1 and meaningful shapes at least 3 : 1 against their ground.
+colours from the theme, text set with Aroma's `Text` in roles that hyphenate, controls, shapes and
+motion from Aroma instead of Material, no outlines but the monogram's, no dividers but the
+separator, no floating button but the library's "Add", no capitals or letter spacing, text at least
+4.5 : 1 and meaningful shapes at least 3 : 1 against their ground.
 
 ## Rules
 
@@ -91,14 +93,14 @@ or letter spacing, text at least 4.5 : 1 and meaningful shapes at least 3 : 1 ag
 - **Actions.** A screen has at most one primary button, in ink, for its main action. A screen
   without one, such as the plan or the shopping list, has none rather than one made up for it. What
   manages a thing rather than uses it waits a level down, in the ⋯ menu, a sheet or the editor, so
-  pages stay calm and nothing is lost. A row that removes something for good, such as deleting all
-  data, looks like any other row. Only the button in its confirmation is red. On a sheet of choices,
-  the way to undo them all, such as resetting the filter, stands at the end of its title while there
-  is anything to undo. A change to many things at once, such as ticking off a whole list, says what
-  it did and offers to undo it. A section title's action is a bare icon at its end: three dots to
-  all of its recipes, a plus to add one, a turning arrow for other picks. Its strokes end on the
-  content's edge and centre on the title's capitals. Words there would draw the eye from the title.
-  A text button that stands alone, such as "Reset", is centred.
+  pages stay calm and nothing is lost. On a page, a row that removes something for good, such as
+  deleting all data, looks like any other row. Only the button in its confirmation is red. On a
+  sheet of choices, the way to undo them all, such as resetting the filter, stands at the end of its
+  title while there is anything to undo. A change to many things at once, such as ticking off a
+  whole list, says what it did and offers to undo it. A section title's action is a bare icon at its
+  end: three dots to all of its recipes, a plus to add one, a turning arrow for other picks. Its
+  strokes end on the content's edge and centre on the title's capitals. Words there would draw the
+  eye from the title. A text button that stands alone, such as "Reset", is centred.
 - **Modes.** Cook mode and shopping mode are pages of their own, over the bars: a close button in
   the head, large type and large targets, the screen kept on, and nothing to remove or edit by
   mistake. Shopping mode keeps every row where it stood as shopping began: a row ticked off is
@@ -154,13 +156,13 @@ or letter spacing, text at least 4.5 : 1 and meaningful shapes at least 3 : 1 ag
   gesture plays the same under the finger, and the tab bar comes and goes with its page. Nothing
   zooms, grows or travels between screens. Sheets follow the back gesture down. A sheet's shadow
   goes with it and fades as it leaves, so the page is clear the moment the sheet has gone. Menus,
-  snackbars and dialogs fade in and drift 8 dp into place, and Material's parts settle on springs
-  that never overshoot. Content scrolls into a soft 16 dp edge under the status bar, and the
+  snackbars and dialogs fade in and drift about 8 dp into place, and Material's parts settle on
+  springs that never overshoot. Content scrolls into a soft 16 dp edge under the status bar, and the
   collapsed head fades in with its paper. A skeleton shows only after 150 ms and fades out as the
   content fades in. A new look dissolves in 250 ms. Cards and boxes give way to 0.98 when pressed
-  and tint with ink at 6 %, and a quick tap shows the whole press. With the system's animations
-  off, pages only cross-fade. A resting pointer tints with ink at 4 %, and the keyboard's focus with
-  sage at 16 %, in the shape of what has it.
+  and tint with ink at 6 %, and a quick tap shows the whole press. With the system's animations off,
+  pages only cross-fade. A resting pointer tints with ink at 4 %, and the keyboard's focus with sage
+  at 16 %, in the shape of what has it.
 - **Motion in a page.** A change happens where it is. A figure that changes rolls 40 % of its line,
   up as it counts up and down as it counts down, and the words around it stand still. A label that
   changes in its place fades out before the new one fades in. A row that comes fades in where it
@@ -225,18 +227,18 @@ requests and the app's own words.
   reader need it, and would they get it on first reading? Then the whole text is read again. It is
   shown in full before it is merged or released, release notes included.
 - **Commits and pull requests.** Commit messages are short plain English in the imperative and say
-  what changes, as in `git log`. No prefixes, no trailers, no tool signatures such as "Generated
-  with". Pull request descriptions are in English and at most 300 characters.
+  what changes, as in `git log`. No prefixes and no trailers. Pull request descriptions are in
+  English and at most 300 characters.
 
 ## Checking a change
 
-`scripts/check.sh` runs what CI runs: formatting, lint, the tests and the APK, in about a minute.
-Screenshots of every screen, sheet and widget render on demand for a design review, with
+`scripts/check.sh` runs what CI runs: formatting, lint, the tests and the APK. Screenshots of every
+screen, sheet and widget render on demand for a design review, with
 `./gradlew :app:recordRoborazziDebug -Pscreenshots --tests 'app.aroma.screenshots.*'` or the
-Screenshots workflow; the images land in `app/build/outputs/roborazzi`. Each screen shows in
-German, light and dark, in English, and at 130 % font size on a 360 dp phone, with the sample
-content and with German edge cases, such as long compound titles and a recipe with nothing but its
-name. The screens that change in larger windows also show in German and light as a phone held
-sideways (891 × 411 dp), a tablet held upright (800 × 1280), tablets held sideways (1024 × 768 and
-1280 × 800) and a desktop window (1600 × 1000). The tool lives in `app/src/screenshots` and builds
-only with `-Pscreenshots`.
+Screenshots workflow; the images land in `app/build/outputs/roborazzi`. Each screen shows in German,
+light and dark, in English, and at 130 % font size on a 360 dp phone, with the sample content and
+with German edge cases, such as long compound titles and a recipe with nothing but its name. The
+screens that change in larger windows also show in German and light as a phone held sideways (891 ×
+411 dp), a tablet held upright (800 × 1280), tablets held sideways (1024 × 768 and 1280 × 800) and a
+desktop window (1600 × 1000). The tool lives in `app/src/screenshots` and builds only with
+`-Pscreenshots`.

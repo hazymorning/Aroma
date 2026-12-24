@@ -8,32 +8,30 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.Glyph
+import app.aroma.ui.theme.PressTint
 import app.aroma.ui.theme.TouchTarget
-import kotlin.math.roundToInt
+import app.aroma.ui.theme.capitalsAboveMiddle
+import app.aroma.ui.theme.currentLocale
 
-/** First code point of [name], uppercased for the current locale; null if blank. */
 @Composable
+@ReadOnlyComposable
 private fun initialOf(name: String?): String? =
     name?.trim()?.takeIf { it.isNotEmpty() }?.let { it.substring(0, it.offsetByCodePoints(0, 1)).uppercase(currentLocale()) }
 
-/** User's initial in a hairline circle, or a person icon without a name. */
 @Composable
 fun Monogram(name: String?, size: Dp, modifier: Modifier = Modifier, style: TextStyle = AromaTheme.type.monogram) {
     val colors = AromaTheme.colors
@@ -50,25 +48,19 @@ fun Monogram(name: String?, size: Dp, modifier: Modifier = Modifier, style: Text
                 initial,
                 style = style,
                 color = colors.ink,
-                modifier = Modifier.offset { IntOffset(0, (style.fontSize.toPx() * CAP_DROP).roundToInt()) },
+                modifier = Modifier.offset(y = capitalsAboveMiddle(style)),
             )
         } else {
-            Icon(
-                painterResource(R.drawable.ic_person),
-                contentDescription = null,
-                tint = colors.inkSecondary,
-                modifier = Modifier.size(Glyph.control),
-            )
+            DecorativeIcon(R.drawable.ic_person, colors.inkSecondary)
         }
     }
 }
 
-/** Home's entry to settings, showing the user's [Monogram]. */
 @Composable
-fun ProfileButton(name: String?, contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun ProfileButton(name: String?, contentDescription: String, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Box(
-        modifier
+        Modifier
             .size(TouchTarget)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .semantics { this.contentDescription = contentDescription },
@@ -78,12 +70,5 @@ fun ProfileButton(name: String?, contentDescription: String, onClick: () -> Unit
     }
 }
 
-/**
- * Newsreader's capitals stand 1340 of its 2000 units over the baseline, in a line from 1470 above it to 530
- * below, so their middle sits a tenth of the size above the line's. Lowered by that, they sit in the circle's.
- */
-private const val CAP_DROP = 0.1f
-
-/** Ring alpha: a little firmer than a separator so the circle reads. */
 private const val LIGHT_RING = 0.18f
 private const val DARK_RING = 0.24f

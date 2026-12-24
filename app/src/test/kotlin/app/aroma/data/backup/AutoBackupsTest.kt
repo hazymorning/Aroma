@@ -4,15 +4,14 @@ import android.content.Context
 import android.net.Uri
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
-import androidx.work.Configuration
-import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.aroma.core.model.Recipe
 import app.aroma.data.ai.AiSettings
+import app.aroma.data.ai.ServerReading
 import app.aroma.data.settings.SettingsRepository
-import app.aroma.data.sync.ServerReading
 import app.aroma.testing.LocalData
 import app.aroma.testing.PlainCipher
+import app.aroma.testing.SteppingClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,13 +31,12 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
+import java.io.IOException
 import java.io.OutputStream
-import java.time.Clock
+import java.time.Duration
 import java.time.Instant
-import java.time.ZoneId
 import java.time.ZoneOffset
 
-/** Automatic backups: chosen folder, last five kept, none without data, each noted in the log, failures reported. */
 @RunWith(RobolectricTestRunner::class)
 class AutoBackupsTest {
     @get:Rule
@@ -50,28 +48,19 @@ class AutoBackupsTest {
     private val dataStore by lazy { PreferenceDataStoreFactory.create(scope = scope) { File(temp.root, "settings.preferences_pb") } }
     private val folder by lazy { DirectoryFolder(temp.newFolder("backups")) }
 
-    /** Each clock reading returns this and advances it a minute. */
-    private var now = Instant.parse("2026-12-05T03:00:00Z")
-    private val clock =
-        object : Clock() {
-            override fun getZone() = ZoneOffset.UTC
-
-            override fun withZone(zone: ZoneId?) = this
-
-            override fun instant(): Instant = now.also { now = now.plusSeconds(MINUTE) }
-        }
+    private val clock = SteppingClock(Instant.parse("2026-12-05T03:00:00Z"), ZoneOffset.UTC, step = Duration.ofMinutes(1))
 
     private val log by lazy { BackupLog(dataStore) }
     private val backups by lazy {
         val settings = SettingsRepository(dataStore)
         val ai = AiSettings(dataStore, PlainCipher, flowOf(ServerReading()))
-        Backups(data.database, data.recipes, data.photos, settings, ai, log, "1.2.0", data.clock)
+        Backups(data.database, data.recipes, data.photos, settings, ai, log, "1.2.0", data.clock, { it() })
     }
     private val auto by lazy { AutoBackups(context, dataStore, data.database, backups, log, { folder }, clock) }
 
     @Before
     fun setUp() {
-        WorkManagerTestInitHelper.initializeTestWorkManager(context, Configuration.Builder().setExecutor(SynchronousExecutor()).build())
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
     }
 
     @After
@@ -80,9 +69,8 @@ class AutoBackupsTest {
         scope.cancel()
     }
 
-    /** A backup folder on disk; writes throw [failure] if set, and [stuck] files can't be deleted. */
     private class DirectoryFolder(val directory: File) : BackupFolder {
-        var failure: Exception? = null
+        var failure: IOException? = null
         var stuck = false
 
         override suspend fun name(): String = directory.name
@@ -95,7 +83,7 @@ class AutoBackupsTest {
         }
 
         override suspend fun delete(name: String) {
-            if (stuck) throw IllegalStateException("The provider keeps the file")
+            check(!stuck) { "The provider keeps the file" }
             File(directory, name).delete()
         }
     }
@@ -148,7 +136,18 @@ class AutoBackupsTest {
             assertFalse(log.status.first().failed)
         }
 
-    private companion object {
-        const val MINUTE = 60L
-    }
+    @Test
+    fun `a backup that fails is noted until the next one succeeds`() =
+        runBlocking {
+            data.recipes.add(Recipe(id = "", name = "Suppe"))
+            chooseFolder()
+            folder.failure = IOException("No room left")
+
+            assertFalse(auto.backUp())
+            assertEquals(BackupStatus(failed = true), log.status.first())
+
+            folder.failure = null
+            assertTrue(auto.backUp())
+            assertFalse(log.status.first().failed)
+        }
 }

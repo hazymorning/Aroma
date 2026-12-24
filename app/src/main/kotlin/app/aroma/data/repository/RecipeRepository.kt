@@ -1,113 +1,78 @@
 package app.aroma.data.repository
 
 import androidx.room.withTransaction
-import app.aroma.core.model.Filing
-import app.aroma.core.model.Organizer
-import app.aroma.core.model.QUICK_MINUTES
+import app.aroma.core.model.Organizers
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeQuery
 import app.aroma.core.model.RecipeSort
 import app.aroma.core.model.RecipeSummary
 import app.aroma.data.AromaError
 import app.aroma.data.local.AromaDatabase
-import app.aroma.data.local.CookbookRules
 import app.aroma.data.local.CookedEntity
-import app.aroma.data.local.FilingRow
 import app.aroma.data.local.OrganizerType
 import app.aroma.data.local.RecipeEntity
 import app.aroma.data.local.RecipeQueries
 import app.aroma.data.local.observe
 import app.aroma.data.local.rowsOf
-import app.aroma.data.local.searchRow
-import app.aroma.data.local.toOrganizer
 import app.aroma.data.local.toRecipe
 import app.aroma.data.local.toSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
-import java.text.Collator
 import java.time.Clock
-import java.time.Instant
-import java.time.LocalDate
 import java.util.UUID
 import kotlin.random.Random
 
 /**
- * Content and user actions (rating, favorite, cooking) have separate timestamps, [RecipeEntity.updatedAt]
- * and [RecipeEntity.userUpdatedAt], so a change to one never passes for a change to the other.
+ * The content and the user's own marks (rating, favorite, cooking) have a time of change each, so the sync never takes
+ * one for the other.
  */
-class RecipeRepository(private val database: AromaDatabase, private val clock: Clock = Clock.systemUTC()) {
+class RecipeRepository(private val database: AromaDatabase, private val clock: Clock) {
     private val dao = database.recipes()
     private val organizers = database.organizers()
     private val cookbooks = database.cookbooks()
 
-    fun recipes(query: RecipeQuery = RecipeQuery(), limit: Int? = null): Flow<List<RecipeSummary>> =
-        database.observe(*LISTED) { read(query, limit) }
+    fun recipes(query: RecipeQuery, limit: Int? = null): Flow<List<RecipeSummary>> = database.observe(*LISTED) { read(query, limit) }
 
-    /** One-shot version of [recipes]. */
     suspend fun read(query: RecipeQuery, limit: Int? = null): List<RecipeSummary> {
-        val cookbook = query.cookbook?.let { id -> cookbooks.get(id) ?: return emptyList() }
-        val rule = cookbook?.let { CookbookRules.read(it.rule) }
-        return when (query.sort) {
-            RecipeSort.Name -> {
-                val all = summariesOf(dao.recipes(RecipeQueries.of(query, rule)))
-                val sorted = withContext(Dispatchers.Default) { all.sortedWith(compareBy(Collator.getInstance()) { it.name }) }
+        val rule = query.cookbook?.let { id -> (cookbooks.get(id) ?: return emptyList()).rule }
+
+        suspend fun ids() = dao.findIds(RecipeQueries.of(query, rule, "r.id"))
+        return when {
+            query.sort == RecipeSort.Name -> {
+                val sorted = summariesOf(dao.find(RecipeQueries.of(query, rule))).sortedByName { it.name }
                 if (limit != null) sorted.take(limit) else sorted
             }
 
-            // The SQL order is deterministic, so the same seed gives the same shuffle; only the rows picked are loaded.
-            RecipeSort.Random -> {
-                val ids = dao.ids(RecipeQueries.of(query, rule, idsOnly = true)).shuffled(Random(query.seed.hashCode()))
-                val picked = if (limit != null) ids.take(limit) else ids
-                val byId = summaries(picked)
-                picked.mapNotNull { byId[it] }
+            query.sort == RecipeSort.Random -> {
+                inOrder(ids().shuffled(Random(query.seed.hashCode())), limit)
             }
 
-            RecipeSort.Newest, RecipeSort.Rating, RecipeSort.LastMade, RecipeSort.MostMade -> {
-                summariesOf(dao.recipes(RecipeQueries.of(query, rule, limit = limit)))
+            query.first.isNotEmpty() -> {
+                val ids = ids()
+                val found = ids.toSet()
+                inOrder((query.first.filter { it in found } + ids).distinct(), limit)
+            }
+
+            else -> {
+                summariesOf(dao.find(RecipeQueries.of(query, rule, limit = limit)))
             }
         }
     }
 
-    /** [query]'s recipes, those in [first] ahead in that order and the rest newest first; at most [limit]. */
-    fun arranged(query: RecipeQuery, first: List<String>, limit: Int? = null): Flow<List<RecipeSummary>> =
-        database.observe(*LISTED) { readArranged(query, first, limit) }
-
-    private suspend fun readArranged(query: RecipeQuery, first: List<String>, limit: Int?): List<RecipeSummary> {
-        val cookbook = query.cookbook?.let { id -> cookbooks.get(id) ?: return emptyList() }
-        val rule = cookbook?.let { CookbookRules.read(it.rule) }
-        val ids = dao.ids(RecipeQueries.of(query.copy(sort = RecipeSort.Newest), rule, idsOnly = true))
-        val members = ids.toSet()
-        val ahead = first.filter { it in members }.distinct()
-        val placed = ahead.toSet()
-        val ordered = ahead + ids.filterNot { it in placed }
-        val picked = if (limit != null) ordered.take(limit) else ordered
+    private suspend fun inOrder(ids: List<String>, limit: Int?): List<RecipeSummary> {
+        val picked = if (limit != null) ids.take(limit) else ids
         val byId = summaries(picked)
-        return picked.mapNotNull { byId[it] }
+        return picked.mapNotNull(byId::get)
     }
 
-    /** Summaries by id; missing ids are left out. */
-    suspend fun summaries(ids: Collection<String>): Map<String, RecipeSummary> =
-        summariesOf(ids.distinct().chunked(MAX_IDS).flatMap { dao.recipesOf(it) }).associateBy { it.id }
+    suspend fun summaries(ids: Collection<String>): Map<String, RecipeSummary> = summariesOf(dao.recipes(ids)).associateBy { it.id }
 
-    suspend fun ingredientCount(ids: Collection<String>): Int = ids.distinct().chunked(MAX_IDS).sumOf { dao.ingredientCount(it) }
-
-    fun recent(limit: Int = HOME_ROW): Flow<List<RecipeSummary>> = recipes(RecipeQuery(sort = RecipeSort.Newest), limit)
-
-    /** Random picks filed under [names], or from all recipes if empty; the order changes each [day]. */
-    fun suggestions(names: List<String>, day: LocalDate, limit: Int = HOME_ROW): Flow<List<RecipeSummary>> =
-        recipes(RecipeQuery(mealNames = names, sort = RecipeSort.Random, seed = day.toString()), limit)
-
-    /** Random picks ready within [minutes], seeded apart from [suggestions] so the rows differ. */
-    fun quick(day: LocalDate, minutes: Int = QUICK_MINUTES, limit: Int = HOME_ROW): Flow<List<RecipeSummary>> =
-        recipes(RecipeQuery(readyWithin = minutes, sort = RecipeSort.Random, seed = "$day-quick"), limit)
+    fun ingredientCount(ids: Collection<String>): Flow<Int> = database.observe("ingredient") { dao.ingredientCount(ids) }
 
     fun count(): Flow<Int> = database.observe("recipe") { dao.count() }
 
-    /** Which of [ids] are still recipes here, such as those pinned to Home's lists. */
-    fun existing(ids: Set<String>): Flow<Set<String>> =
-        if (ids.isEmpty()) flowOf(emptySet()) else database.observe("recipe") { dao.existing(ids.toList()).toSet() }
+    fun existing(ids: Set<String>): Flow<Set<String>> = database.observe("recipe") { dao.existing(ids) }
 
     fun recipe(id: String): Flow<Recipe?> = database.observe(*WHOLE) { get(id) }
 
@@ -115,40 +80,33 @@ class RecipeRepository(private val database: AromaDatabase, private val clock: C
 
     suspend fun get(id: String): Recipe? = dao.rows(id)?.let { withContext(Dispatchers.Default) { it.toRecipe() } }
 
-    /** Saves [recipe] as new under [id] and returns the id; new organizers are created. */
     suspend fun add(recipe: Recipe, id: String = UUID.randomUUID().toString()): String {
         val now = clock.instant()
         database.withTransaction { write(recipe.copy(id = id, createdAt = now, updatedAt = now), userUpdatedAt = now.toEpochMilli()) }
         return id
     }
 
-    /** Creates an empty recipe and returns its id. */
-    suspend fun create(name: String): String = add(Recipe(id = "", name = name.trim()))
-
-    /** Saves the content only; rating, favorite and cooking history stay as stored. */
-    suspend fun update(recipe: Recipe) {
-        database.withTransaction {
-            val stored = dao.recipe(recipe.id) ?: throw AromaError.NotFound()
-            val saved =
-                recipe.copy(
-                    rating = stored.rating,
-                    isFavorite = stored.favorite,
-                    lastCooked = stored.lastCooked?.let(Instant::ofEpochMilli),
-                    createdAt = Instant.ofEpochMilli(stored.createdAt),
-                    updatedAt = clock.instant(),
-                )
-            write(saved, stored.userUpdatedAt)
+    /** The rating, the favorite mark and the cooking history stay as they are stored. */
+    suspend fun update(recipe: Recipe) =
+        change(recipe.id) { stored ->
+            recipe.copy(
+                rating = stored.rating,
+                isFavorite = stored.isFavorite,
+                lastCooked = stored.lastCooked,
+                createdAt = stored.createdAt,
+            )
         }
-    }
 
-    /** Creates new organizers as needed and returns the filing as stored. */
-    suspend fun file(id: String, filing: Filing): Filing =
+    /** Starts from the recipe as it is stored at that moment, so nothing saved meanwhile is lost. */
+    suspend fun change(id: String, transform: (Recipe) -> Recipe) =
         database.withTransaction {
             val stored = dao.rows(id) ?: throw AromaError.NotFound()
-            val recipe = stored.toRecipe().copy(categories = filing.categories, tags = filing.tags, updatedAt = clock.instant())
-            val saved = write(recipe, stored.recipe.userUpdatedAt)
-            Filing(saved.categories, saved.tags)
+            write(transform(stored.toRecipe()).copy(updatedAt = clock.instant()), stored.recipe.userUpdatedAt)
         }
+
+    /** Categories and tags that are new are created. */
+    suspend fun file(id: String, organizers: Organizers) =
+        change(id) { it.copy(categories = organizers.categories, tags = organizers.tags) }
 
     suspend fun setFavorite(id: String, favorite: Boolean) {
         if (dao.setFavorite(id, favorite, clock.millis()) == 0) throw AromaError.NotFound()
@@ -159,61 +117,30 @@ class RecipeRepository(private val database: AromaDatabase, private val clock: C
         if (dao.setRating(id, stars.takeIf { it > 0 }?.toDouble(), clock.millis()) == 0) throw AromaError.NotFound()
     }
 
-    suspend fun cooked(id: String, at: Instant = clock.instant()) {
+    suspend fun cooked(id: String) {
         if (dao.recipe(id) == null) throw AromaError.NotFound()
-        dao.cook(CookedEntity(UUID.randomUUID().toString(), id, at.toEpochMilli()), clock.millis())
+        val now = clock.millis()
+        dao.cook(CookedEntity(UUID.randomUUID().toString(), id, now), now)
     }
 
     suspend fun delete(id: String) = dao.delete(id)
 
-    /** Writes [recipe] as given, ids and timestamps included; call within the restore's transaction. */
-    internal suspend fun restore(recipe: Recipe, userUpdatedAt: Long) = write(recipe, userUpdatedAt)
-
-    /** Call within a transaction; resolves the organizers, creating missing ones, and returns the recipe as saved. */
-    private suspend fun write(recipe: Recipe, userUpdatedAt: Long): Recipe {
+    internal suspend fun write(recipe: Recipe, userUpdatedAt: Long) {
         val now = clock.millis()
         val filed =
             organizers.resolve(OrganizerType.Category, recipe.categories, now) +
                 organizers.resolve(OrganizerType.Tag, recipe.tags, now) +
                 organizers.resolve(OrganizerType.Tool, recipe.tools, now)
-        val byType = filed.groupBy { it.type }
-        val saved =
-            recipe.copy(
-                categories = byType[OrganizerType.Category].orEmpty().map { it.toOrganizer() },
-                tags = byType[OrganizerType.Tag].orEmpty().map { it.toOrganizer() },
-                tools = byType[OrganizerType.Tool].orEmpty().map { it.toOrganizer() },
-            )
-        dao.write(rowsOf(saved, filed, userUpdatedAt), searchRow(saved))
-        return saved
+        dao.write(rowsOf(recipe, filed, userUpdatedAt))
     }
 
-    /** In the order of [rows]. Long lists load all filings, since an id list is capped at [MAX_IDS]. */
     private suspend fun summariesOf(rows: List<RecipeEntity>): List<RecipeSummary> {
-        if (rows.isEmpty()) return emptyList()
-        val filings = if (rows.size <= MAX_IDS) dao.filingsOf(rows.map { it.id }) else dao.filings()
-        return withContext(Dispatchers.Default) {
-            val byRecipe = filings.groupBy { it.recipeId }
-            rows.map { it.summaryWith(byRecipe[it.id].orEmpty()) }
-        }
+        val filed = dao.filings(rows.map { it.id }).groupBy { it.recipeId }
+        return withContext(Dispatchers.Default) { rows.map { it.toSummary(filed[it.id].orEmpty()) } }
     }
 
-    private fun RecipeEntity.summaryWith(filing: List<FilingRow>): RecipeSummary =
-        toSummary(
-            categories = filing.filter { it.type == OrganizerType.Category }.map { Organizer(it.id, it.name) },
-            tags = filing.filter { it.type == OrganizerType.Tag }.map { Organizer(it.id, it.name) },
-        )
-
-    companion object {
-        /** Recipes per Home row. */
-        const val HOME_ROW = 12
-
-        /** Stays under SQLite's limit of 999 bound parameters. */
-        internal const val MAX_IDS = 900
-
-        /** Tables observed for recipe lists. */
-        private val LISTED = arrayOf("recipe", "recipe_organizer", "organizer", "recipe_search", "cookbook", "cookbook_recipe", "cooked")
-
-        /** Tables observed for a full recipe. */
-        private val WHOLE = arrayOf("recipe", "ingredient", "step", "recipe_note", "nutrition", "recipe_organizer", "organizer")
+    private companion object {
+        val LISTED = arrayOf("recipe", "recipe_organizer", "organizer", "recipe_search", "cookbook", "cookbook_recipe", "cooked")
+        val WHOLE = arrayOf("recipe", "ingredient", "step", "recipe_note", "nutrition", "recipe_organizer", "organizer")
     }
 }

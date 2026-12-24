@@ -5,7 +5,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Home's sections as stored, and as the settings of earlier versions set them up. */
 class HomeLayoutTest {
     private fun kinds(blocks: List<HomeBlock>) = blocks.map { it.kind }
 
@@ -76,5 +75,28 @@ class HomeLayoutTest {
         assertEquals("a look the section cannot have falls back to its own", HomeLook.Strip, blocks[1].look)
         assertNotEquals("a repeated id is replaced", "week", blocks[2].id)
         assertNull(HomeLayout.read("not a layout"))
+    }
+
+    @Test
+    fun `an added section has an id of its own, also where a damaged backup gave its usual one to another section`() {
+        val home = listOf(HomeBlock(id = "random", kind = HomeKind.Cookbook, source = "soups")).adding(HomeKind.Random)
+
+        assertEquals(listOf(HomeKind.Cookbook, HomeKind.Random), kinds(home))
+        assertNotEquals("random", home[1].id)
+    }
+
+    @Test
+    fun `a shopping section is not offered a list another one shows`() {
+        val home =
+            HomeLayout.DEFAULT
+                .adding(HomeKind.Shopping)
+                .adding(HomeKind.Shopping, "weekly")
+                .adding(HomeKind.Shopping, "deleted")
+        val (current, weekly, deleted) = home.filter { it.kind == HomeKind.Shopping }
+        val lists = setOf("weekly", "party")
+
+        assertEquals(listOf(null, "party"), home.listsFor(current, lists))
+        assertEquals(listOf("weekly", "party"), home.listsFor(weekly, lists))
+        assertEquals("the current list in place of one deleted", listOf(null, "party"), home.listsFor(deleted, lists))
     }
 }

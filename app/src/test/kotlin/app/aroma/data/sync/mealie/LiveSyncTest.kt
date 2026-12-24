@@ -8,84 +8,38 @@ import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeNote
 import app.aroma.core.model.RecipeTime
 import app.aroma.core.model.Step
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import app.aroma.testing.jpeg
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.GraphicsMode
-import java.time.Clock
+import kotlin.time.Duration.Companion.seconds
 
-/** Live sync: creations, changes and removals travel between a phone, Mealie and a second phone. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-class LiveSyncTest {
-    @get:Rule
-    val folder = TemporaryFolder()
-
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val phones = mutableListOf<SyncPhone>()
-    private val made = mutableListOf<suspend (MealieApi) -> Unit>()
-
-    @Before
-    fun setUp() = LiveMealie.assumeConfigured()
-
-    @After
-    fun tearDown() {
-        val api = phones.firstOrNull()?.api
-        if (api != null) runBlocking { made.reversed().forEach { remove -> runCatching { remove(api) } } }
-        phones.forEach { it.close() }
-        scope.cancel()
-    }
-
-    private fun phone(): SyncPhone =
-        SyncPhone("phone${phones.size}", folder.root, scope, Clock.systemUTC()).also {
-            it.signIn(LiveMealie.host, LiveMealie.user, LiveMealie.password)
-            phones += it
-        }
-
-    /** Deletes [mealieId] from Mealie after the test. */
-    private fun removeRecipe(mealieId: String) {
-        made += { api -> api.deleteRecipe(mealieId) }
-    }
-
-    private fun mealieIdOf(phone: SyncPhone, localId: String): String =
-        runBlocking {
-            phone.data.database
-                .mealie()
-                .recipeLink(localId)!!
-                .mealieId
-        }
+class LiveSyncTest : LiveMealie() {
+    @Test
+    fun `Mealie has closed the connection by the time the password is typed, and the phone signs in all the same`() =
+        runBlocking<Unit> { assertNotNull(phone(typing = 6.seconds).api.currentUser()) }
 
     @Test
-    fun `a recipe made on the phone goes to Mealie whole, and comes to another phone`() {
-        val phone = phone()
-        val name = LiveMealie.unique("Live Zwiebelkuchen")
-        val category = LiveMealie.unique("Live Kategorie")
-        val tag = LiveMealie.unique("Live Tag")
-        val id =
-            runBlocking {
-                val photo = phone.data.photos.save(LiveMealie.jpeg(PHOTO_COLOR))
-                val ingredients = IngredientLines.read(listOf("# Teig", "250 g Mehl", "½ Würfel Hefe", "# Belag", "1 kg Zwiebeln", "Salz"))
-                phone.data.recipes.add(
+    fun `a recipe made on the phone goes to Mealie whole, and comes to another phone`() =
+        runBlocking<Unit> {
+            val phone = phone()
+            val name = unique("Live Zwiebelkuchen")
+            val category = unique("Live Kategorie")
+            val tag = unique("Live Tag")
+            val ingredients = IngredientLines.read(listOf("# Teig", "250 g Mehl", "½ Würfel Hefe", "# Belag", "1 kg Zwiebeln", "Salz"))
+            val dough = Step("s1", title = "Teig", text = "Mehl und Hefe verkneten.", ingredientIds = ingredients.take(2).map { it.id })
+            val id =
+                phone.recipes.add(
                     Recipe(
                         id = "",
                         name = name,
                         description = "Wie bei Oma.",
-                        photo = photo,
+                        photo = phone.data.photos.save(jpeg()),
                         prepTime = RecipeTime(minutes = 20),
                         totalTime = RecipeTime(text = "über Nacht"),
                         servings = 4.0,
@@ -93,233 +47,118 @@ class LiveSyncTest {
                         tags = listOf(Organizer.new(tag)),
                         sourceUrl = "https://example.com/zwiebelkuchen",
                         ingredients = ingredients,
-                        steps =
-                            listOf(
-                                Step(
-                                    "s1",
-                                    title = "Teig",
-                                    text = "Mehl und Hefe verkneten.",
-                                    ingredientIds = ingredients.take(2).map { it.id },
-                                ),
-                                Step("s2", text = "Die Zwiebeln dünsten."),
-                            ),
+                        steps = listOf(dough, Step("s2", text = "Die Zwiebeln dünsten.")),
                         notes = listOf(RecipeNote("Tipp", "Lauwarm am besten.")),
                     ),
                 )
-            }
-        runBlocking {
-            phone.data.recipes.rate(id, 4)
-            phone.data.recipes.setFavorite(id, true)
-            phone.data.recipes.cooked(id)
+            phone.recipes.rate(id, 4)
+            phone.recipes.setFavorite(id, true)
+            phone.recipes.cooked(id)
+
+            assertEquals(MealieSync.Outcome.Done, phone.run())
+
+            val mealieId = phone.mealieId(id)
+            removeRecipe(mealieId)
+            removeOrganizer("categories", category)
+            removeOrganizer("tags", tag)
+            val api = phone.api
+            val server = api.recipeJson(mealieId)
+            assertEquals(name, server.text("name"))
+            assertEquals("Wie bei Oma.", server.text("description"))
+            assertEquals("https://example.com/zwiebelkuchen", server.text("orgURL"))
+            assertNotNull(server.text("image"))
+            assertEquals(listOf(category), server["recipeCategory"].objects().map { it.text("name") })
+            assertEquals(listOf(tag), server["tags"].objects().map { it.text("name") })
+            val lines = server["recipeIngredient"].objects()
+            assertEquals(listOf("250 g Mehl", "½ Würfel Hefe", "1 kg Zwiebeln", "Salz"), lines.map { it.text("note") })
+            assertEquals(listOf("Teig", null, "Belag", null), lines.map { it.text("title") })
+            val steps = server["recipeInstructions"].objects()
+            assertEquals(listOf("Mehl und Hefe verkneten.", "Die Zwiebeln dünsten."), steps.map { it.text("text") })
+            val rating = api.ratings().ratings.single { it.recipeId == mealieId }
+            assertEquals(4.0, rating.rating!!, 0.0)
+            assertTrue(rating.isFavorite)
+            assertTrue(api.timelineEvents(1, 50, """recipeId = "$mealieId" AND eventType IN ["comment"]""").items.isNotEmpty())
+
+            val other = phone()
+            assertEquals(MealieSync.Outcome.Done, other.run())
+            val came = other.recipes.get(other.links.recipeLinkOf(mealieId)!!.localId)!!
+            assertEquals(emptyList<RecipePart>(), differing(phone.recipes.get(id)!!, came, StoredFields.of(server)) { it.name })
+            assertEquals(4.0, came.rating!!, 0.0)
+            assertTrue(came.isFavorite)
+            assertNotNull(came.lastCooked)
+            assertNotNull(other.data.photos.load(came.photo!!, PhotoSize.Full))
         }
-
-        assertEquals(MealieSync.Outcome.Done, phone.run())
-
-        val mealieId = mealieIdOf(phone, id)
-        removeRecipe(mealieId)
-        made +=
-            { api ->
-                api
-                    .organizers(
-                        "categories",
-                    ).items
-                    .filter { it.text("name") == category }
-                    .forEach { api.deleteOrganizer("categories", it.text("id")!!) }
-            }
-        made +=
-            { api ->
-                api
-                    .organizers("tags")
-                    .items
-                    .filter { it.text("name") == tag }
-                    .forEach { api.deleteOrganizer("tags", it.text("id")!!) }
-            }
-        val server = runBlocking { phone.api.recipeJson(mealieId) }
-        assertEquals(name, server.text("name"))
-        assertEquals("Wie bei Oma.", server.text("description"))
-        assertEquals("https://example.com/zwiebelkuchen", server.text("orgURL"))
-        assertNotNull(server.text("image"))
-        assertEquals(listOf(category), server["recipeCategory"].objects().map { it.text("name") })
-        assertEquals(listOf(tag), server["tags"].objects().map { it.text("name") })
-        assertEquals(
-            listOf("250 g Mehl", "½ Würfel Hefe", "1 kg Zwiebeln", "Salz"),
-            server["recipeIngredient"].objects().map { it.text("note") },
-        )
-        assertEquals(listOf("Teig", null, "Belag", null), server["recipeIngredient"].objects().map { it.text("title") })
-        assertEquals(
-            listOf("Mehl und Hefe verkneten.", "Die Zwiebeln dünsten."),
-            server["recipeInstructions"].objects().map { it.text("text") },
-        )
-        val rating = runBlocking { phone.api.ratings() }.ratings.single { it.recipeId == mealieId }
-        assertEquals(4.0, rating.rating!!, 0.0)
-        assertTrue(rating.isFavorite)
-        val events = runBlocking { phone.api.timelineEvents(1, PAGE, """recipeId = "$mealieId" AND eventType IN ["comment"]""") }.items
-        assertTrue(events.isNotEmpty())
-
-        val other = phone()
-        assertEquals(MealieSync.Outcome.Done, other.run())
-        val came =
-            runBlocking {
-                other.data.recipes.get(
-                    other.data.database
-                        .mealie()
-                        .recipeLinks()
-                        .single { it.mealieId == mealieId }
-                        .localId,
-                )!!
-            }
-        val sent = runBlocking { phone.data.recipes.get(id)!! }
-        val keeps = ServerKeeps.of(server)
-        val key = { organizer: Organizer -> organizer.name }
-        for (part in RecipePart.entries) assertEquals(part.name, sent.said(part, keeps, key), came.said(part, keeps, key))
-        assertEquals(4.0, came.rating!!, 0.0)
-        assertTrue(came.isFavorite)
-        assertNotNull(came.lastCooked)
-        assertNotNull(runBlocking { other.data.photos.load(came.photo!!, PhotoSize.Full) })
-    }
 
     @Test
-    fun `changes on both sides meet, and a conflict keeps the other version beside`() {
-        val phone = phone()
-        val name = LiveMealie.unique("Live Linsensuppe")
-        val id = runBlocking { phone.data.recipes.add(Recipe(id = "", name = name, steps = listOf(Step("a", text = "Linsen kochen.")))) }
-        phone.run()
-        val mealieId = mealieIdOf(phone, id)
-        removeRecipe(mealieId)
+    fun `changes on both sides meet, and a conflict keeps the other version beside`() =
+        runBlocking<Unit> {
+            val phone = phone()
+            val api = phone.api
+            val name = unique("Live Linsensuppe")
+            val id = phone.recipes.add(Recipe(id = "", name = name, steps = listOf(Step("a", text = "Linsen kochen."))))
+            phone.run()
+            val mealieId = phone.mealieId(id)
+            removeRecipe(mealieId)
 
-        // Mealie changes the description, the phone the notes: both stay.
-        runBlocking { phone.api.patchRecipe(mealieId, JsonObject(mapOf("description" to JsonPrimitive("Aus Mealie")))) }
-        runBlocking {
-            phone.data.recipes.update(
-                phone.data.recipes
-                    .get(id)!!
-                    .copy(notes = listOf(RecipeNote("", "Vom Handy"))),
-            )
-        }
-        phone.run(full = false)
-        val merged = runBlocking { phone.data.recipes.get(id)!! }
-        assertEquals("Aus Mealie", merged.description)
-        assertEquals(listOf("Vom Handy"), merged.notes.map { it.text })
-        assertEquals(listOf("Vom Handy"), runBlocking { phone.api.recipeJson(mealieId) }["notes"].objects().map { it.text("text") })
+            api.patchRecipe(mealieId, JsonObject(mapOf("description" to JsonPrimitive("Aus Mealie"))))
+            phone.change(id) { it.copy(notes = listOf(RecipeNote("", "Vom Handy"))) }
+            phone.run(full = false)
+            assertEquals("Aus Mealie", phone.recipe(name).description)
+            assertEquals(listOf("Vom Handy"), phone.recipe(name).notes.map { it.text })
+            assertEquals(listOf("Vom Handy"), api.recipeJson(mealieId)["notes"].objects().map { it.text("text") })
 
-        // Conflicting step edits: the phone's newer ones win, and Mealie's are kept alongside.
-        runBlocking {
             val steps = """[{"title": "", "text": "Linsen in Brühe kochen.", "ingredientReferences": []}]"""
-            phone.api.patchRecipe(mealieId, JsonObject(mapOf("recipeInstructions" to MealieJson.parseToJsonElement(steps))))
+            api.patchRecipe(mealieId, JsonObject(mapOf("recipeInstructions" to MealieJson.parseToJsonElement(steps))))
+            phone.change(id) { it.copy(steps = listOf(Step("b", text = "Linsen in Wasser kochen."))) }
+            phone.run(full = false)
+            val stepsInMealie = api.recipeJson(mealieId)["recipeInstructions"].objects()
+            assertEquals(listOf("Linsen in Wasser kochen."), stepsInMealie.map { it.text("text") })
+            val beside = phone.recipe(phone.names().single { it.startsWith("$name (other version") })
+            assertEquals(listOf("Linsen in Brühe kochen."), beside.steps.map { it.text })
+            phone.run(full = false)
+            removeRecipe(phone.mealieId(beside.id))
         }
-        runBlocking {
-            phone.data.recipes.update(
-                phone.data.recipes
-                    .get(id)!!
-                    .copy(steps = listOf(Step("b", text = "Linsen in Wasser kochen."))),
-            )
-        }
-        phone.run(full = false)
-        assertEquals(
-            listOf("Linsen in Wasser kochen."),
-            runBlocking {
-                phone.api.recipeJson(mealieId)
-            }["recipeInstructions"].objects().map { it.text("text") },
-        )
-        val beside =
-            runBlocking {
-                phone.data.recipes.read(
-                    app.aroma.core.model
-                        .RecipeQuery(),
-                )
-            }.single { it.name.startsWith("$name (other version") }
-        assertEquals(
-            listOf("Linsen in Brühe kochen."),
-            runBlocking {
-                phone.data.recipes
-                    .get(beside.id)!!
-                    .steps
-                    .map { it.text }
-            },
-        )
-        phone.run(full = false)
-        val besideOnMealie =
-            runBlocking {
-                phone.data.database
-                    .mealie()
-                    .recipeLink(beside.id)
-            }
-        assertNotNull("the version kept beside goes to Mealie too", besideOnMealie)
-        removeRecipe(besideOnMealie!!.mealieId)
-    }
 
     @Test
-    fun `a recipe removed on one side goes from the other`() {
-        val phone = phone()
-        val name = LiveMealie.unique("Live Brot")
-        val id = runBlocking { phone.data.recipes.add(Recipe(id = "", name = name)) }
-        phone.run()
-        val mealieId = mealieIdOf(phone, id)
-        val other = phone()
-        other.run()
-        val there =
-            runBlocking {
-                other.data.database
-                    .mealie()
-                    .recipeLinks()
-                    .single { it.mealieId == mealieId }
-                    .localId
-            }
+    fun `a recipe removed on one side goes from the other`() =
+        runBlocking<Unit> {
+            val phone = phone()
+            val id = phone.recipes.add(Recipe(id = "", name = unique("Live Brot")))
+            phone.recipes.setFavorite(id, true)
+            phone.recipes.rate(id, 4)
+            phone.recipes.cooked(id)
+            phone.run()
+            val mealieId = phone.mealieId(id)
+            removeRecipe(mealieId)
+            val other = phone()
+            other.run()
+            val there = other.links.recipeLinkOf(mealieId)!!.localId
 
-        runBlocking { phone.data.recipes.delete(id) }
-        phone.run(full = false)
-        assertNull(runBlocking { orMissing { phone.api.recipeJson(mealieId) } })
+            phone.recipes.delete(id)
+            phone.run(full = false)
+            assertNull(orMissing { phone.api.recipeJson(mealieId) })
 
-        other.run(full = true)
-        assertNull(runBlocking { other.data.recipes.get(there) })
-    }
-
-    @Test
-    fun `a phone with recipes joins a Mealie with the same ones, without making any twice`() {
-        val first = phone()
-        val name = LiveMealie.unique("Live Pfannkuchen")
-        val slug = runBlocking { first.api.createRecipe(CreateRecipeDto(name)) }
-        val mealieId = runBlocking { first.api.recipeJson(slug).text("id")!! }
-        removeRecipe(mealieId)
-        val own = LiveMealie.unique("Live Nur auf dem Handy")
-        val other = phone()
-        runBlocking {
-            other.data.recipes.add(Recipe(id = "", name = name, description = "Vom Handy"))
-            other.data.recipes.add(Recipe(id = "", name = own))
+            other.run(full = true)
+            assertNull(other.recipes.get(there))
         }
 
-        other.run()
+    @Test
+    fun `a phone with recipes joins a Mealie with the same ones, without making any twice`() =
+        runBlocking<Unit> {
+            val first = phone()
+            val name = unique("Live Pfannkuchen")
+            val mealieId = first.api.recipeJson(first.api.createRecipe(NameDto(name))).id
+            removeRecipe(mealieId)
+            val other = phone()
+            val same = other.recipes.add(Recipe(id = "", name = name, description = "Vom Handy"))
+            val own = other.recipes.add(Recipe(id = "", name = unique("Live Nur auf dem Handy")))
 
-        val links =
-            runBlocking {
-                other.data.database
-                    .mealie()
-                    .recipeLinks()
-            }
-        assertTrue(links.any { it.mealieId == mealieId })
-        val names =
-            runBlocking {
-                other.data.recipes.read(
-                    app.aroma.core.model
-                        .RecipeQuery(),
-                )
-            }.map { it.name }
-        assertEquals(1, names.count { it == name })
-        val ownOnMealie =
-            links.single {
-                runBlocking {
-                    other.data.recipes
-                        .get(it.localId)
-                        ?.name
-                } == own
-            }
-        removeRecipe(ownOnMealie.mealieId)
-        assertEquals("Vom Handy", runBlocking { other.api.recipeJson(mealieId) }.text("description"))
-        assertNull("nothing was made twice", runBlocking { orMissing { other.api.recipeJson("${slug(name)}-1") } })
-    }
+            other.run()
 
-    private companion object {
-        const val PHOTO_COLOR = 0xFFC8A165.toInt()
-        const val PAGE = 50
-    }
+            removeRecipe(other.mealieId(own))
+            assertEquals(mealieId, other.mealieId(same))
+            assertEquals(1, other.names().count { it == name })
+            assertEquals("Vom Handy", other.api.recipeJson(mealieId).text("description"))
+            assertNull(orMissing { other.api.recipeJson("${slug(name)}-1") })
+        }
 }

@@ -1,6 +1,50 @@
 # Changelog
 
-## 1.6.0 – 2026-12-19
+## Unreleased
+
+**Better**
+- A faster first sync with a large Mealie
+- All recipes to choose from when planning a meal
+- More amounts, units and times are recognized in recipes and steps
+- TalkBack names text fields and can move planned dishes
+- A message when the phone is full, a photo can't be read or an app is missing
+- A few design improvements
+
+**Fixed**
+- Changes made while the AI reworks a recipe are kept, also when the rework is undone
+- Recipes imported with AI keep their nutrition values and source
+- Text typed for a new recipe stays when Android closes Aroma in the background
+- A category or tag that was typed but not added is saved with the recipe
+- Step titles stay when a step is edited
+- Steps show the right ingredients and amounts
+- Decimal amounts stay as the recipe has them, also in Mealie
+- Recipes in posts with bold letters are read correctly
+- A double tap no longer plans a dish twice or marks it as cooked twice
+- Stopping a finished timer in cook mode also stops its alarm
+- Shopping items stay checked when the page is left right away
+- Undo in the meal plan puts a dish back in its place
+- Cookbooks can be filled again after their category or tag was deleted
+- Home, the meal plan and the Today widget move on to the new day
+- Widgets and shortcuts open the right page
+- A changed shopping list no longer shows up in the Today widget
+- A double tap on the back arrow no longer closes two pages
+- Merging a backup no longer doubles recipes, lists and aisles that are there already
+- Backups finish when Mealie is out of reach
+- One change that Mealie refuses no longer stops the sync
+- A bad connection to Mealie no longer doubles recipes or brings deleted ones back
+- Deleted recipes no longer come back from Mealie after they were rated or cooked
+- Two different recipes of one name stay two when connecting to Mealie
+- Changes made in Mealie while a sync runs are kept
+- Recipes stay filed when categories or tags are put together in Mealie
+- Stop also ends the first sync with Mealie
+- Ingredients from Mealie keep their names and no longer show an extra amount
+- Shopping items keep the names of their recipes, also with Mealie
+- Two shopping items that read the same keep both amounts with Mealie
+- New aisles keep their place in a list with Mealie
+- Planned snacks, drinks and desserts sync with older versions of Mealie
+- Signing in to another Mealie keeps the recipes on the phone
+
+## 1.6.0 – 2026-12-20
 
 **New**
 - Home's sections can be moved, renamed and shown in other ways, on Home itself
@@ -14,7 +58,7 @@
 - Bolder section titles
 - A few design improvements
 
-## 1.5.0 – 2026-12-08
+## 1.5.0 – 2026-12-09
 
 **New**
 - Cookbooks and saved recipes on pages of their own

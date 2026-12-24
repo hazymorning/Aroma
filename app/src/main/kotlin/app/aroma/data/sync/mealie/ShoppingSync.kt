@@ -1,481 +1,382 @@
 package app.aroma.data.sync.mealie
 
-import app.aroma.core.format.IngredientLines
-import app.aroma.core.model.Ingredient
-import app.aroma.data.local.AisleEntity
 import app.aroma.data.local.ItemRecipeEntity
-import app.aroma.data.local.ListAisleEntity
+import app.aroma.data.local.MealieItemLink
+import app.aroma.data.local.MealieKind
+import app.aroma.data.local.MealieLink
+import app.aroma.data.local.NOT_AGREED
 import app.aroma.data.local.ShoppingItemEntity
 import app.aroma.data.local.ShoppingListEntity
 import app.aroma.data.local.nameKey
-import app.aroma.data.local.toColumns
-import app.aroma.data.local.toFood
-import app.aroma.data.local.toUnit
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import app.aroma.data.local.words
+import app.aroma.data.repository.times
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import retrofit2.HttpException
-import java.util.Locale
+import kotlinx.serialization.json.putJsonArray
 import java.util.UUID
 
 /**
- * Syncs shopping lists, items and aisles (Mealie labels). Aroma 1.1's queue goes first, then local changes in order;
- * then Mealie's list is taken as is, since Mealie may have merged items.
+ * Syncs the shopping lists. What changed on the phone goes first. Then Mealie's list counts, as Mealie may have put two
+ * items together. [aisles] says which aisle goes with which label, [recipeIds] has the phone's recipes by their id there.
  */
-internal class ShoppingSync(private val round: SyncRound) {
+internal class ShoppingSync(private val round: SyncRound, aisles: List<MealieLink>, private val recipeIds: Map<String, String>) {
     private val api = round.api
+    private val links = round.links
     private val dao = round.database.shopping()
+    private val aisleIds = aisles.associate { it.mealieId to it.localId }
+    private val labelIds = aisles.associate { it.localId to it.mealieId }
 
     suspend fun run() {
-        aisles()
         sendQueue()
-        lists()
+        round.pass(
+            MealieKind.List,
+            api.shoppingLists().items,
+            rows = dao::lists,
+            row = dao::list,
+            id = ShoppingListEntity::id,
+            adopt = ::adopt,
+            merge = { link, _, _ -> sync(link) },
+            create = ::create,
+            removeOnPhone = { link, here ->
+                if (here.updatedAt == link.localVersion && links.itemsAgreed(here.id)) dao.deleteList(here.id)
+            },
+            deleteInMealie = api::deleteShoppingList,
+        )
     }
 
-    /** Syncs aisles with labels, matched by name the first time. */
-    private suspend fun aisles() {
-        val labels = api.labels().items.filter { !it.text("name").isNullOrBlank() }
-        val links = round.links.links(MealieKind.Aisle)
-        val byMealie = links.associateBy { it.mealieId }
-        for (label in labels) {
-            val id = label.text("id") ?: continue
-            val name = label.text("name").orEmpty().trim()
-            val link = byMealie[id]
-            val aisle = link?.let { dao.aisle(it.localId) }
-            val agreed = link?.base?.json()?.text("name")
-            when {
-                link == null -> {
-                    adoptLabel(label, name)
-                }
-
-                aisle == null -> {
-                    orMissing { api.deleteLabel(id) }
-                    round.links.deleteLink(MealieKind.Aisle, link.localId)
-                }
-
-                aisle.updatedAt != link.localVersion && aisle.name != name && aisle.name != agreed -> {
-                    val renamed = api.updateLabel(id, JsonObject(label + ("name" to JsonPrimitive(aisle.name))))
-                    round.links.upsertLinks(listOf(link.copy(localVersion = aisle.updatedAt, base = renamed.toString())))
-                }
-
-                aisle.name != name -> {
-                    round.transaction {
-                        val now = round.now()
-                        val key = nameKey(name)
-                        // A rename onto another aisle's name merges the two, as a local rename does.
-                        dao.aisleByKey(key)?.takeIf { it.id != aisle.id }?.let { other ->
-                            dao.moveAisle(from = other.id, into = aisle.id, at = now)
-                            dao.deleteAisle(other.id)
-                            round.links.deleteLink(MealieKind.Aisle, other.id)
-                        }
-                        dao.upsertAisle(aisle.copy(name = name, key = key, updatedAt = now))
-                        round.links.upsertLinks(listOf(link.copy(localVersion = now, base = label.toString())))
-                    }
-                }
-
-                agreed != name || link.localVersion != aisle.updatedAt -> {
-                    round.links.upsertLinks(listOf(link.copy(localVersion = aisle.updatedAt, base = label.toString())))
-                }
-            }
-        }
-        val listed = labels.mapNotNullTo(mutableSetOf()) { it.text("id") }
-        for (link in links.filter { it.mealieId !in listed }) {
-            round.transaction {
-                val aisle = dao.aisle(link.localId)
-                val agreed = link.base?.json()?.text("name")
-                if (aisle != null && (aisle.updatedAt == link.localVersion || aisle.name == agreed)) dao.deleteAisle(aisle.id)
-                round.links.deleteLink(MealieKind.Aisle, link.localId)
-            }
-        }
-        val linked = round.links.links(MealieKind.Aisle).mapTo(mutableSetOf()) { it.localId }
-        for (aisle in dao.aisles().filter { it.id !in linked }) {
-            val made = api.createLabel(CreateLabelDto(aisle.name))
-            round.links.upsertLinks(
-                listOf(MealieLink(MealieKind.Aisle, aisle.id, made.text("id").orEmpty(), aisle.updatedAt, made.toString())),
-            )
-        }
-    }
-
-    /**
-     * Links a new label to an unlinked aisle of the same name, or adds the aisle to every list. A label whose name
-     * matches an already linked aisle ("obst" vs "Obst") stays unlinked, as aisle names are unique.
-     */
-    private suspend fun adoptLabel(label: JsonObject, name: String) {
-        round.transaction {
-            val linked = round.links.links(MealieKind.Aisle).mapTo(mutableSetOf()) { it.localId }
-            val named = dao.aisleByKey(nameKey(name))
-            if (named != null && named.id in linked) return@transaction
-            if (named != null && named.name != name) dao.upsertAisle(named.copy(name = name, updatedAt = round.now()))
-            val aisle =
-                named?.let { dao.aisle(it.id) }
-                    ?: AisleEntity(UUID.randomUUID().toString(), name, nameKey(name), dao.aisles().size, round.now()).also { made ->
-                        dao.insertAisles(listOf(made))
-                        val rows = dao.allListAisleRows().groupBy { it.listId }
-                        dao.insertListAisles(dao.lists().map { list -> ListAisleEntity(list.id, made.id, rows[list.id].orEmpty().size) })
-                    }
-            round.links.upsertLinks(
-                listOf(MealieLink(MealieKind.Aisle, aisle.id, label.text("id").orEmpty(), aisle.updatedAt, label.toString())),
-            )
-        }
-    }
-
-    /** Replays Aroma 1.1's pending changes in order; changes Mealie can no longer accept are dropped. */
+    /** What Aroma 1.1 had not sent yet goes in the order it was made. What Mealie does not take any more is dropped. */
     private suspend fun sendQueue() {
-        for (change in round.links.queued()) {
-            currentCoroutineContext().ensureActive()
+        for (change in links.queued()) {
             val payload = change.payload.json()
-            try {
+            unlessRefused {
                 when (change.kind) {
                     "create" -> api.createShoppingItem(payload)
                     "update" -> api.updateShoppingItem(change.itemId, payload)
-                    "delete" -> orMissing { api.deleteShoppingItem(change.itemId) }
-                    "aisles" -> api.updateLabelSettings(change.listId, payload["settings"] as? JsonArray ?: JsonArray(emptyList()))
+                    "delete" -> api.deleteShoppingItem(change.itemId)
+                    "aisles" -> api.updateLabelSettings(change.listId, JsonArray(payload["settings"].objects()))
                 }
-            } catch (error: HttpException) {
-                if (error.code() != NOT_FOUND && !refusedForGood(error)) throw error
             }
-            round.links.dequeue(change.id)
+            links.dequeue(change.id)
         }
     }
 
-    private suspend fun lists() {
-        val server = api.shoppingLists().items
-        val links = round.links.links(MealieKind.List)
-        val byMealie = links.associateBy { it.mealieId }
-        for (summary in server) {
-            currentCoroutineContext().ensureActive()
-            val link = byMealie[summary.id] ?: adoptList(summary)
-            if (dao.list(link.localId) == null) {
-                orMissing { api.deleteShoppingList(summary.id) }
-                round.transaction {
-                    round.links.deleteItemLinks(link.localId)
-                    round.links.deleteLink(MealieKind.List, link.localId)
-                }
-            } else {
-                list(link)
+    /** Joins a new one of Mealie's with the phone's own of that name, or adds it to the phone. */
+    private suspend fun adopt(theirs: JsonObject) {
+        val link =
+            round.transaction {
+                val key = nameKey(theirs.name)
+                val same = dao.lists().firstOrNull { nameKey(it.name) == key && links.link(MealieKind.List, it.id) == null }
+                val now = round.now()
+                val here = same ?: ShoppingListEntity(UUID.randomUUID().toString(), theirs.name, now, now).also { dao.insertList(it) }
+                dao.orderAisles(here.id)
+                MealieLink(MealieKind.List, here.id, theirs.id, here.updatedAt, null).also { links.upsertLink(it) }
             }
-        }
-        val listed = server.mapTo(mutableSetOf()) { it.id }
-        for (link in links.filter { it.mealieId !in listed }) goneList(link)
-        val linked = round.links.links(MealieKind.List).mapTo(mutableSetOf()) { it.localId }
-        for (list in dao.lists().filter { it.id !in linked }) {
-            val made = api.createShoppingList(CreateShoppingListDto(list.name))
-            val link = MealieLink(MealieKind.List, list.id, made.text("id").orEmpty(), NOT_AGREED, null)
-            round.links.upsertLinks(listOf(link))
-            list(link)
-        }
+        sync(link)
     }
 
-    /** Links a new Mealie list to an unlinked local one of the same name, or creates it. */
-    private suspend fun adoptList(summary: ShoppingListSummaryDto): MealieLink =
-        round.transaction {
-            val name = summary.name.orEmpty().trim()
-            val linked = round.links.links(MealieKind.List).mapTo(mutableSetOf()) { it.localId }
-            val same = dao.lists().firstOrNull { it.id !in linked && nameKey(it.name) == nameKey(name) }
-            val list =
-                same ?: ShoppingListEntity(UUID.randomUUID().toString(), name, round.now(), round.now()).also { made ->
-                    dao.insertList(made)
-                    dao.insertListAisles(dao.aisles().mapIndexed { index, aisle -> ListAisleEntity(made.id, aisle.id, index) })
-                }
-            // No base yet: the joined list takes Mealie's name and aisle order, and its items are pushed.
-            MealieLink(MealieKind.List, list.id, summary.id, list.updatedAt, null).also { round.links.upsertLinks(listOf(it)) }
-        }
-
-    /** Deleted in Mealie: deletes it locally unless it or its items changed since, in which case it is recreated. */
-    private suspend fun goneList(link: MealieLink) {
-        round.transaction {
-            val list = dao.list(link.localId)
-            val items = round.links.itemLinks(link.localId).associateBy { it.localId }
-            val changed =
-                list != null &&
-                    (list.updatedAt != link.localVersion || dao.items(list.id).any { items[it.id]?.localVersion != it.updatedAt })
-            if (list != null && !changed) dao.deleteList(list.id)
-            round.links.deleteItemLinks(link.localId)
-            round.links.deleteLink(MealieKind.List, link.localId)
-        }
+    private suspend fun create(here: ShoppingListEntity) {
+        val made = api.createShoppingList(NameDto(here.name))
+        sync(MealieLink(MealieKind.List, here.id, made.id, NOT_AGREED, null).also { links.upsertLink(it) })
     }
 
-    /** Pushes name, aisle order and item changes, then takes Mealie's list. */
-    private suspend fun list(link: MealieLink) {
-        var fresh = api.shoppingList(link.mealieId)
-        val list = dao.list(link.localId) ?: return
-        val changedHere = list.updatedAt != link.localVersion
-        val agreed = link.base?.json()
-        val name = fresh.text("name").orEmpty()
-        if (changedHere && list.name != name) {
-            fresh = api.updateShoppingList(link.mealieId, JsonObject(fresh + ("name" to JsonPrimitive(list.name))))
-        }
-        if (changedHere) sendOrder(link, fresh)
-        val sent = sendItems(link, fresh)
-        fresh = api.shoppingList(link.mealieId)
-        take(link, fresh, sent, takeName = !changedHere && name != list.name && agreed?.text("name") != name, takeOrder = !changedHere)
-    }
-
-    /** Pushes the local aisle order; Mealie needs every label setting of the list. */
-    private suspend fun sendOrder(link: MealieLink, fresh: JsonObject) {
-        val labels = round.links.links(MealieKind.Aisle).associate { it.localId to it.mealieId }
-        val order = dao.listAisleRows(link.localId).sortedBy { it.position }.mapNotNull { labels[it.aisleId] }
-        val settings = fresh["labelSettings"].objects()
-        if (settings.isEmpty()) return
-        val placed =
-            settings
-                .sortedWith(compareBy({ rank(order.indexOf(it.text("labelId"))) }, { it.int("position") }))
-                .mapIndexed { index, setting -> JsonObject(setting + ("position" to JsonPrimitive(index))) }
-        api.updateLabelSettings(link.mealieId, JsonArray(placed))
+    private suspend fun sync(link: MealieLink) {
+        val here = dao.list(link.localId) ?: return
+        var theirs = MealieList(orMissing { api.shoppingList(link.mealieId) } ?: return)
+        val headChanged = here.updatedAt != link.localVersion
+        if (headChanged) round.item { sendHead(here, theirs, link) }
+        addUp(here.id, theirs)
+        if (sendItems(here.id, theirs) || headChanged) theirs = MealieList(api.shoppingList(link.mealieId))
+        take(here, theirs)
     }
 
     /**
-     * Pushes deletes, then updates onto [fresh], then creates; returns the sent versions by item id. A new item reuses
-     * an identical unlinked Mealie item or is created under its local id, so a retry can't duplicate it.
+     * Sends the name and the order of the aisles, each only if the phone changed it since both sides agreed. Labels the
+     * phone has no aisle for go last.
      */
-    private suspend fun sendItems(link: MealieLink, fresh: JsonObject): Map<String, Long> {
-        val listId = link.localId
-        val links = round.links.itemLinks(listId).associateBy { it.localId }
+    private suspend fun sendHead(here: ShoppingListEntity, theirs: MealieList, link: MealieLink) {
+        val agreed = link.base?.let { MealieList(it.json().withSentIn(theirs.json)) }
+        val ours = dao.aislesOf(here.id).mapNotNull { labelIds[it.id] }
+        // Mealie puts a new label last.
+        val before = agreed?.order.orEmpty() union theirs.order
+        val reordered = agreed == null || ours.filter(before::contains) != before.filter(ours::contains)
+        val order = (ours.intersect(theirs.order) + theirs.order).toList()
+        val settings = theirs.settings(order)
+        val changes =
+            buildJsonObject {
+                if (here.name != theirs.name && here.name != agreed?.name) put("name", here.name)
+                if (reordered && order != theirs.order) put("labelSettings", settings)
+            }
+        if (agreed != null) links.upsertLink(link.copy(base = "${agreed.json.sending(changes)}"))
+        if ("name" in changes) api.updateShoppingList(theirs.id, theirs.json.withName(here.name))
+        if ("labelSettings" in changes) api.updateLabelSettings(theirs.id, settings)
+    }
+
+    /**
+     * Mealie puts open items that read the same together and knows their amounts only as words, so of twice "1 onion" one
+     * would be lost there. The phone makes it "2 onions" before, unless someone ticked, changed or deleted the first in
+     * Mealie meanwhile.
+     */
+    private suspend fun addUp(listId: String, theirs: MealieList): Unit =
+        round.transaction {
+            val itemLinks = links.itemLinks(listId).associateBy { it.localId }
+            val there = theirs.items.filterNot { it.dto.checked }.associate { it.id to it.words }
+
+            fun ShoppingItemEntity.agreed() = itemLinks[id]?.takeIf { it.localVersion == updatedAt }
+            val open =
+                dao.items(listId).filter { item ->
+                    val agreed = item.agreed()
+                    !item.checked && (agreed == null || there[agreed.mealieId] == item.words)
+                }
+            for (same in open.groupBy { it.words }.values) {
+                if (same.size == 1 || same.all { it.agreed() != null }) continue
+                val kept = same.firstOrNull { it.id in itemLinks } ?: same.first()
+                val others = same - kept
+                val sum = kept.times(same.size) ?: continue
+                dao.upsertItems(listOf(sum.copy(updatedAt = round.now())))
+                dao.upsertItemRecipes(others.flatMap { dao.recipesOf(it.id) }.map { it.copy(itemId = kept.id) })
+                dao.deleteItems(others.map { it.id })
+                // The sum can read like another item.
+                return@transaction addUp(listId, theirs)
+            }
+        }
+
+    /** Whether Mealie's list changed by it. */
+    private suspend fun sendItems(listId: String, theirs: MealieList): Boolean {
+        val itemLinks = links.itemLinks(listId).associateBy { it.localId }
         val items = dao.items(listId)
-        val present = items.mapTo(mutableSetOf()) { it.id }
-        val theirs = fresh["listItems"].objects().associateBy { it.text("id").orEmpty() }
-        val labels = round.links.links(MealieKind.Aisle).associate { it.localId to it.mealieId }
-        val sent = mutableMapOf<String, Long>()
-        for (gone in links.values.filter { it.localId !in present }) {
-            currentCoroutineContext().ensureActive()
-            orMissing { api.deleteShoppingItem(gone.mealieId) }
-            round.links.deleteItemLink(gone.localId)
+        var sent = false
+        val byId = theirs.items.associateBy { it.id }
+        val openThere = theirs.items.filterNot { it.dto.checked }
+        for (deletedHere in (itemLinks - items.mapTo(mutableSetOf()) { it.id }).values) {
+            // If Mealie refuses, the item comes back with Mealie's list, as does a ticked one that someone opened again there.
+            val opened = MealieItem(deletedHere.base.json()).dto.checked && openThere.any { it.id == deletedHere.mealieId }
+            if (!opened) round.item { orMissing { api.deleteShoppingItem(deletedHere.mealieId) } }
+            links.deleteItemLink(deletedHere.localId)
+            sent = true
         }
-        for (item in items.filter { it.id in links }.sortedBy { it.updatedAt }) {
-            currentCoroutineContext().ensureActive()
-            val kept = links.getValue(item.id)
-            val current = theirs[kept.mealieId]
-            when {
-                current == null && kept.localVersion == NOT_AGREED -> {
-                    make(item, link, kept.mealieId, labels)
-                    sent[item.id] = item.updatedAt
-                }
 
-                // Nothing to send, or gone from Mealie, e.g. merged: taking Mealie's list deletes it or, if changed here, unlinks it.
-                current == null || kept.localVersion == item.updatedAt -> {
-                    Unit
-                }
-
-                else -> {
-                    orMissing { api.updateShoppingItem(kept.mealieId, changes(item, kept.base.json(), current, link.mealieId, labels)) }
-                    sent[item.id] = item.updatedAt
-                }
+        // The words of another that is still open in Mealie go last, or Mealie puts the two together.
+        fun takesOver(item: ShoppingItemEntity) = openThere.any { it.words == item.words && it.id != itemLinks[item.id]?.mealieId }
+        for (item in items.sortedWith(compareBy(::takesOver, { it.updatedAt }))) {
+            val link = itemLinks[item.id] ?: continue
+            val there = byId[link.mealieId]
+            if (there != null) {
+                if (link.localVersion != item.updatedAt && update(item, link, there)) sent = true
+            } else if (link.localVersion == NOT_AGREED) {
+                // The run that made it was cut short. Any other is gone from Mealie or was put together with another item.
+                if (create(item, theirs.id)) sent = true
             }
         }
-        val linkedThere = links.values.mapTo(mutableSetOf()) { it.mealieId }
-        val unlinked = theirs.values.filter { it.text("id") !in linkedThere }.toMutableList()
-        for (item in items.filter { it.id !in links }.sortedBy { it.createdAt }) {
-            currentCoroutineContext().ensureActive()
-            val same = unlinked.firstOrNull { said(it) == said(item) && it.checked() == item.checked }
-            if (same != null) {
-                unlinked.remove(same)
-                round.links.upsertItemLinks(
-                    listOf(MealieItemLink(item.id, listId, same.text("id").orEmpty(), item.updatedAt, same.toString())),
-                )
-                continue
-            }
-            make(item, link, item.id.takeIf(::isUuid4) ?: UUID.randomUUID().toString(), labels)
-            sent[item.id] = item.updatedAt
+        val new = items.filter { it.id !in itemLinks }.sortedBy { it.createdAt }
+        val linked = itemLinks.values.mapTo(mutableSetOf()) { it.mealieId }
+        val pairs = pairs(new, theirs.items.filter { it.id !in linked })
+        for (item in new) {
+            if (pairs[item]?.let { join(item, it) } ?: create(item, theirs.id)) sent = true
         }
         return sent
     }
 
-    /** Links [item] to [id] before creating it, so an interrupted run finds it by that id. */
-    private suspend fun make(item: ShoppingItemEntity, link: MealieLink, id: String, labels: Map<String, String>) {
-        round.links.upsertItemLinks(
-            listOf(MealieItemLink(item.id, link.localId, id, NOT_AGREED, JsonObject(mapOf("id" to JsonPrimitive(id))).toString())),
-        )
-        val recipes = round.links.recipeLinks().associate { it.localId to it.mealieId }
-        val references = dao.recipesOf(item.id).mapNotNull { recipes[it.recipeId] }
-        api.createShoppingItem(newItem(item, link.mealieId, labels, references, id))
+    /** Connects an item that both sides had before. If only one of them has it ticked, the later change counts. */
+    private suspend fun join(item: ShoppingItemEntity, same: MealieItem): Boolean {
+        val isLater = item.checked != same.dto.checked && item.updatedAt > same.changedAt
+        val link = MealieItemLink(item.id, item.listId, same.id, if (isLater) NOT_AGREED else item.updatedAt, "${same.json}")
+        links.upsertItemLink(link)
+        return isLater && update(item, link, same)
     }
 
-    /** A text-only Mealie item, since Mealie accepts units and foods only by its own ids. */
-    private fun newItem(
-        item: ShoppingItemEntity,
-        listId: String,
-        labels: Map<String, String>,
-        recipes: List<String>,
-        id: String,
-    ): JsonObject =
-        JsonObject(
-            mapOf(
-                "id" to JsonPrimitive(id),
-                "shoppingListId" to JsonPrimitive(listId),
-                "checked" to JsonPrimitive(item.checked),
-                "position" to JsonPrimitive(item.position),
-                "labelId" to (item.aisleId?.let { labels[it] }?.let(::JsonPrimitive) ?: JsonNull),
-                "recipeReferences" to
-                    buildJsonArray {
-                        recipes.forEach { recipe ->
-                            add(
-                                buildJsonObject {
-                                    put("recipeId", recipe)
-                                    put("recipeQuantity", 1)
-                                },
-                            )
-                        }
-                    },
-            ) + words(item),
-        )
+    /** Noted at once, so that the next run also sees when the cook takes the change back. */
+    private suspend fun update(item: ShoppingItemEntity, link: MealieItemLink, there: MealieItem): Boolean =
+        round.item {
+            val agreed = MealieItem(link.base.json().withSentIn(there.json))
+            val changes = changes(item, agreed)
+            links.upsertItemLink(link.copy(localVersion = NOT_AGREED, base = "${agreed.json.sending(changes)}"))
+            api.updateShoppingItem(there.id, there.json.with(changes))
+            links.upsertItemLink(link.copy(localVersion = item.updatedAt, base = "${agreed.json.with(changes)}"))
+        }
 
-    /** Applies only the fields changed since [agreed] onto [current], so concurrent edits in Mealie survive. */
-    private fun changes(
-        item: ShoppingItemEntity,
-        agreed: JsonObject,
-        current: JsonObject,
-        listId: String,
-        labels: Map<String, String>,
-    ): JsonObject {
-        val label = item.aisleId?.let { labels[it] }
+    private fun JsonObject.with(changes: JsonObject) = JsonObject(this - "label" + changes)
+
+    /** Notes the item before Mealie is asked to make it, so a run that is cut short in between does not make it twice. */
+    private suspend fun create(item: ShoppingItemEntity, listId: String): Boolean =
+        round.item {
+            // Not the phone's id: Mealie may have that from before it was disconnected, even in another list.
+            val new = new(item, listId, id = UUID.randomUUID().toString())
+            val link = MealieItemLink(item.id, item.listId, new.id, NOT_AGREED, "$new")
+            links.upsertItemLink(link)
+            api.createShoppingItem(new)
+            links.upsertItemLink(link.copy(localVersion = item.updatedAt))
+        }
+
+    private suspend fun new(item: ShoppingItemEntity, listId: String, id: String): JsonObject {
+        val recipes = dao.recipesOf(item.id).map { it.recipeId }
         val fields =
-            buildMap<String, JsonElement> {
-                put("shoppingListId", JsonPrimitive(listId))
-                if (item.checked != agreed.checked()) put("checked", JsonPrimitive(item.checked))
-                if (item.position != agreed.int("position")) put("position", JsonPrimitive(item.position))
-                if (label != agreed.text("labelId")) put("labelId", label?.let(::JsonPrimitive) ?: JsonNull)
-                if (said(item) != said(agreed)) putAll(words(item))
-            }
-        return JsonObject(current - "label" + fields)
-    }
-
-    /** [item] as text-only Mealie fields. */
-    private fun words(item: ShoppingItemEntity): Map<String, JsonElement> =
-        mapOf(
-            "note" to JsonPrimitive(said(item)),
-            "quantity" to JsonPrimitive(0),
-            "unit" to JsonNull,
-            "unitId" to JsonNull,
-            "food" to JsonNull,
-            "foodId" to JsonNull,
-        )
-
-    /** Applies Mealie's list locally, skipping items changed on the phone during this run. */
-    private suspend fun take(
-        link: MealieLink,
-        fresh: JsonObject,
-        sent: Map<String, Long>,
-        takeName: Boolean,
-        takeOrder: Boolean,
-    ) {
-        val listId = link.localId
-        val dto = MealieJson.decodeFromJsonElement(ShoppingListDto.serializer(), fresh)
-        val raw = fresh["listItems"].objects().associateBy { it.text("id").orEmpty() }
-        val aisles = round.links.links(MealieKind.Aisle).associate { it.mealieId to it.localId }
-        val recipes = round.links.recipeLinks().associate { it.mealieId to it.localId }
-        val names = dto.recipeReferences.associate { it.recipeId to it.recipe?.name.orEmpty() }
-        round.transaction {
-            val list = dao.list(listId) ?: return@transaction
-            val now = round.now()
-            val links = round.links.itemLinks(listId).associateBy { it.mealieId }
-            val items = dao.items(listId).associateBy { it.id }
-            val kept = mutableSetOf<String>()
-            for (theirs in dto.listItems) {
-                val itemLink = links[theirs.id]
-                val ours = itemLink?.let { items[it.localId] }
-                // Changed locally during this run; the next run sends it.
-                if (ours != null && ours.updatedAt != (sent[ours.id] ?: itemLink.localVersion)) {
-                    kept += ours.id
-                    continue
-                }
-                val id = ours?.id ?: UUID.randomUUID().toString()
-                val item = itemOf(theirs, ours, id, listId, aisles, now)
-                val references =
-                    theirs.recipeReferences.mapNotNull { reference ->
-                        reference.recipeId?.let { recipes[it] }?.let { local ->
-                            ItemRecipeEntity(id, local, names[reference.recipeId].orEmpty())
+            buildJsonObject {
+                put("id", id)
+                put("shoppingListId", listId)
+                put("checked", item.checked)
+                put("position", item.position)
+                put("labelId", labelIds[item.aisleId])
+                putJsonArray("recipeReferences") {
+                    for (recipe in recipeIds.filterValues { it in recipes }.keys) {
+                        addJsonObject {
+                            put("recipeId", recipe)
+                            put("recipeQuantity", 1)
                         }
                     }
-                // Skip unchanged items; every write looks like a local change to the next run.
-                val same = ours != null && item.copy(updatedAt = ours.updatedAt) == ours && dao.recipesOf(id).toSet() == references.toSet()
-                if (!same) {
-                    dao.upsertItems(listOf(item))
-                    dao.clearItemRecipes(id)
-                    dao.insertItemRecipes(references)
                 }
-                val version = if (same && ours != null) ours.updatedAt else now
-                round.links.upsertItemLinks(listOf(MealieItemLink(id, listId, theirs.id, version, raw.getValue(theirs.id).toString())))
-                kept += id
             }
-            // Delete items Mealie no longer has, e.g. merged ones; one changed here is unlinked, so the next run makes it again.
-            for (gone in round.links.itemLinks(listId).filter { it.localId !in kept }) {
-                val item = items[gone.localId]
-                if (item != null && item.updatedAt == (sent[item.id] ?: gone.localVersion)) dao.deleteItems(listOf(item.id))
-                round.links.deleteItemLink(gone.localId)
+        return JsonObject(fields + text(item))
+    }
+
+    /** What the phone changed since both sides [agreed]. */
+    private fun changes(item: ShoppingItemEntity, agreed: MealieItem): JsonObject {
+        val label = labelIds[item.aisleId]
+        val moved = item.aisleId != aisleIds[agreed.labelId] && label != agreed.labelId
+        val reworded = item.words != agreed.words
+        val fields =
+            buildJsonObject {
+                // If someone ticked "100 g rice" in Mealie and the phone made it "300 g rice" meanwhile, it is open.
+                if (item.checked != agreed.dto.checked || (reworded && !item.checked)) put("checked", item.checked)
+                if (item.position != agreed.dto.position) put("position", item.position)
+                if (moved) put("labelId", label)
             }
-            var version = list.updatedAt
-            if (takeName && list.name != dto.name.orEmpty()) {
-                version = now
-                dao.renameList(listId, dto.name.orEmpty().trim(), now)
+        return JsonObject(fields + if (reworded) text(item) else emptyMap())
+    }
+
+    /** Mealie takes units and foods only if it knows them, so an item goes there as one line of text. */
+    private fun text(item: ShoppingItemEntity): JsonObject =
+        buildJsonObject {
+            put("note", item.words)
+            put("quantity", 0.0)
+            for (field in listOf("unit", "unitId", "food", "foodId")) put(field, JsonNull)
+        }
+
+    /** Takes Mealie's list over, except for what changed on the phone since [before] or since it was sent. */
+    private suspend fun take(before: ShoppingListEntity, theirs: MealieList) =
+        round.transaction {
+            val here = dao.list(before.id) ?: return@transaction
+            val aisles = dao.aisles().map { it.id }
+            val known = aisleIds.filterValues { it in aisles }
+            takeItems(here.id, theirs, known)
+            if (here.updatedAt != before.updatedAt) return@transaction
+            dao.orderAisles(here.id, theirs.order.mapNotNull(known::get))
+            val version = if (here.name == theirs.name) here.updatedAt else round.now()
+            if (here.name != theirs.name) dao.renameList(here.id, theirs.name, version)
+            round.agree(MealieKind.List, here.id, theirs.head, version)
+        }
+
+    private suspend fun takeItems(listId: String, theirs: MealieList, aisles: Map<String, String>) {
+        val items = dao.items(listId).associateBy { it.id }
+        val recipes = dao.itemRecipes(listId).groupBy { it.itemId }
+        val left = links.itemLinks(listId).associateByTo(mutableMapOf()) { it.mealieId }
+        for (item in theirs.items) {
+            val link = left.remove(item.id)
+            val here = items[link?.localId]
+            if (link != null && here?.updatedAt != link.localVersion) continue
+            val agreed = link?.let { MealieItem(it.base.json()) }
+            var taken = read(item, here, agreed, listId, aisles)
+            val known = recipes[taken.id].orEmpty()
+            val from = recipesOf(taken.id, known, item, agreed, theirs)
+            if (taken != here || from.toSet() != known.toSet()) {
+                taken = taken.copy(updatedAt = round.now())
+                dao.upsertItems(listOf(taken))
+                dao.deleteItemRecipes(taken.id)
+                dao.upsertItemRecipes(from)
             }
-            if (takeOrder) takeOrder(listId, dto, aisles)
-            round.links.upsertLinks(listOf(link.copy(localVersion = version, base = JsonObject(fresh - "listItems").toString())))
+            val new = MealieItemLink(taken.id, listId, item.id, taken.updatedAt, "${item.json}")
+            if (new != link) links.upsertItemLink(new)
+        }
+        // Mealie deleted these or put them together with others. One that changed on the phone stays and is made there again.
+        for (link in left.values) {
+            if (items[link.localId]?.updatedAt == link.localVersion) dao.deleteItems(listOf(link.localId))
+            links.deleteItemLink(link.localId)
         }
     }
 
-    /** Orders aisles as Mealie's labels; aisles without a label follow in their current order. */
-    private suspend fun takeOrder(listId: String, dto: ShoppingListDto, aisles: Map<String, String>) {
-        val order =
-            dto.labelSettings.sortedBy { it.position }.mapNotNull { setting ->
-                (setting.labelId ?: setting.label?.id)?.let { aisles[it] }
-            }
-        val rows = dao.listAisleRows(listId)
-        val placed =
-            rows
-                .sortedWith(compareBy({ rank(order.indexOf(it.aisleId)) }, { it.position }))
-                .mapIndexed { index, row -> row.copy(position = index) }
-        if (placed != rows.sortedBy { it.position }) dao.upsertListAisles(placed)
+    /**
+     * The recipes an item is for. Mealie tells the names only of those that were put on the list there, so what the phone
+     * knows stays, except for recipes that were taken off the item in Mealie. In 2.0 a ticked item forgets its recipes.
+     */
+    private suspend fun recipesOf(
+        itemId: String,
+        known: List<ItemRecipeEntity>,
+        item: MealieItem,
+        agreed: MealieItem?,
+        list: MealieList,
+    ): List<ItemRecipeEntity> {
+        val names = known.associateTo(mutableMapOf()) { it.recipeId to it.name }
+        if (!item.dto.checked) names -= (agreed?.recipes.orEmpty() - item.recipes).mapNotNull(recipeIds::get).toSet()
+        for (id in item.recipes) {
+            val recipe = recipeIds[id] ?: continue
+            val name = list.recipeNames[id].trimmedOrNull() ?: names[recipe].trimmedOrNull()
+            names[recipe] = name ?: round.recipeDao.recipe(recipe)?.name ?: ""
+        }
+        return names.map { (recipe, name) -> ItemRecipeEntity(itemId, recipe, name) }
     }
 
-    /** Mealie's item as a local one; if its text matches [ours], it keeps the local amount, unit and food. */
-    private fun itemOf(
-        theirs: ShoppingItemDto,
-        ours: ShoppingItemEntity?,
-        id: String,
+    /**
+     * The phone keeps its amount, unit and food unless Mealie has new words. Its aisle stays unless Mealie has one for the
+     * item or took it away.
+     */
+    private fun read(
+        theirs: MealieItem,
+        here: ShoppingItemEntity?,
+        agreed: MealieItem?,
         listId: String,
         aisles: Map<String, String>,
-        now: Long,
     ): ShoppingItemEntity {
-        val sameWords = ours != null && said(ours) == said(theirs)
-        return ShoppingItemEntity(
-            id = id,
-            listId = listId,
-            position = theirs.position,
-            checked = theirs.checked,
-            quantity = if (sameWords) ours.quantity else theirs.quantity,
-            unit = if (sameWords) ours.unit else theirs.unit?.toUnit().toColumns(),
-            food = if (sameWords) ours.food else theirs.food?.toFood().toColumns(),
-            note = if (sameWords) ours.note else theirs.note.orEmpty(),
-            aisleId = theirs.label?.id?.let { aisles[it] },
-            createdAt = ours?.createdAt ?: now,
-            updatedAt = now,
-        )
+        val aisle = aisles[theirs.labelId] ?: here?.aisleId?.takeIf { it !in labelIds || theirs.labelId == agreed?.labelId }
+        val known = listOf(here?.words, agreed?.words)
+        if (here != null && theirs.words in known) {
+            return here.copy(position = theirs.dto.position, checked = theirs.dto.checked, aisleId = aisle)
+        }
+        val new = theirs.dto.toEntity(here?.id ?: UUID.randomUUID().toString(), listId, aisle, round.now())
+        return if (here == null) new else new.copy(createdAt = here.createdAt)
     }
-
-    /** An item as one comparable text line. */
-    private fun said(item: ShoppingItemEntity): String =
-        IngredientLines.line(Ingredient("", null, item.quantity, item.unit.toUnit(), item.food.toFood(), item.note), Locale.ROOT).trim()
-
-    private fun said(item: ShoppingItemDto): String =
-        IngredientLines
-            .line(
-                Ingredient("", null, item.quantity, item.unit?.toUnit(), item.food?.toFood(), item.note.orEmpty()),
-                Locale.ROOT,
-            ).trim()
-
-    private fun said(item: JsonObject): String = said(MealieJson.decodeFromJsonElement(ShoppingItemDto.serializer(), item))
-
-    private fun JsonObject.int(field: String): Int = (this[field] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0
-
-    private fun JsonObject.checked(): Boolean = (this["checked"] as? JsonPrimitive)?.content == "true"
 }
 
-/** A place in an order, where what the order lacks ([indexOf]'s -1) goes last. */
-private fun rank(place: Int): Int = if (place < 0) Int.MAX_VALUE else place
+/** A list as Mealie has it. Its [json] goes back there together with what the phone changed. */
+private class MealieList(val json: JsonObject) {
+    val items = json["listItems"].objects().map(::MealieItem)
+    val head = JsonObject(json - "listItems")
+    private val dto = MealieJson.decodeFromJsonElement(ShoppingListDto.serializer(), head)
+    val id = dto.id
+    val name = dto.name.orEmpty().trim()
+    val order = dto.labelOrder
+    val recipeNames = dto.recipeReferences.associate { it.recipeId to it.recipe?.name.orEmpty() }
+
+    /** Its label settings for a new [order], sorted as Mealie returns them. */
+    fun settings(order: List<String>): JsonArray {
+        val settings = json["labelSettings"].objects().associateBy { it.text("labelId") }
+        return JsonArray(order.mapIndexed { at, id -> JsonObject(settings.getValue(id) + ("position" to JsonPrimitive(at))) })
+    }
+}
+
+private class MealieItem(val json: JsonObject) {
+    val dto = MealieJson.decodeFromJsonElement(ShoppingItemDto.serializer(), json)
+    val id = dto.id
+    val labelId = json.text("labelId")
+    val changedAt: Long get() = instantOf(json.text("updatedAt"))?.toEpochMilli() ?: 0
+    val words = dto.toEntity(id, listId = "", aisleId = null, now = 0).words
+    val recipes = dto.recipeReferences.mapNotNullTo(mutableSetOf()) { it.recipeId }
+}
+
+/** The phone's items with those of Mealie that have the same words, first where both are ticked or both open. */
+private fun pairs(here: List<ShoppingItemEntity>, there: List<MealieItem>): Map<ShoppingItemEntity, MealieItem> {
+    val left = there.toMutableList()
+    val pairs = mutableMapOf<ShoppingItemEntity, MealieItem>()
+    for (sameTick in listOf(true, false)) {
+        for (item in here - pairs.keys) {
+            val words = item.words
+            val same = left.firstOrNull { it.words == words && (!sameTick || it.dto.checked == item.checked) } ?: continue
+            left -= same
+            pairs[item] = same
+        }
+    }
+    return pairs
+}

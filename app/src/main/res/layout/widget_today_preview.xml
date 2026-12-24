@@ -1,9 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-    The Today widget in the picker before Android 15: its four by two layout with a sample week from a
-    Monday the 23rd. Launchers inflate it as RemoteViews, with the platform's views and fonts, so tints
-    are android:tint and the serif is the system's.
--->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@android:id/background"
@@ -43,15 +38,15 @@
             android:orientation="vertical">
 
             <TextView
-                style="@style/WidgetPreviewEyebrow"
+                style="@style/WidgetPreviewMeta"
                 android:text="@string/home_today_dinner" />
 
             <TextView
-                style="@style/WidgetPreviewMealName"
+                style="@style/WidgetPreviewTitle"
                 android:layout_marginTop="4dp"
+                android:maxLines="2"
                 android:text="@string/widget_preview_dinner" />
 
-            <!-- A compound drawable would draw the clock at its vector's 24 dp, not the meta line's 16. -->
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -76,7 +71,6 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- The week as in Home: the shown day on the ink circle, a dot under each day with something planned. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

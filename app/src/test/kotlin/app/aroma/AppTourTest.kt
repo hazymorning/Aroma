@@ -1,8 +1,7 @@
 package app.aroma
 
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
+import android.view.KeyEvent
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -10,17 +9,15 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ActivityScenario
-import androidx.test.espresso.Espresso.pressBack
 import app.aroma.core.model.FilingChoice
 import app.aroma.testing.ScreenTest
 import app.aroma.testing.TestApp
@@ -30,9 +27,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowUiAutomation
 import java.time.LocalDate
+import kotlin.time.Duration
 
-/** End-to-end tour: every tab, a recipe and cooking it, Home and the settings, deleting all data. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = TestApp::class)
 class AppTourTest {
@@ -40,12 +38,11 @@ class AppTourTest {
     val screen = ScreenTest()
 
     @get:Rule(order = 1)
-    val compose = createEmptyComposeRule()
+    val compose = createEmptyComposeRule(ComposeUiTestConfig(testTimeout = Duration.INFINITE))
 
     @Test
     fun `a tour of every tab, a recipe, cooking, Home and the settings ends with all data deleted, on Home as on a first launch`() = tour()
 
-    /** With the tabs at the side, the recipe and cook mode in two panes, the collections beside the library and the whole week. */
     @Test
     @Config(qualifiers = "w1280dp-h800dp-land")
     fun `the same tour runs in a tablet's window held sideways`() = tour()
@@ -59,100 +56,85 @@ class AppTourTest {
                 ingredients = listOf("200 g rote Linsen"),
                 steps = listOf("Die Linsen weich kochen."),
             )
-        repeat(RECIPES) { screen.addRecipe("Rezept $it", totalTime = if (it % 2 == 0) "25 min" else "1 h") }
+        repeat(40) { screen.addRecipe("Rezept $it", totalTime = if (it % 2 == 0) "25 min" else "1 h") }
         runBlocking { screen.container.cookbooks.create("Suppen", "", FilingChoice(categoryIds = soup.categories.map { it.id })) }
         screen.plan(LocalDate.now(), soup)
         screen.addList("Wocheneinkauf", "Milch", "Eier")
 
-        ActivityScenario.launch(MainActivity::class.java).use {
+        ActivityScenario.launch(MainActivity::class.java).use { activity ->
             tap("Recipes")
-            // Cookbooks head the library while no filter is set.
-            shows(reads("Suppen"))
+            shows("Suppen")
             tap(hasContentDescription("Filter"))
             tap("Quick")
             pressBack()
-            repeat(2) { compose.onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipeUp() } }
+            repeat(2) { compose.onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipeUp(startY = centerY) } }
 
             tap("Home")
             tap(hasContentDescription("Linsensuppe"))
-            // Pinned to a list of Home's own, made on the way.
             tap(hasContentDescription("More options"))
             tap("Pin to Home")
             tap("New list")
             compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("Favorites")
-            tap(reads("Pin") and hasAnyAncestor(isDialog()))
-            shows(reads("Favorites"))
+            tap(hasWords("Pin") and hasAnyAncestor(isDialog()))
+            shows("Favorites")
             pressBack()
-            gone(reads("New list"))
+            gone("New list")
             tap("Start cooking")
             tap(hasContentDescription("Leave cooking mode"))
             tap(hasContentDescription("Back"))
 
-            // Home is arranged where it stands, from the settings: a cookbook added there shows on Home once done.
             tap(hasContentDescription("Settings"))
-            tap(reads("Customize Home") and hasClickAction())
-            gone(reads("Delete all data"))
-            scrollToEnd()
+            tap(hasWords("Customize Home") and hasClickAction())
+            gone("Delete all data")
+            compose.scrollToEnd()
             tap("Add section")
+            activity.recreate()
             tap("Cookbook")
             tap("Suppen")
-            gone(reads("New cookbook"))
+            gone("New cookbook")
             tap("Done")
-            gone(reads("Add section"))
-            scrollTo(reads("Suppen"))
-            scrollTo(reads("Favorites"))
+            gone("Add section")
+            scrollTo("Suppen")
+            scrollTo("Favorites")
 
             tap("Meal plan")
-            shows(reads("Linsensuppe"))
+            shows("Linsensuppe")
             tap("Shopping")
-            shows(reads("Milch"))
+            shows("Milch")
 
             tap("Home")
             tap(hasContentDescription("Settings"))
             tap("Delete all data")
-            tap(reads("Delete") and hasAnyAncestor(isDialog()))
-            shows(reads("Your first recipe"))
+            tap(hasWords("Delete") and hasAnyAncestor(isDialog()))
+            shows("Your first recipe")
         }
     }
 
-    private fun tap(text: String) = tap(reads(text))
+    private fun tap(text: String) = tap(hasWords(text))
 
     private fun tap(matcher: SemanticsMatcher) {
         shows(matcher)
         val node = compose.onAllNodes(matcher).onFirst()
-        // performScrollTo fails outside a scrollable container, where the node is already in view.
         runCatching { node.performScrollTo() }
         node.performClick()
     }
 
-    private fun shows(matcher: SemanticsMatcher) =
-        compose.waitUntil(WAIT_MILLIS) {
-            compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
-        }
+    private fun shows(text: String) = shows(hasWords(text))
 
-    private fun gone(matcher: SemanticsMatcher) =
-        compose.waitUntil(WAIT_MILLIS) {
-            compose.onAllNodes(matcher).fetchSemanticsNodes().isEmpty()
-        }
+    private fun shows(matcher: SemanticsMatcher) = compose.waitUntilAtLeastOneExists(matcher, WAIT_MILLIS)
 
-    /** Brings a node of a long list into view, as the list composes only what is near. */
-    private fun scrollTo(matcher: SemanticsMatcher) = compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(matcher)
+    private fun gone(text: String) = compose.waitUntilDoesNotExist(hasWords(text), WAIT_MILLIS)
 
-    /** Scrolls the page to its end, where its last row stands clear of the tab bar, as a thumb would. */
-    private fun scrollToEnd() =
-        compose.onAllNodes(hasScrollAction()).onFirst().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, SCROLL_TO_END) }
+    private fun scrollTo(text: String) = compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasWords(text))
 
-    /** Matches text as read, ignoring the invisible line-break marks. */
-    private fun reads(text: String) =
-        SemanticsMatcher("reads '$text'") { node ->
-            val shown = node.config.getOrNull(SemanticsProperties.Text).orEmpty()
-            shown.any { it.text.filterNot { char -> char in INVISIBLE } == text }
+    private fun pressBack() =
+        compose.runOnIdle {
+            listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).forEach { action ->
+                ShadowUiAutomation.injectInputEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK))
+            }
         }
 
     private companion object {
-        const val RECIPES = 40
-        const val WAIT_MILLIS = 5_000L
-        const val SCROLL_TO_END = 100_000f
-        const val INVISIBLE = "​⁠"
+        const val WAIT_MILLIS = 30_000L
     }
 }

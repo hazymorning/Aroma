@@ -6,10 +6,10 @@ import androidx.core.content.edit
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetManager.Companion.SET_WIDGET_PREVIEWS_RESULT_SUCCESS
 import androidx.glance.appwidget.updateAll
-import app.aroma.AppContainer
 import app.aroma.BuildConfig
+import app.aroma.appContainer
+import app.aroma.core.model.MealPlanEntry
 import app.aroma.data.attempt
-import app.aroma.data.settings.inAppLanguage
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.debounce
@@ -18,15 +18,13 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import kotlin.time.Duration.Companion.seconds
 
-/**
- * Redraws the widgets on look, list and plan changes while the app runs.
- * Best effort: a failed update waits for the next change and never reaches the app.
- */
 internal object Widgets {
-    /** Debounce, so a burst of changes such as several checks in a row redraws once. */
+    /** Several items checked off in a row redraw the widget once. */
     private val SETTLE = 1.seconds
 
     suspend fun updateAll(context: Context) {
@@ -34,34 +32,34 @@ internal object Widgets {
         ShoppingWidget().updateAll(context)
     }
 
-    fun follow(context: Context, container: AppContainer) {
-        val look = container.widgetLooks.onEach { attempt { publishPreviews(context, it) } }.drop(1)
-        val appList =
-            container.settings.settings
-                .map { it.lastShoppingList }
-                .distinctUntilChanged()
-                .drop(1)
-        val lists = merge(appList, container.shopping.changes())
-        container.scope.launch { look.settled().collect { attempt { updateAll(context) } } }
-        container.scope.launch { lists.settled().collect { attempt { ShoppingWidget().updateAll(context) } } }
-        container.scope.launch {
-            container.mealPlans
-                .changes()
-                .settled()
-                .collect { attempt { TodayWidget().updateAll(context) } }
+    @OptIn(FlowPreview::class)
+    fun follow(context: Context) {
+        val container = context.appContainer
+
+        fun redraw(changes: Flow<*>, update: suspend () -> Unit) =
+            container.scope.launch { changes.debounce(SETTLE).collect { attempt { update() } } }
+
+        val looks = context.widgetLooks().onEach { attempt { publishPreviews(context, it) } }
+        redraw(looks.drop(1)) { updateAll(context) }
+
+        val settings = container.settings.settings
+        val openList = settings.map { it.lastShoppingList }.distinctUntilChanged()
+        redraw(merge(openList.drop(1), container.shopping.changes())) { ShoppingWidget().updateAll(context) }
+
+        // The day shown can be over at the start: a forced stop drops the alarm that would have moved the widget on.
+        var drawn: Pair<LocalDate, List<MealPlanEntry>>? = null
+        redraw(container.mealPlans.changes().onStart { emit(Unit) }) {
+            val today = LocalDate.now()
+            val plan = today to container.mealPlans.read(today, SHOWN_DAYS + 1)
+            if (plan != drawn) TodayWidget().updateAll(context)
+            drawn = plan
         }
+        container.scope.launch { attempt { TodayRollover.schedule(context) } }
     }
 
-    @OptIn(FlowPreview::class)
-    private fun Flow<*>.settled(): Flow<*> = debounce(SETTLE)
-
-    /**
-     * Publishes picker previews in the app's language and look (Android 15+). The system rate-limits this,
-     * so it reruns only once version, look or language differ from the last success.
-     */
     private suspend fun publishPreviews(context: Context, look: WidgetLook) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
-        val drawn = "${BuildConfig.VERSION_CODE} $look ${context.inAppLanguage().resources.configuration.locales.toLanguageTags()}"
+        val drawn = "${BuildConfig.VERSION_CODE} $look"
         val record = context.getSharedPreferences("widgets", Context.MODE_PRIVATE)
         if (record.getString(PREVIEWS, null) == drawn) return
         val manager = GlanceAppWidgetManager(context)

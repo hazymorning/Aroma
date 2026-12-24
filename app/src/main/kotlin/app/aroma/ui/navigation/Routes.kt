@@ -24,19 +24,15 @@ data class RecipeRoute(val id: String)
 @Serializable
 data class CookRoute(val id: String, val scale: Double)
 
-/** Full-screen shopping mode for one list, like cook mode for a recipe. */
 @Serializable
 data class ShoppingModeRoute(val listId: String)
 
-/** The pantry page: recipes that match what is at hand. */
 @Serializable
 data object PantryRoute
 
-/** Every cookbook, by its cover. */
 @Serializable
 data object CookbooksRoute
 
-/** A cookbook, meal, the saved recipes or a section of Home; [id] is the cookbook id, the meal's name or the section id. */
 @Serializable
 data class CollectionRoute(
     val kind: CollectionKind,
@@ -45,18 +41,15 @@ data class CollectionRoute(
     val description: String = "",
 )
 
-/** [sharedUrl] comes from a share, [job] from an import notification. */
 @Serializable
 data class AddRecipeRoute(val sharedUrl: String? = null, val job: String? = null)
 
-/** [fresh] marks a recipe just started by name on the add page. */
 @Serializable
-data class EditorRoute(val id: String, val fresh: Boolean = false)
+data class EditorRoute(val id: String, val newName: String = "")
 
 @Serializable
 data object SettingsRoute
 
-/** Managing categories and tags. */
 @Serializable
 data object OrganizersRoute
 
@@ -87,5 +80,4 @@ enum class Tab(
     Shopping(ShoppingRoute, R.string.nav_shopping, R.drawable.ic_basket, R.drawable.ic_basket_selected),
 }
 
-/** The tab whose own page this is, or null for a page above one. */
 internal fun NavDestination.tab(): Tab? = Tab.entries.firstOrNull { hasRoute(it.route::class) }

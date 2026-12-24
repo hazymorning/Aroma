@@ -2,79 +2,35 @@ package app.aroma.data.sync.mealie
 
 import app.aroma.data.AromaError
 import app.aroma.data.abortOnCancel
-import kotlinx.coroutines.CoroutineScope
+import app.aroma.data.sync.ImportStep
 import kotlinx.coroutines.ensureActive
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonObject
 import okhttp3.ResponseBody
-import okio.BufferedSource
-import java.io.EOFException
 
-/** Parses Mealie's import event stream: `progress` events, then `done` with the slug or `error`. */
-internal object ImportStream {
-    private val ErrorCodes = setOf("BAD_RECIPE_DATA", "NO_RECIPE_DATA", "Recipe creation failed")
-    private const val UNREACHABLE = "CONNECTION_ERROR"
-
-    /** A blocking socket read ignores coroutine cancellation, so [cancel] aborts the call to end it. */
-    suspend fun slugFrom(body: ResponseBody, onProgress: (String) -> Unit, cancel: () -> Unit): String =
-        abortOnCancel(cancel) { body.use { read(it.source(), onProgress) } }
-
-    private fun CoroutineScope.read(source: BufferedSource, onProgress: (String) -> Unit): String {
-        var event = ""
-        val data = StringBuilder()
-        while (true) {
-            val line = source.readUtf8Line() ?: break
-            // No progress after cancellation.
-            ensureActive()
-            when {
-                line.isEmpty() -> {
-                    handle(event, data.toString(), onProgress)?.let { return it }
-                    event = ""
-                    data.clear()
-                }
-
-                line.startsWith("event:") -> {
-                    event = line.substringAfter(':').trim()
-                }
-
-                line.startsWith("data:") -> {
-                    if (data.isNotEmpty()) data.append('\n')
-                    data.append(line.substringAfter(':').removePrefix(" "))
+/** Follows what Mealie says while it works on an import, until it names the recipe it made. */
+internal suspend fun slugFrom(answer: ResponseBody, cancel: () -> Unit, onStep: (ImportStep) -> Unit): String =
+    abortOnCancel(cancel) {
+        answer.use {
+            var event = ""
+            var slug: String? = null
+            while (slug == null) {
+                val line = answer.source().readUtf8LineStrict()
+                ensureActive()
+                val value = line.substringAfter(':').trim()
+                when (line.substringBefore(':')) {
+                    "event" -> event = value
+                    "data" -> slug = slugIn(event, value.json(), onStep)
                 }
             }
-        }
-        // Mealie always ends with done or error, so an earlier end means the connection dropped.
-        return handle(event, data.toString(), onProgress) ?: throw AromaError.Offline(EOFException("Import stream ended early"))
-    }
-
-    /** Returns the slug once the import is done, throws on an error event and returns null otherwise. */
-    private fun handle(event: String, data: String, onProgress: (String) -> Unit): String? {
-        if (data.isEmpty()) return null
-        val payload = MealieJson.parseToJsonElement(data).jsonObject
-        return when (event) {
-            "progress" -> {
-                payload.text("message")?.let(onProgress)
-                null
-            }
-
-            "done" -> {
-                payload.text("slug")?.ifBlank { null } ?: throw AromaError.ImportFailed()
-            }
-
-            "error" -> {
-                val message = payload.text("message")?.ifBlank { null }
-                throw when (message) {
-                    UNREACHABLE -> AromaError.ImportFailed(AromaError.ImportFailed.Reason.PageUnreachable)
-
-                    null, in ErrorCodes -> AromaError.ImportFailed()
-
-                    // Known messages get Aroma's own text; others show Mealie's.
-                    else -> MealieWords.error(message) ?: AromaError.ImportFailed(detail = message)
-                }
-            }
-
-            else -> {
-                null
-            }
+            slug
         }
     }
+
+private fun slugIn(event: String, data: JsonObject, onStep: (ImportStep) -> Unit): String? {
+    when (event) {
+        "progress" -> data.text("message")?.let(MealieWords::step)?.let(onStep)
+        "done" -> return data.text("slug").trimmedOrNull() ?: throw AromaError.ImportFailed()
+        "error" -> throw MealieWords.error(data.text("message"))
+    }
+    return null
 }

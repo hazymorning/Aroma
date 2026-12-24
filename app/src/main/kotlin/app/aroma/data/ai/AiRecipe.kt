@@ -1,6 +1,7 @@
 package app.aroma.data.ai
 
-import app.aroma.core.format.IngredientLines
+import app.aroma.core.format.IngredientFormatter
+import app.aroma.core.format.onOneLine
 import app.aroma.core.model.Ingredient
 import app.aroma.core.model.IngredientFood
 import app.aroma.core.model.IngredientUnit
@@ -11,11 +12,17 @@ import app.aroma.core.model.RecipeTime
 import app.aroma.core.model.Step
 import app.aroma.data.AromaError
 import app.aroma.data.AromaError.AiFailed.Reason
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.StructureKind
+import kotlinx.serialization.descriptors.elementDescriptors
+import kotlinx.serialization.descriptors.elementNames
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -23,9 +30,9 @@ import kotlinx.serialization.json.putJsonObject
 import java.util.Locale
 import java.util.UUID
 
-/** The AI's answer in the shape of [Schema]. Untrusted: [toRecipe] drops out-of-range values. */
+/** A recipe as the AI gets it and gives it back. What no recipe would hold, such as a line as long as a page, is left out. */
 @Serializable
-internal data class AiRecipe(
+internal class AiRecipe(
     val found: Boolean = false,
     val name: String = "",
     val description: String = "",
@@ -40,70 +47,59 @@ internal data class AiRecipe(
     val categories: List<String> = emptyList(),
     val tags: List<String> = emptyList(),
 ) {
-    /** Null unless found, named, and with ingredients or steps. */
-    fun toRecipe(): Recipe? {
-        val title = name.limited(MAX_NAME) ?: return null
-        val lines =
-            ingredients.take(MAX_LINES).mapNotNull { line ->
-                val text = line.text.limited(MAX_LINE) ?: return@mapNotNull null
-                val food = line.food.limited(MAX_WORD)
-                val quantity = line.quantity?.takeIf { it > 0 && it <= MAX_QUANTITY } ?: 0.0
-                Ingredient(
-                    id = UUID.randomUUID().toString(),
-                    section = line.section.limited(MAX_WORD),
-                    quantity = if (food != null) quantity else 0.0,
-                    unit =
-                        line.unit
-                            .limited(MAX_WORD)
-                            ?.takeIf { food != null }
-                            ?.let { IngredientUnit(it) },
-                    food = food?.let { IngredientFood(it) },
-                    note = if (food != null) line.note.limited(MAX_LINE).orEmpty() else text,
-                )
-            }
-        val made =
-            steps.take(MAX_LINES).mapNotNull { step ->
-                val text = step.text.limitedText(MAX_STEP) ?: return@mapNotNull null
-                Step(
-                    id = UUID.randomUUID().toString(),
-                    title = step.title.limited(MAX_WORD),
-                    text = text,
-                    ingredientIds = step.ingredients.mapNotNull { lines.getOrNull(it)?.id }.distinct(),
-                )
-            }
-        if (!found || (lines.isEmpty() && made.isEmpty())) return null
+    /** Null without a name, or with neither ingredients nor steps. */
+    private fun toRecipe(): Recipe? {
+        val title = name.limited(MAX_NAME)
+        val read = ingredients.take(MAX_LINES).map { it.toIngredient() }
+        val lines = read.filterNotNull()
+        val made = steps.take(MAX_LINES).mapNotNull { it.toStep(read) }
+        if (!found || title == null || (lines.isEmpty() && made.isEmpty())) return null
         return Recipe(
             id = "",
             name = title,
             description = description.limitedText(MAX_DESCRIPTION).orEmpty(),
             servings = servings?.takeIf { it > 0 && it <= MAX_SERVINGS } ?: 0.0,
             yieldText = yieldText.limited(MAX_WORD),
-            prepTime = minutes(prepMinutes),
-            cookTime = minutes(cookMinutes),
-            totalTime = minutes(totalMinutes),
-            ingredients = lines,
-            steps = made,
-            notes = notes.take(MAX_NOTES).mapNotNull { it.limitedText(MAX_STEP) }.map { RecipeNote(title = "", text = it) },
-            categories = categories.take(MAX_ORGANIZERS).mapNotNull { it.limited(MAX_WORD) }.map(Organizer::new),
-            tags = tags.take(MAX_ORGANIZERS).mapNotNull { it.limited(MAX_WORD) }.map(Organizer::new),
+            prepTime = time(prepMinutes),
+            cookTime = time(cookMinutes),
+            totalTime = time(totalMinutes),
+            ingredients = lines.withHeadingsOnce({ it.section }) { it.copy(section = null) },
+            steps = made.withHeadingsOnce({ it.title }) { it.copy(title = null) },
+            notes = notes.take(MAX_NOTES).mapNotNull { it.limitedText(MAX_STEP) }.map { RecipeNote(text = it) },
+            categories = organizers(categories),
+            tags = organizers(tags),
         )
     }
 
-    private fun minutes(value: Int?): RecipeTime? = value?.takeIf { it in 1..MAX_MINUTES }?.let { RecipeTime(minutes = it) }
+    /** The AI names a heading on every line or step below it, Aroma only on the first. */
+    private fun <T> List<T>.withHeadingsOnce(heading: (T) -> String?, plain: (T) -> T): List<T> =
+        mapIndexed { index, line -> if (index > 0 && heading(line) == heading(get(index - 1))) plain(line) else line }
+
+    private fun time(minutes: Int?): RecipeTime? = minutes?.takeIf { it in 1..MAX_MINUTES }?.let { RecipeTime(it) }
+
+    private fun organizers(names: List<String>): List<Organizer> =
+        names.take(MAX_ORGANIZERS).mapNotNull { it.limited(MAX_WORD) }.map(Organizer::new)
 
     companion object {
-        val Reader =
+        private val Reader =
             Json {
                 ignoreUnknownKeys = true
                 coerceInputValues = true
                 isLenient = true
             }
+        private val Writer = Json { encodeDefaults = true }
 
-        /** Encodes defaults so the AI sees every field of the answer. */
-        val Writer = Json { encodeDefaults = true }
+        fun read(answer: String): Recipe? =
+            try {
+                val json = answer.trim { it == '`' || it.isWhitespace() }.removePrefix("json")
+                Reader.decodeFromString(serializer(), json).toRecipe()
+            } catch (error: IllegalArgumentException) {
+                throw AromaError.AiFailed(Reason.Unreadable, error)
+            }
 
-        /** [recipe] in the answer's shape, for a rework; ingredient lines are formatted for [locale]. */
-        fun of(recipe: Recipe, locale: Locale): AiRecipe {
+        fun write(recipe: Recipe): String = Writer.encodeToString(serializer(), of(recipe))
+
+        private fun of(recipe: Recipe): AiRecipe {
             val places = recipe.ingredients.withIndex().associate { (index, ingredient) -> ingredient.id to index }
             return AiRecipe(
                 found = true,
@@ -115,126 +111,117 @@ internal data class AiRecipe(
                 cookMinutes = recipe.cookTime?.minutes,
                 totalMinutes = recipe.totalTime?.minutes,
                 ingredients =
-                    recipe.ingredients.map { ingredient ->
-                        AiIngredient(
-                            section = ingredient.section,
-                            quantity = ingredient.quantity.takeIf { it > 0 },
-                            unit = ingredient.unit?.name,
-                            food = ingredient.food?.name,
-                            note = ingredient.note.ifEmpty { null },
-                            text = IngredientLines.line(ingredient, locale),
-                        )
-                    },
+                    recipe.ingredients
+                        .runningReduce { before, line -> line.copy(section = line.section ?: before.section) }
+                        .map(AiIngredient::of),
                 steps = recipe.steps.map { step -> AiStep(step.title, step.text, step.ingredientIds.mapNotNull(places::get)) },
-                notes = recipe.notes.map { note -> listOf(note.title, note.text).filter(String::isNotBlank).joinToString("\n") },
+                notes = recipe.notes.map(RecipeNote::inOneText),
                 categories = recipe.categories.map { it.name },
                 tags = recipe.tags.map { it.name },
             )
         }
-
-        /** Tolerates a Markdown code fence, which some models add anyway; null if no recipe. */
-        fun read(answer: String): Recipe? {
-            val json =
-                answer
-                    .trim()
-                    .removePrefix("```json")
-                    .removePrefix("```")
-                    .removeSuffix("```")
-                    .trim()
-            val recipe =
-                runCatching {
-                    Reader.decodeFromString(
-                        serializer(),
-                        json,
-                    )
-                }.getOrElse { throw AromaError.AiFailed(Reason.Unreadable, it) }
-            return recipe.toRecipe()
-        }
-
-        /** Every field required and no others, as strict structured outputs require. */
-        val Schema: JsonObject =
-            obj(
-                "found" to type("boolean"),
-                "name" to type("string"),
-                "description" to type("string"),
-                "servings" to nullable("number"),
-                "yieldText" to nullable("string"),
-                "prepMinutes" to nullable("integer"),
-                "cookMinutes" to nullable("integer"),
-                "totalMinutes" to nullable("integer"),
-                "ingredients" to
-                    array(
-                        obj(
-                            "section" to nullable("string"),
-                            "quantity" to nullable("number"),
-                            "unit" to nullable("string"),
-                            "food" to nullable("string"),
-                            "note" to nullable("string"),
-                            "text" to type("string"),
-                        ),
-                    ),
-                "steps" to array(obj("title" to nullable("string"), "text" to type("string"), "ingredients" to array(type("integer")))),
-                "notes" to array(type("string")),
-                "categories" to array(type("string")),
-                "tags" to array(type("string")),
-            )
-
-        private fun type(name: String) = buildJsonObject { put("type", name) }
-
-        /** Nullable via anyOf, a form both Anthropic's and OpenAI's structured outputs accept. */
-        private fun nullable(name: String) =
-            buildJsonObject {
-                putJsonArray("anyOf") {
-                    add(type(name))
-                    add(type("null"))
-                }
-            }
-
-        private fun array(items: JsonObject) =
-            buildJsonObject {
-                put("type", "array")
-                put("items", items)
-            }
-
-        private fun obj(vararg fields: Pair<String, JsonObject>) =
-            buildJsonObject {
-                put("type", "object")
-                putJsonObject("properties") { fields.forEach { (name, schema) -> put(name, schema) } }
-                put("required", JsonArray(fields.map { JsonPrimitive(it.first) }))
-                put("additionalProperties", false)
-            }
-
-        private const val MAX_NAME = 200
-        private const val MAX_WORD = 80
-        private const val MAX_LINE = 300
-        private const val MAX_STEP = 4_000
-        private const val MAX_DESCRIPTION = 2_000
-        private const val MAX_LINES = 150
-        private const val MAX_NOTES = 20
-        private const val MAX_ORGANIZERS = 10
-        private const val MAX_QUANTITY = 100_000.0
-        private const val MAX_SERVINGS = 1_000.0
-        private const val MAX_MINUTES = 7 * 24 * 60
     }
 }
 
+/** Every line of a section names its [section]. [unit] and [food] are written as the recipe shows them. */
 @Serializable
-internal data class AiIngredient(
+internal class AiIngredient(
     val section: String? = null,
     val quantity: Double? = null,
     val unit: String? = null,
     val food: String? = null,
     val note: String? = null,
     val text: String = "",
-)
+) {
+    fun toIngredient(): Ingredient? {
+        val line = text.limited(MAX_LINE) ?: return null
+        val id = UUID.randomUUID().toString()
+        val section = section.limited(MAX_WORD)
+        val food = food.limited(MAX_WORD) ?: return Ingredient(id, section, note = line)
+        return Ingredient(
+            id = id,
+            section = section,
+            quantity = quantity?.takeIf { it > 0 && it <= MAX_QUANTITY } ?: 0.0,
+            unit = unit.limited(MAX_WORD)?.let { IngredientUnit(it) },
+            food = IngredientFood(food),
+            note = note.limited(MAX_LINE).orEmpty(),
+        )
+    }
+
+    companion object {
+        fun of(ingredient: Ingredient): AiIngredient {
+            val line = IngredientFormatter.format(ingredient, 1.0, Locale.ROOT)
+            return AiIngredient(
+                section = ingredient.section,
+                quantity = ingredient.quantity.takeIf { it > 0 },
+                unit = line.unit.takeIf { ingredient.unit != null },
+                food = line.text.takeIf { ingredient.food != null },
+                note = ingredient.note.ifEmpty { null },
+                text = line.toPlainText(),
+            )
+        }
+    }
+}
 
 @Serializable
-internal data class AiStep(val title: String? = null, val text: String = "", val ingredients: List<Int> = emptyList())
+internal class AiStep(val title: String? = null, val text: String = "", val ingredients: List<Int> = emptyList()) {
+    fun toStep(lines: List<Ingredient?>): Step? {
+        val text = text.limitedText(MAX_STEP) ?: return null
+        val used = ingredients.mapNotNull { lines.getOrNull(it)?.id }.distinct()
+        return Step(UUID.randomUUID().toString(), title.limited(MAX_WORD), text, used)
+    }
+}
 
-/** Collapsed to one line; null if blank or longer than [max]. */
-private fun String?.limited(max: Int): String? = this?.replace(Spaces, " ")?.trim()?.takeIf { it.isNotEmpty() && it.length <= max }
+/** The AI knows no titles of notes, so a title comes first in the text. */
+internal fun RecipeNote.inOneText(): String = listOf(title, text).filter { it.isNotBlank() }.joinToString("\n")
 
-/** Keeps line breaks, as the importer tidies spaces later; null if blank or longer than [max]. */
-private fun String?.limitedText(max: Int): String? = this?.trim()?.takeIf { it.isNotEmpty() && it.length <= max }
+private fun String?.limited(max: Int): String? = this?.onOneLine()?.limitedText(max)
 
-private val Spaces = Regex("""\s+""")
+private fun String.limitedText(max: Int): String? = trim().takeIf { it.isNotEmpty() && it.length <= max }
+
+internal val AiRecipeSchema: JsonObject = schemaOf(AiRecipe.serializer().descriptor)
+
+@OptIn(ExperimentalSerializationApi::class)
+private fun schemaOf(type: SerialDescriptor): JsonObject {
+    val name =
+        when (type.kind) {
+            StructureKind.CLASS -> "object"
+            StructureKind.LIST -> "array"
+            PrimitiveKind.STRING -> "string"
+            PrimitiveKind.BOOLEAN -> "boolean"
+            PrimitiveKind.INT -> "integer"
+            PrimitiveKind.DOUBLE -> "number"
+            else -> error("No schema for ${type.serialName}")
+        }
+    val schema =
+        buildJsonObject {
+            put("type", name)
+            if (type.kind == StructureKind.LIST) put("items", schemaOf(type.getElementDescriptor(0)))
+            if (type.kind == StructureKind.CLASS) {
+                putJsonObject("properties") {
+                    type.elementNames.zip(type.elementDescriptors).forEach { (name, field) -> put(name, schemaOf(field)) }
+                }
+                putJsonArray("required") { type.elementNames.forEach { add(it) } }
+                put("additionalProperties", false)
+            }
+        }
+    if (!type.isNullable) return schema
+    return buildJsonObject {
+        putJsonArray("anyOf") {
+            add(schema)
+            addJsonObject { put("type", "null") }
+        }
+    }
+}
+
+private const val MAX_NAME = 200
+private const val MAX_WORD = 80
+private const val MAX_LINE = 300
+private const val MAX_STEP = 4_000
+private const val MAX_DESCRIPTION = 2_000
+private const val MAX_LINES = 150
+private const val MAX_NOTES = 20
+private const val MAX_ORGANIZERS = 10
+private const val MAX_QUANTITY = 100_000.0
+private const val MAX_SERVINGS = 1_000.0
+private const val MAX_MINUTES = 7 * 24 * 60

@@ -2,13 +2,11 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:autoMirrored="false"
     android:tint="?attr/colorControlNormal"
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
         android:pathData="M4.5,6.75 H19.5 M9.5,6.75 V5.25 C9.5,4.7 9.95,4.25 10.5,4.25 H13.5 C14.05,4.25 14.5,4.7 14.5,5.25 V6.75 M6.5,6.75 L7.4,18.25 C7.47,19.1 8.15,19.75 9,19.75 H15 C15.85,19.75 16.53,19.1 16.6,18.25 L17.5,6.75 M10.25,10.5 V15.75 M13.75,10.5 V15.75"
-        android:fillColor="#00000000"
         android:strokeColor="@android:color/white"
         android:strokeWidth="1.5"
         android:strokeLineCap="round"

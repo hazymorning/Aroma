@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetHostView
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.os.LocaleList
 import android.os.Looper
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -13,16 +14,16 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
 import androidx.glance.appwidget.GlanceRemoteViews
+import app.aroma.core.model.Meal
 import app.aroma.core.model.MealPlanEntry
-import app.aroma.core.model.MealType
+import app.aroma.core.model.ShoppingItem
+import app.aroma.core.model.ShoppingList
 import app.aroma.data.settings.ThemeMode
 import app.aroma.widget.ShoppingContent
-import app.aroma.widget.ShoppingState
 import app.aroma.widget.TodayContent
 import app.aroma.widget.TodayState
 import app.aroma.widget.WidgetLook
 import app.aroma.widget.WidgetTheme
-import app.aroma.widget.cells
 import app.aroma.widget.todayPlan
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.runBlocking
@@ -33,14 +34,12 @@ import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.GraphicsMode
+import java.time.LocalDateTime
 import kotlin.math.roundToInt
 
-/** Widgets through RemoteViews at phone sizes, each laid out at its own size as a placed widget is. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WidgetScreenshotTest(private val look: Look) {
-    private val sample = SampleData(german = look.locale == "de")
+    private val sample = SampleData(look)
 
     @Before
     fun applyLook() {
@@ -52,90 +51,68 @@ class WidgetScreenshotTest(private val look: Look) {
         val entries =
             sample.mealPlan +
                 listOf(
-                    MealPlanEntry("10", sample.today, MealType.Lunch, "", "", sample.recipes[2]),
-                    MealPlanEntry("11", sample.today, MealType.Dessert, "", "", sample.recipes[0]),
+                    MealPlanEntry("10", sample.today, Meal.Lunch, "", "", sample.recipes[2]),
+                    MealPlanEntry("11", sample.today, Meal.Dessert, "", "", sample.recipes[0]),
                 )
-        val plan = todayPlan(entries, sample.today.atTime(18, 0))
-        val photos = entries.mapNotNull { it.recipe }.associate { it.id to widgetPhoto(it.id, THUMBNAIL) }
-        val ready =
-            TodayState.Ready(
-                plan,
-                widgetPhoto(
-                    plan.next
-                        ?.recipe
-                        ?.id
-                        .orEmpty(),
-                    HERO,
-                ),
-                photos,
-            )
-        TODAY_SIZES.forEach { (name, size) -> today(name, size) { TodayContent(ready) } }
+        val thumbnails = entries.mapNotNull { it.recipe?.photo }.associateWith { widgetPhoto(it.id, THUMBNAIL) }
 
-        // No photo, and the brightest photo, where the scrim matters most.
-        val noPhoto = ready.copy(hero = null)
-        val bright = ready.copy(hero = brightPhoto(HERO))
-        today("tile_no_photo", TILE) { TodayContent(noPhoto) }
-        today("banner_no_photo", BANNER) { TodayContent(noPhoto) }
-        today("cover_no_photo", COVER) { TodayContent(noPhoto) }
-        today("banner_bright", BANNER) { TodayContent(bright) }
-        today("banner_landscape_bright", cells(2, 1, landscape = true)) { TodayContent(bright) }
-        today("cover_bright", COVER) { TodayContent(bright) }
+        fun state(at: LocalDateTime, photo: Bitmap?, planned: List<MealPlanEntry> = entries) =
+            TodayState(todayPlan(planned, at), photo, thumbnails)
+        val evening = sample.today.atTime(18, 0)
+        val dinner = checkNotNull(todayPlan(entries, evening).next?.recipe)
+        TODAY_SIZES.forEach { (name, size) -> today(name, size, state(evening, widgetPhoto(dinner.id, PHOTO))) }
 
-        // After dinner the widget shows tomorrow, whose first entry has a long name.
-        val tomorrow = ready.copy(plan = todayPlan(entries, sample.today.atTime(21, 30)), hero = widgetPhoto("pancakes", HERO))
-        today("tomorrow", WIDE) { TodayContent(tomorrow) }
-        today("banner_tomorrow", BANNER) { TodayContent(tomorrow) }
-        today("cover_tomorrow", COVER) { TodayContent(tomorrow) }
+        listOf("tile" to TILE, "banner" to BANNER, "cover" to COVER).forEach { (name, size) ->
+            today("${name}_no_photo", size, state(evening, photo = null))
+        }
+        today("banner_bright", BANNER, state(evening, whitePlate(PHOTO)))
+        today("cover_bright", COVER, state(evening, whitePlate(PHOTO)))
 
-        // A note entry has no photo.
-        val note = ready.copy(plan = todayPlan(entries, sample.today.plusDays(3).atTime(18, 0)), hero = null)
-        today("tile_note", TILE) { TodayContent(note) }
-        today("cover_note", COVER) { TodayContent(note) }
+        val afterDinner = state(sample.today.atTime(21, 30), widgetPhoto("pancakes", PHOTO))
+        today("tomorrow", WIDE, afterDinner)
+        today("banner_tomorrow", BANNER, afterDinner)
+        today("cover_tomorrow", COVER, afterDinner)
 
-        val nothingToday = ready.copy(plan = todayPlan(entries.filter { it.date != sample.today }, sample.today.atTime(9, 0)), hero = null)
-        today("empty_tile", TILE) { TodayContent(nothingToday) }
-        today("empty_banner", BANNER) { TodayContent(nothingToday) }
-        today("empty_cover", COVER) { TodayContent(nothingToday) }
-        today("empty", WIDE) { TodayContent(nothingToday) }
-        today("week_empty", cells(4, 3)) { TodayContent(nothingToday) }
-        today("loading_tile", TILE) { TodayContent(TodayState.Loading) }
-        today("loading", WIDE) { TodayContent(TodayState.Loading) }
+        val note = state(evening.plusDays(3), photo = null)
+        today("tile_note", TILE, note)
+        today("cover_note", COVER, note)
+
+        val nothingToday = state(sample.today.atTime(9, 0), photo = null, planned = entries.filter { it.date != sample.today })
+        today("empty_tile", TILE, nothingToday)
+        today("empty_banner", BANNER, nothingToday)
+        today("empty_cover", COVER, nothingToday)
+        today("empty", WIDE, nothingToday)
+        today("week_empty", cells(4, 3), nothingToday)
     }
 
     @Test
     fun shopping() {
-        val ready = ShoppingState.Ready(sample.shoppingList)
-        SHOPPING_SIZES.forEach { (name, size) ->
-            shopping(name, size) { ShoppingContent(ready, emptySet(), onToggle = {}) }
-        }
-        val justChecked = sample.shoppingList.items[1].id
-        val items = sample.shoppingList.items.map { it.copy(checked = it.id == justChecked) }
-        val lingering = ShoppingState.Ready(sample.shoppingList.copy(items = items))
-        shopping("lingering", TALL) { ShoppingContent(lingering, setOf(justChecked), onToggle = {}) }
-        val done = ShoppingState.Ready(sample.shoppingList.copy(items = sample.shoppingList.items.map { it.copy(checked = true) }))
-        shopping("done", SQUARE) { ShoppingContent(done, emptySet(), onToggle = {}) }
-        val empty = ShoppingState.Ready(sample.shoppingList.copy(items = emptyList()))
-        shopping("empty", SQUARE) { ShoppingContent(empty, emptySet(), onToggle = {}) }
-        shopping("no_lists", BAR) { ShoppingContent(ShoppingState.NoLists, emptySet(), onToggle = {}) }
+        val list = sample.shoppingList
+        SHOPPING_SIZES.forEach { (name, size) -> shopping(name, size, list) }
+
+        fun checked(which: (ShoppingItem) -> Boolean) = list.copy(items = list.items.map { it.copy(checked = which(it)) })
+        val justChecked = list.items[1].id
+        shopping("lingering", TALL, checked { it.id == justChecked }, lingering = setOf(justChecked))
+        shopping("done", SQUARE, checked { true })
+        shopping("empty", SQUARE, list.copy(items = emptyList()))
+        shopping("no_lists", BAR, list = null)
     }
 
-    private fun today(name: String, size: DpSize, content: @Composable () -> Unit) = capture("today_$name", size, content)
+    private fun today(name: String, size: DpSize, state: TodayState) = capture("today_$name", size) { TodayContent(state) }
 
-    private fun shopping(name: String, size: DpSize, content: @Composable () -> Unit) = capture("shopping_$name", size, content)
+    private fun shopping(name: String, size: DpSize, list: ShoppingList?, lingering: Set<String> = emptySet()) =
+        capture("shopping_$name", size) { ShoppingContent(list, lingering, onToggle = {}) }
 
-    /** Renders [content] as a launcher shows a [size] widget, with a margin to show its corners. */
     @OptIn(ExperimentalGlanceRemoteViewsApi::class)
     private fun capture(name: String, size: DpSize, content: @Composable () -> Unit) {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         val views =
             runBlocking {
-                GlanceRemoteViews()
-                    .compose(activity, size) { WidgetTheme(WidgetLook(ThemeMode.System, wallpaperColors = false), content) }
-                    .remoteViews
+                val shown = WidgetLook(ThemeMode.System, wallpaperColors = false, languages = LocaleList.forLanguageTags(look.locale))
+                GlanceRemoteViews().compose(activity, size) { WidgetTheme(shown, content) }.remoteViews
             }
         val density = activity.resources.displayMetrics.density
         val margin = (MARGIN.value * density).roundToInt()
-        // Collection views render only inside an AppWidgetHostView.
         val host = AppWidgetHostView(activity)
         host.addView(views.apply(activity, host))
         val wallpaper = FrameLayout(activity).apply { setBackgroundColor(if (look.dark) DARK_WALLPAPER else LIGHT_WALLPAPER) }
@@ -143,14 +120,12 @@ class WidgetScreenshotTest(private val look: Look) {
         wallpaper.addView(host, (size.width.value * density).roundToInt(), (size.height.value * density).roundToInt())
         activity.setContentView(wallpaper, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         shadowOf(Looper.getMainLooper()).idle()
-        wallpaper.captureRoboImage("build/outputs/roborazzi/widget_${name}_$look.png")
+        wallpaper.captureRoboImage(look.file("widget_$name"))
     }
 
-    /** A recipe photo in RGB_565, as the widgets load it. */
     private fun widgetPhoto(seed: String, size: Int) = photo(seed, size, Bitmap.Config.RGB_565)
 
-    /** The brightest plausible recipe photo: a white plate on a pale table. */
-    private fun brightPhoto(size: Int): Bitmap {
+    private fun whitePlate(size: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
         val canvas = Canvas(bitmap)
         canvas.drawColor(0xFFF1EDE4.toInt())
@@ -169,8 +144,11 @@ class WidgetScreenshotTest(private val look: Look) {
         private val MARGIN = 16.dp
         private const val LIGHT_WALLPAPER = 0xFF9FB3C8.toInt()
         private const val DARK_WALLPAPER = 0xFF2B3440.toInt()
-        private const val HERO = 480
+        private const val PHOTO = 480
         private const val THUMBNAIL = 120
+
+        private fun cells(columns: Int, rows: Int, landscape: Boolean = false) =
+            if (landscape) DpSize((142 * columns - 15).dp, (66 * rows - 15).dp) else DpSize((73 * columns - 16).dp, (118 * rows - 16).dp)
 
         private val SQUARE = DpSize(150.dp, 190.dp)
         private val BAR = DpSize(260.dp, 60.dp)
@@ -181,7 +159,6 @@ class WidgetScreenshotTest(private val look: Look) {
         private val COVER = cells(2, 2)
         private val WIDE = cells(4, 2)
 
-        /** One size per distinct layout in portrait and landscape, plus a roomier grid's cells. */
         private val TODAY_SIZES =
             listOf(
                 "tile" to TILE,

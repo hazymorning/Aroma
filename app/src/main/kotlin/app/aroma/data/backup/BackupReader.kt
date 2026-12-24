@@ -2,6 +2,7 @@ package app.aroma.data.backup
 
 import app.aroma.data.AromaError
 import app.aroma.data.AromaError.BackupUnreadable.Reason
+import app.aroma.data.local.MAX_ROW
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.KSerializer
@@ -16,17 +17,17 @@ import java.time.format.DateTimeParseException
 import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 
-/** [recipes] maps each recipe folder to Aroma's part of its recipe.json. */
 internal class ReadBackup(val index: BackupIndex, val recipes: Map<String, BackupRecipe>)
 
 /**
- * Caps against oversized or malicious backups. [total] counts every unpacked byte, skipped entries
- * included; [json] counts the parsed JSON kept in memory.
+ * A backup can come from anyone, so nothing in it may be larger than this. [total] is for all that is unpacked, [json] for
+ * its texts and [row] for the text of one database row.
  */
 data class BackupLimits(
     val entries: Int = 50_000,
     val index: Int = 16 * MB,
     val recipe: Int = 4 * MB,
+    val row: Int = MAX_ROW,
     val photo: Int = 24 * MB,
     val json: Long = 64L * MB,
     val total: Long = 4L * 1024 * MB,
@@ -36,16 +37,11 @@ data class BackupLimits(
     }
 }
 
-/**
- * Reads an untrusted backup: entry names are only map keys, never paths, and every read is size-capped.
- * Damage fails as [AromaError.BackupUnreadable]; I/O errors from the storage propagate unchanged.
- */
 internal object BackupReader {
-    /** Streams photos to [onPhoto] by folder; without it they are skipped, as for a preview. */
     suspend fun read(
         input: InputStream,
-        limits: BackupLimits = BackupLimits(),
-        onPhoto: (suspend (folder: String, bytes: ByteArray) -> Unit)? = null,
+        limits: BackupLimits,
+        onPhoto: (suspend (folder: String, recipe: BackupRecipe?, bytes: ByteArray) -> Unit)? = null,
     ): ReadBackup {
         var index: BackupIndex? = null
         val recipes = mutableMapOf<String, BackupRecipe>()
@@ -53,6 +49,12 @@ internal object BackupReader {
         val photoFolders = mutableSetOf<String>()
         var entries = 0
         var json = 0L
+
+        fun ZipInputStream.json(max: Int): ByteArray =
+            bounded(max).also {
+                json += it.size
+                if (json > limits.json) throw damaged()
+            }
         try {
             BoundedZip(input.buffered(), limits.total).use { zip ->
                 while (true) {
@@ -70,24 +72,18 @@ internal object BackupReader {
                     when {
                         parts.size == 1 && file == BackupFiles.INDEX -> {
                             if (index != null) throw damaged()
-                            val bytes = zip.bounded(limits.index)
-                            json += bytes.size
-                            if (json > limits.json) throw damaged()
-                            index = parseIndex(bytes)
+                            index = parseIndex(zip.json(limits.index))
                         }
 
                         folder != null && file == BackupFiles.RECIPE -> {
-                            // A second recipe in one folder would make the photo ambiguous.
+                            // A second recipe in one folder would make it unclear whose photo it holds.
                             if (!recipeFolders.add(folder)) throw damaged()
-                            val bytes = zip.bounded(limits.recipe)
-                            json += bytes.size
-                            if (json > limits.json) throw damaged()
-                            parseRecipe(bytes)?.let { recipes[folder] = it }
+                            parseRecipe(zip.json(limits.recipe))?.let { recipes[folder] = it }
                         }
 
                         folder != null && file == BackupFiles.PHOTO && onPhoto != null -> {
                             if (!photoFolders.add(folder)) throw damaged()
-                            onPhoto(folder, zip.bounded(limits.photo))
+                            onPhoto(folder, recipes[folder], zip.bounded(limits.photo))
                         }
                     }
                 }
@@ -95,16 +91,14 @@ internal object BackupReader {
         } catch (error: ZipException) {
             throw damaged(error)
         } catch (error: EOFException) {
-            // A file ending mid-entry was truncated while being written.
             throw damaged(error)
         } catch (error: IllegalArgumentException) {
-            // Thrown for an undecodable entry name.
             throw damaged(error)
         }
-        // The index is written last, so Aroma recipes without one mean a truncated backup.
+        // The index is written last, so a backup of Aroma without one was cut short.
         val found = index ?: throw if (recipes.isEmpty()) AromaError.BackupUnreadable(Reason.NotABackup) else damaged()
         if (found.recipes.any { it !in recipes }) throw damaged()
-        check(found, recipes.values)
+        check(found, recipes.values, limits.row)
         return ReadBackup(found, recipes)
     }
 
@@ -118,7 +112,7 @@ internal object BackupReader {
         return index
     }
 
-    /** Null for another app's recipe.json, which has no "aroma" part. */
+    /** Another app's recipe.json has no part for Aroma. */
     private fun parseRecipe(bytes: ByteArray): BackupRecipe? {
         val json = parse(bytes) ?: throw damaged()
         val own = json["aroma"] as? JsonObject ?: return null
@@ -129,7 +123,6 @@ internal object BackupReader {
         try {
             BackupFiles.Json.parseToJsonElement(bytes.decodeToString()).jsonObject
         } catch (_: IllegalArgumentException) {
-            // Includes SerializationException and .jsonObject on JSON that is not an object.
             null
         }
 
@@ -140,8 +133,8 @@ internal object BackupReader {
             throw damaged(error)
         }
 
-    /** Rejects blank or duplicate ids and invalid days, which only a tampered or broken backup has. */
-    private fun check(index: BackupIndex, recipes: Collection<BackupRecipe>) {
+    /** Only a broken backup, or one that was tampered with, has such ids, days and texts. */
+    private fun check(index: BackupIndex, recipes: Collection<BackupRecipe>, longest: Int) {
         fun unique(ids: List<String>) {
             if (ids.any { it.isBlank() } || ids.toSet().size != ids.size) throw damaged()
         }
@@ -152,6 +145,9 @@ internal object BackupReader {
         unique(index.aisles.map { it.id })
         unique(index.shoppingLists.map { it.id })
         unique(index.shoppingLists.flatMap { list -> list.items.map { it.id } })
+        val lists = index.shoppingLists.flatMap { list -> list.items + list.copy(items = emptyList()) }
+        val rows = recipes + index.organizers + index.cookbooks + index.plan + index.aisles + index.aisleMemory + lists
+        if (rows.any { it.toString().toByteArray().size > longest }) throw damaged()
         for (meal in index.plan) {
             try {
                 LocalDate.parse(meal.day)
@@ -161,7 +157,6 @@ internal object BackupReader {
         }
     }
 
-    /** Reads the current entry, failing as damaged beyond [max] bytes. */
     private fun ZipInputStream.bounded(max: Int): ByteArray {
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(BUFFER)
@@ -174,7 +169,6 @@ internal object BackupReader {
         return out.toByteArray()
     }
 
-    /** Caps total unpacked bytes at [most]; skipped entries are read too, so they count. */
     private class BoundedZip(input: InputStream, private val most: Long) : ZipInputStream(input) {
         private var unpacked = 0L
 

@@ -11,7 +11,6 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 
-/** The app's container, from any of its contexts. */
 val Context.appContainer: AppContainer get() = (applicationContext as AromaApplication).container
 
 open class AromaApplication :
@@ -20,7 +19,6 @@ open class AromaApplication :
     lateinit var container: AppContainer
         private set
 
-    /** Overridden by the test app to swap in fakes for device-only dependencies. */
     protected open fun createContainer(): AppContainer = AppContainer(this)
 
     override fun onCreate() {
@@ -30,10 +28,9 @@ open class AromaApplication :
         TimerNotifications.createChannel(this)
         ImportNotifications.createChannel(this)
         BackupNotifications.createChannel(this)
-        Widgets.follow(this, container)
+        Widgets.follow(this)
     }
 
-    /** No disk cache, as the photo store already keeps every photo on disk in the sizes shown. */
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader
             .Builder(context)

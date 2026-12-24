@@ -4,7 +4,7 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToLong
 
-/** A converted amount; [fraction] chooses fraction over decimal display. */
+/** US amounts read as a [fraction], "1 ½ cups", metric ones as a decimal, "1.15 kg". */
 internal data class Conversion(
     val amount: Double,
     val upTo: Double?,
@@ -52,9 +52,8 @@ internal object UnitConversion {
     ): Conversion? =
         when {
             amount <= 0 || measure.system == system -> null
-            system == MeasureSystem.Metric -> toMetric(amount, upTo, measure, food)
             system == MeasureSystem.US -> toUs(amount, upTo, measure)
-            else -> null
+            else -> toMetric(amount, upTo, measure, food)
         }
 
     private fun toMetric(amount: Double, upTo: Double?, measure: Measure, food: CupWeight?): Conversion? {
@@ -106,7 +105,6 @@ internal object UnitConversion {
         val min: Double,
         val max: Double = Double.MAX_VALUE,
     ) {
-        /** Null unless a usable fraction lies within [CLOSE_ENOUGH] of [base] grams or ml. */
         fun nearest(base: Double): Double? {
             val amount = base / size
             val whole = floor(amount)

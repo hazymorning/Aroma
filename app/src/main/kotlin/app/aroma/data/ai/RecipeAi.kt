@@ -5,29 +5,20 @@ import app.aroma.data.inTheClear
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 data class AiSetup(val provider: AiProvider = AiProvider.Anthropic, val address: String = ANTHROPIC, val model: String = CLAUDE) {
-    /** Plain HTTP beyond the home network; local servers such as Ollama are fine, and Mealie takes no key. */
+    /** The user is warned before their key crosses the internet unencrypted. Mealie gets no key. */
     val sendsKeyInTheClear: Boolean get() = provider != AiProvider.Mealie && inTheClear(address)
 
-    /** Scheme, host and port; a key is bound to this, not to the path. */
+    /** What a key belongs to: another path on the same server keeps it. */
     val server: String? get() = serverOf(address)
 
-    /** Shown to the user as where requests go. */
     val host: String? get() = address.toHttpUrlOrNull()?.host
 
-    /** Null for services Aroma does not know. */
-    val serviceName: String?
-        get() =
-            when (provider) {
-                AiProvider.Anthropic -> "Anthropic"
-                AiProvider.OpenAiCompatible -> Compatible.firstOrNull { serverOf(it.address) == server }?.name
-                AiProvider.Mealie -> "Mealie"
-            }
+    val service: CompatibleService? get() = Compatible.firstOrNull { serverOf(it.address) == server }
 
     companion object {
         const val ANTHROPIC = "https://api.anthropic.com"
         const val CLAUDE = "claude-opus-5-5"
 
-        /** Known OpenAI-compatible services. */
         val Compatible =
             listOf(
                 CompatibleService("OpenAI", "https://api.openai.com/v1"),
@@ -37,13 +28,16 @@ data class AiSetup(val provider: AiProvider = AiProvider.Anthropic, val address:
                 CompatibleService("LM Studio", "http://localhost:1234/v1"),
             )
 
-        /** Null for anything but an http(s) URL. */
         fun serverOf(address: String): String? = address.trim().toHttpUrlOrNull()?.let { "${it.scheme}://${it.host}:${it.port}" }
     }
 }
 
-/** "Service (host)" for known services, else the host, as shown to the user. */
-fun AiSetup.place(): String = serviceName?.let { name -> "$name (${host ?: address})" } ?: host ?: address
+/** Where the user's recipes go: "OpenAI (api.openai.com)", or the host alone for a service Aroma does not know. */
+fun AiSetup.place(): String {
+    val name = if (provider == AiProvider.Anthropic) "Anthropic" else service?.name
+    val host = host ?: address
+    return if (name != null) "$name ($host)" else host
+}
 
 /** Mealie uses the AI its admin set up there and needs no key from Aroma. */
 enum class AiProvider { Anthropic, OpenAiCompatible, Mealie }
@@ -51,8 +45,8 @@ enum class AiProvider { Anthropic, OpenAiCompatible, Mealie }
 data class CompatibleService(val name: String, val address: String)
 
 /**
- * Text, photos or a [recipe] to rework, translated into [language] if set. [categories] and [tags] are
- * existing ones for the AI to prefer.
+ * Text, photos or a [recipe] to rework, to be written in [language] if one is given.
+ * The AI prefers the [categories] and [tags] there are already.
  */
 data class AiRequest(
     val text: String = "",

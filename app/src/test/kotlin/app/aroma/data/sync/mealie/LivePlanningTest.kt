@@ -3,21 +3,19 @@ package app.aroma.data.sync.mealie
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.aroma.core.model.CookbookRule
 import app.aroma.core.model.FilingChoice
-import app.aroma.core.model.MealType
+import app.aroma.core.model.Meal
 import app.aroma.core.model.Organizer
 import app.aroma.core.model.OrganizerKind
 import app.aroma.core.model.Recipe
 import app.aroma.data.ai.AiSettings
+import app.aroma.data.ai.ServerReading
 import app.aroma.data.backup.BackupLog
 import app.aroma.data.backup.Backups
+import app.aroma.data.local.MealieKind
 import app.aroma.data.settings.SettingsRepository
-import app.aroma.data.sync.ServerReading
+import app.aroma.testing.LocalData
 import app.aroma.testing.PlainCipher
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
+import app.aroma.testing.jpeg
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
@@ -29,291 +27,167 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.time.Clock
 import java.time.LocalDate
 
-/** Live sync of shopping lists with aisles, the meal plan and cookbooks, plus a backup Mealie can read. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-class LivePlanningTest {
-    @get:Rule
-    val folder = TemporaryFolder()
-
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val phones = mutableListOf<SyncPhone>()
-    private val made = mutableListOf<suspend (MealieApi) -> Unit>()
-
-    @Before
-    fun setUp() = LiveMealie.assumeConfigured()
-
-    @After
-    fun tearDown() {
-        val api = phones.firstOrNull()?.api
-        if (api != null) runBlocking { made.reversed().forEach { remove -> runCatching { remove(api) } } }
-        phones.forEach { it.close() }
-        scope.cancel()
-    }
-
-    private fun phone(): SyncPhone =
-        SyncPhone("phone${phones.size}", folder.root, scope, Clock.systemUTC()).also {
-            it.signIn(LiveMealie.host, LiveMealie.user, LiveMealie.password)
-            phones += it
-        }
-
+class LivePlanningTest : LiveMealie() {
     @Test
-    fun `a shopping list goes both ways, and the phone takes Mealie's list as it is`() {
-        val phone = phone()
-        val name = LiveMealie.unique("Live Wocheneinkauf")
-        val aisleName = LiveMealie.unique("Live Kühlregal")
-        val listId =
-            runBlocking {
-                val list = phone.data.shopping.createList(name)
-                phone.data.shopping.add(list, "Milch")
-                phone.data.shopping.add(list, "2 Eier")
-                val aisle = phone.data.shopping.createAisle(aisleName)
-                val milk =
-                    phone.data.shopping
-                        .list(list)
-                        .first()!!
-                        .items
-                        .single { it.note == "Milch" }
-                phone.data.shopping.editItem(list, milk.id, null, aisle)
-                list
+    fun `a shopping list goes both ways, and the phone takes Mealie's list as it is`() =
+        runBlocking<Unit> {
+            val phone = phone()
+            val api = phone.api
+            val shopping = phone.shopping
+            val name = unique("Live Wocheneinkauf")
+            val listId = shopping.createList(name)
+            shopping.add(listId, listOf("Milch", "2 Eier"))
+            val aisle = shopping.createAisle(unique("Live Kühlregal"))
+            shopping.editItem(listId, phone.items(listId).single { it.note == "Milch" }.id, null, aisle)
+            val before = api.labels().items.map { it.id }
+            afterwards { mealie ->
+                val new = mealie.labels().items.filter { it.id !in before }
+                new.filter { it.text("name") in LocalData.AISLES + aisle.name }.forEach { mealie.deleteLabel(it.id) }
             }
 
-        phone.run()
+            phone.run()
 
-        val mealieList =
-            runBlocking {
-                phone.data.database
-                    .mealie()
-                    .link(MealieKind.List, listId)!!
-                    .mealieId
-            }
-        made += { api -> api.deleteShoppingList(mealieList) }
-        made += { api ->
-            api
-                .labels()
-                .items
-                .filter { it.text("name") == aisleName }
-                .forEach { api.deleteLabel(it.text("id")!!) }
-        }
-        var server = runBlocking { phone.api.shoppingList(mealieList) }
-        assertEquals(name, server.text("name"))
-        val items = server["listItems"].objects()
-        assertEquals(setOf("Milch", "2 Eier"), items.mapTo(mutableSetOf()) { it.text("note") })
-        val milkOnMealie = items.single { it.text("note") == "Milch" }
-        assertEquals(aisleName, (milkOnMealie["label"] as JsonObject).text("name"))
+            val mealieList = phone.links.link(MealieKind.List, listId)!!.mealieId
+            afterwards { it.deleteShoppingList(mealieList) }
+            val server = api.shoppingList(mealieList)
+            assertEquals(name, server.text("name"))
+            val there = server["listItems"].objects().associateBy { it.text("note") }
+            assertEquals(setOf("Milch", "2 Eier"), there.keys)
+            assertEquals(aisle.name, (there.getValue("Milch")["label"] as JsonObject).text("name"))
 
-        // Checked off and added in Mealie: the phone gets both.
-        runBlocking {
-            val eggs = items.single { it.text("note") == "2 Eier" }
-            phone.api.updateShoppingItem(eggs.text("id")!!, JsonObject(eggs + ("checked" to JsonPrimitive(true))))
-            phone.api.createShoppingItem(
+            val eggs = there.getValue("2 Eier")
+            api.updateShoppingItem(eggs.id, JsonObject(eggs + ("checked" to JsonPrimitive(true))))
+            api.createShoppingItem(
                 buildJsonObject {
                     put("shoppingListId", mealieList)
                     put("note", "Brot")
                     put("quantity", 0)
                 },
             )
-        }
-        phone.run(full = false)
-        val onPhone =
-            runBlocking {
-                phone.data.shopping
-                    .list(listId)
-                    .first()!!
-                    .items
-            }
-        assertEquals(setOf("Milch", "2 Eier", "Brot"), onPhone.mapTo(mutableSetOf()) { it.note })
-        assertTrue(onPhone.single { it.note == "2 Eier" }.checked)
+            phone.run(full = false)
+            assertEquals(setOf("Milch", "2 Eier", "Brot"), phone.items(listId).map { it.note }.toSet())
+            assertTrue(phone.items(listId).single { it.note == "2 Eier" }.checked)
 
-        // Removed and renamed on the phone: Mealie follows.
-        runBlocking {
-            phone.data.shopping.delete(listId, onPhone.single { it.note == "Milch" }.id)
-            phone.data.shopping.renameList(listId, "$name!")
+            shopping.delete(listId, phone.items(listId).single { it.note == "Milch" }.id)
+            shopping.renameList(listId, "$name!")
+            phone.run(full = false)
+            val changed = api.shoppingList(mealieList)
+            assertEquals("$name!", changed.text("name"))
+            assertEquals(setOf("2 Eier", "Brot"), changed["listItems"].objects().map { it.text("note") }.toSet())
         }
-        phone.run(full = false)
-        server = runBlocking { phone.api.shoppingList(mealieList) }
-        assertEquals("$name!", server.text("name"))
-        assertEquals(setOf("2 Eier", "Brot"), server["listItems"].objects().mapTo(mutableSetOf()) { it.text("note") })
-    }
 
     @Test
-    fun `the plan and cookbooks go both ways`() {
-        val phone = phone()
-        val recipeName = LiveMealie.unique("Live Gulasch")
-        val categoryName = LiveMealie.unique("Live Eintopf")
-        val tagName = LiveMealie.unique("Live Herbst")
-        val bookName = LiveMealie.unique("Live Eintöpfe")
-        val tomorrow = LocalDate.now().plusDays(1)
-        val recipeId =
-            runBlocking {
-                val id = phone.data.recipes.add(Recipe(id = "", name = recipeName, categories = listOf(Organizer.new(categoryName))))
-                val category =
-                    phone.data.recipes
-                        .get(id)!!
-                        .categories
-                        .single()
-                phone.data.mealPlans.add(tomorrow, MealType.Dinner, id)
-                phone.data.mealPlans.add(tomorrow.plusDays(1), MealType.Lunch, null, title = "Reste", note = "vom Vortag")
-                phone.data.cookbooks.create(bookName, "Warm", FilingChoice(categoryIds = listOf(category.id)))
-                id
-            }
+    fun `the plan and cookbooks go both ways`() =
+        runBlocking<Unit> {
+            val phone = phone()
+            val api = phone.api
+            val categoryName = unique("Live Eintopf")
+            val tagName = unique("Live Herbst")
+            val bookName = unique("Live Eintöpfe")
+            val leftovers = unique("Live Reste")
+            val tomorrow = LocalDate.now().plusDays(1)
+            val recipe = phone.recipes.add(Recipe(id = "", name = unique("Live Gulasch"), categories = listOf(Organizer.new(categoryName))))
+            val (category) = phone.recipes.get(recipe)!!.categories
+            phone.data.mealPlans.add(tomorrow, Meal.Dinner, recipe)
+            phone.data.mealPlans.add(tomorrow.plusDays(1), Meal.Lunch, null, title = leftovers, note = "vom Vortag")
+            phone.data.cookbooks.create(bookName, "Warm", FilingChoice(categoryIds = listOf(category.id)))
 
-        phone.run()
+            phone.run()
 
-        val mealieRecipe =
-            runBlocking {
-                phone.data.database
-                    .mealie()
-                    .recipeLink(recipeId)!!
-                    .mealieId
-            }
-        made += { api -> api.deleteRecipe(mealieRecipe) }
-        made +=
-            { api ->
-                api
-                    .organizers(
-                        "categories",
-                    ).items
-                    .filter { it.text("name") == categoryName }
-                    .forEach { api.deleteOrganizer("categories", it.text("id")!!) }
-            }
-        made +=
-            { api ->
-                api
-                    .organizers("tags")
-                    .items
-                    .filter { it.text("name") == tagName }
-                    .forEach { api.deleteOrganizer("tags", it.text("id")!!) }
-            }
-        val plan = runBlocking { phone.api.mealPlans(tomorrow.toString(), tomorrow.plusDays(2).toString()).items }
-        plan.forEach { entry -> made += { api -> api.deleteMealPlanEntry(entry.text("id")!!.toInt()) } }
-        assertTrue(
-            plan.any {
-                it.text("recipeId") == mealieRecipe && it.text("date") == tomorrow.toString() &&
-                    it.text("entryType") == "dinner"
-            },
-        )
-        assertTrue(plan.any { it.text("title") == "Reste" && it.text("text") == "vom Vortag" && it.text("entryType") == "lunch" })
-        val book =
-            runBlocking {
-                phone.api
-                    .cookbooks()
-                    .items
-                    .single { it.text("name") == bookName }
-            }
-        made += { api -> api.deleteCookbook(book.text("id")!!) }
-        val held = runBlocking { phone.api.recipes(1, PAGE, cookbook = book.text("id")) }.items.map { it.id }
-        assertEquals(listOf(mealieRecipe), held)
+            val mealieRecipe = phone.mealieId(recipe)
+            removeRecipe(mealieRecipe)
+            removeOrganizer("categories", categoryName)
+            removeOrganizer("tags", tagName)
+            val plan = api.mealPlans(tomorrow.toString(), tomorrow.plusDays(2).toString()).items
+            val dinner = plan.single { it.text("recipeId") == mealieRecipe }
+            val lunch = plan.single { it.text("title") == leftovers }
+            for (meal in listOf(dinner, lunch)) afterwards { it.deleteMealPlanEntry(meal.id.toInt()) }
+            assertEquals(tomorrow.toString() to "dinner", dinner.text("date") to dinner.text("entryType"))
+            assertEquals("vom Vortag" to "lunch", lunch.text("text") to lunch.text("entryType"))
+            val book = api.cookbooks().items.single { it.text("name") == bookName }
+            afterwards { it.deleteCookbook(book.id) }
+            assertEquals(listOf(mealieRecipe), api.recipes(1, PAGE, cookbook = book.id).items.map { it.id })
 
-        // Created in Mealie: a tag cookbook and a meal of the recipe.
-        val tag = runBlocking { phone.api.createOrganizer("tags", CreateOrganizerDto(tagName)) }
-        runBlocking {
-            val filter = """tags.id IN ["${tag.text("id")}"]"""
-            val other =
-                phone.api.createCookbook(
+            val tag = api.createOrganizer("tags", NameDto(tagName))
+            val autumn =
+                api.createCookbook(
                     buildJsonObject {
                         put("name", "$bookName Herbst")
-                        put("queryFilterString", filter)
+                        put("queryFilterString", """tags.id IN ["${tag.id}"]""")
                         put("public", false)
                     },
                 )
-            made += { api -> api.deleteCookbook(other.text("id")!!) }
-            val meal = phone.api.createMealPlanEntry(CreateMealPlanDto(tomorrow.plusDays(2).toString(), "breakfast", "", "", mealieRecipe))
-            made += { api -> api.deleteMealPlanEntry(meal.text("id")!!.toInt()) }
+            afterwards { it.deleteCookbook(autumn.id) }
+            val meal =
+                api.createMealPlanEntry(
+                    buildJsonObject {
+                        put("date", "${tomorrow.plusDays(2)}")
+                        put("entryType", "breakfast")
+                        put("recipeId", mealieRecipe)
+                    },
+                )
+            afterwards { it.deleteMealPlanEntry(meal.id.toInt()) }
+            phone.run()
+            val rule = phone.cookbooks().single { it.name == "$bookName Herbst" }.rule as CookbookRule.Filed
+            assertEquals(OrganizerKind.Tag, rule.conditions.single().kind)
+            val meals = phone.data.mealPlans.read(tomorrow, 3)
+            assertTrue(meals.any { it.date == tomorrow.plusDays(2) && it.meal == Meal.Breakfast && it.recipe?.id == recipe })
         }
-        phone.run()
-        val books =
-            runBlocking {
-                phone.data.cookbooks
-                    .cookbooks()
-                    .first()
-            }
-        val autumn = books.single { it.name == "$bookName Herbst" }
-        val rule = autumn.rule as CookbookRule.Filed
-        assertEquals(OrganizerKind.Tag, rule.conditions.single().kind)
-        val meals = runBlocking { phone.data.mealPlans.read(tomorrow, 3) }
-        assertTrue(meals.any { it.date == tomorrow.plusDays(2) && it.type == MealType.Breakfast && it.recipe?.id == recipeId })
-    }
 
     @Test
-    fun `an Aroma backup is what Mealie imports as Nextcloud Cookbook`() {
-        val phone = phone()
-        val name = LiveMealie.unique("Live Apfelstrudel")
-        runBlocking {
-            val photo = phone.data.photos.save(LiveMealie.jpeg(PHOTO_COLOR))
-            phone.data.recipes.add(Recipe(id = "", name = name, description = "Mit Zimt.", photo = photo))
-        }
-        val store = PreferenceDataStoreFactory.create(scope = scope) { File(folder.root, "backup.preferences_pb") }
-        val backups =
-            Backups(
-                phone.data.database,
-                phone.data.recipes,
-                phone.data.photos,
-                SettingsRepository(store),
-                AiSettings(store, PlainCipher, flowOf(ServerReading())),
-                BackupLog(store),
-                "1.2.0",
-            )
-        val zip = ByteArrayOutputStream().also { runBlocking { backups.export(it) } }.toByteArray()
-
-        val token = phone.connection.credentials()!!.token
-        val body =
-            MultipartBody
-                .Builder()
-                .setType(MultipartBody.FORM)
-                .addFormDataPart("migration_type", "nextcloud")
-                .addFormDataPart("archive", "aroma-backup.zip", zip.toRequestBody("application/zip".toMediaType()))
-                .build()
-        val request =
-            Request
-                .Builder()
-                .url("${LiveMealie.url}/api/groups/migrations")
-                .header("Authorization", "Bearer $token")
-                .post(body)
-                .build()
-        OkHttpClient().newCall(request).execute().use { assertTrue(it.body.string(), it.isSuccessful) }
-
-        val imported =
-            runBlocking {
-                phone.api.recipes(
-                    1,
-                    PAGE,
-                    orderBy = "created_at",
-                    orderDirection = "desc",
+    fun `an Aroma backup is what Mealie imports as Nextcloud Cookbook`() =
+        runBlocking<Unit> {
+            val phone = phone()
+            val name = unique("Live Apfelstrudel")
+            phone.recipes.add(Recipe(id = "", name = name, description = "Mit Zimt.", photo = phone.data.photos.save(jpeg())))
+            val store = PreferenceDataStoreFactory.create { File(folder.root, "backup.preferences_pb") }
+            val backups =
+                Backups(
+                    phone.data.database,
+                    phone.recipes,
+                    phone.data.photos,
+                    SettingsRepository(store),
+                    AiSettings(store, PlainCipher, flowOf(ServerReading())),
+                    BackupLog(store),
+                    "1.2.0",
+                    phone.data.clock,
+                    withoutSync = { it() },
                 )
-            }.items.firstOrNull { it.name == name }
-        assertNotNull("Mealie took the recipe from the backup", imported)
-        made += { api -> api.deleteRecipe(imported!!.id) }
-        val recipe = runBlocking { phone.api.recipeJson(imported!!.id) }
-        assertEquals("Mit Zimt.", recipe.text("description"))
-        assertNotNull("and its photo", recipe.text("image"))
-        assertEquals(
-            "only the recipes, nothing of Aroma's other data",
-            1,
-            runBlocking {
-                phone.api.recipes(1, PAGE)
-            }.items.count { it.name.startsWith(name) },
-        )
-    }
+            val zip = ByteArrayOutputStream().also { backups.export(it) }.toByteArray()
+            val body =
+                MultipartBody
+                    .Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart("migration_type", "nextcloud")
+                    .addFormDataPart("archive", "aroma-backup.zip", zip.toRequestBody("application/zip".toMediaType()))
+                    .build()
+            val request =
+                Request
+                    .Builder()
+                    .url("$url/api/groups/migrations")
+                    .header("Authorization", "Bearer ${phone.connection.credentials()!!.token}")
+                    .post(body)
+                    .build()
+
+            OkHttpClient().newCall(request).execute().use { assertTrue(it.body.string(), it.isSuccessful) }
+
+            val made = phone.api.recipes(1, PAGE, orderBy = "created_at").items
+            val imported = made.single { it.name.startsWith(name) }
+            removeRecipe(imported.id)
+            val recipe = phone.api.recipeJson(imported.id)
+            assertEquals("Mit Zimt.", recipe.text("description"))
+            assertNotNull(recipe.text("image"))
+        }
 
     private companion object {
         const val PAGE = 100
-        const val PHOTO_COLOR = 0xFF7A9E5B.toInt()
     }
 }

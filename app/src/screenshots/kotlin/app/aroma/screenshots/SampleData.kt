@@ -14,8 +14,8 @@ import app.aroma.core.model.FilingChoice
 import app.aroma.core.model.Ingredient
 import app.aroma.core.model.IngredientFood
 import app.aroma.core.model.IngredientUnit
+import app.aroma.core.model.Meal
 import app.aroma.core.model.MealPlanEntry
-import app.aroma.core.model.MealType
 import app.aroma.core.model.NutritionKind
 import app.aroma.core.model.NutritionValue
 import app.aroma.core.model.Organizer
@@ -30,7 +30,6 @@ import app.aroma.core.model.Step
 import app.aroma.feature.mealplan.MealPlanDay
 import java.time.LocalDate
 
-/** A gradient stand-in for a recipe photo, deterministic per [seed] and free of third-party content. */
 fun photo(seed: String, size: Int = 400, config: Bitmap.Config = Bitmap.Config.ARGB_8888): Bitmap {
     val palettes =
         listOf(
@@ -47,7 +46,7 @@ fun photo(seed: String, size: Int = 400, config: Bitmap.Config = Bitmap.Config.A
     return bitmap
 }
 
-private fun organizer(name: String) = Organizer(name.lowercase(), name)
+fun organizer(name: String) = Organizer(name.lowercase(), name)
 
 private fun unit(name: String, abbreviation: String, fraction: Boolean) =
     IngredientUnit(name, abbreviation = abbreviation, useAbbreviation = true, useFraction = fraction)
@@ -59,11 +58,11 @@ private fun parsed(
     plural: String? = null,
     note: String = "",
     section: String? = null,
-) = Ingredient("", section, quantity, unit, IngredientFood(food, plural), note)
+    id: String = "",
+) = Ingredient(id, section, quantity, unit, IngredientFood(food, plural), note)
 
-private fun text(note: String, section: String? = null) = Ingredient("", section, note = note)
+private fun text(note: String, section: String? = null, id: String = "") = Ingredient(id, section, note = note)
 
-/** Gives each ingredient an id, keeping the ids that steps link to. */
 private fun lines(vararg ingredients: Ingredient) =
     ingredients.mapIndexed { index, line -> line.copy(id = line.id.ifEmpty { "line$index" }) }
 
@@ -73,32 +72,31 @@ private fun summary(
     id: String,
     name: String,
     time: RecipeTime?,
-    rating: Double? = null,
     categories: List<Organizer> = emptyList(),
     photo: Photo? = Photo(id),
-) = RecipeSummary(id, name, photo = photo, totalTime = time, servings = 4.0, rating = rating, categories = categories)
+) = RecipeSummary(id, name, photo = photo, totalTime = time, categories = categories)
 
-/** An Aroma cookbook rule matching any of [categories] and any of [tags]. */
 private fun filedUnder(categories: List<Organizer> = emptyList(), tags: List<Organizer> = emptyList()) =
     FilingChoice(categories.map { it.id }, tags.map { it.id }).rule()
 
 private fun weekFrom(monday: LocalDate, entries: List<MealPlanEntry>) =
     (0L until 7L).map { offset -> monday.plusDays(offset).let { day -> MealPlanDay(day, entries.filter { it.date == day }) } }
 
-/** Hand-written sample content, in German or English. */
-class SampleData(private val german: Boolean) {
-    private fun t(de: String, en: String) = if (german) de else en
+class SampleData(look: Look) {
+    private val german = look.locale == "de"
+
+    fun t(de: String, en: String) = if (german) de else en
 
     private fun minutes(minutes: Int) = RecipeTime(minutes = minutes)
 
     val recipes =
         listOf(
-            summary("pancakes", t("Fluffige Pancakes mit Ahornsirup", "Fluffy pancakes with maple syrup"), minutes(25), 4.5),
-            summary("curry", t("Rote Curry-Suppe mit Kokos", "Red coconut curry soup"), minutes(35), 5.0),
-            summary("bowl", t("Buddha-Bowl mit Avocado", "Buddha bowl with avocado"), minutes(20), 4.0),
+            summary("pancakes", t("Fluffige Pancakes mit Ahornsirup", "Fluffy pancakes with maple syrup"), minutes(25)),
+            summary("curry", t("Rote Curry-Suppe mit Kokos", "Red coconut curry soup"), minutes(35)),
+            summary("bowl", t("Buddha-Bowl mit Avocado", "Buddha bowl with avocado"), minutes(20)),
             summary("pasta", t("Farfalle-Salat mit Pesto", "Farfalle salad with pesto"), minutes(20)),
-            summary("salmon", t("Lachs-Bowl mit Sesam", "Salmon bowl with sesame"), minutes(30), 4.5),
-            summary("pizza", t("Pizza mit Hähnchen und roten Zwiebeln", "Chicken pizza with red onion"), minutes(45), 4.0),
+            summary("salmon", t("Lachs-Bowl mit Sesam", "Salmon bowl with sesame"), minutes(30)),
+            summary("pizza", t("Pizza mit Hähnchen und roten Zwiebeln", "Chicken pizza with red onion"), minutes(45)),
         )
 
     val categories =
@@ -111,7 +109,6 @@ class SampleData(private val german: Boolean) {
 
     val tags = listOf(organizer(t("Vegetarisch", "Vegetarian")), organizer(t("Scharf", "Spicy")))
 
-    /** Aroma cookbooks by tag and by category, and a Mealie one whose rule only Mealie reads. */
     val cookbooks =
         listOf(
             Cookbook(
@@ -132,10 +129,10 @@ class SampleData(private val german: Boolean) {
     val cookbookCovers =
         cookbooks.mapIndexed { index, book -> CookbookCover(book, 12 - 3 * index, recipes[(index * 2 + 1) % recipes.size].photo) }
 
-    private val gram = unit(t("Gramm", "gram"), "g", fraction = false)
-    private val tablespoon = unit(t("Esslöffel", "tablespoon"), t("EL", "tbsp"), fraction = true)
-    private val teaspoon = unit(t("Teelöffel", "teaspoon"), t("TL", "tsp"), fraction = true)
-    private val milliliter = unit("Milliliter", "ml", fraction = false)
+    val gram = unit(t("Gramm", "gram"), "g", fraction = false)
+    val tablespoon = unit(t("Esslöffel", "tablespoon"), t("EL", "tbsp"), fraction = true)
+    val teaspoon = unit(t("Teelöffel", "teaspoon"), t("TL", "tsp"), fraction = true)
+    val milliliter = unit("Milliliter", "ml", fraction = false)
 
     val recipe =
         Recipe(
@@ -221,9 +218,6 @@ class SampleData(private val german: Boolean) {
                 ),
         )
 
-    private fun linked(ingredient: Ingredient, id: String) = ingredient.copy(id = id)
-
-    /** Steps using two, nine, none and two ingredients, linked as Mealie links them. */
     val curry =
         Recipe(
             id = "curry",
@@ -236,21 +230,18 @@ class SampleData(private val german: Boolean) {
             rating = 5.0,
             ingredients =
                 listOf(
-                    linked(parsed(1.0, tablespoon, t("Öl", "oil"), section = t("Für die Suppe", "For the soup")), "oil"),
-                    linked(parsed(1.0, null, t("Zwiebel", "onion"), t("Zwiebeln", "onions"), note = t("gewürfelt", "diced")), "onion"),
-                    linked(parsed(2.0, null, t("Knoblauchzehe", "garlic clove"), t("Knoblauchzehen", "garlic cloves")), "garlic"),
-                    linked(parsed(20.0, gram, t("Ingwer", "ginger"), note = t("gerieben", "grated")), "ginger"),
-                    linked(parsed(2.0, tablespoon, t("rote Currypaste", "red curry paste")), "paste"),
-                    linked(parsed(400.0, milliliter, t("Kokosmilch", "coconut milk")), "coconut"),
-                    linked(parsed(500.0, milliliter, t("Gemüsebrühe", "vegetable stock")), "stock"),
-                    linked(parsed(150.0, gram, t("rote Linsen", "red lentils")), "lentils"),
-                    linked(parsed(400.0, gram, t("stückige Tomaten", "chopped tomatoes")), "tomatoes"),
-                    linked(parsed(100.0, gram, t("Babyspinat", "baby spinach")), "spinach"),
-                    linked(
-                        parsed(1.0, null, t("Limette", "lime"), t("Limetten", "limes"), section = t("Zum Servieren", "To serve")),
-                        "lime",
-                    ),
-                    linked(text(t("Koriander", "Coriander")), "coriander"),
+                    parsed(1.0, tablespoon, t("Öl", "oil"), section = t("Für die Suppe", "For the soup"), id = "oil"),
+                    parsed(1.0, null, t("Zwiebel", "onion"), t("Zwiebeln", "onions"), note = t("gewürfelt", "diced"), id = "onion"),
+                    parsed(2.0, null, t("Knoblauchzehe", "garlic clove"), t("Knoblauchzehen", "garlic cloves"), id = "garlic"),
+                    parsed(20.0, gram, t("Ingwer", "ginger"), note = t("gerieben", "grated"), id = "ginger"),
+                    parsed(2.0, tablespoon, t("rote Currypaste", "red curry paste"), id = "paste"),
+                    parsed(400.0, milliliter, t("Kokosmilch", "coconut milk"), id = "coconut"),
+                    parsed(500.0, milliliter, t("Gemüsebrühe", "vegetable stock"), id = "stock"),
+                    parsed(150.0, gram, t("rote Linsen", "red lentils"), id = "lentils"),
+                    parsed(400.0, gram, t("stückige Tomaten", "chopped tomatoes"), id = "tomatoes"),
+                    parsed(100.0, gram, t("Babyspinat", "baby spinach"), id = "spinach"),
+                    parsed(1.0, null, t("Limette", "lime"), t("Limetten", "limes"), section = t("Zum Servieren", "To serve"), id = "lime"),
+                    text(t("Koriander", "Coriander"), id = "coriander"),
                 ),
             steps =
                 listOf(
@@ -291,28 +282,28 @@ class SampleData(private val german: Boolean) {
 
     val mealPlan =
         listOf(
-            MealPlanEntry("1", today, MealType.Dinner, "", "", recipes[1]),
-            MealPlanEntry("2", today.plusDays(1), MealType.Breakfast, "", "", recipes[0]),
-            MealPlanEntry("3", today.plusDays(1), MealType.Dinner, "", "", recipes[4]),
-            MealPlanEntry("4", today.plusDays(2), MealType.Lunch, "", "", recipes[2]),
+            MealPlanEntry("1", today, Meal.Dinner, "", "", recipes[1]),
+            MealPlanEntry("2", today.plusDays(1), Meal.Breakfast, "", "", recipes[0]),
+            MealPlanEntry("3", today.plusDays(1), Meal.Dinner, "", "", recipes[4]),
+            MealPlanEntry("4", today.plusDays(2), Meal.Lunch, "", "", recipes[2]),
             MealPlanEntry(
                 "5",
                 today.plusDays(3),
-                MealType.Dinner,
+                Meal.Dinner,
                 t("Reste essen", "Leftovers"),
                 t("Was der Kühlschrank hergibt", "Whatever is in the fridge"),
                 null,
             ),
-            MealPlanEntry("6", today.plusDays(4), MealType.Dinner, "", "", recipes[5]),
-            MealPlanEntry("7", today.plusDays(5), MealType.Lunch, "", "", recipes[3]),
+            MealPlanEntry("6", today.plusDays(4), Meal.Dinner, "", "", recipes[5]),
+            MealPlanEntry("7", today.plusDays(5), Meal.Lunch, "", "", recipes[3]),
         )
 
     val week = weekFrom(today, mealPlan)
 
-    private val produce = Aisle("produce", t("Obst und Gemüse", "Fruit and vegetables"))
-    private val bakery = Aisle("bakery", t("Brot und Backwaren", "Bread and bakery"))
-    private val dairy = Aisle("dairy", t("Milchprodukte und Eier", "Dairy and eggs"))
-    private val pantry = Aisle("pantry", t("Vorrat", "Pantry"))
+    val produce = Aisle("produce", t("Obst und Gemüse", "Fruit and vegetables"))
+    val bakery = Aisle("bakery", t("Brot und Backwaren", "Bread and bakery"))
+    val dairy = Aisle("dairy", t("Milchprodukte und Eier", "Dairy and eggs"))
+    val pantry = Aisle("pantry", t("Vorrat", "Pantry"))
 
     private fun item(
         id: String,
@@ -325,12 +316,10 @@ class SampleData(private val german: Boolean) {
         "list",
         note = note,
         checked = checked,
-        position = id.removePrefix("i").toInt(),
         aisle = aisle,
         recipeNames = listOfNotNull(recipe),
     )
 
-    /** The week's shopping in the default aisles; two items checked, two without an aisle. */
     val shoppingList =
         ShoppingList(
             id = "list",
@@ -362,10 +351,7 @@ class SampleData(private val german: Boolean) {
                 ),
         )
 
-    /** File names of photos to import: a cookbook page and a handwritten card. */
     val importPhotos = listOf("cookbook-page.jpg", "handwritten.jpg")
-
-    /** Links to import, a recipe page and a social post, with the post's caption. */
     val importLink = t("https://www.chefkoch.de/rezepte/lauchpuffer", "https://www.bbcgoodfood.com/recipes/leek-fritters")
     val importPost = "https://www.instagram.com/p/AromaTest01/"
     val importCaption =
@@ -375,9 +361,9 @@ class SampleData(private val german: Boolean) {
         )
 }
 
-/** German edge cases: extreme titles, times, recipes, weeks and lists. */
 object Extremes {
-    /** Compound titles that must hyphenate well, plus the shortest one. */
+    private val sample = SampleData(Look("de", dark = false))
+
     private val titles =
         listOf(
             "Zitronen-Baiser-Plätzchen vom Blech",
@@ -389,25 +375,18 @@ object Extremes {
             "Ei",
         )
 
-    /** ISO, free-text and missing times, stored as Aroma does, in minutes where parsable. */
     private val times = listOf("PT1H20M", "10–15 Minuten", "45 min", "ca. 2 Std.", null, "45 min", null).map(::recipeTime)
 
     private val kinds = listOf("Backen", "Abendessen", "Abendessen", "Mittagessen", "Dessert", "Backen", "Frühstück")
 
-    /** One card per title, showing its time, or its kind when it has none. */
     val recipes =
         titles.mapIndexed { index, title ->
             val photo = if (title == "Ei") null else Photo("k$index")
             summary("k$index", title, times[index], categories = listOf(organizer(kinds[index])), photo = photo)
         }
 
-    private val gram = unit("Gramm", "g", fraction = false)
-    private val teaspoon = unit("Teelöffel", "TL", fraction = true)
-    private val tablespoon = unit("Esslöffel", "EL", fraction = true)
-    private val milliliter = unit("Milliliter", "ml", fraction = false)
     private val pinch = unit("Prise", "Prise", fraction = false)
 
-    /** A recipe with every field filled, including 30 ingredients in four groups. */
     val full =
         Recipe(
             id = "k0",
@@ -428,35 +407,35 @@ object Extremes {
             sourceUrl = "https://www.chefkoch-blog.de/rezepte/zitronen-baiser",
             ingredients =
                 lines(
-                    parsed(250.0, gram, "Mehl", section = "Mürbeteig"),
-                    parsed(125.0, gram, "Butter", note = "kalt, in Würfeln"),
-                    parsed(80.0, gram, "Zucker"),
+                    parsed(250.0, sample.gram, "Mehl", section = "Mürbeteig"),
+                    parsed(125.0, sample.gram, "Butter", note = "kalt, in Würfeln"),
+                    parsed(80.0, sample.gram, "Zucker"),
                     parsed(1.0, null, "Ei"),
                     parsed(1.0, pinch, "Salz"),
                     text("Abrieb von 1–2 Bio-Zitronen"),
-                    parsed(0.5, teaspoon, "Backpulver"),
-                    parsed(2.0, tablespoon, "Milch"),
-                    parsed(150.0, gram, "Zucker", section = "Zitronencreme"),
+                    parsed(0.5, sample.teaspoon, "Backpulver"),
+                    parsed(2.0, sample.tablespoon, "Milch"),
+                    parsed(150.0, sample.gram, "Zucker", section = "Zitronencreme"),
                     parsed(3.0, null, "Eigelb"),
-                    parsed(120.0, milliliter, "Zitronensaft", note = "frisch gepresst"),
-                    parsed(2.0, tablespoon, "Speisestärke"),
-                    parsed(60.0, gram, "Butter"),
+                    parsed(120.0, sample.milliliter, "Zitronensaft", note = "frisch gepresst"),
+                    parsed(2.0, sample.tablespoon, "Speisestärke"),
+                    parsed(60.0, sample.gram, "Butter"),
                     text("Salz"),
-                    parsed(200.0, milliliter, "Wasser"),
-                    parsed(1.0, teaspoon, "Vanilleextrakt"),
+                    parsed(200.0, sample.milliliter, "Wasser"),
+                    parsed(1.0, sample.teaspoon, "Vanilleextrakt"),
                     parsed(3.0, null, "Eiweiß", section = "Baiser"),
-                    parsed(150.0, gram, "Puderzucker"),
+                    parsed(150.0, sample.gram, "Puderzucker"),
                     parsed(1.0, pinch, "Salz"),
-                    parsed(1.0, teaspoon, "Zitronensaft"),
-                    parsed(0.5, teaspoon, "Speisestärke"),
+                    parsed(1.0, sample.teaspoon, "Zitronensaft"),
+                    parsed(0.5, sample.teaspoon, "Speisestärke"),
                     text("1 Prise Weinstein"),
-                    parsed(2.0, tablespoon, "Mandelblättchen", section = "Zum Bestreuen"),
-                    parsed(1.0, tablespoon, "Puderzucker"),
+                    parsed(2.0, sample.tablespoon, "Mandelblättchen", section = "Zum Bestreuen"),
+                    parsed(1.0, sample.tablespoon, "Puderzucker"),
                     text("Zitronenmelisse nach Belieben"),
-                    parsed(1.0, teaspoon, "Pistazien", note = "gehackt"),
+                    parsed(1.0, sample.teaspoon, "Pistazien", note = "gehackt"),
                     text("Abrieb von 1 Bio-Limette"),
-                    parsed(50.0, gram, "weiße Schokolade"),
-                    parsed(1.0, tablespoon, "gefriergetrocknete Himbeeren"),
+                    parsed(50.0, sample.gram, "weiße Schokolade"),
+                    parsed(1.0, sample.tablespoon, "gefriergetrocknete Himbeeren"),
                     text("Salz"),
                 ),
             steps =
@@ -486,7 +465,6 @@ object Extremes {
             notes = listOf(RecipeNote("Tipp", "Der Baiser wird besonders fest, wenn das Eiweiß einen Tag alt ist.")),
         )
 
-    /** A recipe with nothing but its name. */
     val bare =
         Recipe(
             id = "k6",
@@ -495,7 +473,6 @@ object Extremes {
             steps = listOf(step("e1", "Das Ei in kochendes Wasser legen und 7 Minuten garen.")),
         )
 
-    /** The longest title, with yield "1 Blech" and free-text times. */
     val longTitle =
         full.copy(
             id = "k1",
@@ -512,88 +489,78 @@ object Extremes {
             totalTime = null,
         )
 
-    /** A Tuesday. */
     val today: LocalDate = LocalDate.of(2026, 11, 24)
     val monday: LocalDate = LocalDate.of(2026, 11, 23)
-
-    /** Starts the week that crosses into December. */
     val nextMonday: LocalDate = LocalDate.of(2026, 11, 30)
 
     private fun entry(
         id: Int,
         day: Long,
-        type: MealType,
+        meal: Meal,
         recipe: Int?,
         title: String = "",
         note: String = "",
         from: LocalDate = monday,
-    ) = MealPlanEntry(id.toString(), from.plusDays(day), type, title, note, recipe?.let { recipes[it] })
+    ) = MealPlanEntry(id.toString(), from.plusDays(day), meal, title, note, recipe?.let { recipes[it] })
 
-    /** Two meals on Monday, a long and a short title today, two empty days and a full Saturday. */
     val entries =
         listOf(
-            entry(1, 0, MealType.Lunch, null, title = "Reste vom Sonntag", note = "Was der Kühlschrank hergibt"),
-            entry(2, 0, MealType.Dinner, 3),
-            entry(3, 1, MealType.Lunch, 6),
-            entry(4, 1, MealType.Dinner, 1),
-            entry(5, 3, MealType.Dinner, 2),
-            entry(6, 5, MealType.Snack, 0),
-            entry(7, 5, MealType.Dessert, 4),
-            entry(8, 6, MealType.Dinner, 5),
+            entry(1, 0, Meal.Lunch, null, title = "Reste vom Sonntag", note = "Was der Kühlschrank hergibt"),
+            entry(2, 0, Meal.Dinner, 3),
+            entry(3, 1, Meal.Lunch, 6),
+            entry(4, 1, Meal.Dinner, 1),
+            entry(5, 3, Meal.Dinner, 2),
+            entry(6, 5, Meal.Snack, 0),
+            entry(7, 5, Meal.Dessert, 4),
+            entry(8, 6, Meal.Dinner, 5),
         )
 
     val week: List<MealPlanDay> = weekFrom(monday, entries)
 
     val emptyWeek: List<MealPlanDay> = weekFrom(monday, emptyList())
 
-    /** Two meals in the week that crosses into December. */
     val turnOfMonth: List<MealPlanDay> =
         weekFrom(
             nextMonday,
-            listOf(entry(11, 1, MealType.Dinner, 1, from = nextMonday), entry(12, 3, MealType.Lunch, 2, from = nextMonday)),
+            listOf(entry(11, 1, Meal.Dinner, 1, from = nextMonday), entry(12, 3, Meal.Lunch, 2, from = nextMonday)),
         )
-
-    private val produce = Aisle("produce", "Obst und Gemüse")
-    private val bakery = Aisle("bakery", "Brot und Backwaren")
-    private val dairy = Aisle("dairy", "Milchprodukte und Eier")
-    private val pantry = Aisle("pantry", "Vorrat")
 
     private val goods =
         listOf(
-            "2 Bio-Zitronen" to produce,
-            "1 kg Rhabarber" to produce,
-            "500 g Erdbeeren" to produce,
-            "1 Hokkaido-Kürbis" to produce,
-            "2 Auberginen" to produce,
-            "1 Bund Koriander" to produce,
-            "3 Frühlingszwiebeln" to produce,
-            "1 Knolle Ingwer" to produce,
-            "200 g Feta" to dairy,
-            "500 g Kokos-Joghurt" to dairy,
-            "250 g Butter" to dairy,
-            "10 Eier" to dairy,
-            "400 ml Sahne" to dairy,
-            "250 g Mascarpone" to dairy,
-            "1 l Milch" to dairy,
-            "6 Weizen-Tortillas" to bakery,
-            "1 Packung Löffelbiskuits" to bakery,
-            "1 Bauernbrot" to bakery,
-            "500 g Mehl" to pantry,
-            "250 g Zucker" to pantry,
-            "150 g Puderzucker" to pantry,
-            "1 Päckchen Backpulver" to pantry,
-            "200 g Couscous" to pantry,
-            "400 ml Kokosmilch" to pantry,
-            "2 EL Tikka-Masala-Paste" to pantry,
-            "100 g Mandelblättchen" to pantry,
-            "1 Glas Honig" to pantry,
-            "Salz" to pantry,
-            "1 Flasche BBQ-Soße" to pantry,
-            "50 g Pistazien" to pantry,
-            "Speisestärke" to pantry,
-            "1 Dose Kichererbsen" to pantry,
-            "Vanilleextrakt" to pantry,
-            "Zimt" to pantry,
+            "2 Bio-Zitronen" to sample.produce,
+            "1 kg Rhabarber" to sample.produce,
+            "500 g Erdbeeren" to sample.produce,
+            "1 Hokkaido-Kürbis" to sample.produce,
+            "2 Auberginen" to sample.produce,
+            "1 Bund Koriander" to sample.produce,
+            "3 Frühlingszwiebeln" to sample.produce,
+            "1 Knolle Ingwer" to sample.produce,
+            "200 g Feta" to sample.dairy,
+            "500 g Kokos-Joghurt" to sample.dairy,
+            "250 g Butter" to sample.dairy,
+            "10 Eier" to sample.dairy,
+            "400 ml Sahne" to sample.dairy,
+            "250 g Mascarpone" to sample.dairy,
+            "1 l Milch" to sample.dairy,
+            "6 Weizen-Tortillas" to sample.bakery,
+            "1 Packung Löffelbiskuits" to sample.bakery,
+            "1 Bauernbrot" to sample.bakery,
+            "500 g Mehl" to sample.pantry,
+            "250 g Zucker" to sample.pantry,
+            "150 g Puderzucker" to sample.pantry,
+            "1 Päckchen Backpulver" to sample.pantry,
+            "200 g Couscous" to sample.pantry,
+            "400 ml Kokosmilch" to sample.pantry,
+            "2 EL Tikka-Masala-Paste" to sample.pantry,
+            "100 g Mandelblättchen" to sample.pantry,
+            "1 Glas Honig" to sample.pantry,
+            "Salz" to sample.pantry,
+            "1 Flasche BBQ-Soße" to sample.pantry,
+            "50 g Pistazien" to sample.pantry,
+            "Speisestärke" to sample.pantry,
+            "1 Dose Kichererbsen" to sample.pantry,
+            "Vanilleextrakt" to sample.pantry,
+            "Zimt" to sample.pantry,
             "Küchenrolle" to null,
             "Backpapier" to null,
             "Spülmittel" to null,
@@ -602,15 +569,14 @@ object Extremes {
             "Kerzen" to null,
         )
 
-    /** Forty items across four aisles and none, three of them checked. */
     val longList =
         ShoppingList(
             id = "list",
             name = "Wocheneinkauf",
             items =
                 goods.mapIndexed { index, (note, aisle) ->
-                    ShoppingItem("i$index", "list", note = note, checked = index % 13 == 5, position = index, aisle = aisle)
+                    ShoppingItem("i$index", "list", note = note, checked = index % 13 == 5, aisle = aisle)
                 },
-            aisles = listOf(produce, bakery, dairy, pantry),
+            aisles = listOf(sample.produce, sample.bakery, sample.dairy, sample.pantry),
         )
 }
