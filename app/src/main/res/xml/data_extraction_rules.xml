@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Moving to a new phone takes the recipes along: the database and the photos. Settings stay behind,
-     as they share their file with what is encrypted with a key that cannot leave this phone: the
-     access to Mealie and to an AI. Nothing goes to a backup in the cloud. -->
+<!-- A new phone gets the recipes: the database and the photos. The settings stay behind, as their file also
+     holds the access to Mealie and to an AI, encrypted with a key that never leaves this phone. Nothing goes
+     to a backup in the cloud. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" />

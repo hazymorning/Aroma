@@ -4,7 +4,6 @@ import app.aroma.core.model.CookbookRule
 import app.aroma.core.model.FilingCondition
 import app.aroma.core.model.OrganizerKind
 import app.aroma.data.local.CookbookEntity
-import app.aroma.data.local.CookbookRules
 import app.aroma.data.local.nameKey
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -59,7 +58,7 @@ internal class CookbookSync(private val round: SyncRound) {
 
     private fun said(book: JsonObject) = Said(book.text("name").orEmpty().trim(), book.text("description").orEmpty().trim(), ruleOf(book))
 
-    private fun said(entity: CookbookEntity) = Said(entity.name.trim(), entity.description.trim(), CookbookRules.read(entity.rule))
+    private fun said(entity: CookbookEntity) = Said(entity.name.trim(), entity.description.trim(), entity.rule)
 
     private fun ruleOf(book: JsonObject): CookbookRule {
         val dto = MealieJson.decodeFromJsonElement(CookbookDto.serializer(), book)
@@ -132,7 +131,7 @@ internal class CookbookSync(private val round: SyncRound) {
 
     /** Pushes name and description, and the rule if a Mealie filter can express it. */
     private suspend fun push(link: MealieLink, entity: CookbookEntity, book: JsonObject) {
-        val filter = filterOf(CookbookRules.read(entity.rule))
+        val filter = filterOf(entity.rule)
         val changes =
             buildJsonObject {
                 put("name", entity.name.trim())
@@ -145,7 +144,7 @@ internal class CookbookSync(private val round: SyncRound) {
 
     /** Creates the cookbook in Mealie if a filter can express its rule. */
     private suspend fun make(entity: CookbookEntity) {
-        val filter = filterOf(CookbookRules.read(entity.rule)) ?: return
+        val filter = filterOf(entity.rule) ?: return
         val made =
             api.createCookbook(
                 buildJsonObject {
@@ -182,7 +181,7 @@ internal class CookbookSync(private val round: SyncRound) {
         for (link in round.links.links(MealieKind.Cookbook)) {
             currentCoroutineContext().ensureActive()
             val entity = dao.get(link.localId) ?: continue
-            if (CookbookRules.read(entity.rule) != CookbookRule.Own) continue
+            if (entity.rule != CookbookRule.Own) continue
             val held = mutableListOf<String>()
             var page = 1
             while (true) {
@@ -201,7 +200,7 @@ internal class CookbookSync(private val round: SyncRound) {
             name = book.text("name").orEmpty().trim(),
             description = book.text("description").orEmpty().trim(),
             position = position,
-            rule = CookbookRules.write(ruleOf(book)),
+            rule = ruleOf(book),
             updatedAt = now,
         )
 

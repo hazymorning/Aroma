@@ -96,6 +96,17 @@ class MealieSyncTest(private val version: FakeMealie.Version) {
         }
 
     @Test
+    fun `an unparsed line hides the default one and a linked recipe keeps its name`() {
+        val line = IngredientDto(quantity = 1.0, disableAmount = true, display = "Salt to taste")
+        assertEquals(0.0, line.toIngredient().quantity, 0.0)
+        assertEquals("Salt to taste", line.toIngredient().note)
+        assertEquals(1.0, line.copy(disableAmount = false).toIngredient().quantity, 0.0)
+        val stock = IngredientDto(referencedRecipe = LinkedRecipeDto("Stock")).toIngredient()
+        assertEquals("Stock", stock.food?.name)
+        assertEquals("Stock", stock.linkedRecipe)
+    }
+
+    @Test
     fun `the first connection joins both sides and makes nothing twice`() {
         val soups = mealie.addOrganizer("categories", "Suppen")
         mealie.addRecipe(
@@ -130,7 +141,7 @@ class MealieSyncTest(private val version: FakeMealie.Version) {
             )
             phone.data.recipes.add(Recipe(id = "", name = "Kuchen"))
             val list = phone.data.shopping.createList("Wocheneinkauf")
-            phone.data.shopping.add(list, "Brot")
+            phone.data.shopping.add(list, listOf("Brot"))
         }
 
         assertEquals(MealieSync.Outcome.Done, phone.run())

@@ -23,6 +23,8 @@ data class Session(
     val serverVersion: String = "",
     val ai: Boolean = false,
     val aiPhotos: Boolean = false,
+    val connectionId: String? = null,
+    val groupId: String? = null,
 )
 
 /** A token Aroma created for an ended session, still to be revoked. */

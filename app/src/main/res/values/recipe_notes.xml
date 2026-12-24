@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recipe_note_expand">Show full note</string>
+    <string name="recipe_note_collapse">Collapse note</string>
+    <string name="recipe_note_copy">Copy note</string>
+    <string name="recipe_note_title">Note title</string>
+    <string name="recipe_note_text">Note text</string>
+</resources>

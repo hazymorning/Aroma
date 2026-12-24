@@ -1,6 +1,7 @@
 package app.aroma.ui.components
 
 import android.content.res.Resources
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -8,39 +9,44 @@ import androidx.compose.ui.res.stringResource
 import app.aroma.R
 import app.aroma.core.format.MeasureSystem
 import app.aroma.core.model.Meal
-import app.aroma.core.model.MealType
+import app.aroma.core.model.MealPlanEntry
+import app.aroma.core.model.OrganizerKind
 import app.aroma.core.model.Staple
 import app.aroma.data.settings.IngredientsInSteps
 
 @StringRes
-fun MealType.labelRes(): Int =
+fun Meal.labelRes(): Int =
     when (this) {
-        MealType.Breakfast -> R.string.meal_breakfast
-        MealType.Lunch -> R.string.meal_lunch
-        MealType.Dinner -> R.string.meal_dinner
-        MealType.Side -> R.string.meal_side
-        MealType.Snack -> R.string.meal_snack
-        MealType.Drink -> R.string.meal_drink
-        MealType.Dessert -> R.string.meal_dessert
+        Meal.Breakfast -> R.string.meal_breakfast
+        Meal.Lunch -> R.string.meal_lunch
+        Meal.Dinner -> R.string.meal_dinner
+        Meal.Side -> R.string.meal_side
+        Meal.Snack -> R.string.meal_snack
+        Meal.Drink -> R.string.meal_drink
+        Meal.Dessert -> R.string.meal_dessert
     }
 
 @Composable
 @ReadOnlyComposable
-fun mealTypeLabel(type: MealType): String = stringResource(type.labelRes())
+fun mealLabel(meal: Meal): String = stringResource(meal.labelRes())
 
-/** Today's meal as Home's Today box and the Today widget name it, e.g. "Heute Abend". */
-fun Resources.todayMealLabel(type: MealType): String =
-    when (type) {
-        MealType.Breakfast -> getString(R.string.home_today_breakfast)
-        MealType.Lunch -> getString(R.string.home_today_lunch)
-        MealType.Dinner -> getString(R.string.home_today_dinner)
-        else -> getString(R.string.home_today_other, getString(type.labelRes()))
+@DrawableRes
+fun MealPlanEntry.glyph(): Int = if (recipe != null) R.drawable.ic_plate else R.drawable.ic_notes
+
+@StringRes
+fun OrganizerKind.deletedRes(): Int =
+    when (this) {
+        OrganizerKind.Category -> R.string.cookbook_category_deleted
+        OrganizerKind.Tag -> R.string.cookbook_tag_deleted
     }
 
-/** Same label the meal plan uses, which also names the category created for it. */
-@Composable
-@ReadOnlyComposable
-fun mealLabel(meal: Meal): String = mealTypeLabel(meal.mealType)
+fun Resources.todayMealLabel(meal: Meal): String =
+    when (meal) {
+        Meal.Breakfast -> getString(R.string.home_today_breakfast)
+        Meal.Lunch -> getString(R.string.home_today_lunch)
+        Meal.Dinner -> getString(R.string.home_today_dinner)
+        else -> getString(R.string.home_today_other, getString(meal.labelRes()))
+    }
 
 @StringRes
 fun MeasureSystem.labelRes(): Int =
@@ -58,7 +64,6 @@ fun IngredientsInSteps.labelRes(): Int =
         IngredientsInSteps.All -> R.string.ingredients_in_steps_all
     }
 
-/** Staple name as used mid-sentence, e.g. "salt" in English, "Salz" in German. */
 @StringRes
 fun Staple.labelRes(): Int =
     when (this) {
@@ -78,7 +83,6 @@ fun Staple.labelRes(): Int =
         Staple.Honey -> R.string.staple_honey
     }
 
-/** Joins [items] as in a sentence, e.g. "cream, feta and parmesan". */
 @Composable
 @ReadOnlyComposable
 fun spokenList(items: List<String>): String {

@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mealie_sync_last_success">Letzter erfolgreicher Abgleich</string>
+    <string name="mealie_sync_phase">Aktueller Schritt</string>
+    <string name="mealie_sync_paused">Pausiert</string>
+    <string name="mealie_sync_waiting">Wartet auf automatische Fortsetzung</string>
+    <string name="mealie_sync_pause">Pausieren</string>
+    <string name="mealie_sync_continue">Fortsetzen</string>
+    <string name="mealie_sync_sign_in_again">Erneut anmelden</string>
+    <string name="mealie_sync_try_again">Erneut versuchen</string>
+
+    <string name="mealie_sync_phase_organizers">Kategorien, Schlagwörter und Küchenwerkzeuge abgleichen</string>
+    <string name="mealie_sync_phase_catalog">Rezeptkatalog lesen</string>
+    <string name="mealie_sync_phase_incoming">Rezepte herunterladen</string>
+    <string name="mealie_sync_phase_missing">Fehlende Rezepte prüfen</string>
+    <string name="mealie_sync_phase_outgoing">Lokale Änderungen senden</string>
+    <string name="mealie_sync_phase_ratings">Bewertungen abgleichen</string>
+    <string name="mealie_sync_phase_history">Kochverlauf abgleichen</string>
+    <string name="mealie_sync_phase_cookbooks">Kochbücher abgleichen</string>
+    <string name="mealie_sync_phase_plan">Speiseplan abgleichen</string>
+    <string name="mealie_sync_phase_shopping">Einkaufslisten abgleichen</string>
+    <string name="mealie_sync_phase_photos">Fotos herunterladen</string>
+
+    <string name="mealie_sync_pause_manual">Manuell pausiert</string>
+    <string name="mealie_sync_pause_network">Keine Netzwerkverbindung verfügbar.</string>
+    <string name="mealie_sync_pause_android">Android hat die Hintergrundarbeit pausiert.</string>
+    <string name="mealie_sync_pause_android_unknown">Android hat die Hintergrundarbeit ohne Angabe eines Grundes pausiert.</string>
+    <string name="mealie_sync_pause_android_device_state">Android hat die Hintergrundarbeit wegen des aktuellen Gerätezustands pausiert.</string>
+    <string name="mealie_sync_pause_retry">Ein vorübergehender Fehler ist aufgetreten. Der nächste Versuch verzögert sich.</string>
+    <string name="mealie_sync_pause_authentication">Mealie hat die Anmeldung abgelehnt. Melde dich erneut an, um fortzufahren.</string>
+    <string name="mealie_sync_pause_forbidden">Mealie hat den Zugriff verweigert. Prüfe deine Berechtigungen und versuche es erneut.</string>
+    <string name="mealie_sync_pause_invalid_response">Mealie hat eine ungültige Antwort gesendet. Prüfe den Server und versuche es erneut.</string>
+    <string name="mealie_sync_pause_storage">Aroma konnte das Foto auf diesem Gerät nicht speichern. Gib Speicherplatz frei und versuche es erneut.</string>
+    <string name="mealie_sync_pause_ambiguous_create">Aroma konnte nicht feststellen, ob Mealie das Rezept erstellt hat. Prüfe das Rezept in Mealie und versuche es erneut.</string>
+
+    <plurals name="mealie_sync_listed">
+        <item quantity="one">%1$d Rezept gefunden</item>
+        <item quantity="other">%1$d Rezepte gefunden</item>
+    </plurals>
+    <plurals name="mealie_sync_processed">
+        <item quantity="one">%1$d Rezept geprüft</item>
+        <item quantity="other">%1$d Rezepte geprüft</item>
+    </plurals>
+    <plurals name="mealie_sync_added">
+        <item quantity="one">%1$d Rezept hinzugefügt</item>
+        <item quantity="other">%1$d Rezepte hinzugefügt</item>
+    </plurals>
+    <plurals name="mealie_sync_updated">
+        <item quantity="one">%1$d Rezept aktualisiert</item>
+        <item quantity="other">%1$d Rezepte aktualisiert</item>
+    </plurals>
+    <plurals name="mealie_sync_unchanged">
+        <item quantity="one">%1$d Rezept unverändert</item>
+        <item quantity="other">%1$d Rezepte unverändert</item>
+    </plurals>
+    <plurals name="mealie_sync_saved">
+        <item quantity="one">%1$d Rezept gespeichert</item>
+        <item quantity="other">%1$d Rezepte gespeichert</item>
+    </plurals>
+    <plurals name="mealie_sync_deferred">
+        <item quantity="one">%1$d Rezept beim Import zurückgestellt</item>
+        <item quantity="other">%1$d Rezepte beim Import zurückgestellt</item>
+    </plurals>
+    <plurals name="mealie_sync_estimated">
+        <item quantity="one">Insgesamt etwa %1$d Rezept</item>
+        <item quantity="other">Insgesamt etwa %1$d Rezepte</item>
+    </plurals>
+    <string name="mealie_sync_waiting_network">Die Synchronisierung startet, sobald ein Netzwerk verfügbar ist.</string>
+    <string name="mealie_sync_scope_changed">Mealie-Konto oder -Gruppe hat sich geändert</string>
+    <string name="mealie_sync_pause_scope_changed">Melde dich beim ursprünglichen Mealie-Konto und in der ursprünglichen Gruppe an, um fortzufahren.</string>
+    <string name="mealie_sync_scope_disconnect">Trenne zuerst die Verbindung, wenn du ein anderes Konto oder eine andere Gruppe verwenden möchtest.</string>
+    <string name="mealie_sync_android_app_cancelled">Aroma hat die Hintergrundaufgabe abgebrochen.</string>
+    <string name="mealie_sync_android_preempted">Android hat die Hintergrundaufgabe für eine Aufgabe mit höherer Priorität angehalten.</string>
+    <string name="mealie_sync_android_time_limit">Android hat die Hintergrundaufgabe angehalten, weil ihr Zeitlimit erreicht wurde.</string>
+    <string name="mealie_sync_android_low_battery">Android hat die Hintergrundaufgabe wegen des niedrigen Akkustands angehalten.</string>
+    <string name="mealie_sync_android_needs_charging">Android hat die Hintergrundaufgabe angehalten, weil das Gerät nicht mehr geladen wird.</string>
+    <string name="mealie_sync_android_lost_network">Android hat die Hintergrundaufgabe angehalten, weil die Netzwerkverbindung unterbrochen wurde.</string>
+    <string name="mealie_sync_android_needs_idle">Android hat die Hintergrundaufgabe angehalten, weil das Gerät nicht mehr im Leerlauf ist.</string>
+    <string name="mealie_sync_android_low_storage">Android hat die Hintergrundaufgabe wegen knappen Speicherplatzes angehalten.</string>
+    <string name="mealie_sync_android_quota">Android hat die Hintergrundaufgabe angehalten, weil Aroma sein Kontingent für Hintergrundaufgaben ausgeschöpft hat.</string>
+    <string name="mealie_sync_android_background_restricted">Android hat die Hintergrundaufgabe angehalten, weil die Hintergrundaktivität für Aroma eingeschränkt ist.</string>
+    <string name="mealie_sync_android_app_standby">Android hat die Hintergrundaufgabe angehalten, weil Aroma im App-Standby ist.</string>
+    <string name="mealie_sync_android_user_stopped">Eine Nutzeraktion hat die Hintergrundaufgabe angehalten.</string>
+    <string name="mealie_sync_android_system_processing">Android hat die Synchronisierung angehalten, um andere Aufgaben abzuschließen.</string>
+    <string name="mealie_sync_android_launch_time_changed">Android hat geändert, wann es mit dem Öffnen von Aroma rechnet.</string>
+    <string name="mealie_sync_android_foreground_timeout">Android hat die Synchronisierung nach Ablauf der Zeit angehalten.</string>
+    <string name="mealie_move">Serveradresse ändern</string>
+    <string name="mealie_move_note">Melde dich unter der neuen Adresse mit demselben Mealie-Konto in derselben Gruppe an. So bleibt dein Fortschritt erhalten.</string>
+</resources>

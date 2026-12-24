@@ -3,6 +3,7 @@ package app.aroma.data.photo
 import android.graphics.Bitmap
 import app.aroma.core.model.Photo
 import app.aroma.core.model.PhotoSize
+import app.aroma.data.AromaError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -17,6 +18,11 @@ import java.util.concurrent.ConcurrentHashMap
 /** Source of photos missing on the device, such as a sync server. */
 fun interface RemotePhotos {
     suspend fun fetch(photo: Photo, size: PhotoSize): ByteArray?
+
+    suspend fun fetchForSync(photo: Photo, size: PhotoSize, beforeFetch: () -> Unit): ByteArray? {
+        beforeFetch()
+        return fetch(photo, size)
+    }
 }
 
 /**
@@ -24,7 +30,7 @@ fun interface RemotePhotos {
  * Each is re-encoded as JPEG to strip metadata such as location, and written atomically via rename.
  */
 class PhotoStore(private val folder: File, private val remote: () -> RemotePhotos? = { null }) {
-    private val fetching = ConcurrentHashMap<String, Mutex>()
+    private val fileLocks = ConcurrentHashMap<String, Mutex>()
 
     /** The path for [photo] in [size]; the file may not exist. */
     fun file(photo: Photo, size: PhotoSize): File = File(File(folder, photo.id), size.fileName)
@@ -36,14 +42,26 @@ class PhotoStore(private val folder: File, private val remote: () -> RemotePhoto
         val file = file(photo, size)
         if (file.isFile) return file
         val source = remote() ?: return other(photo, size)
-        // Concurrent requests for the same file download it only once.
-        val lock = fetching.getOrPut("${photo.id}/${size.name}") { Mutex() }
-        return lock.withLock {
-            if (file.isFile) return@withLock file
-            val bytes = source.fetch(photo, size) ?: return@withLock other(photo, size)
-            if (put(photo, size, bytes)) file else other(photo, size)
-        }
+        val result = loadWithResult(photo, size) { source.fetch(photo, size) }
+        return if (result == PutResult.Saved) file else other(photo, size)
     }
+
+    internal suspend fun requireFull(photo: Photo, beforeFetch: () -> Unit): File =
+        when (loadWithResult(photo, PhotoSize.Full) { remote()?.fetchForSync(photo, PhotoSize.Full, beforeFetch) }) {
+            PutResult.Saved -> file(photo, PhotoSize.Full)
+            null, PutResult.Unreadable -> throw AromaError.PhotoUnreadable()
+            PutResult.WriteFailed -> throw AromaError.FileFailed()
+        }
+
+    /** Concurrent requests for a missing size share its download and write. */
+    internal suspend fun loadWithResult(photo: Photo, size: PhotoSize, fetch: suspend () -> ByteArray?): PutResult? =
+        fileLock(photo, size).withLock {
+            if (has(photo, size)) return@withLock PutResult.Saved
+            val bytes = fetch() ?: return@withLock null
+            putWithResult(photo, size, bytes)
+        }
+
+    private fun fileLock(photo: Photo, size: PhotoSize): Mutex = fileLocks.getOrPut("${photo.id}/${size.name}") { Mutex() }
 
     /** A small photo beats none, and a large one scales down. */
     private fun other(photo: Photo, size: PhotoSize): File? =
@@ -69,12 +87,17 @@ class PhotoStore(private val folder: File, private val remote: () -> RemotePhoto
 
     suspend fun save(bytes: ByteArray): Photo? = save { ByteArrayInputStream(bytes) }
 
-    /** Stores a downloaded picture, re-encoded like every photo; false if it cannot be decoded. */
+    /** Stores a downloaded picture, re-encoded like every photo; false if it cannot be decoded or written. */
     suspend fun put(photo: Photo, size: PhotoSize, bytes: ByteArray): Boolean =
+        fileLock(photo, size).withLock { putWithResult(photo, size, bytes) == PutResult.Saved }
+
+    internal enum class PutResult { Saved, Unreadable, WriteFailed }
+
+    private suspend fun putWithResult(photo: Photo, size: PhotoSize, bytes: ByteArray): PutResult =
         withContext(Dispatchers.IO) {
-            val picture = decodeUpright({ ByteArrayInputStream(bytes) }, size.maxEdge) ?: return@withContext false
+            val picture = decodeUpright({ ByteArrayInputStream(bytes) }, size.maxEdge) ?: return@withContext PutResult.Unreadable
             try {
-                write(photo, size, picture)
+                if (write(photo, size, picture)) PutResult.Saved else PutResult.WriteFailed
             } finally {
                 picture.recycle()
             }

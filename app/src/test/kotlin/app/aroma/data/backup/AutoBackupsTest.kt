@@ -10,7 +10,7 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import app.aroma.core.model.Recipe
 import app.aroma.data.ai.AiSettings
 import app.aroma.data.settings.SettingsRepository
-import app.aroma.data.sync.ServerReading
+import app.aroma.data.ai.ServerReading
 import app.aroma.testing.LocalData
 import app.aroma.testing.PlainCipher
 import kotlinx.coroutines.CoroutineScope

@@ -9,10 +9,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.GlanceTheme
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.Action
@@ -36,6 +38,7 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.semantics.contentDescription
 import androidx.glance.semantics.semantics
@@ -43,72 +46,58 @@ import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.Text
 import androidx.glance.text.TextDecoration
 import app.aroma.AppContainer
+import app.aroma.LaunchRequest
 import app.aroma.R
 import app.aroma.appContainer
+import app.aroma.core.format.IngredientFormatter
+import app.aroma.core.format.NARROW_NO_BREAK_SPACE
 import app.aroma.core.model.Aisle
 import app.aroma.core.model.ShoppingItem
 import app.aroma.core.model.ShoppingList
+import app.aroma.core.model.pick
+import app.aroma.core.model.shoppingAisles
 import app.aroma.data.attempt
-import app.aroma.ui.navigation.LaunchRequest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import kotlin.time.Duration.Companion.seconds
 
-internal sealed interface ShoppingState {
-    data object Loading : ShoppingState
-
-    data object NoLists : ShoppingState
-
-    data class Ready(val list: ShoppingList) : ShoppingState
-}
-
-/** Unset means the widget follows the list open in the app. */
+/** Unset, the widget follows the list open in the app. */
 internal val ChosenList = stringPreferencesKey("list")
 
 /** A list's open items by aisle, checked off in place. */
 class ShoppingWidget : GlanceAppWidget(errorUiLayout = R.layout.widget_error) {
-    /** The exact size, as the list's name is set to its width. */
     override val sizeMode = SizeMode.Exact
-    override val previewSizeMode = SizeMode.Responsive(ShoppingLayout.sizes)
+    override val previewSizeMode = SizeMode.Responsive(ShoppingLayout.smallestSizes)
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val container = context.appContainer
         val chosen = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)[ChosenList]
-        val firstState = shoppingStates(container, chosen).firstShown(ShoppingState.Loading)
+        val first = container.shownList(chosen).first()
         provideThemedContent(context) {
             val chosenNow = currentState(ChosenList)
-            val state by remember(chosenNow) { shoppingStates(container, chosenNow) }.collectAsState(firstState)
-            // Checked items keep their place, struck through, until checking pauses for LINGER.
+            val list by remember(chosenNow) { container.shownList(chosenNow) }.collectAsState(first)
             var lingering by remember { mutableStateOf(emptySet<String>()) }
             LaunchedEffect(lingering) {
-                if (lingering.isEmpty()) return@LaunchedEffect
                 delay(LINGER)
                 lingering = emptySet()
             }
-            ShoppingContent(
-                state = state,
-                lingering = lingering,
-                onToggle = { item ->
-                    lingering = if (item.checked) lingering - item.id else lingering + item.id
-                    // App scope, so the change is saved even if the widget's session ends.
-                    container.scope.launch { attempt { container.shopping.toggle(item.listId, item.id) } }
-                },
-            )
+            ShoppingContent(list, lingering) { item ->
+                lingering = if (item.checked) lingering - item.id else lingering + item.id
+                container.scope.launch { attempt { container.shopping.toggle(item.listId, item.id) } }
+            }
         }
     }
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
-        provideThemedPreview(context) {
-            ShoppingContent(ShoppingState.Ready(previewShoppingList(LocalContext.current)), lingering = emptySet(), onToggle = {})
-        }
+        provideThemedPreview(context) { ShoppingContent(previewShoppingList(LocalContext.current), lingering = emptySet(), onToggle = {}) }
     }
 }
 
@@ -124,69 +113,84 @@ internal suspend fun moveChosenLists(context: Context, moved: Map<String, String
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-internal fun shoppingStates(container: AppContainer, chosen: String?): Flow<ShoppingState> =
-    combine(container.shopping.lists(), container.settings.settings.map { it.lastShoppingList }) { lists, openInApp ->
-        pickList(lists, chosen, openInApp)?.id
-    }.distinctUntilChanged()
-        .flatMapLatest { listId ->
-            if (listId == null) {
-                flowOf(ShoppingState.NoLists)
-            } else {
-                container.shopping.list(listId).map { list -> list?.let(ShoppingState::Ready) ?: ShoppingState.NoLists }
-            }
-        }
+private fun AppContainer.shownList(chosen: String?): Flow<ShoppingList?> =
+    combine(shopping.lists(), settings.settings) { lists, app -> lists.pick(chosen, app.lastShoppingList)?.id }
+        .distinctUntilChanged()
+        .flatMapLatest { id -> if (id == null) flowOf(null) else shopping.list(id) }
 
-@Composable
-internal fun ShoppingContent(state: ShoppingState, lingering: Set<String>, onToggle: (ShoppingItem) -> Unit) {
-    val context = LocalContext.current
-    val openApp = actionStartActivity(LaunchRequest.Shopping().intent(context))
-    when (state) {
-        ShoppingState.Loading -> {
-            WidgetSurface { LoadingOutline() }
-        }
+private enum class ShoppingLayout {
+    /** One cell. */
+    Count,
 
-        ShoppingState.NoLists -> {
-            WidgetMessage(
-                icon = R.drawable.ic_basket,
-                title = context.getString(R.string.widget_no_lists_title),
-                onClick = openApp,
-                body = context.getString(R.string.widget_no_lists_message),
+    /** Too low for the items. */
+    Bar,
+    Items,
+
+    /** From three rows on. */
+    Aisles,
+    ;
+
+    companion object {
+        private val ItemsHeight = 150.dp
+
+        val smallestSizes: Set<DpSize> =
+            setOf(
+                DpSize(WidgetSizes.Smallest, WidgetSizes.Smallest),
+                DpSize(WidgetSizes.Narrow, WidgetSizes.Smallest),
+                DpSize(WidgetSizes.Narrow, ItemsHeight),
+                DpSize(WidgetSizes.Narrow, WidgetSizes.Tall),
             )
-        }
 
-        is ShoppingState.Ready -> {
-            val list = state.list
-            val openList = actionStartActivity(LaunchRequest.Shopping(list.id).intent(context))
-            val addToList = actionStartActivity(LaunchRequest.Shopping(list.id, add = true).intent(context))
-            when (ShoppingLayout.at(LocalSize.current)) {
-                ShoppingLayout.Count -> Count(list, openList)
-                ShoppingLayout.Bar -> Bar(list, openList, addToList)
-                ShoppingLayout.List -> Items(list, lingering, aisles = false, openList, addToList, onToggle)
-                ShoppingLayout.Aisles -> Items(list, lingering, aisles = true, openList, addToList, onToggle)
+        fun at(size: DpSize): ShoppingLayout =
+            when {
+                size.width < WidgetSizes.Narrow -> Count
+                size.height < ItemsHeight -> Bar
+                size.height < WidgetSizes.Tall -> Items
+                else -> Aisles
             }
-        }
     }
 }
 
-/** The open items in the serif, as large as the cell allows; a tick once all are in the basket. */
 @Composable
-private fun Count(list: ShoppingList, openList: Action) {
+internal fun ShoppingContent(list: ShoppingList?, lingering: Set<String>, onToggle: (ShoppingItem) -> Unit) {
+    val layout = ShoppingLayout.at(LocalSize.current)
+    when {
+        list == null -> NoList()
+        layout == ShoppingLayout.Count -> Count(list)
+        layout == ShoppingLayout.Bar -> Bar(list)
+        else -> Items(list, lingering, aisles = layout == ShoppingLayout.Aisles, onToggle)
+    }
+}
+
+@Composable
+private fun NoList() {
     val context = LocalContext.current
-    val left = list.items.count { !it.checked }
+    WidgetMessage(
+        icon = R.drawable.ic_basket,
+        title = context.getString(R.string.widget_no_lists_title),
+        onClick = openShopping(),
+        body = context.getString(R.string.widget_no_lists_message),
+    )
+}
+
+@Composable
+private fun Count(list: ShoppingList) {
+    val context = LocalContext.current
+    val left = list.items.size - list.inBasket
     val description = context.resources.getQuantityString(R.plurals.widget_items_left_on, left, left, list.name)
-    WidgetSurface(GlanceModifier.clickable(openList).semantics { contentDescription = description }) {
+    WidgetSurface(GlanceModifier.clickable(openShopping(list.id)).semantics { contentDescription = description }) {
         Column(
             GlanceModifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (left == 0) {
-                WidgetGlyph(R.drawable.ic_done_all, WidgetColors.primary)
+                WidgetGlyph(R.drawable.ic_done_all, GlanceTheme.colors.primary)
             } else {
-                WidgetGlyph(R.drawable.ic_basket, WidgetColors.onSurfaceVariant, size = 20.dp)
+                WidgetGlyph(R.drawable.ic_basket, size = 20.dp)
                 Spacer(GlanceModifier.height(4.dp))
                 SerifText(
-                    NumberFormat.getInstance(context.resources.configuration.locales[0]).format(left),
+                    NumberFormat.getInstance(context.locale).format(left),
                     Serif.Numeral,
                     LocalSize.current.width,
                     centred = true,
@@ -196,113 +200,106 @@ private fun Count(list: ShoppingList, openList: Action) {
     }
 }
 
-/** The header alone, centred. */
 @Composable
-private fun Bar(list: ShoppingList, openList: Action, addToList: Action) {
+private fun Bar(list: ShoppingList) {
     WidgetSurface {
-        Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            Header(list, openList, addToList)
-        }
+        Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) { Header(list) }
     }
 }
 
 @Composable
-private fun Items(
-    list: ShoppingList,
-    lingering: Set<String>,
-    aisles: Boolean,
-    openList: Action,
-    addToList: Action,
-    onToggle: (ShoppingItem) -> Unit,
-) {
+private fun Items(list: ShoppingList, lingering: Set<String>, aisles: Boolean, onToggle: (ShoppingItem) -> Unit) {
     val context = LocalContext.current
-    val rows = shoppingRows(list, lingering).filter { aisles || it is ShoppingRow.Item }
+    val sections = list.shoppingAisles(lingering)
     WidgetSurface {
         Column(GlanceModifier.fillMaxSize()) {
-            Header(list, openList, addToList, GlanceModifier.padding(top = WidgetHeaderTop))
-            if (list.items.any { it.checked }) BasketBar(list)
-            when {
-                rows.isNotEmpty() -> {
-                    LazyColumn(GlanceModifier.defaultWeight().padding(horizontal = WidgetPadding - RowInset)) {
-                        items(rows, itemId = { it.id }) { row ->
-                            when (row) {
-                                is ShoppingRow.Heading -> AisleName(row.aisle)
-                                is ShoppingRow.Item -> ItemRow(row.item, onToggle)
-                            }
-                        }
-                        item { Spacer(GlanceModifier.height(RowInset * 2)) }
+            Header(list, GlanceModifier.padding(top = WidgetHeaderTop))
+            if (list.inBasket > 0) BasketBar(list)
+            if (sections.isNotEmpty()) {
+                LazyColumn(GlanceModifier.defaultWeight().padding(horizontal = WidgetPadding - RowInset)) {
+                    sections.forEach { section ->
+                        if (aisles) item(rowId("aisle:${section.aisle?.id}")) { AisleName(section.aisle) }
+                        items(section.items, itemId = { rowId(it.id) }) { ItemRow(it, onToggle) }
                     }
+                    item { Spacer(GlanceModifier.height(RowInset * 2)) }
                 }
-
-                list.items.isEmpty() -> {
-                    MessageColumn(R.drawable.ic_basket, context.getString(R.string.widget_list_empty), GlanceModifier.defaultWeight())
-                }
-
-                else -> {
-                    MessageColumn(R.drawable.ic_done_all, context.getString(R.string.widget_list_done), GlanceModifier.defaultWeight())
-                }
+            } else {
+                val done = list.items.isNotEmpty()
+                MessageColumn(
+                    if (done) R.drawable.ic_done_all else R.drawable.ic_basket,
+                    context.getString(if (done) R.string.shopping_done_title else R.string.shopping_empty_title),
+                    GlanceModifier.defaultWeight(),
+                )
             }
         }
     }
 }
 
-/** The list's name, how far the shopping has come, and the way to add to it. */
+private fun rowId(key: String): Long = key.hashCode().toLong()
+
 @Composable
-private fun Header(list: ShoppingList, openList: Action, addToList: Action, modifier: GlanceModifier = GlanceModifier) {
-    val context = LocalContext.current
+private fun Header(list: ShoppingList, modifier: GlanceModifier = GlanceModifier) {
     WidgetHeader(
         title = list.name,
-        onClick = openList,
-        modifier = modifier,
         subtitles = basketLines(list),
-        action = { AddButton(context.getString(R.string.widget_add_item), addToList) },
+        onClick = openShopping(list.id),
+        modifier = modifier,
+        action = { AddButton(list) },
     )
 }
 
-/**
- * Items left until the first is checked; from then on, as shopping mode counts them, how many are in the basket,
- * in full and in short.
- */
+@Composable
+private fun AddButton(list: ShoppingList) {
+    val description = LocalContext.current.getString(R.string.widget_add_item)
+    Box(
+        GlanceModifier
+            .size(TargetSize)
+            .clickable(openShopping(list.id, add = true), rippleOverride = R.drawable.widget_ripple_header)
+            .semantics { contentDescription = description }
+            .padding(end = WidgetPadding),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        WidgetGlyph(R.drawable.ic_add, GlanceTheme.colors.onSurface)
+    }
+}
+
 @Composable
 @ReadOnlyComposable
 private fun basketLines(list: ShoppingList): List<String> {
     val resources = LocalContext.current.resources
     val total = list.items.size
-    val inBasket = list.items.count { it.checked }
     return when {
         total == 0 -> emptyList()
-        inBasket == 0 -> listOf(resources.getQuantityString(R.plurals.widget_items_left, total, total))
-        else -> listOf(R.string.shopping_in_basket, R.string.widget_in_basket_short).map { resources.getString(it, inBasket, total) }
+        list.inBasket == 0 -> listOf(resources.getQuantityString(R.plurals.widget_items_left, total, total))
+        else -> listOf(R.string.shopping_in_basket, R.string.widget_in_basket_short).map { resources.getString(it, list.inBasket, total) }
     }
 }
 
-/** Shopping mode's bar: the share of the list in the basket, in sage on a pressed track. */
 @Composable
 private fun BasketBar(list: ShoppingList) {
     val width = LocalSize.current.width - WidgetPadding * 2
-    val share = list.items.count { it.checked } / list.items.size.toFloat()
+    val share = list.inBasket / list.items.size.toFloat()
+    val track = GlanceModifier.height(3.dp).fill(GlanceTheme.colors.secondaryContainer, R.drawable.widget_line)
+    val bar = GlanceModifier.height(3.dp).fill(GlanceTheme.colors.primary, R.drawable.widget_line)
     Box(GlanceModifier.padding(start = WidgetPadding, end = WidgetPadding, top = 4.dp, bottom = 8.dp)) {
-        Box(GlanceModifier.width(width).height(BasketBarHeight).fill(WidgetColors.pressed, R.drawable.widget_line)) {
-            Box(GlanceModifier.width(width * share).height(BasketBarHeight).fill(WidgetColors.primary, R.drawable.widget_line)) {}
-        }
+        Box(track.width(width)) { Spacer(bar.width(width * share)) }
     }
 }
 
 @Composable
 private fun AisleName(aisle: Aisle?) {
     Text(
-        text = aisle?.name ?: LocalContext.current.getString(R.string.widget_aisle_other),
-        style = WidgetType.label.copy(color = WidgetColors.onSurfaceVariant),
+        text = aisle?.name ?: LocalContext.current.getString(R.string.shopping_other),
+        style = WidgetType.label,
         maxLines = 2,
         modifier = GlanceModifier.fillMaxWidth().padding(start = RowInset, end = RowInset, top = 16.dp, bottom = 2.dp),
     )
 }
 
-/** Checked items only show while they linger, struck through. */
 @Composable
 private fun ItemRow(item: ShoppingItem, onToggle: (ShoppingItem) -> Unit) {
     val context = LocalContext.current
-    val text = item.text(context.resources.configuration.locales[0])
+    val text = IngredientFormatter.format(item, context.locale).readable(NARROW_NO_BREAK_SPACE)
     val description = context.getString(if (item.checked) R.string.widget_item_checked else R.string.widget_item_open, text)
     Row(
         GlanceModifier
@@ -315,22 +312,32 @@ private fun ItemRow(item: ShoppingItem, onToggle: (ShoppingItem) -> Unit) {
         Check(item.checked)
         Spacer(GlanceModifier.width(12.dp))
         Text(
-            text = text,
-            style =
-                if (item.checked) {
-                    WidgetType.body.copy(color = WidgetColors.onSurfaceVariant, textDecoration = TextDecoration.LineThrough)
-                } else {
-                    WidgetType.body
-                },
+            text,
+            style = if (item.checked) WidgetType.small.copy(textDecoration = TextDecoration.LineThrough) else WidgetType.body,
             maxLines = 2,
         )
     }
 }
 
-/** Time after the last check before checked items leave, so a slip can be undone in place. */
+@Composable
+private fun Check(checked: Boolean) {
+    val colors = GlanceTheme.colors
+    if (checked) {
+        val disc = GlanceModifier.size(GlyphSize).fill(colors.primary, R.drawable.widget_circle)
+        CentredGlyph(R.drawable.widget_check_mark, disc, colors.onPrimary)
+    } else {
+        WidgetGlyph(R.drawable.widget_check_off, colors.outline)
+    }
+}
+
+@Composable
+@ReadOnlyComposable
+private fun openShopping(listId: String? = null, add: Boolean = false): Action =
+    actionStartActivity(LaunchRequest.Shopping(listId, add).intent(LocalContext.current))
+
+private val ShoppingList.inBasket: Int get() = items.count { it.checked }
+
+/** Checked items stay in place, struck through, until this long after the last tap, so a slip can be undone at once. */
 private val LINGER = 3.seconds
 
-/** Lets a row's press highlight reach past the edge of its check and words. */
 private val RowInset = 4.dp
-
-private val BasketBarHeight = 3.dp

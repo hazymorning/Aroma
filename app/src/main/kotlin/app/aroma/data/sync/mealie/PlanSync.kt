@@ -1,16 +1,15 @@
 package app.aroma.data.sync.mealie
 
-import app.aroma.core.model.MealType
-import app.aroma.core.model.enumOrNull
+import app.aroma.core.model.Meal
 import app.aroma.data.local.MealPlanEntity
+import java.time.LocalDate
+import java.util.UUID
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import java.time.LocalDate
-import java.util.UUID
 
 /**
  * Syncs the meal plan from five weeks back to six months ahead; meals outside stay untouched. Identical meals are
@@ -55,20 +54,20 @@ internal class PlanSync(private val round: SyncRound) {
         for (link in links.filter { it.mealieId !in listed }) {
             val entity = dao.get(link.localId)
             // Outside the queried range, so missing doesn't mean deleted.
-            if (entity != null && LocalDate.parse(entity.day) !in from..to) continue
+            if (entity != null && entity.day !in from..to) continue
             round.transaction {
                 if (entity != null && entity.updatedAt == link.localVersion) dao.delete(entity.id)
                 round.links.deleteLink(MealieKind.Plan, link.localId)
             }
         }
         val linked = round.links.links(MealieKind.Plan).mapTo(mutableSetOf()) { it.localId }
-        for (entity in dao.range(from.toString(), to.toString()).filter { it.id !in linked }) make(entity, mealieRecipe)
+        for (entity in dao.range(from, to).filter { it.id !in linked }) make(entity, mealieRecipe)
     }
 
     /** A meal's comparable content; [recipe] is "mealie:" and Mealie's id while the phone lacks the recipe. */
     private data class Said(
-        val day: String,
-        val meal: String,
+        val day: LocalDate,
+        val meal: Meal,
         val recipe: String?,
         val title: String,
         val note: String,
@@ -79,8 +78,8 @@ internal class PlanSync(private val round: SyncRound) {
 
     private fun said(meal: JsonObject, localRecipe: Map<String, String>) =
         Said(
-            day = meal.text("date").orEmpty().take(DATE_LENGTH),
-            meal = mealTypeOf(meal.text("entryType")).name,
+            day = LocalDate.parse(meal.text("date").orEmpty().take(DATE_LENGTH)),
+            meal = mealTypeOf(meal.text("entryType")),
             recipe = meal.text("recipeId")?.let { localRecipe[it] ?: "mealie:$it" },
             title = meal.text("title").orEmpty().trim(),
             note = meal.text("text").orEmpty().trim(),
@@ -96,7 +95,7 @@ internal class PlanSync(private val round: SyncRound) {
             val same = dao.range(theirs.day, theirs.day).firstOrNull { it.id !in linked && said(it) == theirs }
             // Wait until the meal's recipe is on the phone; a later run adopts the meal.
             if (same == null && theirs.awaitsRecipe) return@transaction
-            val entity = same ?: entityOf(UUID.randomUUID().toString(), theirs, round.now()).also { dao.insert(it) }
+            val entity = same ?: entityOf(UUID.randomUUID().toString(), theirs, round.now()).also { dao.upsert(it) }
             round.links.upsertLinks(listOf(MealieLink(MealieKind.Plan, entity.id, id, entity.updatedAt, meal.toString())))
         }
     }
@@ -170,7 +169,7 @@ internal class PlanSync(private val round: SyncRound) {
     /** Creates [entity] in Mealie once its recipe is linked. */
     private suspend fun make(entity: MealPlanEntity, mealieRecipe: Map<String, String>) {
         val recipe = entity.recipeId?.let { mealieRecipe[it] ?: return }
-        val made = api.createMealPlanEntry(CreateMealPlanDto(entity.day, entity.mealType().mealieName, entity.title, entity.note, recipe))
+        val made = api.createMealPlanEntry(CreateMealPlanDto(entity.day.toString(), entity.meal.mealieName, entity.title, entity.note, recipe))
         round.links.upsertLinks(
             listOf(MealieLink(MealieKind.Plan, entity.id, made.text("id").orEmpty(), entity.updatedAt, made.toString())),
         )
@@ -179,13 +178,13 @@ internal class PlanSync(private val round: SyncRound) {
     /** Keeps a conflict's losing version as a separate meal. */
     private suspend fun keepBeside(version: Said) {
         if (version.awaitsRecipe) return
-        dao.insert(entityOf(UUID.randomUUID().toString(), version, round.now()))
+        dao.upsert(entityOf(UUID.randomUUID().toString(), version, round.now()))
     }
 
     private fun fields(entity: MealPlanEntity, recipe: String?): Map<String, JsonElement> =
         mapOf(
-            "date" to JsonPrimitive(entity.day),
-            "entryType" to JsonPrimitive(entity.mealType().mealieName),
+            "date" to JsonPrimitive(entity.day.toString()),
+            "entryType" to JsonPrimitive(entity.meal.mealieName),
             "title" to JsonPrimitive(entity.title),
             "text" to JsonPrimitive(entity.note),
             "recipeId" to (recipe?.let(::JsonPrimitive) ?: JsonNull),
@@ -194,7 +193,6 @@ internal class PlanSync(private val round: SyncRound) {
     private fun entityOf(id: String, said: Said, now: Long) =
         MealPlanEntity(id, said.day, said.meal, said.recipe, said.title, said.note, now, now)
 
-    private fun MealPlanEntity.mealType(): MealType = enumOrNull<MealType>(meal) ?: MealType.Dinner
 
     private companion object {
         const val PAST_DAYS = 35L

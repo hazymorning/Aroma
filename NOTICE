@@ -12,3 +12,5 @@ Both are static cuts of the variable fonts, made with scripts/fonts/build_fonts.
 glyphs added (vulgar fractions, narrow and zero-width spaces), as the licence allows.
 
 The libraries Aroma is built with are listed, with their licences, in the app under Settings > Open source licenses.
+Two of these licences ship as text: app/src/main/assets/licenses/MIT-jsoup.txt for jsoup and
+app/src/main/assets/licenses/BSD-ProtocolBuffers.txt for Protocol Buffers.

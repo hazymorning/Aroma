@@ -4,10 +4,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 object Migrations {
-    /**
-     * Version 1 (Aroma 1.1) only cached Mealie's data. Its tables get a `legacy_` prefix for
-     * [app.aroma.data.sync.mealie.MealieLegacyImport] to import at the next start.
-     */
+    /** Aroma 1.1 only kept a copy of Mealie's data. It is taken over at the next start. */
     val From1To2 =
         object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -18,9 +15,86 @@ object Migrations {
             }
         }
 
-    val All = arrayOf(From1To2)
+    val From2To3 =
+        object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `mealie_sync_pass` (`slot` INTEGER NOT NULL, `id` TEXT NOT NULL, " +
+                        "`connectionId` TEXT NOT NULL, `full` INTEGER NOT NULL, `localOnly` INTEGER NOT NULL, `phase` TEXT NOT NULL, " +
+                        "`portion` INTEGER NOT NULL, `page` INTEGER NOT NULL, `position` TEXT, `boundary` TEXT, `listed` INTEGER NOT NULL, " +
+                        "`processed` INTEGER NOT NULL, `saved` INTEGER NOT NULL, `estimated` INTEGER, `pause` TEXT, `retryAt` INTEGER, " +
+                        "`pendingFull` INTEGER NOT NULL, `pendingLocal` INTEGER NOT NULL, `completedAt` INTEGER, " +
+                        "`lastSuccessfulAt` INTEGER, `lastFullAt` INTEGER, `ratingsJson` TEXT, `createLocalId` TEXT, " +
+                        "`createName` TEXT, `createSince` INTEGER, `deferred` INTEGER NOT NULL, PRIMARY KEY(`slot`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `mealie_catalog` (`passId` TEXT NOT NULL, `id` TEXT NOT NULL, " +
+                        "`summary` TEXT NOT NULL, `missing` INTEGER NOT NULL, PRIMARY KEY(`passId`, `id`))",
+                )
+            }
+        }
 
-    /** Must match the schema Room generates for version 2. */
+    val From3To4 =
+        object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (counter in listOf("added", "updated", "unchanged")) {
+                    db.execSQL("ALTER TABLE `mealie_sync_pass` ADD COLUMN `$counter` INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+        }
+
+    val From4To5 =
+        object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE mealie_restored_recipe (scope TEXT NOT NULL, localId TEXT NOT NULL PRIMARY KEY, " +
+                        "mealieId TEXT NOT NULL, slug TEXT NOT NULL, serverVersion TEXT, localVersion INTEGER NOT NULL, " +
+                        "base TEXT NOT NULL, complete INTEGER NOT NULL, photoVersion TEXT, photoId TEXT, " +
+                        "rating REAL, favorite INTEGER NOT NULL)",
+                )
+            }
+        }
+
+    val From5To6 =
+        object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE mealie_restored_local (localId TEXT NOT NULL PRIMARY KEY, version INTEGER NOT NULL, " +
+                        "FOREIGN KEY(localId) REFERENCES recipe(id) ON DELETE CASCADE)",
+                )
+                // An interrupted first reconciliation can contain speculative matches from the old URL matcher.
+                val interrupted = "phase = 'Outgoing' AND pause = 'Forbidden' AND completedAt IS NULL " +
+                    "AND lastSuccessfulAt IS NULL AND createLocalId IS NULL AND full = 1"
+                db.execSQL(
+                    "INSERT INTO mealie_restored_local SELECT r.id, r.updatedAt FROM recipe r " +
+                        "LEFT JOIN mealie_recipe l ON r.id = l.localId WHERE (l.localId IS NULL OR l.localVersion = -1) " +
+                        "AND EXISTS (SELECT 1 FROM mealie_sync_pass WHERE $interrupted)",
+                )
+                db.execSQL(
+                    "UPDATE mealie_sync_pass SET phase = 'Catalog', page = 1, position = NULL, boundary = NULL, " +
+                        "listed = 0, processed = 0, saved = 0, added = 0, updated = 0, unchanged = 0, deferred = 0, " +
+                        "estimated = NULL, ratingsJson = NULL, portion = portion + 1 WHERE $interrupted",
+                )
+                db.execSQL("DELETE FROM mealie_catalog WHERE EXISTS (SELECT 1 FROM mealie_restored_local)")
+            }
+        }
+
+    // Older versions filled these defaults when reading a unit. Room now constructs IngredientUnit directly.
+    val From6To7 =
+        object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (table in listOf("ingredient", "shopping_item")) {
+                    db.execSQL(
+                        "UPDATE `$table` SET unit_abbreviation = COALESCE(unit_abbreviation, ''), " +
+                            "unit_useAbbreviation = COALESCE(unit_useAbbreviation, 0), unit_useFraction = COALESCE(unit_useFraction, 1) " +
+                            "WHERE unit_name IS NOT NULL AND (unit_abbreviation IS NULL OR unit_useAbbreviation IS NULL OR unit_useFraction IS NULL)",
+                    )
+                }
+            }
+        }
+
+    val All = arrayOf(From1To2, From2To3, From3To4, From4To5, From5To6, From6To7)
+
     private val Version2 =
         listOf(
             "CREATE TABLE IF NOT EXISTS `recipe` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `description` TEXT NOT NULL, " +

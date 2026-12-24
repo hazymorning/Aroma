@@ -5,22 +5,17 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
+import app.aroma.data.attempt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import java.io.IOException
 import java.time.Instant
 
 /** The [last] backup made, by hand or automatically, and whether an automatic backup [failed] after it. */
 data class BackupStatus(val last: Instant? = null, val failed: Boolean = false)
 
-/**
- * The one record of the backups made, which every screen shows: [Backups] notes each backup it writes in full, and
- * [AutoBackups] each automatic one that fails. A note that cannot be written, as on a full disk, never fails the
- * backup it is about.
- */
+/** A backup counts even if it cannot be noted, as on a full phone. */
 class BackupLog(private val dataStore: DataStore<Preferences>) {
     private object Keys {
-        // Named from the time only automatic backups were noted, so their dates carry over.
         val last = longPreferencesKey("backup_last")
         val failed = longPreferencesKey("backup_failed")
     }
@@ -35,17 +30,14 @@ class BackupLog(private val dataStore: DataStore<Preferences>) {
             )
         }
 
-    /** A backup begun at [at] was written in full, which ends a failure before it. */
     suspend fun made(at: Long) =
         note {
             it[Keys.last] = at
             it.remove(Keys.failed)
         }
 
-    /** An automatic backup begun at [at] could not be written. */
     suspend fun failed(at: Long) = note { it[Keys.failed] = at }
 
-    /** A newly chosen folder starts without the failure of the one before. */
     suspend fun clearFailure() = note { it.remove(Keys.failed) }
 
     suspend fun forget() =
@@ -55,10 +47,6 @@ class BackupLog(private val dataStore: DataStore<Preferences>) {
         }
 
     private suspend fun note(change: (MutablePreferences) -> Unit) {
-        try {
-            dataStore.edit(change)
-        } catch (_: IOException) {
-            // The backup itself is complete or reported where it ran; only its note is missing.
-        }
+        attempt { dataStore.edit(change) }
     }
 }

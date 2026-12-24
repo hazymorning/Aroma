@@ -8,9 +8,7 @@ import app.aroma.data.local.ListAisleEntity
 import app.aroma.data.local.ShoppingItemEntity
 import app.aroma.data.local.ShoppingListEntity
 import app.aroma.data.local.nameKey
-import app.aroma.data.local.toColumns
-import app.aroma.data.local.toFood
-import app.aroma.data.local.toUnit
+import java.util.UUID
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonArray
@@ -22,8 +20,6 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import retrofit2.HttpException
-import java.util.Locale
-import java.util.UUID
 
 /**
  * Syncs shopping lists, items and aisles (Mealie labels). Aroma 1.1's queue goes first, then local changes in order;
@@ -75,7 +71,7 @@ internal class ShoppingSync(private val round: SyncRound) {
                             dao.deleteAisle(other.id)
                             round.links.deleteLink(MealieKind.Aisle, other.id)
                         }
-                        dao.upsertAisle(aisle.copy(name = name, key = key, updatedAt = now))
+                        dao.upsertAisles(listOf(aisle.copy(name = name, key = key, updatedAt = now)))
                         round.links.upsertLinks(listOf(link.copy(localVersion = now, base = label.toString())))
                     }
                 }
@@ -112,13 +108,13 @@ internal class ShoppingSync(private val round: SyncRound) {
             val linked = round.links.links(MealieKind.Aisle).mapTo(mutableSetOf()) { it.localId }
             val named = dao.aisleByKey(nameKey(name))
             if (named != null && named.id in linked) return@transaction
-            if (named != null && named.name != name) dao.upsertAisle(named.copy(name = name, updatedAt = round.now()))
+            if (named != null && named.name != name) dao.upsertAisles(listOf(named.copy(name = name, updatedAt = round.now())))
             val aisle =
                 named?.let { dao.aisle(it.id) }
                     ?: AisleEntity(UUID.randomUUID().toString(), name, nameKey(name), dao.aisles().size, round.now()).also { made ->
-                        dao.insertAisles(listOf(made))
+                        dao.upsertAisles(listOf(made))
                         val rows = dao.allListAisleRows().groupBy { it.listId }
-                        dao.insertListAisles(dao.lists().map { list -> ListAisleEntity(list.id, made.id, rows[list.id].orEmpty().size) })
+                        dao.upsertListAisles(dao.lists().map { list -> ListAisleEntity(list.id, made.id, rows[list.id].orEmpty().size) })
                     }
             round.links.upsertLinks(
                 listOf(MealieLink(MealieKind.Aisle, aisle.id, label.text("id").orEmpty(), aisle.updatedAt, label.toString())),
@@ -182,7 +178,7 @@ internal class ShoppingSync(private val round: SyncRound) {
             val list =
                 same ?: ShoppingListEntity(UUID.randomUUID().toString(), name, round.now(), round.now()).also { made ->
                     dao.insertList(made)
-                    dao.insertListAisles(dao.aisles().mapIndexed { index, aisle -> ListAisleEntity(made.id, aisle.id, index) })
+                    dao.upsertListAisles(dao.aisles().mapIndexed { index, aisle -> ListAisleEntity(made.id, aisle.id, index) })
                 }
             // No base yet: the joined list takes Mealie's name and aisle order, and its items are pushed.
             MealieLink(MealieKind.List, list.id, summary.id, list.updatedAt, null).also { round.links.upsertLinks(listOf(it)) }
@@ -221,7 +217,7 @@ internal class ShoppingSync(private val round: SyncRound) {
     /** Pushes the local aisle order; Mealie needs every label setting of the list. */
     private suspend fun sendOrder(link: MealieLink, fresh: JsonObject) {
         val labels = round.links.links(MealieKind.Aisle).associate { it.localId to it.mealieId }
-        val order = dao.listAisleRows(link.localId).sortedBy { it.position }.mapNotNull { labels[it.aisleId] }
+        val order = dao.allListAisleRows().filter { it.listId == link.localId }.sortedBy { it.position }.mapNotNull { labels[it.aisleId] }
         val settings = fresh["labelSettings"].objects()
         if (settings.isEmpty()) return
         val placed =
@@ -397,10 +393,10 @@ internal class ShoppingSync(private val round: SyncRound) {
                 val same = ours != null && item.copy(updatedAt = ours.updatedAt) == ours && dao.recipesOf(id).toSet() == references.toSet()
                 if (!same) {
                     dao.upsertItems(listOf(item))
-                    dao.clearItemRecipes(id)
-                    dao.insertItemRecipes(references)
+                    dao.deleteItemRecipes(id)
+                    dao.upsertItemRecipes(references)
                 }
-                val version = if (same && ours != null) ours.updatedAt else now
+                val version = if (same) ours.updatedAt else now
                 round.links.upsertItemLinks(listOf(MealieItemLink(id, listId, theirs.id, version, raw.getValue(theirs.id).toString())))
                 kept += id
             }
@@ -426,7 +422,7 @@ internal class ShoppingSync(private val round: SyncRound) {
             dto.labelSettings.sortedBy { it.position }.mapNotNull { setting ->
                 (setting.labelId ?: setting.label?.id)?.let { aisles[it] }
             }
-        val rows = dao.listAisleRows(listId)
+        val rows = dao.allListAisleRows().filter { it.listId == listId }
         val placed =
             rows
                 .sortedWith(compareBy({ rank(order.indexOf(it.aisleId)) }, { it.position }))
@@ -450,8 +446,8 @@ internal class ShoppingSync(private val round: SyncRound) {
             position = theirs.position,
             checked = theirs.checked,
             quantity = if (sameWords) ours.quantity else theirs.quantity,
-            unit = if (sameWords) ours.unit else theirs.unit?.toUnit().toColumns(),
-            food = if (sameWords) ours.food else theirs.food?.toFood().toColumns(),
+            unit = if (sameWords) ours.unit else theirs.unit?.toUnit(),
+            food = if (sameWords) ours.food else theirs.food?.toFood(),
             note = if (sameWords) ours.note else theirs.note.orEmpty(),
             aisleId = theirs.label?.id?.let { aisles[it] },
             createdAt = ours?.createdAt ?: now,
@@ -461,13 +457,12 @@ internal class ShoppingSync(private val round: SyncRound) {
 
     /** An item as one comparable text line. */
     private fun said(item: ShoppingItemEntity): String =
-        IngredientLines.line(Ingredient("", null, item.quantity, item.unit.toUnit(), item.food.toFood(), item.note), Locale.ROOT).trim()
+        IngredientLines.line(Ingredient("", null, item.quantity, item.unit, item.food, item.note)).trim()
 
     private fun said(item: ShoppingItemDto): String =
         IngredientLines
             .line(
                 Ingredient("", null, item.quantity, item.unit?.toUnit(), item.food?.toFood(), item.note.orEmpty()),
-                Locale.ROOT,
             ).trim()
 
     private fun said(item: JsonObject): String = said(MealieJson.decodeFromJsonElement(ShoppingItemDto.serializer(), item))

@@ -2,118 +2,117 @@ package app.aroma.feature.editor
 
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.Recipe
 import app.aroma.data.AromaError
+import app.aroma.data.TolerantJson
 import app.aroma.data.attempt
+import app.aroma.data.backup.Documents
+import app.aroma.data.importer.MAX_RECIPE
+import app.aroma.data.onError
 import app.aroma.data.photo.PhotoStore
 import app.aroma.data.repository.OrganizerRepository
 import app.aroma.data.repository.RecipeRepository
-import app.aroma.data.toAromaError
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.Flow
+import app.aroma.ui.AromaViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
-/** Edits [recipeId]; the form is kept in [SavedStateHandle] so edits survive process death. */
+data object RecipeSaved
+
+/** A recipe begun with [newName] is only stored once the cook saves it. */
 class EditorViewModel(
     private val recipeId: String,
+    newName: String?,
     private val recipes: RecipeRepository,
     organizers: OrganizerRepository,
     private val photos: PhotoStore,
+    private val documents: Documents,
     private val locale: Locale,
-    private val savedState: SavedStateHandle,
-    /**
-     * For a recipe just started by name on the add page: where it is deleted again if the editor is left for good
-     * without saving, so no recipe of a name alone is left behind. It outlives this view model.
-     */
-    private val discardUnsaved: CoroutineScope? = null,
-) : ViewModel() {
-    private var kept = false
+    private val saved: SavedStateHandle,
+) : AromaViewModel<RecipeSaved>() {
+    private val begun = newName?.let { Recipe(recipeId, name = it) }
+    private val mutableState = MutableStateFlow(EditorUiState(isNew = begun != null))
+    val state: StateFlow<EditorUiState> =
+        mutableState.fedBy(
+            organizers.organizers().onEach { all ->
+                mutableState.update { it.copy(allCategories = all.categories, allTags = all.tags) }
+            },
+        )
 
-    private val mutableState = MutableStateFlow(EditorUiState(isNew = discardUnsaved != null))
-    val state: StateFlow<EditorUiState> = mutableState.asStateFlow()
-
-    private val outbox = Channel<Unit>(Channel.BUFFERED)
-
-    val saved: Flow<Unit> = outbox.receiveAsFlow()
-
-    private var original: Recipe? = null
-    private var image: ByteArray? = null
+    private var opened: EditorForm? = null
 
     init {
         load()
+    }
+
+    fun load() {
+        mutableState.update { it.copy(isLoading = true, loadError = null) }
         viewModelScope.launch {
-            organizers.organizers().collect { all ->
-                mutableState.update { it.copy(allCategories = all.categories, allTags = all.tags) }
-            }
+            attempt { unsaved() ?: stored().let { it to it } }
+                .onSuccess { (before, form) ->
+                    opened = before
+                    mutableState.update { it.copy(form = form, isLoading = false) }
+                }.onError { error -> mutableState.update { it.copy(isLoading = false, loadError = error) } }
         }
     }
 
-    fun load() =
-        viewModelScope.launch {
-            mutableState.update { it.copy(isLoading = true, error = null) }
-            val recipe = recipes.get(recipeId)
-            if (recipe == null) {
-                mutableState.update { it.copy(isLoading = false, error = AromaError.NotFound()) }
-                return@launch
-            }
-            original = recipe
-            // Restore unsaved edits after process death instead of the stored recipe.
-            val edited =
-                savedState
-                    .get<String>(
-                        FORM,
-                    )?.let { runCatching { FormJson.decodeFromString(EditorForm.serializer(), it) }.getOrNull() }
-            mutableState.update {
-                it.copy(form = edited ?: RecipeForms.formFrom(recipe, locale), currentImage = recipe.photo, isLoading = false)
-            }
-        }
+    /** What the cook wrote before Android closed Aroma in the background. */
+    private fun unsaved(): Pair<EditorForm, EditorForm>? =
+        saved.get<String>(FORMS)?.let { runCatching { TolerantJson.decodeFromString<Pair<EditorForm, EditorForm>>(it) }.getOrNull() }
+
+    private suspend fun stored(): EditorForm = (recipes.get(recipeId) ?: begun ?: throw AromaError.NotFound()).toForm(locale)
 
     fun update(change: (EditorForm) -> EditorForm) {
-        val form = mutableState.updateAndGet { it.copy(form = change(it.form), error = null) }.form
-        savedState[FORM] = FormJson.encodeToString(EditorForm.serializer(), form)
+        val before = opened ?: return
+        val form = mutableState.updateAndGet { it.copy(form = change(it.form), saveError = null) }.form
+        saved[FORMS] = TolerantJson.encodeToString(before to form).takeIf { it.length <= 2 * MAX_RECIPE }
     }
 
-    /** Holds the picked photo until save; [uri] only feeds the preview. */
-    fun setImage(uri: Uri, bytes: ByteArray) {
-        image = bytes
-        mutableState.update { it.copy(newImage = uri) }
-    }
-
-    fun save() {
-        val recipe = original ?: return
-        if (state.value.isSaving) return
+    fun setPhoto(uri: Uri) {
+        mutableState.update { it.copy(isSaving = true, photoError = null) }
         viewModelScope.launch {
-            mutableState.update { it.copy(isSaving = true, error = null) }
-            attempt {
-                // Store the photo first so the recipe never points at a missing file.
-                val photo = image?.let { photos.save(it) ?: throw AromaError.PhotoUnreadable() }
-                recipes.update(RecipeForms.applied(recipe, state.value.form, locale).copy(photo = photo ?: recipe.photo))
-            }.onSuccess {
-                image = null
-                kept = true
-                outbox.send(Unit)
-            }.onFailure { error -> mutableState.update { it.copy(error = error.toAromaError()) } }
+            mutableState.first { !it.isLoading }
+            attempt { photos.save { documents.read(uri) } ?: throw AromaError.PhotoUnreadable() }
+                .onSuccess { photo -> update { it.copy(photo = photo) } }
+                .onError { error -> mutableState.update { it.copy(photoError = error) } }
             mutableState.update { it.copy(isSaving = false) }
         }
     }
 
-    override fun onCleared() {
-        if (!kept) discardUnsaved?.launch { attempt { recipes.delete(recipeId) } }
+    fun save() {
+        val before = opened ?: return
+        if (mutableState.value.isSaving) return
+        mutableState.update { it.copy(isSaving = true, saveError = null) }
+        viewModelScope.launch {
+            attempt { store(before, mutableState.value.form) }
+                .onSuccess { send(RecipeSaved) }
+                .onError { error -> mutableState.update { it.copy(isSaving = false, saveError = error) } }
+        }
+    }
+
+    private suspend fun store(before: EditorForm, form: EditorForm) {
+        val picked = form.photo?.takeIf { it != before.photo }
+        if (picked != null && !withContext(Dispatchers.IO) { photos.has(picked, PhotoSize.Full) }) {
+            update { it.copy(photo = before.photo) }
+            throw AromaError.PhotoUnreadable()
+        }
+        if (begun != null && recipes.get(recipeId) == null) {
+            recipes.add(begun.edited(before, form, locale), recipeId)
+        } else {
+            recipes.change(recipeId) { it.edited(before, form, locale) }
+        }
     }
 
     private companion object {
-        const val FORM = "form"
-        val FormJson = Json { ignoreUnknownKeys = true }
+        const val FORMS = "forms"
     }
 }

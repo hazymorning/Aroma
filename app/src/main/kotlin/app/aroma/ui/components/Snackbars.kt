@@ -35,12 +35,10 @@ import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.layeredShadow
 import kotlinx.coroutines.delay
 
-/** Snackbars that swipe away to either side and fade in and out without resizing. */
 @Composable
 fun AromaSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
     val current = state.currentSnackbarData
     val accessibility = LocalAccessibilityManager.current
-    // Dismisses after the requested duration, extended to the user's accessibility timeout.
     LaunchedEffect(current) {
         if (current == null) return@LaunchedEffect
         delay(current.visuals.duration.millis(current.visuals.actionLabel != null, accessibility))
@@ -52,15 +50,10 @@ fun AromaSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
         transitionSpec = {
             val arrive = fadeIn(Motion.edge()) + slideInVertically(Motion.state()) { drift }
             val leave = fadeOut(Motion.edge()) + slideOutVertically(Motion.edge()) { drift / 2 }
-            // Size snaps so each message stays anchored to the bottom while animating.
             arrive togetherWith leave using SizeTransform(clip = false) { _, _ -> snap() }
         },
         contentAlignment = Alignment.BottomCenter,
-        // Leaves room for the shadow so it is not clipped while fading.
-        modifier =
-            modifier
-                .offset(y = ShadowFall)
-                .padding(horizontal = PageMargin - ShadowRoom),
+        modifier = modifier.offset(y = ShadowFall).padding(horizontal = PageMargin - ShadowRoom),
         label = "snackbar",
     ) { data ->
         if (data == null) return@AnimatedContent
@@ -68,7 +61,6 @@ fun AromaSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
     }
 }
 
-/** Shadow extent below the message; [ShadowRoom] covers its sides and top. */
 private val ShadowFall = Space.s48
 
 @Composable
@@ -99,7 +91,6 @@ private fun Message(data: SnackbarData) {
     }
 }
 
-/** Material's durations, extended to the user's accessibility timeout where that is longer. */
 private fun SnackbarDuration.millis(hasAction: Boolean, accessibility: AccessibilityManager?): Long {
     val original =
         when (this) {

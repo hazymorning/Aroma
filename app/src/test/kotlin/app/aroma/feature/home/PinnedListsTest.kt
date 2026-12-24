@@ -1,5 +1,6 @@
 package app.aroma.feature.home
 
+import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeQuery
 import app.aroma.data.settings.HomeBlock
 import app.aroma.data.settings.HomeKind
@@ -13,35 +14,31 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** Home's lists of its own show the recipes pinned to them, and count only those still here. */
 @RunWith(RobolectricTestRunner::class)
 class PinnedListsTest {
     private val local = LocalData()
+    private val recipes = local.recipes
 
     @After
     fun tearDown() = local.close()
 
     @Test
-    fun listsShowAndCountOnlyRecipesStillHere() =
+    fun `lists show and count only the recipes still here`() =
         runBlocking {
-            val soup = local.recipes.create("Soup")
-            val salad = local.recipes.create("Salad")
-            val cake = local.recipes.create("Cake")
+            val soup = recipes.add(Recipe(id = "", name = "Soup"))
+            val salad = recipes.add(Recipe(id = "", name = "Salad"))
+            val cake = recipes.add(Recipe(id = "", name = "Cake"))
             val treats = HomeBlock("treats", HomeKind.Pinned, title = "Treats", arranged = listOf(cake, soup))
             val empty = HomeBlock("empty", HomeKind.Pinned, title = "Empty")
             val saved = HomeBlock("saved", HomeKind.Saved)
 
-            val shown =
-                local.recipes
-                    .recipes(RecipeQuery(ids = treats.arranged))
-                    .first()
-                    .map { it.name }
-            assertEquals(setOf("Cake", "Soup"), shown.toSet())
-            assertEquals(emptyList<String>(), local.recipes.recipes(RecipeQuery(ids = emptyList())).first())
+            val shown = recipes.recipes(RecipeQuery(ids = treats.arranged)).first()
+            assertEquals(setOf("Cake", "Soup"), shown.map { it.name }.toSet())
+            assertEquals(emptyList<String>(), recipes.recipes(RecipeQuery(ids = emptyList())).first())
 
-            local.recipes.delete(soup)
-            val lists = local.recipes.pinnedLists(flowOf(listOf(treats, saved, empty))).first()
+            recipes.delete(soup)
+            val lists = recipes.pinnedLists(flowOf(listOf(treats, saved, empty))).first()
             assertEquals(listOf(PinnedList(treats, 1), PinnedList(empty, 0)), lists)
-            assertEquals(setOf(cake, salad), local.recipes.existing(setOf(soup, salad, cake)).first())
+            assertEquals(setOf(cake, salad), recipes.existing(setOf(soup, salad, cake)).first())
         }
 }

@@ -1,24 +1,28 @@
 package app.aroma.data.update
 
+import android.content.Context
+import app.aroma.data.AromaError
+import app.aroma.data.TolerantJson
+import app.aroma.data.await
+import app.aroma.data.toFileError
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okio.buffer
+import okio.sink
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -29,44 +33,35 @@ sealed interface UpdateState {
 
     data object Checking : UpdateState
 
-    /** The installed version is the latest. */
     data object Current : UpdateState
 
-    /** [size] is in bytes, or 0 if GitHub does not report it. */
     data class Available(val version: String, val apkUrl: String, val size: Long) : UpdateState
 
-    /** [progress] runs from 0 to 1. */
     data class Downloading(val update: Available, val progress: Float) : UpdateState
 
-    /** GitHub was unreachable or answered unexpectedly. */
     data object Failed : UpdateState
 }
 
-/** One-off update events shown outside the settings screen. */
+/** What the user is told wherever they are in the app. */
 sealed interface UpdateMessage {
-    /** Found by the check at app start. */
     data class Found(val update: UpdateState.Available) : UpdateMessage
 
-    /** Downloaded and verified; the system installer still asks before replacing the app. */
     data class Install(val apk: File) : UpdateMessage
 
-    data class NotDownloaded(val update: UpdateState.Available) : UpdateMessage
+    data class NotDownloaded(val update: UpdateState.Available, val deviceFull: Boolean) : UpdateMessage
 
-    /** The APK has another package name, so Android would install it beside Aroma. */
-    data class NotAroma(val version: String) : UpdateMessage
+    /** The file is another app, which Android would install beside Aroma. */
+    data object NotAroma : UpdateMessage
 }
 
-/**
- * Checks GitHub releases on request or once at start, never in the background.
- * The installer verifies the signing key; [isAroma] first rejects downloads that are another app.
- */
+/** Looks for a new version when the app starts, if the user wants that, or when they ask, never in the background. */
 class Updates(
     private val http: OkHttpClient,
     private val currentVersion: String,
     private val folder: File,
     private val scope: CoroutineScope,
     private val isAroma: (File) -> Boolean,
-    private val latestRelease: HttpUrl = LATEST_RELEASE.toHttpUrl(),
+    private val latestRelease: HttpUrl = "https://api.github.com/repos/hazymorning/Aroma/releases/latest".toHttpUrl(),
 ) {
     private val mutableState = MutableStateFlow<UpdateState>(UpdateState.Unknown)
     val state: StateFlow<UpdateState> = mutableState.asStateFlow()
@@ -76,12 +71,13 @@ class Updates(
 
     private val checkedAtStart = AtomicBoolean(false)
 
-    /** Runs once per process and deletes earlier downloads, which are installed or unwanted by now. */
+    /** Deletes earlier downloads too: by now they are installed or not wanted. */
     fun checkAtStart(enabled: suspend () -> Boolean) {
         if (!checkedAtStart.compareAndSet(false, true)) return
-        scope.launch {
-            withContext(Dispatchers.IO) { folder.deleteRecursively() }
-            val found = if (enabled()) check() else return@launch
+        scope.launch(Dispatchers.IO) {
+            folder.deleteRecursively()
+            if (!enabled()) return@launch
+            val found = check()
             if (found is UpdateState.Available) outbox.send(UpdateMessage.Found(found))
         }
     }
@@ -91,24 +87,20 @@ class Updates(
         if (current != UpdateState.Checking && current !is UpdateState.Downloading) scope.launch { check() }
     }
 
-    /** Reuses a complete earlier download when the user taps install again. */
     fun install(update: UpdateState.Available) {
         if (mutableState.value is UpdateState.Downloading) return
         mutableState.value = UpdateState.Downloading(update, 0f)
-        scope.launch {
-            val apk =
+        scope.launch(Dispatchers.IO) {
+            val message =
                 try {
-                    download(update)
-                } catch (_: IOException) {
-                    null
+                    val apk = download(update)
+                    if (isAroma(apk)) UpdateMessage.Install(apk) else UpdateMessage.NotAroma.also { apk.delete() }
+                } catch (error: IOException) {
+                    // Half a download would keep a full phone full.
+                    folder.deleteRecursively()
+                    UpdateMessage.NotDownloaded(update, deviceFull = error.toFileError() is AromaError.DeviceFull)
                 }
             mutableState.value = update
-            val message =
-                when {
-                    apk == null -> UpdateMessage.NotDownloaded(update)
-                    withContext(Dispatchers.IO) { isAroma(apk) } -> UpdateMessage.Install(apk)
-                    else -> UpdateMessage.NotAroma(update.version).also { apk.delete() }
-                }
             outbox.send(message)
         }
     }
@@ -127,91 +119,71 @@ class Updates(
         return found
     }
 
-    private suspend fun latest(): UpdateState =
-        withContext(Dispatchers.IO) {
-            val request =
-                Request
-                    .Builder()
-                    .url(latestRelease)
-                    .header("Accept", "application/vnd.github+json")
-                    .build()
-            http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("GitHub answered ${response.code}")
-                val release = ReleaseJson.decodeFromString(Release.serializer(), response.body.string())
-                val version = release.tag.removePrefix("v")
-                val apk = release.assets.firstOrNull { it.name.endsWith(".apk") }
-                if (apk != null && isNewer(version, currentVersion)) {
-                    UpdateState.Available(version, apk.url, apk.size)
-                } else {
-                    UpdateState.Current
-                }
-            }
+    private suspend fun latest(): UpdateState {
+        val request =
+            Request
+                .Builder()
+                .url(latestRelease)
+                .header("Accept", "application/vnd.github+json")
+                .build()
+        return http.newCall(request).await { response ->
+            if (!response.isSuccessful) throw IOException("GitHub answered ${response.code}")
+            val release = TolerantJson.decodeFromString(Release.serializer(), response.body.string())
+            val version = release.tag.removePrefix("v")
+            val apk = release.assets.firstOrNull { it.name.endsWith(".apk") }
+            if (apk != null && isNewer(version, currentVersion)) UpdateState.Available(version, apk.url, apk.size) else UpdateState.Current
         }
+    }
 
-    private suspend fun download(update: UpdateState.Available): File =
-        withContext(Dispatchers.IO) {
-            val apk = File(folder, "Aroma-${update.version}.apk")
-            if (update.size > 0 && apk.length() == update.size) return@withContext apk
+    /** A download that was finished before is used again. */
+    private suspend fun download(update: UpdateState.Available): File {
+        val apk = File(folder, "Aroma-${update.version}.apk")
+        if (apk.length() == update.size) return apk
+        http.newCall(Request.Builder().url(update.apkUrl).build()).await { response ->
+            if (!response.isSuccessful) throw IOException("GitHub answered ${response.code}")
             folder.deleteRecursively()
-            if (!folder.mkdirs()) throw IOException("No room for the update")
-            val part = File(folder, "${apk.name}.part")
-            http.newCall(Request.Builder().url(update.apkUrl).build()).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("GitHub answered ${response.code}")
-                val total = response.body.contentLength().takeIf { it > 0 } ?: update.size
-                var done = 0L
-                var shown = 0f
-                response.body.byteStream().use { input ->
-                    part.outputStream().use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            ensureActive()
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            output.write(buffer, 0, read)
-                            done += read
-                            if (done > MAX_BYTES) throw IOException("Larger than Aroma can be")
-                            val progress = if (total > 0) (done.toFloat() / total).coerceAtMost(1f) else 0f
-                            if (progress - shown >= 0.01f) {
-                                shown = progress
-                                mutableState.value = UpdateState.Downloading(update, progress)
-                            }
-                        }
-                    }
+            folder.mkdirs()
+            val source = response.body.source()
+            var done = 0L
+            apk.sink().buffer().use { file ->
+                while (!source.exhausted()) {
+                    source.request(update.size / 100)
+                    done += source.buffer.size
+                    if (done > MAX_BYTES) throw IOException("Larger than Aroma can be")
+                    file.write(source.buffer, source.buffer.size)
+                    mutableState.value = UpdateState.Downloading(update, (done.toFloat() / update.size).coerceAtMost(1f))
                 }
-                if (update.size > 0 && done != update.size) throw IOException("Cut short at $done of ${update.size} bytes")
             }
-            if (!part.renameTo(apk)) throw IOException("The update could not be kept")
-            apk
+            if (done != update.size) throw IOException("Got $done of ${update.size} bytes")
         }
+        return apk
+    }
 
     @Serializable
-    private data class Release(
+    private class Release(
         @SerialName("tag_name") val tag: String,
         val assets: List<Asset> = emptyList(),
     )
 
     @Serializable
-    private data class Asset(
+    private class Asset(
         val name: String,
         @SerialName("browser_download_url") val url: String,
-        val size: Long = 0,
+        val size: Long,
     )
 
     private companion object {
-        /** No pre-releases are published, so GitHub's "latest" is the newest. */
-        const val LATEST_RELEASE = "https://api.github.com/repos/hazymorning/Aroma/releases/latest"
-
-        /** Far above Aroma's APK size; anything larger is not Aroma. */
         const val MAX_BYTES = 64L * 1024 * 1024
-
-        val ReleaseJson = Json { ignoreUnknownKeys = true }
     }
 }
 
-/** Compares dot-separated numbers from the left; missing or non-numeric parts count as 0. */
-internal fun isNewer(candidate: String, current: String): Boolean {
-    val new = candidate.split('.').map { it.toIntOrNull() ?: 0 }
-    val old = current.split('.').map { it.toIntOrNull() ?: 0 }
+/** Android itself refuses an Aroma that was not signed by the same developer. */
+@Suppress("DEPRECATION")
+internal fun Context.isAroma(apk: File): Boolean = packageManager.getPackageArchiveInfo(apk.path, 0)?.packageName == packageName
+
+private fun isNewer(version: String, installed: String): Boolean {
+    val new = version.split('.').map { it.toIntOrNull() ?: 0 }
+    val old = installed.split('.').map { it.toIntOrNull() ?: 0 }
     for (i in 0 until maxOf(new.size, old.size)) {
         val difference = new.getOrElse(i) { 0 } - old.getOrElse(i) { 0 }
         if (difference != 0) return difference > 0

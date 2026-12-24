@@ -37,17 +37,9 @@ import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.layeredShadow
 
 private val BarPadding = Space.s16
-
-/** Between a floating bar's edge and its buttons. */
 private val FloatingPadding = Space.s8
-
-/** A floating bar's main button is at least this wide, so a short word still makes a broad target. */
 private val FloatingButtonMinWidth = 160.dp
 
-/**
- * Space a [BottomActionBar] covers at the bottom of the window, navigation bar included; content scrolls on to
- * end above it. [tall] for cook mode's taller buttons.
- */
 @Composable
 fun actionBarInset(tall: Boolean = false): Dp {
     val navigation = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
@@ -59,12 +51,6 @@ fun actionBarInset(tall: Boolean = false): Dp {
     }
 }
 
-/**
- * A page's main action: [leading] icon buttons, then the [primary] button, which gets the modifier for its width.
- * In a window under 600 dp a bar across the bottom, the button filling the rest. From 600 dp the bar floats in the
- * page's bottom end corner, only as wide as its buttons, so it never stretches across a tablet and the page stays
- * in view beside it. Its icon buttons then stand bare on it.
- */
 @Composable
 fun BottomActionBar(
     primary: @Composable (Modifier) -> Unit,
@@ -72,15 +58,11 @@ fun BottomActionBar(
     leading: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = AromaTheme.colors
-    // One layout for both forms, so turning the device keeps the buttons' state.
     val floating = LocalWindowLayout.current.floatingActions
     Box(
         modifier =
             if (floating) {
-                modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(end = PageMargin, bottom = PageMargin)
+                modifier.fillMaxWidth().navigationBarsPadding().padding(end = PageMargin, bottom = PageMargin)
             } else {
                 modifier.fillMaxWidth()
             },
@@ -112,10 +94,6 @@ fun BottomActionBar(
     }
 }
 
-/**
- * For a page that runs on beneath a floating [BottomActionBar], set after its `verticalScroll`: what is brought into
- * view, such as a field taking focus, stops [room] above the page's foot instead of beneath the bar.
- */
 fun Modifier.inViewAboveBar(room: Dp): Modifier = this then InViewAboveBarElement(room)
 
 private data class InViewAboveBarElement(val room: Dp) : ModifierNodeElement<InViewAboveBarNode>() {
@@ -129,7 +107,6 @@ private data class InViewAboveBarElement(val room: Dp) : ModifierNodeElement<InV
 private class InViewAboveBarNode(var room: Dp) :
     Modifier.Node(),
     BringIntoViewModifierNode {
-    // Passes the area on with the room added beneath it, so the scrolling stops with the room still in view.
     override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
         val own = requireLayoutCoordinates()
         val below = with(requireDensity()) { room.toPx() }

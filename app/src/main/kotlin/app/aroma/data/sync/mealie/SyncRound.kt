@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonObject
 import retrofit2.HttpException
 import java.time.Clock
 import java.time.LocalDate
+import java.util.UUID
 
 /** Localized text the sync writes to Mealie and to local data. */
 interface SyncWords {
@@ -25,6 +26,15 @@ interface SyncWords {
     /** Name of a conflict copy of [name], dated [day]. */
     fun otherVersion(name: String, day: LocalDate): String
 }
+
+internal val Session.catalogConnectionId: String
+    get() = UUID.nameUUIDFromBytes("$serverUrl\n$userId".toByteArray()).toString()
+
+internal val Session.backupScope: String?
+    get() {
+        if (groupId.isNullOrBlank() || userId.isBlank()) return null
+        return UUID.nameUUIDFromBytes("$catalogConnectionId\n$groupId".toByteArray()).toString()
+    }
 
 /** State of one sync run. A [full] run lists all recipes, which is required to treat a missing one as deleted. */
 internal class SyncRound(
@@ -134,13 +144,13 @@ internal suspend fun <T> orMissing(block: suspend () -> T): T? =
     }
 
 /**
- * Whether a retry would be refused again: invalid data, another household's recipe, or, in Mealie 2.0,
+ * Whether a retry would be refused again: invalid data, a conflict, or, in Mealie 2.0,
  * a recipe renamed by a PATCH, which then fails with 500 NoResultFound.
  */
 internal fun refusedForGood(error: Throwable): Boolean {
     if (error !is HttpException) return false
     return when (error.code()) {
-        BAD_REQUEST, FORBIDDEN, CONFLICT, UNPROCESSABLE -> {
+        BAD_REQUEST, CONFLICT, UNPROCESSABLE -> {
             true
         }
 
@@ -159,7 +169,6 @@ internal fun refusedForGood(error: Throwable): Boolean {
 }
 
 private const val BAD_REQUEST = 400
-private const val FORBIDDEN = 403
 internal const val NOT_FOUND = 404
 private const val CONFLICT = 409
 private const val UNPROCESSABLE = 422

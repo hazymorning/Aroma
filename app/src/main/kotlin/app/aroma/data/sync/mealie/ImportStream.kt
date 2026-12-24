@@ -68,7 +68,7 @@ internal object ImportStream {
                     null, in ErrorCodes -> AromaError.ImportFailed()
 
                     // Known messages get Aroma's own text; others show Mealie's.
-                    else -> MealieWords.error(message) ?: AromaError.ImportFailed(detail = message)
+                    else -> MealieWords.error(message)
                 }
             }
 

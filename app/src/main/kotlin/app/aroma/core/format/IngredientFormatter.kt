@@ -3,31 +3,38 @@ package app.aroma.core.format
 import app.aroma.core.model.Ingredient
 import app.aroma.core.model.IngredientFood
 import app.aroma.core.model.IngredientUnit
+import app.aroma.core.model.ShoppingItem
 import java.util.Locale
 import kotlin.math.abs
 
-/** An ingredient split into the measure column (amount, unit) and the text column (food, note). */
+/** Lists show the amount and unit in one column, the food and note in the next. */
 data class IngredientLine(
-    val amount: DisplayQuantity?,
-    val upTo: DisplayQuantity?,
+    val amount: String?,
+    val upTo: String?,
     val unit: String?,
     val text: String,
     val note: String?,
 ) {
-    val hasMeasure: Boolean get() = amount != null || !unit.isNullOrBlank()
+    val hasMeasure: Boolean get() = measureText().isNotEmpty()
 
-    /** Amount and unit, such as "250 g"; screens pass a narrow no-break space as [separator] to keep them together. */
-    fun measureText(separator: String = " "): String =
-        listOfNotNull(
-            amount?.let { a -> upTo?.let { "${a.toPlainText()}–${it.toPlainText()}" } ?: a.toPlainText() },
-            unit?.takeIf { it.isNotBlank() },
-        ).joinToString(separator)
+    /** On screens a narrow no-break space keeps "250 g" on one line. */
+    fun measureText(separator: Char = ' '): String {
+        val measured = if (upTo == null) amount else "${amount ?: 0}–$upTo"
+        return listOfNotNull(measured?.replace(' ', separator), unit?.takeIf { it.isNotBlank() }).joinToString("$separator")
+    }
 
-    fun toPlainText(): String =
-        listOf(measureText(), text, note.orEmpty())
-            .filter { it.isNotBlank() }
-            .joinToString(" ")
+    /** "500 g flour, sifted": the note after a comma. */
+    fun readable(separator: Char = ' '): String {
+        val named = listOf(measureText(separator), text).filter { it.isNotBlank() }.joinToString(" ")
+        return if (note == null) named else "$named, $note"
+    }
+
+    fun toPlainText(): String = listOf(measureText(), text, note.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
 }
+
+/** Headings among the ingredients, such as "Für die Soße:", and lines without words are nothing to buy. */
+val Ingredient.canBeBought: Boolean
+    get() = isParsed || note.withoutPictographs().trim().let { it.isNotEmpty() && !it.endsWith(':') }
 
 object IngredientFormatter {
     /** Converts to [system] only where the result reads well. */
@@ -38,19 +45,33 @@ object IngredientFormatter {
             freeText(ingredient.note, ingredient.quantity, scale, locale, system)
         }
 
+    /** In Mealie a shopping item typed in one piece has the amount 1, which nobody typed: "1 milk" reads as "milk". */
+    fun format(item: ShoppingItem, locale: Locale): IngredientLine =
+        if (item.unit != null || item.food != null) {
+            parsed(item.quantity, item.unit, item.food, item.note, 1.0, locale, MeasureSystem.AsWritten)
+        } else {
+            freeText(item.note, item.quantity.takeUnless { it == 1.0 } ?: 0.0, 1.0, locale)
+        }
+
     /** Mirrors Mealie's layout for structured ingredients and shopping items, minus emoji in the note. */
-    fun parsed(
+    private fun parsed(
         quantity: Double,
         unit: IngredientUnit?,
         food: IngredientFood?,
         note: String,
         scale: Double,
         locale: Locale,
-        system: MeasureSystem = MeasureSystem.AsWritten,
+        system: MeasureSystem,
     ): IngredientLine {
         val scaled = quantity * scale
         val conversion = unit?.let { parsedConversion(scaled, it, food, note, system) }
-        val amount = Quantities.display(conversion?.amount ?: scaled, conversion?.fraction ?: unit?.useFraction ?: true, locale)
+        val amount =
+            Quantities.display(
+                conversion?.amount ?: scaled,
+                conversion?.fraction ?: unit?.useFraction ?: true,
+                locale,
+                asWritten = conversion == null && scale == 1.0,
+            )
         val unitLabel = conversion?.unit ?: unit?.label(plural = scaled > 1)
         val foodLabel = food?.label(plural = quantity <= 0 || scaled > 1)
         val cleanNote = note.withoutPictographs().trim().ifEmpty { null }
@@ -72,21 +93,24 @@ object IngredientFormatter {
         val trimmed = text.withoutPictographs().trim()
         val leading = LeadingQuantityParser.parse(trimmed)
         if (leading == null || (quantity > 0 && abs(leading.value - quantity) > 0.001)) {
-            val amount = if (quantity > 0) Quantities.display(quantity * scale, true, locale) else null
-            return IngredientLine(amount, null, null, trimmed, null)
+            return IngredientLine(Quantities.display(quantity * scale, true, locale, asWritten = scale == 1.0), null, null, trimmed, null)
         }
-        convertedFreeText(leading, scale, locale, system)?.let { return it }
         val (unit, rest) = splitUnit(leading.rest)
+        val value = leading.value * scale
+        val upTo = leading.upTo?.times(scale)
+        val conversion = unit?.let { freeTextConversion(value, upTo, it, rest, system) }
+
+        fun shown(amount: Double) =
+            Quantities.display(amount, conversion?.fraction ?: true, locale, asWritten = conversion == null && scale == 1.0)
         return IngredientLine(
-            amount = Quantities.display(leading.value * scale, true, locale),
-            upTo = leading.upTo?.let { Quantities.display(it * scale, true, locale) },
-            unit = unit,
+            amount = shown(conversion?.amount ?: value),
+            upTo = (if (conversion == null) upTo else conversion.upTo)?.let(::shown),
+            unit = conversion?.unit ?: unit,
             text = rest,
             note = null,
         )
     }
 
-    /** Null when the [note] gives a measure too. */
     private fun parsedConversion(
         amount: Double,
         unit: IngredientUnit,
@@ -101,110 +125,18 @@ object IngredientFormatter {
     }
 
     /** "2 cups flour" to "240 g flour", skipped when the text gives another measure, as in "2 cups (250 g) flour". */
-    private fun convertedFreeText(leading: LeadingQuantity, scale: Double, locale: Locale, system: MeasureSystem): IngredientLine? {
-        if (system == MeasureSystem.AsWritten) return null
-        val (unit, rest) = Measures.leading(leading.rest) ?: return null
-        if (Measures.mentioned(rest)) return null
-        val weight = CupWeight.of(rest)
+    private fun freeTextConversion(
+        amount: Double,
+        upTo: Double?,
+        unit: String,
+        food: String,
+        system: MeasureSystem,
+    ): Conversion? {
+        if (system == MeasureSystem.AsWritten || Measures.mentioned(food)) return null
+        val weight = CupWeight.of(food)
         val measure = Measures.named(unit, weight) ?: return null
-        val conversion = UnitConversion.convert(leading.value * scale, leading.upTo?.times(scale), measure, weight, system) ?: return null
-        return IngredientLine(
-            amount = Quantities.display(conversion.amount, conversion.fraction, locale),
-            upTo = conversion.upTo?.let { Quantities.display(it, conversion.fraction, locale) },
-            unit = conversion.unit,
-            text = rest,
-            note = null,
-        )
+        return UnitConversion.convert(amount, upTo, measure, weight, system)
     }
 
-    internal fun splitUnit(text: String): Pair<String?, String> {
-        val firstWord = text.substringBefore(' ')
-        val key = firstWord.trimEnd('.').lowercase(Locale.ROOT)
-        if (key !in KnownUnits || firstWord.length == text.length) return null to text
-        return firstWord to text.substring(firstWord.length).trim()
-    }
-
-    internal val KnownUnits =
-        setOf(
-            "g",
-            "gr",
-            "gramm",
-            "kg",
-            "mg",
-            "ml",
-            "cl",
-            "dl",
-            "l",
-            "liter",
-            "el",
-            "tl",
-            "msp",
-            "prise",
-            "prisen",
-            "tasse",
-            "tassen",
-            "becher",
-            "bund",
-            "stück",
-            "stk",
-            "scheibe",
-            "scheiben",
-            "zehe",
-            "zehen",
-            "dose",
-            "dosen",
-            "packung",
-            "packungen",
-            "pck",
-            "päckchen",
-            "glas",
-            "gläser",
-            "handvoll",
-            "cm",
-            "stange",
-            "stangen",
-            "zweig",
-            "zweige",
-            "würfel",
-            "esslöffel",
-            "teelöffel",
-            "essl",
-            "teel",
-            "cup",
-            "cups",
-            "tbsp",
-            "tbs",
-            "tablespoon",
-            "tablespoons",
-            "tsp",
-            "teaspoon",
-            "teaspoons",
-            "oz",
-            "ounce",
-            "ounces",
-            "lb",
-            "lbs",
-            "pound",
-            "pounds",
-            "pinch",
-            "clove",
-            "cloves",
-            "can",
-            "cans",
-            "slice",
-            "slices",
-            "bunch",
-            "stick",
-            "sticks",
-            "sprig",
-            "sprigs",
-            "pkg",
-            "package",
-            "packet",
-            "quart",
-            "quarts",
-            "pint",
-            "pints",
-            "handful",
-        )
+    internal fun splitUnit(text: String): Pair<String?, String> = Measures.leading(text) ?: (null to text)
 }

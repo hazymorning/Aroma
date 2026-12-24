@@ -4,9 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Update
-
-/** [recipes] is the number of recipes filed under the organizer. */
-data class OrganizerCount(val id: String, val name: String, val recipes: Int)
+import app.aroma.core.model.OrganizerUse
 
 @Dao
 abstract class OrganizerDao {
@@ -17,7 +15,7 @@ abstract class OrganizerDao {
         """SELECT o.id, o.name, COUNT(ro.recipeId) AS recipes FROM organizer o
         LEFT JOIN recipe_organizer ro ON ro.organizerId = o.id WHERE o.type = :type GROUP BY o.id""",
     )
-    abstract suspend fun uses(type: OrganizerType): List<OrganizerCount>
+    abstract suspend fun uses(type: OrganizerType): List<OrganizerUse>
 
     @Query("SELECT * FROM organizer WHERE id = :id")
     abstract suspend fun get(id: String): OrganizerEntity?
@@ -37,7 +35,6 @@ abstract class OrganizerDao {
     @Query("DELETE FROM organizer WHERE id = :id")
     abstract suspend fun delete(id: String)
 
-    /** Refiles [from]'s recipes under [into], skipping those already there. */
     @Query("UPDATE OR IGNORE recipe_organizer SET organizerId = :into WHERE organizerId = :from")
     abstract suspend fun moveLinks(from: String, into: String)
 }

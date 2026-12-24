@@ -10,77 +10,74 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.aroma.core.format.IngredientFormatter
 import app.aroma.core.format.IngredientLine
+import app.aroma.core.format.MeasureSystem
+import app.aroma.core.model.Recipe
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.TouchTarget
+import app.aroma.ui.theme.currentLocale
 import app.aroma.ui.theme.tabular
 
-/** An ingredient line; a non-blank [section] starts a new group above it. */
 data class IngredientRow(val section: String?, val line: IngredientLine)
 
-/** Amounts sit right-aligned in their own column; [checks] adds a tick per line, as in cook mode. */
+@Composable
+fun rememberIngredientRows(recipe: Recipe?, scale: Double, measures: MeasureSystem): List<IngredientRow> {
+    val locale = currentLocale()
+    val ingredients = recipe?.ingredients.orEmpty()
+    return remember(ingredients, scale, measures, locale) {
+        ingredients.map { IngredientRow(it.section, IngredientFormatter.format(it, scale, locale, measures)) }
+    }
+}
+
 @Composable
 fun IngredientList(
     rows: List<IngredientRow>,
+    checked: Set<Int>,
+    onToggle: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    checked: Set<Int> = emptySet(),
-    onToggle: ((Int) -> Unit)? = null,
     checks: Boolean = false,
 ) {
     val amountStyle = AromaTheme.type.body.tabular()
     val textMeasurer = rememberTextMeasurer()
-    val amounts = remember(rows) { rows.map { styledMeasure(it.line) } }
+    val amounts = remember(rows) { rows.map { it.line.measure } }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val density = LocalDensity.current
         val widest = remember(amounts, amountStyle) { amounts.maxOfOrNull { textMeasurer.measure(it, amountStyle).size.width } ?: 0 }
         val anyAmount = amounts.any { it.isNotEmpty() }
         val widestAmount = with(density) { widest.toDp() }
         val column = if (anyAmount) widestAmount.coerceAtLeast(AmountColumn).coerceAtMost(maxWidth * AMOUNT_SHARE) else 0.dp
-        // Amounts roll only if all fit the column on one line; otherwise they wrap.
         val rolls = widestAmount <= column
         Column {
             rows.forEachIndexed { index, row ->
                 if (!row.section.isNullOrBlank()) {
-                    // No bottom padding, since the rows bring their own top padding.
                     Text(
                         text = row.section,
                         style = AromaTheme.type.groupLabel,
-                        modifier =
-                            Modifier
-                                .padding(top = if (index == 0) Space.s12 else Space.s24)
-                                .semantics { heading() },
+                        modifier = Modifier.padding(top = if (index == 0) Space.s12 else Space.s24).semantics { heading() },
                     )
                 }
                 IngredientLineRow(
                     amount = amounts[index],
-                    row = row,
+                    line = row.line,
                     amountWidth = column,
                     rolls = rolls,
                     checked = index in checked,
-                    onToggle = onToggle?.let { { it(index) } },
+                    onToggle = { onToggle(index) },
                     checks = checks,
                 )
             }
@@ -88,31 +85,20 @@ fun IngredientList(
     }
 }
 
-/** Min width of the amount column, and its max share of the line. */
 private val AmountColumn = 56.dp
 private const val AMOUNT_SHARE = 0.42f
 
 @Composable
 private fun IngredientLineRow(
-    amount: AnnotatedString,
-    row: IngredientRow,
+    amount: String,
+    line: IngredientLine,
     amountWidth: Dp,
     rolls: Boolean,
     checked: Boolean,
-    onToggle: (() -> Unit)?,
+    onToggle: () -> Unit,
     checks: Boolean,
 ) {
     val colors = AromaTheme.colors
-    val haptics = LocalHapticFeedback.current
-    val tap =
-        if (onToggle != null) {
-            Modifier.toggleable(value = checked, role = Role.Checkbox, onValueChange = {
-                haptics.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
-                onToggle()
-            })
-        } else {
-            Modifier
-        }
     val amountColor by animateColorAsState(if (checked) colors.inkTertiary else colors.accent, Motion.state(), label = "amount")
     val textColor by animateColorAsState(if (checked) colors.inkTertiary else colors.ink, Motion.state(), label = "ingredient")
     Row(
@@ -120,7 +106,7 @@ private fun IngredientLineRow(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = if (checks) TouchTarget else IngredientRowHeight)
-                .then(tap)
+                .checks(checked, onToggle = onToggle)
                 .padding(vertical = Space.s8),
         verticalAlignment = if (checks) Alignment.CenterVertically else Alignment.Top,
     ) {
@@ -130,9 +116,8 @@ private fun IngredientLineRow(
         }
         if (amountWidth > 0.dp) {
             if (rolls) {
-                // Rolls along with the servings stepper.
                 Box(Modifier.width(amountWidth), contentAlignment = Alignment.TopEnd) {
-                    RollingText(amount.text, style = AromaTheme.type.body.tabular(), color = amountColor)
+                    RollingText(amount, style = AromaTheme.type.body.tabular(), color = amountColor)
                 }
             } else {
                 Text(
@@ -146,7 +131,7 @@ private fun IngredientLineRow(
             Spacer(Modifier.width(Space.s16))
         }
         Text(
-            text = ingredientText(row, if (checked) colors.inkTertiary else colors.inkSecondary),
+            text = line.styledText(if (checked) colors.inkTertiary else colors.inkSecondary),
             style = AromaTheme.type.body,
             color = textColor,
             modifier = Modifier.weight(1f),
@@ -154,14 +139,4 @@ private fun IngredientLineRow(
     }
 }
 
-/** Min height of an ingredient's row, as a cookbook sets its list; a row with a tick is a full touch target tall. */
 val IngredientRowHeight: Dp = 40.dp
-
-private fun ingredientText(row: IngredientRow, noteColor: Color): AnnotatedString =
-    buildAnnotatedString {
-        append(row.line.text)
-        row.line.note?.let { note ->
-            if (row.line.text.isNotEmpty()) append(", ")
-            withStyle(SpanStyle(color = noteColor)) { append(note) }
-        }
-    }

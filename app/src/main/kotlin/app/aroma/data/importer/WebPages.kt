@@ -1,6 +1,7 @@
 package app.aroma.data.importer
 
 import app.aroma.data.await
+import app.aroma.data.bytesUpTo
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -11,63 +12,51 @@ import java.nio.charset.Charset
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-/** [charset] is the server's, if any; [address] is the final URL after redirects. */
-class WebPage(val bytes: ByteArray, val charset: Charset?, val address: String)
+/** [address] is where the page is after all redirects, which becomes the recipe's source. */
+class WebPage(val bytes: ByteArray, val serverCharset: Charset?, val address: String)
 
 /**
- * Fetches recipe pages and photos as the browser ([userAgent]) would. Responses are untrusted, so only
- * http(s) is fetched, with size and time limits, and no page script runs.
+ * Loads recipe pages and photos as the phone's browser ([userAgent]) would. What a page sends can't be trusted,
+ * so there are limits on its size and time, and none of its scripts run.
  */
 class WebPages(client: OkHttpClient, timeoutSeconds: Long = READ_SECONDS, private val userAgent: () -> String) {
     private val http = client.newBuilder().callTimeout(timeoutSeconds, TimeUnit.SECONDS).build()
 
-    /** Null if unreachable, too large or not HTML. */
-    suspend fun page(url: String): WebPage? {
-        val address = web(url) ?: return null
-        return fetch(address) { response ->
+    suspend fun page(url: String): WebPage? =
+        load(url) { response ->
             val type = response.body.contentType()
             val isPage = type == null || type.subtype == "html" || type.subtype == "xhtml+xml"
-            if (!response.isSuccessful || !isPage) return@fetch null
-            val source = response.body.source()
-            if (source.request(MAX_PAGE_BYTES + 1)) return@fetch null
-            WebPage(source.buffer.readByteArray(), type?.charset(), response.request.url.toString())
+            val bytes = if (isPage) response.bytesUpTo(MAX_PAGE_BYTES) else null
+            bytes?.let { WebPage(it, type?.charset(), response.request.url.toString()) }
         }
+
+    suspend fun photo(url: String): ByteArray? =
+        load(url) { response -> if (response.body.contentType()?.type == "image") response.bytesUpTo(MAX_PHOTO_BYTES) else null }
+
+    private suspend fun <T> load(url: String, read: (Response) -> T?): T? {
+        val address = url.trim().toHttpUrlOrNull() ?: return null
+        return fetch(address, userAgent()) { response -> if (response.isSuccessful) read(response) else null }
     }
 
-    /** Null if unreachable, too large or not an image. */
-    suspend fun photo(url: String): ByteArray? {
-        val address = web(url) ?: return null
-        return fetch(address) { response ->
-            if (!response.isSuccessful || response.body.contentType()?.type != "image") return@fetch null
-            val source = response.body.source()
-            // Anything larger is no recipe photo and risks running out of memory.
-            if (source.request(MAX_PHOTO_BYTES + 1)) return@fetch null
-            source.buffer.readByteArray()
-        }
-    }
-
-    /** What [read] takes from the response to [address], asked for as [agent]; null if unreachable. */
-    internal suspend fun <T> fetch(address: HttpUrl, agent: String = userAgent(), read: (Response) -> T?): T? =
-        try {
-            http.newCall(request(address, agent)).await(read)
+    internal suspend fun <T> fetch(address: HttpUrl, agent: String, read: (Response) -> T?): T? {
+        val request =
+            Request
+                .Builder()
+                .url(address)
+                .header("User-Agent", agent.filter { it in HeaderLetters })
+                .header("Accept-Language", Locale.getDefault().toLanguageTag())
+                .build()
+        return try {
+            http.newCall(request).await(read)
         } catch (_: IOException) {
             null
         }
-
-    private fun web(url: String): HttpUrl? = url.trim().toHttpUrlOrNull()
-
-    private fun request(address: HttpUrl, agent: String): Request =
-        Request
-            .Builder()
-            .url(address)
-            // Non-ASCII characters, e.g. from the device name, make the header invalid.
-            .header("User-Agent", agent.filter { it in ' '..'~' })
-            .header("Accept-Language", Locale.getDefault().toLanguageTag())
-            .build()
+    }
 
     private companion object {
         const val READ_SECONDS = 20L
         const val MAX_PAGE_BYTES = 5L * 1024 * 1024
         const val MAX_PHOTO_BYTES = 16L * 1024 * 1024
+        val HeaderLetters = ' '..'~'
     }
 }

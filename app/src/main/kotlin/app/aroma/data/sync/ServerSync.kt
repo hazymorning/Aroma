@@ -9,6 +9,8 @@ data class FoundServer(
     val version: String,
     val passwordSignIn: Boolean,
     val inTheClear: Boolean = false,
+    /** Explicit address change from a connected account. Ordinary sign-in cannot switch servers. */
+    val movingFrom: String? = null,
 )
 
 data class SyncAccount(val address: String, val user: String, val version: String)
@@ -23,6 +25,33 @@ enum class SyncFailure {
     ServerError,
 }
 
+enum class SyncPhase { Organizers, Catalog, Incoming, Missing, Outgoing, Ratings, History, Cookbooks, Plan, Shopping, Photos }
+
+enum class SyncPause {
+    Manual, WaitingForNetwork, Network, Android, Retry, Authentication, ScopeChanged, Forbidden, InvalidResponse, Storage, AmbiguousCreate,
+}
+
+class SyncScopeChanged : IllegalStateException("Disconnect before changing the server, user or group.")
+
+enum class SyncStopReason {
+    Unknown, AppCancelled, Preempted, TimeLimit, DeviceState, LowBattery, NeedsCharging, LostNetwork, NeedsIdle,
+    LowStorage, Quota, BackgroundRestricted, AppStandby, UserStopped, SystemProcessing, LaunchTimeChanged, ForegroundServiceTimeout,
+}
+
+data class SyncProgress(
+    val phase: SyncPhase,
+    val listed: Int,
+    val processed: Int,
+    val saved: Int,
+    val estimated: Int? = null,
+    val pause: SyncPause? = null,
+    val stopReason: SyncStopReason? = null,
+    val deferred: Int = 0,
+    val added: Int = 0,
+    val updated: Int = 0,
+    val unchanged: Int = 0,
+)
+
 /** Sync state as the settings show it. */
 data class SyncStatus(
     val account: SyncAccount? = null,
@@ -30,6 +59,7 @@ data class SyncStatus(
     val lastSynced: Instant? = null,
     val failure: SyncFailure? = null,
     val photosOffline: Boolean = false,
+    val progress: SyncProgress? = null,
 )
 
 /** Whether synced data stays on the phone after disconnecting. */
@@ -37,7 +67,7 @@ enum class AfterDisconnect { KeepData, RemoveData }
 
 /**
  * Sync of recipes, plan and lists with a server, as the UI sees it. Runs in the background after changes and
- * periodically; [stop] cancels a run without losing data, as the next run resumes.
+ * periodically; [stop] pauses the current sync until [syncNow] resumes it.
  */
 interface ServerSync {
     val status: Flow<SyncStatus>

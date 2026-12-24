@@ -7,6 +7,7 @@ import app.aroma.core.model.Organizer
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeTime
 import app.aroma.data.local.nameKey
+import java.util.UUID
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -18,8 +19,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
-import java.util.Locale
-import java.util.UUID
 
 /*
  * Per-part recipe comparison, so changes to different parts on each side both survive a merge. Parts compare
@@ -138,7 +137,7 @@ private fun Recipe.keptLines(taken: List<Ingredient>): List<Ingredient> {
 /** An ingredient line as compared. */
 internal data class SaidLine(val section: String?, val text: String)
 
-internal fun Ingredient.said() = SaidLine(section?.trim()?.takeIf { it.isNotEmpty() }, IngredientLines.line(this, Locale.ROOT).trim())
+internal fun Ingredient.said() = SaidLine(section?.trim()?.takeIf { it.isNotEmpty() }, IngredientLines.line(this).trim())
 
 /** A step as compared; ingredients by position, since ids differ between the sides. */
 private data class SaidStep(
@@ -278,7 +277,7 @@ internal class RecipePatch(
 
     /** A text-only line; its section is sent as the title. */
     private fun textLine(ingredient: Ingredient, reference: String): JsonObject {
-        val text = IngredientLines.line(ingredient, Locale.ROOT).trim()
+        val text = IngredientLines.line(ingredient).trim()
         return buildJsonObject {
             put("referenceId", reference)
             put(

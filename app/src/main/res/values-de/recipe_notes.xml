@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recipe_note_expand">Ganze Notiz anzeigen</string>
+    <string name="recipe_note_collapse">Notiz einklappen</string>
+    <string name="recipe_note_copy">Notiz kopieren</string>
+    <string name="recipe_note_title">Titel der Notiz</string>
+    <string name="recipe_note_text">Text der Notiz</string>
+</resources>

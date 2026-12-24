@@ -1,5 +1,3 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -8,8 +6,6 @@ plugins {
     alias(libs.plugins.room)
     alias(libs.plugins.roborazzi)
 }
-
-val screenshots = providers.gradleProperty("screenshots").isPresent
 
 android {
     namespace = "app.aroma"
@@ -32,8 +28,8 @@ android {
             create("release") {
                 storeFile = file(keystore)
                 storePassword = password
-                keyAlias = providers.environmentVariable("AROMA_KEY_ALIAS").getOrElse("aroma")
-                keyPassword = providers.environmentVariable("AROMA_KEY_PASSWORD").getOrElse(password)
+                keyAlias = "aroma"
+                keyPassword = password
             }
         }
     }
@@ -64,26 +60,18 @@ android {
         generateLocaleConfig = true
     }
 
-    // The language setting switches among all of Aroma's languages, so a bundle must keep them all.
+    // The language setting offers all of Aroma's languages, so a bundle keeps them all.
     bundle {
         language {
             enableSplit = false
         }
     }
 
-    // Screenshots are for design reviews, not for every build: the tool that renders them compiles
-    // and runs only with -Pscreenshots (see the Screenshots workflow).
-    if (screenshots) sourceSets.getByName("test").kotlin.directories += "src/screenshots/kotlin"
-
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
             all { test ->
-                // Renders the screenshots as a phone's hardware renderer does, shadows included; no other test captures pixels.
-                if (screenshots) test.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
-                // Robolectric loads Android's jars at test time; from the same mirror as the build's dependencies.
                 test.systemProperty("robolectric.dependency.repo.url", providers.gradleProperty("aroma.mavenCentralMirror").get())
-                // The live tests read these; another server must mean another test run, not a cached one.
                 listOf("MEALIE_TEST_URL", "MEALIE_TEST_USER").forEach { name ->
                     test.inputs.property(name, providers.environmentVariable(name).orElse(""))
                 }
@@ -92,19 +80,16 @@ android {
     }
 
     lint {
-        abortOnError = true
         warningsAsErrors = true
-        checkDependencies = false
-        // Tests are not shipped: linting them doubled the time lint takes and found nothing users meet.
         ignoreTestSources = true
-        disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
-        lintConfig = file("lint.xml")
-    }
-}
-
-kotlin {
-    compilerOptions {
-        jvmTarget = JvmTarget.JVM_17
+        disable +=
+            setOf(
+                "AndroidGradlePluginVersion",
+                "ComposeCompositionLocalUsage",
+                "GradleDependency",
+                "NewerVersionAvailable",
+                "OldTargetApi",
+            )
     }
 }
 
@@ -147,12 +132,20 @@ dependencies {
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.work.testing)
-    testImplementation(libs.coil.test)
+    debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(libs.compose.ui.test.junit4)
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.robolectric)
-    testImplementation(libs.roborazzi)
-    testImplementation(libs.roborazzi.compose)
-    debugImplementation(libs.compose.ui.test.manifest)
+}
+
+if (providers.gradleProperty("screenshots").isPresent) {
+    android {
+        sourceSets.getByName("test").kotlin.directories += "src/screenshots/kotlin"
+        testOptions.unitTests.all { it.systemProperty("robolectric.pixelCopyRenderMode", "hardware") }
+    }
+    dependencies {
+        testImplementation(libs.coil.test)
+        testImplementation(libs.roborazzi)
+    }
 }

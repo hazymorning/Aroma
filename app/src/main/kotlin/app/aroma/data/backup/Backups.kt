@@ -4,11 +4,13 @@ import androidx.room.withTransaction
 import app.aroma.core.format.MeasureSystem
 import app.aroma.core.model.CookbookRule
 import app.aroma.core.model.FilingCondition
+import app.aroma.core.model.Meal
 import app.aroma.core.model.Organizer
 import app.aroma.core.model.OrganizerKind
 import app.aroma.core.model.Photo
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.Staple
+import app.aroma.data.AromaError
 import app.aroma.data.ai.AiProvider
 import app.aroma.data.ai.AiSettings
 import app.aroma.data.ai.AiSetup
@@ -16,17 +18,17 @@ import app.aroma.data.local.AisleEntity
 import app.aroma.data.local.AisleMemoryEntity
 import app.aroma.data.local.AromaDatabase
 import app.aroma.data.local.CookbookEntity
-import app.aroma.data.local.CookbookRules
 import app.aroma.data.local.CookedEntity
 import app.aroma.data.local.ItemRecipeEntity
-import app.aroma.data.local.ListAisleEntity
 import app.aroma.data.local.MealPlanEntity
 import app.aroma.data.local.OrganizerEntity
 import app.aroma.data.local.OrganizerType
 import app.aroma.data.local.ShoppingItemEntity
 import app.aroma.data.local.ShoppingListEntity
+import app.aroma.data.local.isSameMealAs
 import app.aroma.data.local.nameKey
-import app.aroma.data.local.toColumns
+import app.aroma.data.local.searchRow
+import app.aroma.data.local.words
 import app.aroma.data.photo.PhotoStore
 import app.aroma.data.repository.RecipeRepository
 import app.aroma.data.repository.type
@@ -35,18 +37,18 @@ import app.aroma.data.settings.HomeLayout
 import app.aroma.data.settings.IngredientsInSteps
 import app.aroma.data.settings.SettingsRepository
 import app.aroma.data.settings.ThemeMode
+import java.io.InputStream
+import java.io.OutputStream
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import kotlin.enums.enumEntries
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import java.io.InputStream
-import java.io.OutputStream
-import java.time.Clock
-import java.time.Instant
-import java.util.UUID
 
-/** Summary of a backup, shown before restoring it. */
 data class BackupPreview(
     val createdAt: Instant?,
     val app: String,
@@ -56,13 +58,10 @@ data class BackupPreview(
     val shoppingLists: Int,
 )
 
-/** Replace wipes local data first; Merge keeps whichever version changed last. */
+/** [Replace] deletes everything on the phone first; [Merge] keeps whichever version changed last. */
 enum class RestoreMode { Replace, Merge }
 
-/**
- * Backup and restore of all data (format in [BackupFiles]). A restore parses the whole backup before it
- * touches any data, then applies it in one transaction; restored photos nothing uses are deleted.
- */
+/** Backs up and restores everything but keys and the connection to a server. A backup that is damaged changes nothing. */
 class Backups(
     private val database: AromaDatabase,
     private val recipes: RecipeRepository,
@@ -71,25 +70,25 @@ class Backups(
     private val ai: AiSettings,
     private val log: BackupLog,
     appVersion: String,
-    private val clock: Clock = Clock.systemUTC(),
-    /** Runs inside a replacing restore's transaction so sync state is cleared with the data. */
-    private val onReplaced: suspend () -> Unit = {},
+    private val clock: Clock,
+    private val withReplacement: suspend (onCommitted: () -> Unit, replace: suspend () -> Unit) -> Unit =
+        { onCommitted, replace ->
+            database.withTransaction { replace() }
+            onCommitted()
+        },
+    mealieScope: () -> String? = { null },
     private val limits: BackupLimits = BackupLimits(),
 ) {
     private val dao = database.backup()
-    private val writer = BackupWriter(database, recipes, photos, ::settingsOf, appVersion)
+    private val shopping = database.shopping()
+    private val writer = BackupWriter(database, photos, ::settingsOf, appVersion, mealieScope)
 
-    /**
-     * Returns the number of recipes written; [onProgress] gets (done, total). [out] is closed on return, so the
-     * backup noted in the [log], by hand or automatic alike, is one written in full.
-     */
-    suspend fun export(out: OutputStream, onProgress: (Int, Int) -> Unit = { _, _ -> }): Int =
+    suspend fun export(out: OutputStream, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): Int =
         withContext(Dispatchers.IO) {
             val begun = clock.millis()
             writer.write(out, begun, onProgress).also { log.made(begun) }
         }
 
-    /** Reads the backup without its photos. */
     suspend fun preview(open: () -> InputStream): BackupPreview =
         withContext(Dispatchers.IO) {
             val backup = open().use { BackupReader.read(it, limits) }
@@ -104,13 +103,10 @@ class Backups(
             )
         }
 
-    /**
-     * Returns the backup's language after a replace, for the caller to apply on the main thread.
-     * Cancellable until the transaction starts; on failure, photos saved so far are deleted.
-     */
-    suspend fun restore(open: () -> InputStream, mode: RestoreMode): AppLanguage? =
+    suspend fun restore(open: () -> InputStream, mode: RestoreMode) =
         withContext(Dispatchers.IO) {
             val saved = mutableMapOf<String, Photo>()
+            var committedReplacement: Pair<ReadBackup, Set<String>>? = null
             val (backup, shown) =
                 try {
                     val backup =
@@ -121,153 +117,181 @@ class Backups(
                                 ensureActive()
                             }
                         }
-                    val shown =
-                        withContext(NonCancellable) {
-                            database.withTransaction {
-                                when (mode) {
-                                    RestoreMode.Replace -> replace(backup, saved)
-                                    RestoreMode.Merge -> merge(backup, saved)
+                    val shown = withContext(NonCancellable) {
+                        when (mode) {
+                            RestoreMode.Replace -> {
+                                var restored = emptySet<String>()
+                                withReplacement({ committedReplacement = backup to restored }) {
+                                    dao.clearContent()
+                                    database.mealie().forgetAll()
+                                    restored = takeIn(backup, saved, open, replacing = true)
                                 }
+                                restored
                             }
+                            RestoreMode.Merge -> database.withTransaction { takeIn(backup, saved, open, replacing = false) }
                         }
+                    }
                     backup to shown
                 } catch (error: Throwable) {
-                    withContext(NonCancellable) { saved.values.forEach { photos.delete(it) } }
+                    withContext(NonCancellable) {
+                        val committed = committedReplacement
+                        if (committed == null) {
+                            saved.values.forEach { photos.delete(it) }
+                        } else {
+                            finishReplacement(committed.first, committed.second, saved)
+                        }
+                    }
                     throw error
                 }
             withContext(NonCancellable) {
-                saved.values.filter { it.id !in shown }.forEach { photos.delete(it) }
                 if (mode == RestoreMode.Replace) {
-                    photos.keepOnly(recipes.photoIds())
-                    restoreSettings(backup.index.settings)
+                    finishReplacement(backup, shown, saved)
                 } else {
-                    null
+                    saved.values.filter { it.id !in shown }.forEach { photos.delete(it) }
                 }
             }
         }
 
-    /** Returns the ids of restored photos that recipes now show. */
-    private suspend fun replace(backup: ReadBackup, saved: Map<String, Photo>): Set<String> {
-        dao.clearContent()
-        onReplaced()
-        val organizers = organizers(backup.index.organizers, merging = false)
-        val shown = mutableSetOf<String>()
-        for ((folder, recipe) in ordered(backup)) {
+    private suspend fun finishReplacement(backup: ReadBackup, shown: Set<String>, saved: Map<String, Photo>) {
+        saved.values.filter { it.id !in shown }.forEach { photos.delete(it) }
+        photos.keepOnly(recipes.photoIds())
+        restoreSettings(backup.index.settings)
+    }
+
+    private suspend fun stream(backup: ReadBackup, open: () -> InputStream, apply: suspend (String, BackupRecipe) -> Unit) {
+        val replay = open().use { input ->
+            BackupReader.read(input, limits, onRecipe = { folder, recipe ->
+                if (backup.recipes[folder] != recipe.id) throw AromaError.BackupUnreadable(AromaError.BackupUnreadable.Reason.Damaged)
+                apply(folder, recipe)
+            })
+        }
+        if (!backup.digest.contentEquals(replay.digest)) throw AromaError.BackupUnreadable(AromaError.BackupUnreadable.Reason.Damaged)
+    }
+
+    private suspend fun stageLink(backup: ReadBackup, folder: String, photo: Photo?) {
+        database.mealie().protectRestored(backup.recipes.getValue(folder))
+        val restored = backup.links[folder] ?: return
+        if ((restored.link.photoId == null) != (photo == null)) return
+        database.mealie().stageRecipeLink(restored.copy(link = restored.link.copy(photoId = photo?.id)))
+    }
+
+    private suspend fun takeIn(backup: ReadBackup, saved: Map<String, Photo>, open: () -> InputStream, replacing: Boolean): Set<String> {
+        val organizers = takeInOrganizers(backup.index.organizers)
+        val existing = dao.recipes()
+        val names = existing.groupBy { nameKey(it.name) }
+        val ids = existing.mapTo(mutableSetOf()) { it.id }
+        val same = mutableMapOf<String, String>()
+        stream(backup, open) { folder, recipe ->
             val photo = saved[folder]?.takeIf { recipe.photo }
-            recipes.restore(organizers.file(recipeOf(recipe, photo)), millisOf(recipe.userUpdatedAt) ?: 0L)
-            dao.upsertCooked(cookedOf(recipe))
-            photo?.let { shown += it.id }
-        }
-        restoreCookbooks(backup.index.cookbooks, organizers, merging = false)
-        restorePlan(backup.index.plan, merging = false)
-        restoreShopping(backup.index, merging = false)
-        return shown
-    }
-
-    /**
-     * Newer content wins; rating and favorite follow the side touched last, lastCooked the latest of both.
-     * Returns the ids of restored photos that recipes now show.
-     */
-    private suspend fun merge(backup: ReadBackup, saved: Map<String, Photo>): Set<String> {
-        val organizers = organizers(backup.index.organizers, merging = true)
-        val shown = mutableSetOf<String>()
-        val rows = database.recipes()
-        for ((folder, recipe) in ordered(backup)) {
-            val local = rows.recipe(recipe.id)
-            val updatedAt = millisOf(recipe.updatedAt) ?: 0L
-            val userUpdatedAt = millisOf(recipe.userUpdatedAt) ?: 0L
-            val history = cookedOf(recipe)
-            val lastCooked =
-                listOfNotNull(
-                    local?.lastCooked,
-                    millisOf(recipe.lastCooked),
-                    history.maxOfOrNull { it.cookedAt },
-                    rows.cooked(recipe.id).maxOfOrNull { it.cookedAt },
-                ).maxOrNull()
-            val touched = maxOf(userUpdatedAt, local?.userUpdatedAt ?: 0L)
-            val backupTouchedLast = local == null || userUpdatedAt > local.userUpdatedAt
-            if (local == null || updatedAt > local.updatedAt) {
-                // If the backup's photo did not come along, keep the local photo.
-                val photo = if (recipe.photo) saved[folder] ?: local?.photoId?.let(::Photo) else null
-                val content = organizers.file(recipeOf(recipe, photo))
-                val restored = if (backupTouchedLast) content else content.copy(rating = local.rating, isFavorite = local.favorite)
-                recipes.restore(restored.copy(lastCooked = lastCooked?.let(Instant::ofEpochMilli)), touched)
-                if (photo != null && photo == saved[folder]) shown += photo.id
-            } else {
-                if (backupTouchedLast) {
-                    rows.setRating(recipe.id, recipe.rating, touched)
-                    rows.setFavorite(recipe.id, recipe.favorite, touched)
+            if (recipe.id !in ids) {
+                val candidates = names[nameKey(recipe.name)].orEmpty()
+                if (candidates.isNotEmpty()) {
+                    val words = recipeOf(recipe, null).words()
+                    for (row in candidates) {
+                        val local = recipes.get(row.id) ?: continue
+                        if ((local.photo != null || !recipe.photo) && local.words() == words) {
+                            same[recipe.id] = local.id
+                            break
+                        }
+                    }
                 }
-                if (lastCooked != local.lastCooked) rows.setLastCooked(recipe.id, lastCooked, touched)
             }
-            dao.upsertCooked(history)
+            takeIn(recipe, same[recipe.id], photo, organizers)
+            if (replacing) stageLink(backup, folder, photo)
+            else if (recipe.id !in ids && recipe.id !in same) database.mealie().protectRestored(recipe.id)
         }
-        restoreCookbooks(backup.index.cookbooks, organizers, merging = true)
-        restorePlan(backup.index.plan, merging = true)
-        restoreShopping(backup.index, merging = true)
-        return shown
+        val recipeIds = database.recipes().ids().associateWith { it } + same
+        takeInCookbooks(backup.index.cookbooks, organizers, recipeIds)
+        takeInPlan(backup.index.plan, recipeIds)
+        takeInShopping(backup.index, recipeIds)
+        return recipes.photoIds()
     }
 
-    /** Index order first, then recipes the index does not list. */
-    private fun ordered(backup: ReadBackup): List<Pair<String, BackupRecipe>> {
-        val named = backup.index.recipes.mapNotNull { folder -> backup.recipes[folder]?.let { folder to it } }
-        val rest = backup.recipes.filterKeys { it !in backup.index.recipes }.toList()
-        return named + rest
+    private fun Recipe.words(): Set<String> {
+        val row = searchRow(copy(categories = emptyList(), tags = emptyList(), tools = emptyList()))
+        return (row.body.lines() + row.name + sourceUrl.orEmpty()).mapTo(mutableSetOf(), ::nameKey)
     }
-
-    private fun cookedOf(recipe: BackupRecipe): List<CookedEntity> =
-        recipe.cooked.mapNotNull { cooked -> millisOf(cooked.at)?.let { CookedEntity(cooked.id, recipe.id, it) } }
 
     /**
-     * Matches backup organizers to local organizers by id, then by name; a newer backup name renames the
-     * local organizer unless the name is taken. New organizers keep their id unless it is in use.
+     * The newer content counts, and one that has the [sameId] here keeps its own. Rating and favorite follow the phone they
+     * were last set on, and the latest cooking counts.
      */
-    private suspend fun organizers(backup: List<BackupOrganizer>, merging: Boolean): OrganizerNames {
-        val there = if (merging) dao.organizers() else emptyList()
-        val byId = there.associateBy { it.id }.toMutableMap()
-        val byKey = there.associateBy { it.type to it.key }.toMutableMap()
-        val found = mutableMapOf<Pair<OrganizerType, String>, Organizer>()
-        val changed = mutableListOf<OrganizerEntity>()
-        for (organizer in backup) {
-            val type = named(organizer.type, OrganizerType.entries) ?: continue
-            val name = organizer.name.trim().takeIf { it.isNotEmpty() } ?: continue
-            val key = nameKey(name)
-            val updatedAt = millisOf(organizer.updatedAt) ?: clock.millis()
-            val same = byId[organizer.id]?.takeIf { it.type == type }
+    private suspend fun takeIn(recipe: BackupRecipe, sameId: String?, photo: Photo?, organizers: OrganizerNames) {
+        val rows = database.recipes()
+        val id = sameId ?: recipe.id
+        val local = rows.recipe(id)
+        val userUpdatedAt = maxOf(millisOf(recipe.userUpdatedAt) ?: 0L, local?.userUpdatedAt ?: 0L)
+        val (rating, favorite) =
+            if (local == null || isNewer(recipe.userUpdatedAt, local.userUpdatedAt)) {
+                recipe.rating to recipe.favorite
+            } else {
+                local.rating to local.favorite
+            }
+        val lastCooked = listOfNotNull(local?.lastCooked, millisOf(recipe.lastCooked)).maxOrNull()
+        if (sameId == null && isNewer(recipe.updatedAt, local?.updatedAt)) {
+            // The photo is missing from a backup made while its server was away.
+            val shown = if (recipe.photo) photo ?: local?.photoId?.let(::Photo) else null
+            val content = organizers.file(recipeOf(recipe, shown))
+            recipes.write(
+                content.copy(rating = rating, isFavorite = favorite, lastCooked = lastCooked?.let(Instant::ofEpochMilli)),
+                userUpdatedAt,
+            )
+        } else {
+            rows.setRating(id, rating, userUpdatedAt)
+            rows.setFavorite(id, favorite, userUpdatedAt)
+            rows.setLastCooked(id, lastCooked, userUpdatedAt)
+        }
+        val here = rows.cooked(id)
+        val cooked = recipe.cooked.mapNotNull { cooked -> millisOf(cooked.at)?.let { CookedEntity(cooked.id, id, it) } }
+        dao.upsertCooked(cooked.filter { one -> here.none { it.id != one.id && it.isSameMealAs(one.cookedAt) } })
+    }
+
+    private class Named(val id: String, name: String, val updatedAt: Long) {
+        val name = name.trim()
+        val key = nameKey(name)
+    }
+
+    /**
+     * What the phone has for each of the backup's [names], found by id, else by name. A newer name from the backup is
+     * taken unless another one has it already. What the phone lacks comes from the backup.
+     */
+    private fun matched(here: List<Named>, names: List<Named>): Map<Named, Named> {
+        val byId = here.associateByTo(mutableMapOf()) { it.id }
+        val byKey = here.associateByTo(mutableMapOf()) { it.key }
+        return names.filter { it.key.isNotEmpty() }.associateWith { name ->
+            val same = byId[name.id]
             val kept =
                 when {
-                    same != null && same.key != key && updatedAt > same.updatedAt && (type to key) !in byKey -> {
-                        byKey.remove(type to same.key)
-                        same.copy(name = name, key = key, updatedAt = updatedAt).also { changed += it }
-                    }
-
-                    same != null -> {
-                        same
-                    }
-
-                    else -> {
-                        byKey[type to key] ?: OrganizerEntity(
-                            organizer.id.takeIf { it.isNotBlank() && it !in byId } ?: UUID.randomUUID().toString(),
-                            type,
-                            name,
-                            key,
-                            updatedAt,
-                        ).also { changed += it }
-                    }
+                    same == null -> byKey[name.key] ?: name
+                    name.updatedAt > same.updatedAt && name.key !in byKey -> name.also { byKey.remove(same.key) }
+                    else -> same
                 }
             byId[kept.id] = kept
-            byKey[type to kept.key] = kept
-            found[type to key] = Organizer(kept.id, kept.name)
+            byKey[kept.key] = kept
+            kept
         }
-        dao.upsertOrganizers(changed)
+    }
+
+    private suspend fun takeInOrganizers(backup: List<BackupOrganizer>): OrganizerNames {
+        val here = dao.organizers()
+        val found = mutableMapOf<Pair<OrganizerType, String>, Organizer>()
+        for (type in OrganizerType.entries) {
+            val names = backup.filter { named<OrganizerType>(it.type) == type }.map { Named(it.id, it.name, millisOf(it.updatedAt) ?: 0L) }
+            val matches = matched(here.filter { it.type == type }.map { Named(it.id, it.name, it.updatedAt) }, names)
+            matches.forEach { (name, kept) -> found[type to name.key] = Organizer(kept.id, kept.name) }
+            dao.upsertOrganizers(
+                matches.filter { (name, kept) -> kept === name }.keys.map { OrganizerEntity(it.id, type, it.name, it.key, it.updatedAt) },
+            )
+        }
+        val ids = here.mapTo(mutableSetOf()) { it.id }
+        val renamed = dao.organizers().filter { now -> now.id in ids && now !in here }
+        database.recipes().reindex(renamed.flatMap { database.organizers().recipeIds(it.id) }.distinct())
         return OrganizerNames(found)
     }
 
-    /** Local organizers keyed by type and the [nameKey] of the backup's name. */
     private class OrganizerNames(private val byName: Map<Pair<OrganizerType, String>, Organizer>) {
         fun id(type: OrganizerType, name: String): String? = byName[type to nameKey(name)]?.id
 
-        /** Swaps in local organizers of the same name; unknown names are created on save. */
         fun file(recipe: Recipe): Recipe =
             recipe.copy(
                 categories = recipe.categories.map { of(OrganizerType.Category, it) },
@@ -278,29 +302,21 @@ class Backups(
         private fun of(type: OrganizerType, organizer: Organizer) = byName[type to nameKey(organizer.name)] ?: organizer
     }
 
-    private suspend fun restoreCookbooks(books: List<BackupCookbook>, organizers: OrganizerNames, merging: Boolean) {
-        val there = if (merging) dao.cookbooks().associateBy { it.id } else emptyMap()
-        val names = there.values.mapTo(mutableSetOf()) { nameKey(it.name) }
-        val recipeIds = database.recipes().ids().toSet()
+    /** One with the same name as one here, but not the same id, is the same cookbook created twice, so it is left out. */
+    private suspend fun takeInCookbooks(books: List<BackupCookbook>, organizers: OrganizerNames, recipeIds: Map<String, String>) {
+        val here = database.cookbooks().all()
         for (book in books) {
-            val updatedAt = millisOf(book.updatedAt) ?: 0L
-            val local = there[book.id]
-            when {
-                local != null && local.updatedAt >= updatedAt -> continue
-
-                // Same name, different id: the same cookbook created twice.
-                local == null && nameKey(book.name) in names -> continue
-            }
+            val local = here.firstOrNull { it.id == book.id }
+            if (local == null && here.any { nameKey(it.name) == nameKey(book.name) }) continue
+            if (!isNewer(book.updatedAt, local?.updatedAt)) continue
             val rule = ruleOf(book.rule, organizers)
-            dao.upsertCookbooks(
-                listOf(CookbookEntity(book.id, book.name, book.description, book.position, CookbookRules.write(rule), updatedAt)),
+            database.cookbooks().upsert(
+                CookbookEntity(book.id, book.name, book.description, book.position, rule, millisOf(book.updatedAt) ?: 0L),
             )
-            // The backup's cookbook is newer, so its member list replaces the local members.
-            if (rule == CookbookRule.Own) database.cookbooks().setMembers(book.id, book.recipes.filter { it in recipeIds })
+            if (rule == CookbookRule.Own) database.cookbooks().setMembers(book.id, book.recipes.mapNotNull(recipeIds::get).distinct())
         }
     }
 
-    /** Resolves names to local ids, dropping names without a local organizer. */
     private fun ruleOf(rule: BackupRule, organizers: OrganizerNames): CookbookRule =
         when (rule.kind) {
             BackupRule.EVERYTHING -> {
@@ -310,8 +326,8 @@ class Backups(
             BackupRule.FILED -> {
                 CookbookRule.Filed(
                     rule.conditions.mapNotNull { condition ->
-                        val kind = named(condition.kind, OrganizerKind.entries) ?: return@mapNotNull null
-                        val match = named(condition.match, FilingCondition.Match.entries) ?: return@mapNotNull null
+                        val kind = named<OrganizerKind>(condition.kind) ?: return@mapNotNull null
+                        val match = named<FilingCondition.Match>(condition.match) ?: return@mapNotNull null
                         FilingCondition(kind, match, condition.names.mapNotNull { organizers.id(kind.type, it) })
                     },
                 )
@@ -322,118 +338,103 @@ class Backups(
             }
         }
 
-    private suspend fun restorePlan(plan: List<BackupMeal>, merging: Boolean) {
-        val recipeIds = database.recipes().ids().toSet()
-        val there = if (merging) dao.mealPlan().associateBy { it.id } else emptyMap()
-        val rows =
-            plan.mapNotNull { meal ->
+    /** A meal whose recipe is gone is only kept if it has a title of its own. One planned here just the same is left out. */
+    private suspend fun takeInPlan(plan: List<BackupMeal>, recipeIds: Map<String, String>) {
+        fun MealPlanEntity.planned() = copy(id = "", createdAt = 0, updatedAt = 0)
+        val here = dao.mealPlan().associateBy { it.id }
+        val planned = here.values.mapTo(mutableSetOf()) { it.planned() }
+        val meals =
+            plan.filter { isNewer(it.updatedAt, here[it.id]?.updatedAt) }.map { meal ->
                 val updatedAt = millisOf(meal.updatedAt) ?: 0L
-                if ((there[meal.id]?.updatedAt ?: Long.MIN_VALUE) >= updatedAt) return@mapNotNull null
-                // Unlink a missing recipe; drop the meal if it has no title of its own.
-                val recipeId = meal.recipeId?.takeIf { it in recipeIds }
-                if (recipeId == null && meal.title.isBlank()) return@mapNotNull null
                 MealPlanEntity(
-                    meal.id,
-                    meal.day,
-                    meal.meal,
-                    recipeId,
-                    meal.title,
-                    meal.note,
-                    millisOf(meal.createdAt) ?: updatedAt,
-                    updatedAt,
+                    id = meal.id,
+                    day = LocalDate.parse(meal.day),
+                    meal = named<Meal>(meal.meal) ?: Meal.Dinner,
+                    recipeId = meal.recipeId?.let(recipeIds::get),
+                    title = meal.title,
+                    note = meal.note,
+                    createdAt = millisOf(meal.createdAt) ?: updatedAt,
+                    updatedAt = updatedAt,
                 )
             }
-        dao.upsertMealPlan(rows)
+        val new = meals.filter { it.recipeId != null || it.title.isNotBlank() }
+        dao.upsertMealPlan(new.filter { it.id in here || it.planned() !in planned })
     }
 
-    private suspend fun restoreShopping(index: BackupIndex, merging: Boolean) {
-        val aisleIds = aisles(index.aisles, merging)
-        val there = if (merging) dao.shoppingLists().associateBy { it.id } else emptyMap()
-        val items = if (merging) dao.shoppingItems().associateBy { it.id } else emptyMap()
-        val itemIds = items.keys.toMutableSet()
+    /**
+     * A list of a name that the phone has already is the same one, and what is on it in the same words is left out. An item
+     * that was moved to another list on the phone stays there.
+     */
+    private suspend fun takeInShopping(index: BackupIndex, recipeIds: Map<String, String>) {
+        val aisles = takeInAisles(index.aisles)
+        val lists = shopping.lists()
+        val items = dao.shoppingItems().associateBy { it.id }
+        val words = items.values.mapTo(mutableSetOf()) { it.listId to it.words }
         for (list in index.shoppingLists) {
-            val updatedAt = millisOf(list.updatedAt) ?: 0L
-            val local = there[list.id]
-            if (local == null || updatedAt > local.updatedAt) {
-                dao.upsertShoppingLists(listOf(ShoppingListEntity(list.id, list.name, millisOf(list.createdAt) ?: updatedAt, updatedAt)))
+            val known = lists.firstOrNull { it.id == list.id } ?: lists.firstOrNull { nameKey(it.name) == nameKey(list.name) }
+            val listId = known?.id ?: list.id
+            if (isNewer(list.updatedAt, known?.updatedAt)) {
+                val updatedAt = millisOf(list.updatedAt) ?: 0L
+                dao.upsertShoppingLists(listOf(ShoppingListEntity(listId, list.name, millisOf(list.createdAt) ?: updatedAt, updatedAt)))
+                shopping.orderAisles(listId, list.aisles.mapNotNull(aisles::get))
             }
-            if (local == null) {
-                val order = list.aisles.mapNotNull(aisleIds::get).distinct()
-                dao.upsertListAisles(order.mapIndexed { position, aisle -> ListAisleEntity(list.id, aisle, position) })
-            }
-            val rows =
-                list.items.mapNotNull { item ->
-                    val changed = millisOf(item.updatedAt) ?: 0L
-                    val kept = items[item.id]
-                    if (kept != null && (kept.listId != list.id || kept.updatedAt >= changed)) return@mapNotNull null
-                    if (kept == null && !itemIds.add(item.id)) return@mapNotNull null
+            val theirs =
+                list.items.map { item ->
+                    val updatedAt = millisOf(item.updatedAt) ?: 0L
                     ShoppingItemEntity(
                         id = item.id,
-                        listId = list.id,
+                        listId = listId,
                         position = item.position,
                         checked = item.checked,
                         quantity = item.quantity,
-                        unit = item.unit?.unit().toColumns(),
-                        food = item.food?.food().toColumns(),
+                        unit = item.unit,
+                        food = item.food,
                         note = item.note,
-                        aisleId = item.aisleId?.let(aisleIds::get),
-                        createdAt = millisOf(item.createdAt) ?: changed,
-                        updatedAt = changed,
+                        aisleId = item.aisleId?.let(aisles::get),
+                        createdAt = millisOf(item.createdAt) ?: updatedAt,
+                        updatedAt = updatedAt,
                     )
                 }
-            dao.upsertShoppingItems(rows)
-            val restored = rows.mapTo(mutableSetOf()) { it.id }
-            dao.upsertItemRecipes(
-                list.items.filter { it.id in restored }.flatMap { item ->
-                    item.recipes.map { ItemRecipeEntity(item.id, it.recipeId, it.name) }
+            val newer =
+                theirs.filter { item ->
+                    val here = items[item.id]
+                    if (here == null) item.listId to item.words !in words else here.listId == listId && item.updatedAt > here.updatedAt
+                }
+            shopping.upsertItems(newer)
+            val taken = newer.mapTo(mutableSetOf()) { it.id }
+            shopping.upsertItemRecipes(
+                list.items.filter { it.id in taken }.flatMap { item ->
+                    item.recipes.map { ItemRecipeEntity(item.id, recipeIds[it.recipeId] ?: it.recipeId, it.name) }
                 },
             )
         }
-        everyAisleOnEveryList()
-        val remembered = if (merging) dao.aisleMemory().mapTo(mutableSetOf()) { it.key } else mutableSetOf()
+        shopping.completeAisles()
+        val remembered = dao.aisleMemory().mapTo(mutableSetOf()) { it.key }
         dao.upsertAisleMemory(
-            index.aisleMemory.mapNotNull { memory ->
-                val aisle = aisleIds[memory.aisleId] ?: return@mapNotNull null
-                AisleMemoryEntity(memory.key, aisle).takeIf { remembered.add(memory.key) }
+            index.aisleMemory.filter { it.key !in remembered }.mapNotNull { memory ->
+                aisles[memory.aisleId]?.let { AisleMemoryEntity(memory.key, it) }
             },
         )
     }
 
-    /** Appends missing aisles to each list to keep the invariant that every list has every aisle. */
-    private suspend fun everyAisleOnEveryList() {
-        val aisles = dao.aisles().sortedBy { it.position }.map { it.id }
-        val byList = dao.listAisles().groupBy { it.listId }
-        dao.upsertListAisles(
-            dao.shoppingLists().flatMap { list ->
-                val own = byList[list.id].orEmpty()
-                val next = (own.maxOfOrNull { it.position } ?: -1) + 1
-                aisles.filter { id -> own.none { it.aisleId == id } }.mapIndexed { index, id -> ListAisleEntity(list.id, id, next + index) }
+    private suspend fun takeInAisles(backup: List<BackupAisle>): Map<String, String> {
+        val here = shopping.aisles()
+        val matches =
+            matched(
+                here.map { Named(it.id, it.name, it.updatedAt) },
+                backup.map { Named(it.id, it.name, millisOf(it.updatedAt) ?: 0L) },
+            )
+        val places = (backup.map { it.id to it.position } + here.map { it.id to it.position }).toMap()
+        shopping.upsertAisles(
+            matches.filter { (name, kept) -> kept === name }.keys.map {
+                AisleEntity(it.id, it.name, it.key, places.getValue(it.id), it.updatedAt)
             },
         )
+        return matches.entries.associate { (name, kept) -> name.id to kept.id }
     }
 
-    /** Maps backup aisle ids to local ids, reusing a local aisle of the same name. */
-    private suspend fun aisles(backup: List<BackupAisle>, merging: Boolean): Map<String, String> {
-        val there = if (merging) dao.aisles() else emptyList()
-        val byKey = there.associate { it.key to it.id }.toMutableMap()
-        val ids = there.mapTo(mutableSetOf()) { it.id }
-        val added = mutableListOf<AisleEntity>()
-        val map = mutableMapOf<String, String>()
-        for (aisle in backup) {
-            val name = aisle.name.trim().takeIf { it.isNotEmpty() } ?: continue
-            val key = nameKey(name)
-            val id =
-                byKey[key] ?: (aisle.id.takeIf { it.isNotBlank() && ids.add(it) } ?: UUID.randomUUID().toString()).also { id ->
-                    added += AisleEntity(id, name, key, aisle.position, millisOf(aisle.updatedAt) ?: clock.millis())
-                    byKey[key] = id
-                }
-            map[aisle.id] = id
-        }
-        dao.upsertAisles(added)
-        return map
-    }
+    private fun isNewer(updatedAt: String, here: Long?): Boolean = here == null || (millisOf(updatedAt) ?: 0L) > here
 
-    /** Leaves out credentials such as the AI key. */
     private suspend fun settingsOf(): BackupSettings {
         val app = settings.settings.first()
         val ai = ai.state.first()
@@ -441,7 +442,7 @@ class Backups(
             name = app.name,
             theme = app.themeMode.name,
             dynamicColor = app.dynamicColor,
-            language = settings.language.name,
+            language = settings.language.first().name,
             hiddenHomeSections = HomeLayout.hidden(app.home),
             home = app.home.map(HomeLayout::record),
             keepScreenOn = app.keepScreenOn,
@@ -458,30 +459,37 @@ class Backups(
         )
     }
 
-    /** Applies only the settings the backup names; returns its language for the caller to apply. */
-    private suspend fun restoreSettings(backup: BackupSettings): AppLanguage? {
-        backup.name?.let { settings.setName(it) }
-        backup.theme?.let { named(it, ThemeMode.entries) }?.let { settings.setThemeMode(it) }
-        backup.dynamicColor?.let { settings.setDynamicColor(it) }
-        val home = backup.home?.let(HomeLayout::blocks) ?: backup.hiddenHomeSections?.let { HomeLayout.legacy(it.toSet(), null) }
-        home?.let { settings.setHome(it) }
-        backup.keepScreenOn?.let { settings.setKeepScreenOn(it) }
-        backup.showNextStep?.let { settings.setShowNextStep(it) }
-        backup.ingredientsInSteps?.let { named(it, IngredientsInSteps.entries) }?.let { settings.setIngredientsInSteps(it) }
-        backup.amountsInSteps?.let { settings.setAmountsInSteps(it) }
-        backup.measures?.let { named(it, MeasureSystem.entries) }?.let { settings.setMeasureSystem(it) }
-        backup.offerShopping?.let { settings.setOfferShopping(it) }
-        backup.checkUpdatesAtStart?.let { settings.setCheckUpdatesAtStart(it) }
-        backup.importWithAi?.let { settings.setImportWithAi(it) }
-        backup.translateImports?.let { settings.setTranslateImports(it) }
-        backup.staples?.let { names -> settings.setStaples(Staple.entries.filterTo(mutableSetOf()) { it.name in names }) }
-        backup.ai?.let { saved ->
-            val provider = named(saved.provider, AiProvider.entries) ?: return@let
-            ai.save(AiSetup(provider, saved.address, saved.model))
+    private suspend fun restoreSettings(backup: BackupSettings) {
+        settings.change { app ->
+            app.copy(
+                name = backup.name ?: app.name,
+                themeMode = named<ThemeMode>(backup.theme) ?: app.themeMode,
+                dynamicColor = backup.dynamicColor ?: app.dynamicColor,
+                home =
+                    backup.home?.let(HomeLayout::blocks)
+                        ?: backup.hiddenHomeSections?.let { HomeLayout.legacy(it.toSet(), null) }
+                        ?: app.home,
+                keepScreenOn = backup.keepScreenOn ?: app.keepScreenOn,
+                showNextStep = backup.showNextStep ?: app.showNextStep,
+                ingredientsInSteps = named<IngredientsInSteps>(backup.ingredientsInSteps) ?: app.ingredientsInSteps,
+                amountsInSteps = backup.amountsInSteps ?: app.amountsInSteps,
+                measureSystem = named<MeasureSystem>(backup.measures) ?: app.measureSystem,
+                offerShopping = backup.offerShopping ?: app.offerShopping,
+                checkUpdatesAtStart = backup.checkUpdatesAtStart ?: app.checkUpdatesAtStart,
+                importWithAi = backup.importWithAi ?: app.importWithAi,
+                translateImports = backup.translateImports ?: app.translateImports,
+                staples = backup.staples?.let { names -> Staple.entries.filterTo(mutableSetOf()) { it.name in names } } ?: app.staples,
+            )
         }
-        return backup.language?.let { named(it, AppLanguage.entries) }
+        backup.ai?.let { saved ->
+            val provider = named<AiProvider>(saved.provider) ?: return@let
+            // The settings show no address for Claude, so a backup cannot bring another one.
+            val address = if (provider == AiProvider.Anthropic) AiSetup.ANTHROPIC else saved.address
+            ai.save(AiSetup(provider, address, saved.model))
+        }
+        named<AppLanguage>(backup.language)?.let { settings.setLanguage(it) }
     }
 
-    private fun <T : Enum<T>> named(name: String, entries: List<T>): T? =
-        entries.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
+    private inline fun <reified T : Enum<T>> named(name: String?): T? =
+        enumEntries<T>().firstOrNull { it.name.equals(name, ignoreCase = true) }
 }

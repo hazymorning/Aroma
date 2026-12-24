@@ -4,14 +4,15 @@ import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import app.aroma.core.model.CookbookRule
 import app.aroma.core.model.Organizer
+import app.aroma.core.model.PantryNeed
 import app.aroma.core.model.Photo
 import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.Recipe
+import app.aroma.data.TolerantJson
 import app.aroma.data.local.AisleEntity
 import app.aroma.data.local.AisleMemoryEntity
 import app.aroma.data.local.AromaDatabase
 import app.aroma.data.local.CookbookEntity
-import app.aroma.data.local.CookbookRules
 import app.aroma.data.local.ItemRecipeEntity
 import app.aroma.data.local.ListAisleEntity
 import app.aroma.data.local.MealPlanEntity
@@ -21,11 +22,13 @@ import app.aroma.data.local.ShoppingItemEntity
 import app.aroma.data.local.ShoppingListEntity
 import app.aroma.data.local.nameKey
 import app.aroma.data.local.rowsOf
-import app.aroma.data.local.searchRow
-import app.aroma.data.local.toColumns
 import app.aroma.data.photo.PhotoStore
-import app.aroma.data.repository.PantryRepository
 import coil3.disk.DiskCache
+import java.io.File
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
@@ -40,11 +43,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
-import java.io.File
-import java.time.Clock
-import java.time.Instant
-import java.time.LocalDate
-import java.util.UUID
 
 /**
  * One-time migration of Aroma 1.1's Mealie cache into local data, linked so the sync duplicates nothing. It runs in
@@ -184,7 +182,7 @@ class MealieLegacyImport(
             val ratings = cached(RATINGS, ListSerializer(RatingDto.serializer())).orEmpty().associateBy { it.recipeId }
             val needs =
                 pantry
-                    ?.takeIf { it.format == PantryRepository.FORMAT }
+                    ?.takeIf { it.format == 2 }
                     ?.recipes
                     ?.associate { it.summary.id to it.needs }
                     .orEmpty()
@@ -229,8 +227,8 @@ class MealieLegacyImport(
                 // Keep 1.1's pantry data for summary-only recipes until a sync loads them in full.
                 if (detail == null) {
                     needs[mealieId]?.let { kept ->
-                        val read = PantryRepository.write(kept.map { it.toNeed() })
-                        database.recipes().upsertPantryNeeds(listOf(PantryNeedsEntity(id, PantryRepository.FORMAT, millis, read)))
+                        val read = TolerantJson.encodeToString(kept)
+                        database.recipes().upsertPantryNeeds(listOf(PantryNeedsEntity(id, 2, millis, read)))
                     }
                 }
             }
@@ -249,7 +247,7 @@ class MealieLegacyImport(
                 (recipe.categories + recipe.tags + recipe.tools)
                     .mapNotNull { organizer -> database.organizers().get(organizer.id) }
                     .distinctBy { it.id }
-            database.recipes().write(rowsOf(recipe, filed, millis), searchRow(recipe))
+            database.recipes().write(rowsOf(recipe, filed, millis))
         }
 
         private suspend fun importCookbooks() {
@@ -282,7 +280,7 @@ class MealieLegacyImport(
                 val rule =
                     book.queryFilter?.let { filter -> cookbookRule(filter.parts.map { it.toPart() }, book.queryFilterString, find) }
                         ?: CookbookRule.Own
-                dao.upsert(CookbookEntity(id, book.name, book.description.orEmpty(), index, CookbookRules.write(rule), millis))
+                dao.upsert(CookbookEntity(id, book.name, book.description.orEmpty(), index, rule, millis))
                 val members =
                     cached("$COOKBOOK_RECIPES${book.id}", ListSerializer(String.serializer())).orEmpty().mapNotNull { recipeIds[it] }
                 if (rule == CookbookRule.Own) dao.setMembers(id, members)
@@ -308,8 +306,8 @@ class MealieLegacyImport(
                 val day = entry.date.take(DATE_LENGTH).takeIf { runCatching { LocalDate.parse(it) }.isSuccess } ?: continue
                 val recipe = entry.recipeId?.let { recipeIds[it] ?: continue }
                 val id = UUID.randomUUID().toString()
-                val type = mealTypeOf(entry.entryType).name
-                dao.insert(MealPlanEntity(id, day, type, recipe, entry.title.orEmpty(), entry.text.orEmpty(), millis, millis))
+                val type = mealTypeOf(entry.entryType)
+                dao.upsert(MealPlanEntity(id, LocalDate.parse(day), type, recipe, entry.title.orEmpty(), entry.text.orEmpty(), millis, millis))
                 database.mealie().upsertLinks(listOf(MealieLink(MealieKind.Plan, id, entry.id.toString(), millis, null)))
             }
         }
@@ -348,7 +346,7 @@ class MealieLegacyImport(
                 list.listItems.forEach { aisle(it.label) }
             }
             val made = aisles.values.distinctBy { it.id }
-            dao.insertAisles(made)
+            dao.upsertAisles(made)
             val aisleLinks =
                 aisles.entries.distinctBy { it.value.id }.map { (label, entity) ->
                     MealieLink(MealieKind.Aisle, entity.id, label, millis, null)
@@ -372,7 +370,7 @@ class MealieLegacyImport(
                         .orEmpty()
                         .distinct()
                 val rest = made.map { it.id }.filterNot { it in order }
-                dao.insertListAisles((order + rest).mapIndexed { index, aisleId -> ListAisleEntity(id, aisleId, index) })
+                dao.upsertListAisles((order + rest).mapIndexed { index, aisleId -> ListAisleEntity(id, aisleId, index) })
                 val listBase = pair?.second?.let { JsonObject(it - "listItems").toString() }
                 mealie.upsertLinks(listOf(MealieLink(MealieKind.List, id, mealieId, millis, listBase)))
                 list ?: continue
@@ -385,7 +383,7 @@ class MealieLegacyImport(
                         .associateBy { it["id"]?.jsonPrimitive?.contentOrNull }
                 for (item in list.listItems) {
                     val itemId = UUID.randomUUID().toString()
-                    dao.insertItems(
+                    dao.upsertItems(
                         listOf(
                             ShoppingItemEntity(
                                 id = itemId,
@@ -393,8 +391,8 @@ class MealieLegacyImport(
                                 position = item.position,
                                 checked = item.checked,
                                 quantity = item.quantity,
-                                unit = item.unit?.toUnit().toColumns(),
-                                food = item.food?.toFood().toColumns(),
+                                unit = item.unit?.toUnit(),
+                                food = item.food?.toFood(),
                                 note = item.note.orEmpty(),
                                 aisleId = aisle(item.label)?.id,
                                 createdAt = millis,
@@ -404,7 +402,7 @@ class MealieLegacyImport(
                     )
                     // A recipe known only by name gets a fresh id, so the item still shows it.
                     val forRecipes = item.recipeReferences.mapNotNull { it.recipeId }.distinct()
-                    dao.insertItemRecipes(
+                    dao.upsertItemRecipes(
                         forRecipes.map { recipe ->
                             val recipeId = recipeIds[recipe] ?: UUID.randomUUID().toString()
                             ItemRecipeEntity(itemId, recipeId, recipeNames[recipe].orEmpty())
@@ -451,7 +449,7 @@ class MealieLegacyImport(
     private data class PantryCopy(val format: Int, val recipes: List<PantryEntry>)
 
     @Serializable
-    private data class PantryEntry(val summary: RecipeSummaryDto, val needs: List<PantryRepository.NeedRecord>)
+    private data class PantryEntry(val summary: RecipeSummaryDto, val needs: List<PantryNeed>)
 
     private companion object {
         val LegacyTables = listOf("legacy_recipe_summary", "legacy_recipe_detail", "legacy_cache", "legacy_pending_change")

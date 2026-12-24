@@ -34,7 +34,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
     private val server = MockWebServer()
     private val log = CopyOnWriteArrayList<Request>()
     private val holds = CopyOnWriteArrayList<Hold>()
-    private val failures = mutableMapOf<String, Int>()
+    private val failures = mutableMapOf<String, ForcedFailure>()
     private val recorded = Recorded(version.folder)
 
     val requests: List<Request> get() = log
@@ -44,6 +44,10 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     /** Drops every connection at once, like a server that is down. */
     @Volatile var refusing = false
+
+    @Volatile var unavailableCatalogAfter: String? = null
+    @Volatile var unavailableCatalogPage: Int? = null
+    @Volatile var recipePageSizeLimit = Int.MAX_VALUE
 
     private val user: JsonObject = recorded.load("user")
     val userId: String = user.string("id")
@@ -67,7 +71,7 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
     private val plan = mutableListOf<JsonObject>()
     private val lists = mutableListOf<ShoppingList>()
     private val pages = mutableMapOf<String, Made>()
-    private val lostAnswers = mutableSetOf<String>()
+    private val lostAnswers = mutableSetOf<Pair<String, String?>>()
 
     /** The group's AI, if any; it returns null when it finds no recipe. */
     @Volatile var ai: ((AiInput) -> Made?)? = null
@@ -122,6 +126,16 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
             made.string("id")
         }
 
+    /** Adds a large stable catalog without repeatedly checking names known to be unique. */
+    fun addRecipes(count: Int): List<Pair<String, String>> =
+        synchronized(this) {
+            List(count) { index ->
+                newRecipe("Recipe ${index + 1}", disambiguate = false)
+                    .also { recipes += it }
+                    .let { it.string("id") to it.string("updatedAt") }
+            }
+        }
+
     /** Edits like Mealie's editor, which bumps the update time. */
     fun change(id: String, vararg fields: Pair<String, Any?>) = synchronized(this) { save(recipeById(id)!!.with(*fields)) }
 
@@ -149,6 +163,8 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     fun addOrganizer(kind: String, name: String, id: String = UUID.randomUUID().toString()): String =
         synchronized(this) { newOrganizer(kind, name, id).string("id") }
+
+    fun removeOrganizerFromServer(kind: String, id: String) = synchronized(this) { removeOrganizer(kind, id) }
 
     fun organizerNames(kind: String): List<String> = synchronized(this) { organizers.getValue(kind).map { it.string("name") } }
 
@@ -203,16 +219,27 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
     fun page(url: String, made: Made) = synchronized(this) { pages[url] = made }
 
     /** Requests to [path] take effect but their answers are dropped, as when the connection fails mid-request. */
-    fun loseAnswers(path: String) = synchronized(this) { lostAnswers += path }
+    fun loseAnswers(path: String, method: String? = null) = synchronized(this) { lostAnswers += path to method }
 
     /** Requests to [path] wait for [Hold.release]; with [method], only those. */
     fun hold(path: String, method: String? = null): Hold = Hold(path) { method == null || it == method }.also { holds += it }
 
-    /** Requests to [path] get Mealie's error [code]. */
-    fun fail(path: String, code: Int) = synchronized(this) { failures[path] = code }
+    /** Requests to [path] get Mealie's error [code]; with [method], only those, and with [once], only the first. */
+    fun fail(path: String, code: Int, retryAfter: String? = null, method: String? = null, once: Boolean = false) =
+        synchronized(this) { failures[path] = ForcedFailure(code, retryAfter = retryAfter, method = method, once = once) }
+
+    /** Requests to [path] get a successful response containing an empty JSON object. */
+    fun failWithEmptyObject(path: String) = replyWithObject(path, JsonObject(emptyMap()))
+
+    fun replyWithObject(path: String, body: JsonObject, method: String? = null) =
+        synchronized(this) { failures[path] = ForcedFailure(OK, body = body, method = method) }
+
+    fun reply(path: String, response: MockResponse) = synchronized(this) { failures[path] = ForcedFailure(OK, response = response) }
 
     /** Undoes [fail] for [path]. */
-    fun recover(path: String) = synchronized(this) { failures.remove(path) }
+    fun recover(path: String) {
+        synchronized(this) { failures.remove(path) }
+    }
 
     /** Answers requests to its path once released. */
     class Hold internal constructor(private val path: String, private val method: (String) -> Boolean) {
@@ -246,12 +273,15 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
             holds.filter { it.matches(call) }.forEach { it.await() }
             return synchronized(this@FakeMealie) {
                 val answer =
-                    failures[call.path]?.let { errorAnswer(it) } ?: try {
+                    failures[call.path]?.takeIf { it.method == null || it.method == call.method }?.let { failure ->
+                        if (failure.once) failures.remove(call.path)
+                        failure.response ?: failure.body?.let { json(it) } ?: errorAnswer(failure.code, failure.retryAfter)
+                    } ?: try {
                         answer(call, request)
                     } catch (refusal: Refusal) {
                         json(refusal.body, refusal.code)
                     }
-                if (call.path in lostAnswers) dropped() else answer
+                if ((call.path to call.method) in lostAnswers || (call.path to null) in lostAnswers) dropped() else answer
             }
         }
     }
@@ -512,8 +542,8 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     // Recipes.
 
-    private fun newRecipe(name: String): JsonObject {
-        val taken = recipes.mapTo(mutableSetOf()) { slugOf(it.string("name")) } + keptSlugs.values
+    private fun newRecipe(name: String, disambiguate: Boolean = true): JsonObject {
+        val taken = if (disambiguate) recipes.mapTo(mutableSetOf()) { slugOf(it.string("name")) } + keptSlugs.values else emptySet()
         var unique = name
         var count = 0
         while (slugOf(unique) in taken) unique = "$name (${++count})"
@@ -640,15 +670,24 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     private fun recipesPage(url: HttpUrl): MockResponse {
         val pageNumber = url.queryParameter("page")?.toInt() ?: 1
-        val perPage = url.queryParameter("perPage")?.toInt() ?: PER_PAGE
+        if (pageNumber == unavailableCatalogPage) return errorAnswer(503)
+        val perPage = (url.queryParameter("perPage")?.toInt() ?: PER_PAGE).coerceAtMost(recipePageSizeLimit)
         val cookbook = url.queryParameter("cookbook")
         var chosen = recipes.toList()
         if (cookbook != null) {
             val book = cookbooks.firstOrNull { it.id == cookbook } ?: return json(obj("detail" to "cookbook not found"), NOT_FOUND)
             chosen = chosen.filter { held(book.string("queryFilterString"), it) }
         }
+        val filter = url.queryParameter("queryFilter")
+        if (filter != null) {
+            val id = Regex("id > \"([a-f0-9-]+)\"").matchEntire(filter)?.groupValues?.get(1)
+                ?: return json(invalid("queryFilter"), UNPROCESSABLE)
+            if (id == unavailableCatalogAfter) return errorAnswer(503)
+            chosen = chosen.filter { it.id > id }
+        }
         chosen =
             when (url.queryParameter("orderBy")) {
+                "id" -> chosen.sortedBy { it.id }
                 "updated_at" -> chosen.sortedBy { it.string("updatedAt") }
                 else -> chosen.sortedBy { it.string("createdAt") }
             }
@@ -846,6 +885,10 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
         return when {
             method == "GET" && parts.size == 2 -> {
                 json(page(known))
+            }
+
+            method == "GET" && parts.size == 3 -> {
+                known.firstOrNull { it.string("id") == parts[2] }?.let(::json) ?: errorAnswer(NOT_FOUND)
             }
 
             method == "POST" && parts.size == 2 -> {
@@ -1196,15 +1239,17 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     private fun dropped() = MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build()
 
-    private fun errorAnswer(code: Int) = json(JsonObject(mapOf("detail" to JsonPrimitive("HTTP $code"))), code)
+    private fun errorAnswer(code: Int, retryAfter: String? = null) =
+        json(JsonObject(mapOf("detail" to JsonPrimitive("HTTP $code"))), code, retryAfter)
 
     private fun created(body: JsonElement) = json(body, CREATED)
 
-    private fun json(body: JsonElement, code: Int = OK) =
+    private fun json(body: JsonElement, code: Int = OK, retryAfter: String? = null) =
         MockResponse
             .Builder()
             .code(code)
             .addHeader("Content-Type", "application/json")
+            .apply { if (retryAfter != null) addHeader("Retry-After", retryAfter) }
             .body(body.toString())
             .build()
 
@@ -1219,6 +1264,15 @@ class FakeMealie(val version: Version = Version.Latest) : Closeable {
 
     /** Aborts handling with an error [code] and [body]. */
     private class Refusal(val code: Int, val body: JsonElement) : RuntimeException()
+
+    private data class ForcedFailure(
+        val code: Int,
+        val retryAfter: String? = null,
+        val body: JsonObject? = null,
+        val method: String? = null,
+        val once: Boolean = false,
+        val response: MockResponse? = null,
+    )
 
     companion object {
         const val PASSWORD = "MyPassword"

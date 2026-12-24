@@ -17,9 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyItemScope
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,8 +28,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -45,15 +41,10 @@ import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.Space
 
-/** One line and an optional action, which wraps below rather than squeezing the text. */
 @Composable
 fun EmptyState(text: String, modifier: Modifier = Modifier, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
     FlowRow(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .heightIn(min = EmptyHeight)
-                .padding(horizontal = PageMargin),
+        modifier = modifier.fillMaxWidth().heightIn(min = EmptyHeight).padding(horizontal = PageMargin),
         horizontalArrangement = Arrangement.spacedBy(Space.s12),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
@@ -64,7 +55,6 @@ fun EmptyState(text: String, modifier: Modifier = Modifier, actionLabel: String?
 
 private val EmptyHeight = 48.dp
 
-/** One-line error; pass [onRetry] only where retrying may help. */
 @Composable
 fun ErrorState(error: AromaError, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null) {
     EmptyState(
@@ -75,7 +65,6 @@ fun ErrorState(error: AromaError, modifier: Modifier = Modifier, onRetry: (() ->
     )
 }
 
-/** Pulsing placeholder that fades in after a delay, so fast loads show no grey flash. */
 @Composable
 fun Skeleton(modifier: Modifier = Modifier, shape: Shape = RectangleShape) {
     val transition = rememberInfiniteTransition(label = "skeleton")
@@ -95,43 +84,40 @@ fun Skeleton(modifier: Modifier = Modifier, shape: Shape = RectangleShape) {
     )
 }
 
-/** Fades the skeleton out under the arriving content, so the page never goes blank; needs its own key. */
 fun Modifier.skeletonRow(scope: LazyItemScope): Modifier =
     with(scope) { animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = tween(Motion.EDGE, easing = LinearEasing)) }
 
-/** Placeholder for a line of text; [modifier] sets its width. */
 @Composable
 fun SkeletonLine(modifier: Modifier = Modifier) {
     Skeleton(modifier.height(Space.s12), shape = AromaTheme.shapes.round)
 }
 
+@Composable
+fun LinesSkeleton(modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s16)) {
+        listOf(1f, 1f, 0.8f).forEach { SkeletonLine(Modifier.fillMaxWidth(it)) }
+    }
+}
+
 private const val SKELETON_LOW = 0.6f
 
-/** Inline error under its field or button, announced by TalkBack; [hint] suggests a fix. */
 @Composable
-fun ErrorNote(title: String, message: String?, modifier: Modifier = Modifier, hint: String? = null) {
+fun ErrorNote(title: String, message: String, modifier: Modifier = Modifier, hint: String? = null) {
     val colors = AromaTheme.colors
     val type = AromaTheme.type
-    // Centres the icon on the title's first line at any font size.
-    val firstLine = with(LocalDensity.current) { type.label.lineHeight.toDp() }
-    Row(
-        modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-        horizontalArrangement = Arrangement.spacedBy(Space.s8),
-    ) {
-        Box(Modifier.height(firstLine), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_error), contentDescription = null, tint = colors.error, modifier = Modifier.size(Glyph.meta))
+    Row(modifier.fillMaxWidth().announcesChanges(), horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+        Box(Modifier.onFirstLine(type.label)) {
+            DecorativeIcon(R.drawable.ic_error, colors.error, size = Glyph.meta)
         }
         Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             Text(title, style = type.label, color = colors.error)
-            if (message != null) Text(message, style = type.bodySmall)
+            Text(message, style = type.bodySmall)
             if (hint != null) Text(hint, style = type.bodySmall)
         }
     }
 }
 
-/** Uses Mealie's own reason for a failed import when it gave one. */
+/** Mealie's own words say best why an import there failed. */
 @Composable
 fun ErrorNote(error: AromaError, modifier: Modifier = Modifier, hint: String? = null) {
     ErrorNote(
@@ -141,3 +127,5 @@ fun ErrorNote(error: AromaError, modifier: Modifier = Modifier, hint: String? = 
         hint = hint,
     )
 }
+
+fun Modifier.announcesChanges(): Modifier = semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }

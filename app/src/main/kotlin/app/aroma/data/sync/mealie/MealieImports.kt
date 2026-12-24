@@ -13,14 +13,14 @@ import app.aroma.data.JsonMediaType
 import app.aroma.data.ai.AiRecipe
 import app.aroma.data.ai.AiRequest
 import app.aroma.data.ai.RecipeAi
-import app.aroma.data.importer.ImportStep
+import app.aroma.data.sync.ImportStep
 import app.aroma.data.local.AromaDatabase
 import app.aroma.data.local.nameKey
 import app.aroma.data.mayStillFinish
 import app.aroma.data.photo.PhotoStore
 import app.aroma.data.repository.RecipeRepository
 import app.aroma.data.sync.ServerImports
-import app.aroma.data.sync.ServerReading
+import app.aroma.data.ai.ServerReading
 import app.aroma.data.sync.ServerSource
 import app.aroma.data.toAromaError
 import kotlinx.coroutines.CancellationException
@@ -42,7 +42,6 @@ import retrofit2.HttpException
 import retrofit2.await
 import java.time.Clock
 import java.time.Instant
-import java.util.Locale
 import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -108,9 +107,10 @@ class MealieImports(
         val asked = links.claim(id)
         val claim = asked ?: claim(id, ClaimKind.Import, source.url)
         return keeping(claim) {
-            val made = (if (asked == null) answered(claim) { create(source, photos, onStep) } else null) ?: awaitMade(claim)
+            val slug = if (asked == null) answered(claim) { create(source, photos, onStep) } else null
+            val made = slug ?: awaitMade(claim)
             onStep(ImportStep.Saving)
-            take(claim, made)
+            take(claim, made, byId = slug == null)
         }
     }
 
@@ -121,7 +121,7 @@ class MealieImports(
         // An untranslated rework keeps the recipe's name, which identifies the draft.
         val name = request.recipe?.name?.takeIf { request.language == null }
         val claim = claim(UUID.randomUUID().toString(), ClaimKind.Draft, source = null, name = name)
-        val content = request.recipe?.let { AiRecipe.Writer.encodeToString(AiRecipe.serializer(), AiRecipe.of(it, Locale.ROOT)) }
+        val content = request.recipe?.let { AiRecipe.write(it) }
         val parts = aiParts(content ?: request.text, url = null, request.language, request.photos)
         return try {
             keeping(claim) {
@@ -259,11 +259,13 @@ class MealieImports(
         }
 
     /** Saves [made] as the import's recipe, or returns the recipe the sync already took after the claim expired. */
-    private suspend fun take(claim: MealieClaim, made: String): Recipe =
+    private suspend fun take(claim: MealieClaim, made: String, byId: Boolean): Recipe =
         sync.exclusive {
             val session = connection.session.value ?: throw AromaError.Unauthorized()
             val api = connection.api()
-            val server = mealieCall { api.recipeJson(made) }
+            val server = mealieCall {
+                api.recipeJson(made).checkedRecipeCard(expectedId = made.takeIf { byId }, expectedSlug = made.takeUnless { byId })
+            }
             val linked = links.recipeLinkOf(server.text("id").orEmpty())
             val round = SyncRound(api, session, database, recipes, photos, words, clock, full = false)
             round.organizers = OrganizerLinks.read(round)

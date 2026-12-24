@@ -22,8 +22,8 @@ internal class HistorySync(private val round: SyncRound) {
         val linked = round.links.links(MealieKind.Cooked).mapTo(mutableSetOf()) { it.localId }
         val unsent =
             round.database
-                .backup()
-                .cooked()
+                .recipes()
+                .allCooked()
                 .any { it.id !in linked && it.recipeId in byLocal }
         if (round.full || unsent) pull(recipes.associateBy { it.mealieId })
         push(byLocal)
@@ -44,8 +44,8 @@ internal class HistorySync(private val round: SyncRound) {
         val linkedHere = known.mapTo(mutableSetOf()) { it.localId }
         val unsent =
             round.database
-                .backup()
-                .cooked()
+                .recipes()
+                .allCooked()
                 .filter { it.id !in linkedHere }
                 .groupBy { it.recipeId }
                 .mapValues { (_, entries) -> entries.toMutableList() }
@@ -76,7 +76,7 @@ internal class HistorySync(private val round: SyncRound) {
 
     private suspend fun push(recipes: Map<String, RecipeLinkState>) {
         val linked = round.links.links(MealieKind.Cooked).associateBy { it.localId }
-        val cooked = round.database.backup().cooked()
+        val cooked = round.database.recipes().allCooked()
         val ids = cooked.mapTo(mutableSetOf()) { it.id }
         for (link in linked.values.filter { it.localId !in ids }) {
             orMissing { api.deleteTimelineEvent(link.mealieId) }

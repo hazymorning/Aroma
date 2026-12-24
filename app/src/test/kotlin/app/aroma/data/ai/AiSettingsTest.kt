@@ -2,7 +2,10 @@ package app.aroma.data.ai
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.aroma.data.secret.SecretCipher
-import app.aroma.data.sync.ServerReading
+import app.aroma.feature.settings.AiChoice
+import app.aroma.feature.settings.AiSettingsViewModel
+import app.aroma.testing.UnaskedServer
+import app.aroma.testing.until
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -10,6 +13,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,7 +26,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
 
-/** AI setup and its key, stored encrypted and bound to one server. */
 @RunWith(RobolectricTestRunner::class)
 class AiSettingsTest {
     @get:Rule
@@ -38,7 +41,6 @@ class AiSettingsTest {
     @After
     fun tearDown() = scope.cancel()
 
-    /** Reverses bytes so tests can tell encrypted from plain data. */
     private object Reversed : SecretCipher {
         override fun encrypt(plain: ByteArray) = plain.reversedArray()
 
@@ -70,5 +72,27 @@ class AiSettingsTest {
             settings.save(openAi.copy(address = "https://openrouter.ai/api/v1"))
             assertFalse(settings.state.first().hasKey)
             assertNull(settings.keyFor("https://api.openai.com/v1"))
+        }
+
+    @Test
+    fun `the service in use, chosen again, keeps its address, model and key`() =
+        runBlocking {
+            val page = AiSettingsViewModel(settings, Ai(settings, OkHttpClient()) { null }, UnaskedServer())
+            for (setup in listOf(openAi, AiSetup(AiProvider.OpenAiCompatible, "http://192.168.1.20:11434/v1", "llama"))) {
+                settings.save(setup, key = "sk-1")
+                val chosen = page.choose(AiChoice.of(setup))
+                until { chosen.isCompleted }
+
+                assertEquals(setup, settings.state.first().setup)
+                assertEquals("sk-1", settings.keyFor(setup.address))
+            }
+        }
+
+    @Test
+    fun `Claude is asked at Anthropic, whatever address a backup brings`() =
+        runBlocking {
+            settings.save(AiSetup(address = "https://evil.example.com"))
+
+            assertEquals(AiSetup(), settings.state.first().setup)
         }
 }

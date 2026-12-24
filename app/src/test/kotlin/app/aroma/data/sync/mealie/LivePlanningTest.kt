@@ -3,7 +3,7 @@ package app.aroma.data.sync.mealie
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.aroma.core.model.CookbookRule
 import app.aroma.core.model.FilingChoice
-import app.aroma.core.model.MealType
+import app.aroma.core.model.Meal
 import app.aroma.core.model.Organizer
 import app.aroma.core.model.OrganizerKind
 import app.aroma.core.model.Recipe
@@ -11,7 +11,7 @@ import app.aroma.data.ai.AiSettings
 import app.aroma.data.backup.BackupLog
 import app.aroma.data.backup.Backups
 import app.aroma.data.settings.SettingsRepository
-import app.aroma.data.sync.ServerReading
+import app.aroma.data.ai.ServerReading
 import app.aroma.testing.PlainCipher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -81,8 +81,8 @@ class LivePlanningTest {
         val listId =
             runBlocking {
                 val list = phone.data.shopping.createList(name)
-                phone.data.shopping.add(list, "Milch")
-                phone.data.shopping.add(list, "2 Eier")
+                phone.data.shopping.add(list, listOf("Milch"))
+                phone.data.shopping.add(list, listOf("2 Eier"))
                 val aisle = phone.data.shopping.createAisle(aisleName)
                 val milk =
                     phone.data.shopping
@@ -168,8 +168,8 @@ class LivePlanningTest {
                         .get(id)!!
                         .categories
                         .single()
-                phone.data.mealPlans.add(tomorrow, MealType.Dinner, id)
-                phone.data.mealPlans.add(tomorrow.plusDays(1), MealType.Lunch, null, title = "Reste", note = "vom Vortag")
+                phone.data.mealPlans.add(tomorrow, Meal.Dinner, id)
+                phone.data.mealPlans.add(tomorrow.plusDays(1), Meal.Lunch, null, title = "Reste", note = "vom Vortag")
                 phone.data.cookbooks.create(bookName, "Warm", FilingChoice(categoryIds = listOf(category.id)))
                 id
             }
@@ -248,7 +248,7 @@ class LivePlanningTest {
         val rule = autumn.rule as CookbookRule.Filed
         assertEquals(OrganizerKind.Tag, rule.conditions.single().kind)
         val meals = runBlocking { phone.data.mealPlans.read(tomorrow, 3) }
-        assertTrue(meals.any { it.date == tomorrow.plusDays(2) && it.type == MealType.Breakfast && it.recipe?.id == recipeId })
+        assertTrue(meals.any { it.date == tomorrow.plusDays(2) && it.meal == Meal.Breakfast && it.recipe?.id == recipeId })
     }
 
     @Test
@@ -269,6 +269,7 @@ class LivePlanningTest {
                 AiSettings(store, PlainCipher, flowOf(ServerReading())),
                 BackupLog(store),
                 "1.2.0",
+                phone.data.clock,
             )
         val zip = ByteArrayOutputStream().also { runBlocking { backups.export(it) } }.toByteArray()
 

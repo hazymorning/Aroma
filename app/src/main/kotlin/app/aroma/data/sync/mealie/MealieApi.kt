@@ -64,16 +64,23 @@ interface MealieApi {
         @Query("orderBy") orderBy: String? = null,
         @Query("orderDirection") orderDirection: String? = null,
         @Query("cookbook") cookbook: String? = null,
-    ): PageDto<RecipeSummaryDto>
+        @Query("queryFilter") queryFilter: String? = null,
+    ): RecipePageDto
 
     @GET("api/recipes/{slug}")
     suspend fun recipeJson(
         @Path("slug") slug: String,
+        @Header("Authorization") authorization: String? = null,
     ): JsonObject
 
     @POST("api/recipes")
     suspend fun createRecipe(
         @Body body: CreateRecipeDto,
+    ): String
+
+    @POST("api/recipes")
+    suspend fun createRecipe(
+        @Body body: RequestBody,
     ): String
 
     /**
@@ -193,7 +200,13 @@ interface MealieApi {
     suspend fun organizers(
         @Path("kind") kind: String,
         @Query("perPage") perPage: Int = -1,
-    ): PageDto<JsonObject>
+    ): OrganizerPageDto
+
+    @GET("api/organizers/{kind}/{id}")
+    suspend fun organizer(
+        @Path("kind") kind: String,
+        @Path("id") id: String,
+    ): JsonObject
 
     @POST("api/organizers/{kind}")
     suspend fun createOrganizer(

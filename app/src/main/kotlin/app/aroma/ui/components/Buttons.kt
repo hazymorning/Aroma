@@ -4,12 +4,10 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
@@ -43,7 +41,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.aroma.R
@@ -52,28 +49,19 @@ import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.LocalWindowLayout
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.PressTint
+import app.aroma.ui.theme.PressTintOnInk
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.TouchTarget
 import app.aroma.ui.theme.layeredShadow
 
 val ButtonHeight: Dp = 48.dp
-
-/** Fits inside a box. */
-val CompactButtonHeight: Dp = 36.dp
-
-/** A compact button's room on either side of its label. */
+private val CompactButtonHeight: Dp = 36.dp
 val CompactButtonPadding: Dp = Space.s16
-
-/** How far a compact button's touch area reaches past its pill, above and below; spacing is measured from the pill. */
 val CompactButtonReach: Dp = (TouchTarget - CompactButtonHeight) / 2
-
-/** For cook mode, easier to hit from across the counter. */
 val TallButtonHeight: Dp = 56.dp
-
-/** Content alpha of a disabled control. */
 internal const val DISABLED = 0.38f
 
-/** A screen's main action; while [loading], a spinner replaces the label at the same width. */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -88,7 +76,6 @@ fun PrimaryButton(
 ) {
     val colors = AromaTheme.colors
     val usable = enabled && !loading
-    // Until it can act, it rests in the paper's own pressed tone rather than a grey wash of ink.
     val fill by animateColorAsState(if (enabled || loading) colors.ink else colors.surfacePressed, Motion.state(), label = "fill")
     val content by animateColorAsState(if (enabled || loading) colors.onInk else colors.inkTertiary, Motion.state(), label = "content")
     ButtonFrame(
@@ -110,10 +97,7 @@ fun PrimaryButton(
         Busy(loading, tint) {
             AnimatedContent(
                 targetState = ButtonWords(text, icon, trailingIcon),
-                transitionSpec = {
-                    fadeIn(Motion.after()) togetherWith fadeOut(Motion.edge()) using
-                        SizeTransform(clip = false) { _, _ -> Motion.state() }
-                },
+                transitionSpec = { fadeThrough() },
                 contentAlignment = Alignment.Center,
                 label = "primaryLabel",
             ) { words -> ButtonLabel(words.text, words.icon, tint, trailingIcon = words.trailingIcon) }
@@ -127,27 +111,18 @@ private data class ButtonWords(
     @param:DrawableRes val trailingIcon: Int?,
 )
 
-/**
- * The one button that floats: the library's way to add a recipe, in the bottom end corner of the page, which runs on
- * beneath it. An ink pill with a glyph and a word, tall as cook mode's buttons, it casts the shadow of what floats. It
- * keeps clear of the tab bar, and hides with it while the keyboard is up.
- */
 @Composable
-fun BoxScope.FloatingButton(
+internal fun BoxScope.FloatingButton(
     text: String,
     @DrawableRes icon: Int,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val above = if (LocalWindowLayout.current.floatingActions) PageMargin else Space.s16
     AnimatedVisibility(
         visible = !WindowInsets.isImeVisible,
         enter = fadeIn(Motion.edge()),
         exit = fadeOut(Motion.edge()),
-        modifier =
-            modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = PageMargin, bottom = LocalBottomBarInset.current + above),
+        modifier = Modifier.align(Alignment.BottomEnd).padding(end = PageMargin, bottom = LocalBottomBarInset.current + above),
     ) {
         PrimaryButton(
             text = text,
@@ -159,10 +134,8 @@ fun BoxScope.FloatingButton(
     }
 }
 
-/** Room a page leaves at its end, so what ends it scrolls clear of a [FloatingButton] and the shadow it casts. */
 val FloatingButtonRoom: Dp = TallButtonHeight + Space.s16 * 2
 
-/** Action beside the main one. */
 @Composable
 fun SecondaryButton(
     text: String,
@@ -183,7 +156,6 @@ fun SecondaryButton(
     ) { tint -> ButtonLabel(text, icon, tint) }
 }
 
-/** Cross-fades [label] with a spinner; the label stays laid out, so the button keeps its width. */
 @Composable
 private fun Busy(loading: Boolean, tint: Color, label: @Composable () -> Unit) {
     val busy by animateFloatAsState(if (loading) 1f else 0f, Motion.edge(), label = "busy")
@@ -205,7 +177,6 @@ private fun ButtonFrame(
     label: @Composable (Color) -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    // Width reaches the pill but height does not, so a compact pill stays 36 dp in a 48 dp target.
     Box(
         modifier =
             modifier
@@ -220,7 +191,6 @@ private fun ButtonFrame(
                     .wrapContentHeight()
                     .heightIn(min = height)
                     .clip(CircleShape)
-                    // Drawn, not composed, so the animated fill causes no recomposition.
                     .drawBehind { drawRect(fill()) }
                     .indication(interaction, if (onInk) PressTintOnInk else PressTint)
                     .padding(horizontal = if (height == CompactButtonHeight) CompactButtonPadding else Space.s24, vertical = Space.s8),
@@ -239,24 +209,22 @@ private fun ButtonLabel(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         icon?.let {
-            Icon(painterResource(it), contentDescription = null, tint = color, modifier = Modifier.size(Glyph.control))
+            DecorativeIcon(it, color)
             Spacer(Modifier.width(Space.s8))
         }
-        Text(text, style = AromaTheme.type.label, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = AromaTheme.type.label, color = color, maxLines = 1)
         trailingIcon?.let {
             Spacer(Modifier.width(Space.s8))
-            Icon(painterResource(it), contentDescription = null, tint = color, modifier = Modifier.size(Glyph.control))
+            DecorativeIcon(it, color)
         }
     }
 }
 
-/** The app's only spinner, shown in a button or in place of one while its action runs. */
 @Composable
-fun ButtonProgress(color: Color, modifier: Modifier = Modifier) {
-    CircularProgressIndicator(strokeWidth = 1.5.dp, color = color, modifier = modifier.size(Glyph.control))
+internal fun ButtonProgress(color: Color) {
+    CircularProgressIndicator(strokeWidth = 1.5.dp, color = color, modifier = Modifier.size(Glyph.control))
 }
 
-/** Accent text button aligned to the content edge; [inline] fits within a line of meta text. */
 @Composable
 fun TextAction(
     text: String,
@@ -272,54 +240,35 @@ fun TextAction(
     Row(
         modifier =
             modifier
-                // Inline, the touch target extends past the line without a min height that would push lines apart.
                 .then(if (inline) Modifier else Modifier.heightIn(min = TouchTarget))
                 .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
             Modifier
-                // The press tint extends past the words on both sides while the words stay on the edge.
                 .offset(x = -Space.s4)
-                // A radius of half a line height keeps a wrapped second line's first letters unclipped.
                 .clip(RoundedCornerShape(line / 2))
                 .indication(interaction, PressTint)
                 .padding(horizontal = Space.s4),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             icon?.let {
-                Icon(painterResource(it), contentDescription = null, tint = accent, modifier = Modifier.size(Glyph.control))
+                DecorativeIcon(it, accent)
                 Spacer(Modifier.width(Space.s4))
             }
-            Text(
-                text,
-                style = style,
-                color = accent,
-                maxLines = if (inline) 1 else 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Text(text, style = style, color = accent, maxLines = if (inline) 1 else 2)
         }
     }
 }
 
-/** Where an icon button sits, which sets its circle's size and fill. */
 enum class IconButtonPlace {
-    /** On the page or in a box. */
     Content,
-
     Bar,
-
-    /** On a light circle so it reads on any picture. */
     Photo,
-
-    /** Cook mode's bar, next to the tall button. */
     TallBar,
-
-    /** Bare glyph in a page header; the circle shows only while pressed. */
     Header,
 }
 
-/** [dot] flags a state such as an active filter; [confirmed] swaps the icon for a check. */
 @Composable
 fun IconButton(
     @DrawableRes icon: Int,
@@ -334,11 +283,8 @@ fun IconButton(
     val colors = AromaTheme.colors
     val fill =
         when (place) {
-            // What holds the button sets the fill: a circle on a docked bar, none on a floating one.
             IconButtonPlace.Content, IconButtonPlace.Bar, IconButtonPlace.TallBar -> AromaTheme.tonalFill
-
             IconButtonPlace.Header -> Color.Transparent
-
             IconButtonPlace.Photo -> colors.background.copy(alpha = ON_PHOTO)
         }
     val circle =
@@ -381,27 +327,15 @@ fun IconButton(
             visible = dot,
             enter = fadeIn(Motion.edge()),
             exit = fadeOut(Motion.edge()),
-            modifier =
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = Space.s4, end = Space.s4),
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = Space.s4, end = Space.s4),
         ) {
-            Box(
-                Modifier
-                    .size(DotSize)
-                    .background(colors.accent, CircleShape),
-            )
+            Box(Modifier.size(DotSize).background(colors.accent, CircleShape))
         }
     }
 }
 
-/** Circle diameter of an icon button on the page or on a photo. */
 val IconCircle: Dp = 40.dp
-
-/** Target overhang past the circle; end rows this much short of the margin to align the circle. */
 val IconButtonReach: Dp = (TouchTarget - IconCircle) / 2
 
 private val DotSize = 8.dp
-
-/** Background alpha of an icon button's circle on a photo. */
 private const val ON_PHOTO = 0.9f

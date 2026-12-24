@@ -1,8 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-    The scrim fading in above words set on a photo: clear at the top, @color/widget_scrim at the foot,
-    where the scrim behind the words takes over. Eased at both ends, so neither edge shows.
--->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="8dp"

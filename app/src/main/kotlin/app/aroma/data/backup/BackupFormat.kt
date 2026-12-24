@@ -1,9 +1,9 @@
 package app.aroma.data.backup
 
+import app.aroma.core.format.webLinkOrNull
 import app.aroma.core.model.Ingredient
 import app.aroma.core.model.IngredientFood
 import app.aroma.core.model.IngredientUnit
-import app.aroma.core.model.LinkedRecipe
 import app.aroma.core.model.NutritionKind
 import app.aroma.core.model.NutritionValue
 import app.aroma.core.model.Organizer
@@ -19,21 +19,22 @@ import kotlinx.serialization.json.Json
 import java.time.Instant
 
 /*
- * Backups use Nextcloud Cookbook's layout (a folder per recipe with recipe.json and full.jpg) so other apps can import them.
- * The index is a dot-file so Mealie's Nextcloud import does not take it for a recipe. Times are ISO 8601.
+ * A backup is a ZIP in the layout of Nextcloud Cookbook, so other apps can import the recipes: a folder for each with
+ * recipe.json and full.jpg. Everything else is in one dot-file, which Mealie's import does not take for a recipe.
+ * Times are ISO 8601.
  */
 
 internal object BackupFiles {
-    /** All non-recipe data, at the ZIP root. */
     const val INDEX = ".aroma.json"
     const val RECIPE = "recipe.json"
+    const val MEALIE = ".aroma-mealie.json"
     const val PHOTO = "full.jpg"
 
-    /** Format marker; bump [VERSION] for every change a reader must know about. */
     const val FORMAT = "aroma-backup"
+
+    /** Goes up with every change an older Aroma could not read. */
     const val VERSION = 1
 
-    /** Pretty-printed for people; tolerant of unknown keys and invalid values on read. */
     val Json =
         Json {
             prettyPrint = true
@@ -43,7 +44,6 @@ internal object BackupFiles {
         }
 }
 
-/** Everything but the recipes; [recipes] lists the recipe folders in order. */
 @Serializable
 internal data class BackupIndex(
     val format: String,
@@ -60,7 +60,7 @@ internal data class BackupIndex(
     val settings: BackupSettings = BackupSettings(),
 )
 
-/** A category, tag or tool; [type] is "category", "tag" or "tool". */
+/** [type] is "category", "tag" or "tool". */
 @Serializable
 internal data class BackupOrganizer(
     val id: String,
@@ -132,8 +132,8 @@ internal data class BackupItem(
     val position: Int,
     val checked: Boolean = false,
     val quantity: Double = 0.0,
-    val unit: BackupUnit? = null,
-    val food: BackupFood? = null,
+    val unit: IngredientUnit? = null,
+    val food: IngredientFood? = null,
     val note: String = "",
     val aisleId: String? = null,
     val recipes: List<BackupItemRecipe> = emptyList(),
@@ -148,29 +148,14 @@ internal data class BackupItemRecipe(val recipeId: String, val name: String)
 @Serializable
 internal data class BackupAisleMemory(val key: String, val aisleId: String)
 
-@Serializable
-internal data class BackupUnit(
-    val name: String,
-    val pluralName: String? = null,
-    val abbreviation: String = "",
-    val pluralAbbreviation: String? = null,
-    val useAbbreviation: Boolean = false,
-    val useFraction: Boolean = true,
-    val standardQuantity: Double? = null,
-    val standardUnit: String? = null,
-)
-
-@Serializable
-internal data class BackupFood(val name: String, val pluralName: String? = null, val aisle: String? = null)
-
-/** Settings without credentials; a null field keeps the phone's value on restore. */
+/** No keys or passwords. What a backup leaves out stays as it is on the phone. */
 @Serializable
 internal data class BackupSettings(
     val name: String? = null,
     val theme: String? = null,
     val dynamicColor: Boolean? = null,
     val language: String? = null,
-    /** For versions before Home's sections could be moved; [home] replaces it. */
+    /** For versions that could not move Home's sections yet; newer ones read [home]. */
     val hiddenHomeSections: List<String>? = null,
     val home: List<HomeBlockRecord>? = null,
     val keepScreenOn: Boolean? = null,
@@ -186,7 +171,7 @@ internal data class BackupSettings(
     val ai: BackupAi? = null,
 )
 
-/** The AI setup without its key, which never goes into a backup. */
+/** The key never goes into a backup. */
 @Serializable
 internal data class BackupAi(val provider: String, val address: String, val model: String)
 
@@ -198,9 +183,9 @@ internal data class BackupRecipe(
     val description: String = "",
     val servings: Double = 0.0,
     val yieldText: String? = null,
-    val prepTime: BackupTime? = null,
-    val cookTime: BackupTime? = null,
-    val totalTime: BackupTime? = null,
+    val prepTime: RecipeTime? = null,
+    val cookTime: RecipeTime? = null,
+    val totalTime: RecipeTime? = null,
     val rating: Double? = null,
     val favorite: Boolean = false,
     val lastCooked: String? = null,
@@ -209,9 +194,9 @@ internal data class BackupRecipe(
     val categories: List<String> = emptyList(),
     val tags: List<String> = emptyList(),
     val tools: List<String> = emptyList(),
-    val ingredients: List<BackupIngredient> = emptyList(),
-    val steps: List<BackupStep> = emptyList(),
-    val notes: List<BackupNote> = emptyList(),
+    val ingredients: List<Ingredient> = emptyList(),
+    val steps: List<Step> = emptyList(),
+    val notes: List<RecipeNote> = emptyList(),
     val nutrition: Map<String, String> = emptyMap(),
     val photo: Boolean = false,
     val createdAt: String,
@@ -220,62 +205,15 @@ internal data class BackupRecipe(
 )
 
 @Serializable
-internal data class BackupTime(val minutes: Int? = null, val text: String? = null)
-
-@Serializable
 internal data class BackupCooked(val id: String, val at: String)
-
-@Serializable
-internal data class BackupIngredient(
-    val id: String,
-    val section: String? = null,
-    val quantity: Double = 0.0,
-    val unit: BackupUnit? = null,
-    val food: BackupFood? = null,
-    val note: String = "",
-    /** Name of the Mealie-linked recipe this line stands for. */
-    val linkedRecipe: String? = null,
-)
-
-/** [ingredients] are the ids of the ingredients the step uses. */
-@Serializable
-internal data class BackupStep(
-    val id: String,
-    val title: String? = null,
-    val text: String,
-    val ingredients: List<String> = emptyList(),
-    val durationSeconds: Int? = null,
-)
-
-@Serializable
-internal data class BackupNote(val title: String = "", val text: String = "")
 
 internal fun Instant.iso(): String = toString()
 
 internal fun Long.iso(): String = Instant.ofEpochMilli(this).toString()
 
-/** Epoch millis of an ISO instant; null if [text] does not parse. */
 internal fun millisOf(text: String?): Long? = text?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
 
-internal fun RecipeTime.backup() = BackupTime(minutes, text)
-
-internal fun BackupTime.time(): RecipeTime? =
-    RecipeTime(
-        minutes?.takeIf {
-            it > 0
-        },
-        text?.takeIf { it.isNotBlank() },
-    ).takeUnless { it.isEmpty }
-
-internal fun IngredientUnit.backup() =
-    BackupUnit(name, pluralName, abbreviation, pluralAbbreviation, useAbbreviation, useFraction, standardQuantity, standardUnit)
-
-internal fun BackupUnit.unit() =
-    IngredientUnit(name, pluralName, abbreviation, pluralAbbreviation, useAbbreviation, useFraction, standardQuantity, standardUnit)
-
-internal fun IngredientFood.backup() = BackupFood(name, pluralName, aisle)
-
-internal fun BackupFood.food() = IngredientFood(name, pluralName, aisle)
+private fun instantOf(text: String?): Instant? = millisOf(text)?.let(Instant::ofEpochMilli)
 
 internal fun backupOf(recipe: Recipe, cooked: List<BackupCooked>, userUpdatedAt: Long) =
     BackupRecipe(
@@ -284,9 +222,9 @@ internal fun backupOf(recipe: Recipe, cooked: List<BackupCooked>, userUpdatedAt:
         description = recipe.description,
         servings = recipe.servings,
         yieldText = recipe.yieldText,
-        prepTime = recipe.prepTime?.backup(),
-        cookTime = recipe.cookTime?.backup(),
-        totalTime = recipe.totalTime?.backup(),
+        prepTime = recipe.prepTime,
+        cookTime = recipe.cookTime,
+        totalTime = recipe.totalTime,
         rating = recipe.rating,
         favorite = recipe.isFavorite,
         lastCooked = recipe.lastCooked?.iso(),
@@ -295,12 +233,9 @@ internal fun backupOf(recipe: Recipe, cooked: List<BackupCooked>, userUpdatedAt:
         categories = recipe.categories.map { it.name },
         tags = recipe.tags.map { it.name },
         tools = recipe.tools.map { it.name },
-        ingredients =
-            recipe.ingredients.map {
-                BackupIngredient(it.id, it.section, it.quantity, it.unit?.backup(), it.food?.backup(), it.note, it.linkedRecipe?.name)
-            },
-        steps = recipe.steps.map { BackupStep(it.id, it.title, it.text, it.ingredientIds, it.durationSeconds) },
-        notes = recipe.notes.map { BackupNote(it.title, it.text) },
+        ingredients = recipe.ingredients,
+        steps = recipe.steps,
+        notes = recipe.notes,
         nutrition = recipe.nutrition.associate { it.kind.name to it.value },
         photo = recipe.photo != null,
         createdAt = recipe.createdAt.iso(),
@@ -308,33 +243,29 @@ internal fun backupOf(recipe: Recipe, cooked: List<BackupCooked>, userUpdatedAt:
         userUpdatedAt = userUpdatedAt.iso(),
     )
 
-/** Organizers come back by name only; saving the recipe resolves them to local organizers. */
+/** Categories, tags and tools come back by name only; saving the recipe finds the phone's own of that name. */
 internal fun recipeOf(backup: BackupRecipe, photo: Photo?): Recipe =
     Recipe(
         id = backup.id,
         name = backup.name,
         description = backup.description,
         photo = photo,
-        totalTime = backup.totalTime?.time(),
-        prepTime = backup.prepTime?.time(),
-        cookTime = backup.cookTime?.time(),
-        servings = backup.servings.takeIf { it > 0 } ?: 0.0,
+        totalTime = backup.totalTime,
+        prepTime = backup.prepTime,
+        cookTime = backup.cookTime,
+        servings = backup.servings.coerceAtLeast(0.0),
         yieldText = backup.yieldText,
         rating = backup.rating,
         isFavorite = backup.favorite,
-        lastCooked = millisOf(backup.lastCooked)?.let(Instant::ofEpochMilli),
+        lastCooked = instantOf(backup.lastCooked),
         categories = backup.categories.map(Organizer::new),
         tags = backup.tags.map(Organizer::new),
         tools = backup.tools.map(Organizer::new),
-        // Untrusted, so only a web link is kept.
-        sourceUrl = backup.sourceUrl?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
-        ingredients =
-            backup.ingredients.map {
-                Ingredient(it.id, it.section, it.quantity, it.unit?.unit(), it.food?.food(), it.note, it.linkedRecipe?.let(::LinkedRecipe))
-            },
-        steps = backup.steps.map { Step(it.id, it.title, it.text, it.ingredients, it.durationSeconds) },
-        notes = backup.notes.map { RecipeNote(it.title, it.text) },
+        sourceUrl = backup.sourceUrl?.webLinkOrNull(),
+        ingredients = backup.ingredients,
+        steps = backup.steps,
+        notes = backup.notes,
         nutrition = backup.nutrition.mapNotNull { (kind, value) -> enumOrNull<NutritionKind>(kind)?.let { NutritionValue(it, value) } },
-        createdAt = millisOf(backup.createdAt)?.let(Instant::ofEpochMilli) ?: Instant.EPOCH,
-        updatedAt = millisOf(backup.updatedAt)?.let(Instant::ofEpochMilli) ?: Instant.EPOCH,
+        createdAt = instantOf(backup.createdAt) ?: Instant.EPOCH,
+        updatedAt = instantOf(backup.updatedAt) ?: Instant.EPOCH,
     )

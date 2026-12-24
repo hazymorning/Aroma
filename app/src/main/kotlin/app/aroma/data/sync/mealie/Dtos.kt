@@ -19,7 +19,12 @@ data class TokenDto(
 )
 
 @Serializable
-data class UserDto(val id: String, val username: String = "", val fullName: String? = null)
+data class UserDto(
+    val id: String,
+    val username: String = "",
+    val fullName: String? = null,
+    val groupId: String? = null,
+)
 
 @Serializable
 data class ApiTokenRequest(val name: String)
@@ -34,7 +39,26 @@ data class PageDto<T>(
 )
 
 @Serializable
+data class RecipePageDto(
+    val items: List<RecipeSummaryDto>,
+    @SerialName("total_pages") val totalPages: Int = 0,
+    val total: Int? = null,
+    @SerialName("per_page") val perPage: Int? = null,
+)
+
+@Serializable
 data class OrganizerDto(val id: String, val name: String = "", val slug: String = "")
+
+@Serializable
+data class OrganizerPageDto(
+    val items: List<JsonObject>,
+    val page: Int,
+    @SerialName("per_page") val perPage: Int,
+    val total: Int,
+    @SerialName("total_pages") val totalPages: Int,
+    val next: String? = null,
+    val previous: String? = null,
+)
 
 @Serializable
 data class CreateOrganizerDto(val name: String)
@@ -99,6 +123,7 @@ data class RecipeDto(
 
 @Serializable
 data class IngredientDto(
+    val disableAmount: Boolean = false,
     val quantity: Double? = null,
     val unit: UnitDto? = null,
     val food: FoodDto? = null,
@@ -145,7 +170,7 @@ data class IngredientReferenceDto(val referenceId: String? = null)
 data class NoteDto(val title: String? = null, val text: String? = null)
 
 @Serializable
-data class RatingsDto(val ratings: List<RatingDto> = emptyList())
+data class RatingsDto(val ratings: List<RatingDto>)
 
 @Serializable
 data class RatingDto(val recipeId: String, val rating: Double? = null, val isFavorite: Boolean = false)

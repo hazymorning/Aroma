@@ -1,54 +1,49 @@
 package app.aroma.feature.settings
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.TextObfuscationMode
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import app.aroma.R
 import app.aroma.data.ai.AiProvider
 import app.aroma.data.ai.AiSettingsState
 import app.aroma.ui.components.AromaBottomSheet
-import app.aroma.ui.components.ChoiceRow
 import app.aroma.ui.components.ChoiceSheet
 import app.aroma.ui.components.DetailPage
-import app.aroma.ui.components.IconButton
+import app.aroma.ui.components.Group
 import app.aroma.ui.components.LabeledSecureTextField
 import app.aroma.ui.components.LabeledTextField
-import app.aroma.ui.components.PrimaryButton
+import app.aroma.ui.components.SelectRow
 import app.aroma.ui.components.Separator
 import app.aroma.ui.components.SettingsRow
 import app.aroma.ui.components.SheetAction
+import app.aroma.ui.components.SheetButton
+import app.aroma.ui.components.SheetFooter
 import app.aroma.ui.components.SheetGroups
+import app.aroma.ui.components.SmallNote
 import app.aroma.ui.components.SwitchRow
-import app.aroma.ui.components.Text
 import app.aroma.ui.components.TonalBox
-import app.aroma.ui.components.hideThen
+import app.aroma.ui.components.announcesChanges
 import app.aroma.ui.components.messageRes
-import app.aroma.ui.components.rememberFullSheetState
-import app.aroma.ui.theme.AromaTheme
+import app.aroma.ui.components.rememberSearchResults
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.Space
 
@@ -65,20 +60,16 @@ data class AiSettingsActions(
 
 private enum class AiSheet { Service, Address, Key, Model }
 
-/** Either a service with the user's own key or the connected Mealie's AI, plus a note on what is sent. */
 @Composable
-fun AiSettingsScreen(state: AiSettingsUiState, actions: AiSettingsActions, modifier: Modifier = Modifier) {
+internal fun AiSettingsScreen(state: AiSettingsUiState, actions: AiSettingsActions) {
     var sheet by rememberSaveable { mutableStateOf<AiSheet?>(null) }
     val ai = state.ai
     val setup = ai.setup
-    DetailPage(title = stringResource(R.string.ai_title), onBack = actions.onBack, modifier = modifier) {
+    val inMealie = setup.provider == AiProvider.Mealie
+    DetailPage(title = stringResource(R.string.settings_ai), onBack = actions.onBack) {
         Column(Modifier.padding(horizontal = PageMargin)) {
             TonalBox(contentPadding = PaddingValues()) {
-                SwitchRow(
-                    title = stringResource(R.string.ai_use),
-                    checked = ai.on,
-                    onCheckedChange = actions.onOnChange,
-                )
+                SwitchRow(title = stringResource(R.string.ai_use), checked = ai.on, onCheckedChange = actions.onOnChange)
             }
             Group(stringResource(R.string.ai_connection)) {
                 SettingsRow(
@@ -86,21 +77,21 @@ fun AiSettingsScreen(state: AiSettingsUiState, actions: AiSettingsActions, modif
                     value = state.choice.label(),
                     onClick = { sheet = AiSheet.Service },
                 )
-                if (setup.provider == AiProvider.Mealie) {
-                    Separator()
+                Separator()
+                if (inMealie) {
                     SettingsRow(
                         title = stringResource(R.string.ai_mealie),
-                        value = mealieStatus(state),
-                        description = (state.test as? ConnectionTest.Failed)?.let { stringResource(it.error.messageRes()) },
-                        onClick = actions.onTest.takeIf { state.test != ConnectionTest.Running && ai.server.address != null },
+                        value = stringResource(state.mealieStatus()),
+                        description = (state.test as? ServiceAnswer.Failed)?.let { stringResource(it.error.messageRes()) },
+                        onClick = actions.onTest.takeIf { state.test != ServiceAnswer.Waiting && ai.server.address != null },
                         chevron = false,
-                        modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                        modifier = Modifier.announcesChanges(),
                     )
                 } else {
-                    OwnService(state, actions) { sheet = it }
+                    OwnService(state, actions, onOpen = { sheet = it })
                 }
             }
-            Note(stringResource(if (setup.provider == AiProvider.Mealie) R.string.ai_privacy_mealie else R.string.ai_privacy))
+            Note(stringResource(if (inMealie) R.string.ai_privacy_mealie else R.string.ai_privacy))
         }
     }
     when (sheet) {
@@ -112,7 +103,7 @@ fun AiSettingsScreen(state: AiSettingsUiState, actions: AiSettingsActions, modif
                 optionLabel = { it.label() },
                 onSelect = { choice ->
                     actions.onChoose(choice)
-                    // A custom service is unusable without an address, so ask for it first.
+                    // Without its address the service can't be used.
                     if (choice == AiChoice.OtherAddress) sheet = AiSheet.Address
                 },
                 onDismiss = { if (sheet == AiSheet.Service) sheet = null },
@@ -120,220 +111,170 @@ fun AiSettingsScreen(state: AiSettingsUiState, actions: AiSettingsActions, modif
         }
 
         AiSheet.Address -> {
-            AddressSheet(setup.address, actions.onAddressChange) { sheet = null }
+            AddressSheet(setup.address, actions.onAddressChange, onDismiss = { sheet = null })
         }
 
         AiSheet.Key -> {
-            KeySheet(ai, actions.onKeyChange) { sheet = null }
+            KeySheet(ai, actions.onKeyChange, onDismiss = { sheet = null })
         }
 
         AiSheet.Model -> {
-            ModelSheet(setup.model, state.models, actions.onModelChange) { sheet = null }
+            ModelSheet(state, actions, onDismiss = { sheet = null })
         }
 
         null -> {}
     }
 }
 
-/** Rows for a service used with the user's own key; only OpenAI-compatible ones have an address. */
 @Composable
-private fun ColumnScope.OwnService(state: AiSettingsUiState, actions: AiSettingsActions, open: (AiSheet) -> Unit) {
-    val ai = state.ai
-    val setup = ai.setup
+private fun ColumnScope.OwnService(state: AiSettingsUiState, actions: AiSettingsActions, onOpen: (AiSheet) -> Unit) {
+    val setup = state.ai.setup
     if (setup.provider == AiProvider.OpenAiCompatible) {
-        Separator()
         SettingsRow(
             title = stringResource(R.string.ai_address),
-            value = setup.address.ifBlank { stringResource(R.string.ai_address_missing) },
+            value = setup.address.ifBlank { stringResource(R.string.ai_missing) },
             description = stringResource(R.string.ai_address_in_clear).takeIf { setup.sendsKeyInTheClear },
-            onClick = { open(AiSheet.Address) },
+            onClick = { onOpen(AiSheet.Address) },
         )
+        Separator()
     }
-    Separator()
     SettingsRow(
         title = stringResource(R.string.ai_key),
-        value = stringResource(ai.keyStatus()),
-        onClick = { open(AiSheet.Key) },
+        value = stringResource(state.ai.keyStatus()),
+        onClick = { onOpen(AiSheet.Key) },
     )
     Separator()
     SettingsRow(
         title = stringResource(R.string.ai_model),
-        value = setup.model.ifBlank { stringResource(R.string.ai_model_choose) },
-        onClick = {
-            actions.onLoadModels()
-            open(AiSheet.Model)
-        },
+        value = setup.model.ifBlank { stringResource(R.string.action_choose) },
+        onClick = { onOpen(AiSheet.Model) },
     )
     Separator()
     SettingsRow(
         title = stringResource(R.string.ai_test),
-        description = testResult(state),
-        onClick = actions.onTest.takeIf { state.test != ConnectionTest.Running },
+        description = state.test?.let { stringResource(it.result(setup.model)) },
+        onClick = actions.onTest.takeIf { state.test != ServiceAnswer.Waiting },
         chevron = false,
-        modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        modifier = Modifier.announcesChanges(),
     )
 }
 
 @Composable
-internal fun AiChoice.label(): String =
-    when (this) {
-        AiChoice.Mealie -> stringResource(R.string.ai_service_mealie)
-        AiChoice.Claude -> stringResource(R.string.ai_service_claude)
-        is AiChoice.Compatible -> service.name
-        AiChoice.OtherAddress -> stringResource(R.string.ai_service_other)
+@ReadOnlyComposable
+private fun AiChoice.label(): String =
+    when (setup.provider) {
+        AiProvider.Mealie -> stringResource(R.string.settings_mealie)
+        AiProvider.Anthropic -> stringResource(R.string.ai_service_claude)
+        AiProvider.OpenAiCompatible -> setup.service?.name ?: stringResource(R.string.ai_service_other)
     }
 
-/** Summary for the settings row; a custom address shows as its host. */
+/** A service Aroma does not know goes by its server. */
 @Composable
-internal fun AiSettingsState.summary(): String =
-    when {
+@ReadOnlyComposable
+internal fun AiSettingsState.summary(): String {
+    val choice = AiChoice.of(setup)
+    return when {
         !on -> stringResource(R.string.settings_ai_off)
-        AiChoice.of(setup) == AiChoice.OtherAddress -> setup.host ?: stringResource(R.string.ai_service_other)
-        else -> AiChoice.of(setup).label()
+        choice == AiChoice.OtherAddress -> setup.host ?: choice.label()
+        else -> choice.label()
     }
+}
 
+@StringRes
 private fun AiSettingsState.keyStatus(): Int =
     when {
         hasKey -> R.string.ai_key_saved
-        setup.provider == AiProvider.Anthropic -> R.string.ai_key_missing
+        setup.provider == AiProvider.Anthropic -> R.string.ai_missing
         else -> R.string.ai_key_optional
     }
 
-/** Mealie's AI status as of the last check; tapping the row checks again. */
-@Composable
-private fun mealieStatus(state: AiSettingsUiState): String {
-    val server = state.ai.server
-    return stringResource(
-        when {
-            state.test == ConnectionTest.Running -> R.string.ai_test_running
-            server.address == null -> R.string.ai_mealie_disconnected
-            !server.ai -> R.string.ai_mealie_none
-            server.aiPhotos -> R.string.ai_mealie_ready
-            else -> R.string.ai_mealie_ready_no_photos
-        },
-    )
-}
-
-/** Also reports whether the service offers the chosen model. */
-@Composable
-private fun testResult(state: AiSettingsUiState): String? {
-    val model = state.ai.setup.model
-    return when (val test = state.test) {
-        ConnectionTest.None -> {
-            null
-        }
-
-        ConnectionTest.Running -> {
-            stringResource(R.string.ai_test_running)
-        }
-
-        is ConnectionTest.Failed -> {
-            stringResource(test.error.messageRes())
-        }
-
-        is ConnectionTest.Answered -> {
-            when {
-                model.isBlank() -> stringResource(R.string.ai_test_no_model)
-                model in test.models -> stringResource(R.string.ai_test_works)
-                else -> stringResource(R.string.ai_test_model_missing)
-            }
-        }
+/** As of the last time Mealie was asked. A tap on the row asks again. */
+@StringRes
+private fun AiSettingsUiState.mealieStatus(): Int =
+    when {
+        test == ServiceAnswer.Waiting -> R.string.ai_test_running
+        ai.server.address == null -> R.string.settings_mealie_off
+        !ai.server.ai -> R.string.ai_mealie_none
+        ai.server.aiPhotos -> R.string.ai_mealie_ready
+        else -> R.string.ai_mealie_ready_no_photos
     }
-}
 
-/** [onSave] returns false for an address that is not a web URL. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Of the connection test, which also says whether the service has the [model] chosen. */
+@StringRes
+private fun ServiceAnswer.result(model: String): Int =
+    when {
+        this == ServiceAnswer.Waiting -> R.string.ai_test_running
+        this is ServiceAnswer.Failed -> error.messageRes()
+        model.isBlank() -> R.string.ai_test_no_model
+        this is ServiceAnswer.Models && model in names -> R.string.ai_test_works
+        else -> R.string.ai_test_model_missing
+    }
+
+/** [onSave] says no to an address that is not a web address. */
 @Composable
 private fun AddressSheet(address: String, onSave: (String) -> Boolean, onDismiss: () -> Unit) {
-    val sheetState = rememberFullSheetState()
-    val scope = rememberCoroutineScope()
-    var text by rememberSaveable { mutableStateOf(address) }
+    var typed by rememberSaveable { mutableStateOf<String?>(null) }
     var invalid by rememberSaveable { mutableStateOf(false) }
-    val save = {
-        if (onSave(text)) scope.hideThen(sheetState, onDismiss) else invalid = true
-    }
-    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.ai_address), sheetState = sheetState) {
+    val text = typed ?: address
+    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.ai_address)) { hideThen ->
+        val save = {
+            if (onSave(text)) hideThen(onDismiss) else invalid = true
+        }
         SheetGroups(
             button = {
-                PrimaryButton(
-                    stringResource(R.string.action_save),
-                    onClick = save,
-                    enabled = text.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                SheetButton(stringResource(R.string.action_save), onClick = save, enabled = text.isNotBlank())
             },
         ) {
             LabeledTextField(
                 value = text,
                 onValueChange = {
-                    text = it
+                    typed = it
                     invalid = false
                 },
                 label = null,
-                placeholder = ADDRESS_EXAMPLE,
+                placeholder = OLLAMA_AT_HOME,
+                spokenName = stringResource(R.string.ai_address),
                 supportingText = stringResource(if (invalid) R.string.ai_address_invalid else R.string.ai_address_hint),
                 isError = invalid,
                 modifier = Modifier.padding(horizontal = PageMargin),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { save() }),
+                onSubmit = save,
             )
         }
     }
 }
 
-/** A typical self-hosted address on the home network, using Ollama's default port. */
-private const val ADDRESS_EXAMPLE = "http://192.168.1.20:11434/v1"
+private const val OLLAMA_AT_HOME = "http://192.168.1.20:11434/v1"
 
-/** The key is never shown again and never put in saved state, which Android writes to disk. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** The key saved is never shown again, and one being typed is never written to the phone's storage. */
 @Composable
 private fun KeySheet(ai: AiSettingsState, onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    val sheetState = rememberFullSheetState()
-    val scope = rememberCoroutineScope()
     val key = remember { TextFieldState() }
-    var shown by remember { mutableStateOf(false) }
-    val save = {
-        if (key.text.isNotBlank()) {
-            onSave(key.text.toString())
-            scope.hideThen(sheetState, onDismiss)
+    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.ai_key)) { hideThen ->
+        val save = {
+            if (key.text.isNotBlank()) {
+                onSave(key.text.toString())
+                hideThen(onDismiss)
+            }
         }
-    }
-    val host = ai.setup.host ?: ai.setup.address
-    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.ai_key), sheetState = sheetState) {
         SheetGroups(
             button = {
-                PrimaryButton(
-                    stringResource(R.string.action_save),
-                    onClick = save,
-                    enabled = key.text.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                SheetButton(stringResource(R.string.action_save), onClick = save, enabled = key.text.isNotBlank())
             },
         ) {
             Column {
-                // The sheet's title names the field, so its own name stands inside it.
                 LabeledSecureTextField(
                     state = key,
                     label = null,
                     placeholder = stringResource(R.string.ai_key_label),
                     supportingText =
                         listOfNotNull(
-                            stringResource(R.string.ai_key_hint, host),
+                            stringResource(R.string.ai_key_hint, ai.setup.host ?: ai.setup.address),
                             stringResource(R.string.ai_key_replace_hint).takeIf { ai.hasKey },
                             stringResource(R.string.ai_address_in_clear).takeIf { ai.setup.sendsKeyInTheClear },
                         ).joinToString(" "),
                     isError = ai.setup.sendsKeyInTheClear,
-                    textObfuscationMode = if (shown) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
-                    trailingIcon = {
-                        IconButton(
-                            if (shown) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
-                            stringResource(if (shown) R.string.ai_key_hide else R.string.ai_key_show),
-                            { shown = !shown },
-                        )
-                    },
-                    keyboardOptions =
-                        KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
-                    onKeyboardAction = { save() },
+                    onDone = save,
                     modifier = Modifier.padding(horizontal = PageMargin),
                 )
                 if (ai.hasKey) {
@@ -342,7 +283,7 @@ private fun KeySheet(ai: AiSettingsState, onSave: (String) -> Unit, onDismiss: (
                         label = stringResource(R.string.ai_key_remove),
                         onClick = {
                             onSave("")
-                            scope.hideThen(sheetState, onDismiss)
+                            hideThen(onDismiss)
                         },
                         destructive = true,
                         modifier = Modifier.padding(top = Space.s8),
@@ -353,71 +294,41 @@ private fun KeySheet(ai: AiSettingsState, onSave: (String) -> Unit, onDismiss: (
     }
 }
 
-/** Typing filters the offered models; any name can be entered when the service lists none. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** What is typed narrows the list down, and can itself be a model the service does not list. */
 @Composable
-private fun ModelSheet(model: String, models: ModelList, onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    val sheetState = rememberFullSheetState()
-    val scope = rememberCoroutineScope()
+private fun ModelSheet(state: AiSettingsUiState, actions: AiSettingsActions, onDismiss: () -> Unit) {
+    val model = state.ai.setup.model
     var text by rememberSaveable { mutableStateOf(model) }
-    val choose = { name: String ->
-        onSave(name)
-        scope.hideThen(sheetState, onDismiss)
-    }
-    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.ai_model), sheetState = sheetState) {
-        SheetGroups(
-            button = {
-                PrimaryButton(
-                    stringResource(R.string.action_save),
-                    onClick = { choose(text) },
-                    enabled = text.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-        ) {
-            Column {
-                LabeledTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = null,
-                    placeholder = stringResource(R.string.ai_model_label),
-                    modifier = Modifier.padding(start = PageMargin, end = PageMargin, bottom = Space.s16),
-                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { if (text.isNotBlank()) choose(text) }),
-                )
-                when (models) {
-                    ModelList.None, ModelList.Loading -> {
-                        SheetNote(stringResource(R.string.ai_model_loading))
-                    }
-
-                    is ModelList.Failed -> {
-                        SheetNote(stringResource(models.error.messageRes()) + " " + stringResource(R.string.ai_model_type))
-                    }
-
-                    is ModelList.Loaded -> {
-                        val shown = models.models.filter { it.contains(text.trim(), ignoreCase = true) || text == model }
-                        if (models.models.isEmpty()) SheetNote(stringResource(R.string.ai_model_none))
-                        Column(Modifier.selectableGroup()) {
-                            shown.forEach { name ->
-                                ChoiceRow(
-                                    label = name,
-                                    chosen = name == model,
-                                    modifier = Modifier.selectable(selected = name == model, role = Role.RadioButton) { choose(name) },
-                                )
-                            }
-                        }
-                    }
-                }
+    val listed = (state.models as? ServiceAnswer.Models)?.names.orEmpty().distinct()
+    val note =
+        when (val models = state.models) {
+            null, ServiceAnswer.Waiting -> stringResource(R.string.ai_model_loading)
+            is ServiceAnswer.Failed -> stringResource(models.error.messageRes()) + " " + stringResource(R.string.ai_model_type)
+            is ServiceAnswer.Models -> stringResource(R.string.ai_model_none).takeIf { listed.isEmpty() }
+        }
+    LaunchedEffect(Unit) { actions.onLoadModels() }
+    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.ai_model)) { hideThen ->
+        val choose = { name: String ->
+            actions.onModelChange(name)
+            hideThen(onDismiss)
+        }
+        LabeledTextField(
+            value = text,
+            onValueChange = { text = it },
+            label = null,
+            placeholder = stringResource(R.string.ai_model_label),
+            modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s8, bottom = Space.s16),
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
+            onSubmit = { if (text.isNotBlank()) choose(text) },
+        )
+        if (note != null) SmallNote(note, Modifier.padding(vertical = Space.s8))
+        LazyColumn(Modifier.weight(1f, fill = false).selectableGroup(), state = rememberSearchResults(text)) {
+            items(listed.filter { text == model || it.contains(text.trim(), ignoreCase = true) }, key = { it }) { name ->
+                SelectRow(name, selected = name == model, onSelect = { choose(name) })
             }
         }
+        SheetFooter {
+            SheetButton(stringResource(R.string.action_save), onClick = { choose(text) }, enabled = text.isNotBlank())
+        }
     }
-}
-
-@Composable
-private fun SheetNote(text: String) {
-    Text(
-        text = text,
-        style = AromaTheme.type.bodySmall,
-        modifier = Modifier.padding(horizontal = PageMargin, vertical = Space.s8),
-    )
 }

@@ -8,7 +8,9 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeQuery
 import app.aroma.data.importer.ImportRequest
-import app.aroma.data.importer.ImportStep
+import app.aroma.data.sync.ImportStep
+import app.aroma.data.sync.ServerSync
+import app.aroma.data.sync.SyncPhase
 import app.aroma.testing.FakeMealie
 import app.aroma.testing.SteppingClock
 import app.aroma.testing.importer
@@ -16,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
@@ -69,15 +72,13 @@ class MealieImportsTest(private val version: FakeMealie.Version) {
         request: ImportRequest,
         id: String = UUID.randomUUID().toString(),
         steps: MutableList<ImportStep> = mutableListOf(),
-        aiAtServer: Boolean = false,
-    ): Recipe = runBlocking { importing(request, id, steps, aiAtServer) }
+    ): Recipe = runBlocking { importing(request, id, steps) }
 
     private suspend fun importing(
         request: ImportRequest,
         id: String = UUID.randomUUID().toString(),
         steps: MutableList<ImportStep> = mutableListOf(),
-        aiAtServer: Boolean = false,
-    ): Recipe = phone.data.importer(server = phone.imports, aiAtServer = aiAtServer).import(id, request) { steps += it }
+    ): Recipe = phone.data.importer(server = phone.imports).import(id, request) { steps += it }
 
     private fun phoneNames(): List<String> =
         runBlocking {
@@ -122,6 +123,26 @@ class MealieImportsTest(private val version: FakeMealie.Version) {
         assertEquals(listOf("Linsensuppe"), mealie.recipeNames)
         assertEquals(MealieSync.Outcome.Done, phone.run())
         assertEquals(listOf("Linsensuppe"), phoneNames())
+    }
+
+    @Test
+    fun `a recipe held by an import is shown as deferred after a pause`() = runBlocking {
+        val held = mealie.addRecipe("Linsensuppe", "orgURL" to link, id = "00000000-0000-4000-8000-000000000001")
+        val next = mealie.addRecipe("Salat", id = "00000000-0000-4000-8000-000000000002")
+        phone.data.database.mealie().upsertClaim(MealieClaim("import", ClaimKind.Import, null, link, null, 0, Long.MAX_VALUE))
+        val nextPath = "/api/recipes/$next"
+        mealie.fail(nextPath, 503, method = "GET")
+        val sync: ServerSync = phone.sync
+
+        repeat(2) {
+            assertEquals(MealieSync.Outcome.TryAgain, phone.sync.run(full = true))
+            val progress = checkNotNull(sync.status.first().progress)
+            assertEquals(SyncPhase.Incoming, progress.phase)
+            assertEquals(1, progress.deferred)
+            assertEquals(0, progress.processed)
+        }
+        assertTrue(mealie.requests("GET", "/api/recipes/$held").isEmpty())
+        assertTrue(phoneNames().isEmpty())
     }
 
     private companion object {
