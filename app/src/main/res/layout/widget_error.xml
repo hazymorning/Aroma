@@ -1,8 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-    What a widget shows if a frame cannot be drawn at all; the next update tries again.
-    Launchers inflate it as RemoteViews, with the platform's views, so the tint is android:tint.
--->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@android:id/background"

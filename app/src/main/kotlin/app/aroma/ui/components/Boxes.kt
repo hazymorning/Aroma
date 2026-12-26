@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -31,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -41,13 +39,15 @@ import androidx.compose.ui.unit.lerp
 import app.aroma.R
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.BoxPadding
-import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.LocalTonalFill
 import app.aroma.ui.theme.Motion
+import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.PressTint
 import app.aroma.ui.theme.Radius
+import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.Space
+import app.aroma.ui.theme.TouchTarget
 
-/** For states, actions or figures, not body text; controls inside get a lighter fill to stand out. */
 @Composable
 fun TonalBox(
     modifier: Modifier = Modifier,
@@ -78,7 +78,6 @@ fun TonalBox(
     }
 }
 
-/** An item's place in a box spanning several lazy-list items, which decides its rounded corners. */
 enum class BoxPart(internal val isTop: Boolean, internal val isBottom: Boolean) {
     Whole(true, true),
     Top(true, false),
@@ -97,10 +96,6 @@ enum class BoxPart(internal val isTop: Boolean, internal val isBottom: Boolean) 
     }
 }
 
-/**
- * One lazy-list item's slice of a box spanning several items, without padding.
- * Pass [clip] false while its row is dragged, so the lifted row is not cut off.
- */
 @Composable
 fun TonalBoxPart(part: BoxPart, modifier: Modifier = Modifier, clip: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     val top by animateDpAsState(if (part.isTop) Radius.box else 0.dp, cornerSpec(part.isTop), label = "topCorners")
@@ -117,21 +112,21 @@ fun TonalBoxPart(part: BoxPart, modifier: Modifier = Modifier, clip: Boolean = t
     }
 }
 
-/** Dragged row shape; corners round from the part's to a full box's as [lift] goes from 0 to 1. */
 fun BoxPart.liftedShape(lift: Float): Shape {
     val top = if (isTop) Radius.box else lerp(0.dp, Radius.box, lift)
     val bottom = if (isBottom) Radius.box else lerp(0.dp, Radius.box, lift)
     return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
 }
 
-/** Rounding waits until a removed neighbour starts fading, so no notch shows; squaring starts at once. */
 private fun cornerSpec(round: Boolean): FiniteAnimationSpec<Dp> = Motion.state(delayMillis = if (round) Motion.EDGE else 0)
 
-/** Numbers in [meta] roll as they change; [chevron] marks a box that navigates. */
 @Composable
-fun BoxHeader(title: String, modifier: Modifier = Modifier, meta: String? = null, chevron: Boolean = false) {
+internal fun BoxHeader(title: String, meta: String? = null, padding: Dp = 0.dp, onClick: (() -> Unit)? = null) {
+    val tap = if (onClick != null) Modifier.heightIn(min = TouchTarget).clickable(role = Role.Button, onClick = onClick) else Modifier
     Row(
-        modifier
+        Modifier
+            .then(tap)
+            .padding(horizontal = padding)
             .fillMaxWidth()
             .heightIn(min = BoxHeaderHeight),
         verticalAlignment = Alignment.CenterVertically,
@@ -140,31 +135,21 @@ fun BoxHeader(title: String, modifier: Modifier = Modifier, meta: String? = null
             text = title,
             style = AromaTheme.type.label,
             color = AromaTheme.colors.ink,
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .semantics { heading() },
+            modifier = Modifier.weight(1f).semantics { heading() },
         )
         if (meta != null) {
             Spacer(Modifier.width(Space.s12))
             RollingText(meta, style = AromaTheme.type.meta)
         }
-        if (chevron) {
+        if (onClick != null) {
             Spacer(Modifier.width(Space.s4))
-            Icon(
-                painterResource(R.drawable.ic_chevron_right),
-                contentDescription = null,
-                tint = AromaTheme.colors.inkSecondary,
-                modifier = Modifier.size(Glyph.control),
-            )
+            DecorativeIcon(R.drawable.ic_chevron_right, AromaTheme.colors.inkSecondary)
         }
     }
 }
 
-/** Taller than the chevron, so headers with and without one are the same height. */
 private val BoxHeaderHeight = 24.dp
 
-/** Heading above a group's box, as in settings and the shopping list. */
 @Composable
 fun GroupHead(text: String, modifier: Modifier = Modifier) {
     Text(
@@ -175,32 +160,34 @@ fun GroupHead(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** 1 px divider between rows in a box, inset to the row text; the app draws no other lines. */
+@Composable
+internal fun SmallNote(text: String, modifier: Modifier = Modifier) =
+    Text(text, style = AromaTheme.type.bodySmall, modifier = modifier.padding(horizontal = PageMargin))
+
+@Composable
+internal fun Group(title: String, first: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.padding(top = if (first) 0.dp else SectionGap)) {
+        GroupHead(title, Modifier.padding(bottom = Space.s12))
+        TonalBox(contentPadding = PaddingValues(), content = content)
+    }
+}
+
 @Composable
 fun Separator(modifier: Modifier = Modifier, start: Dp = BoxPadding) {
     val color = AromaTheme.colors.separator
-    Canvas(
-        modifier
-            .fillMaxWidth()
-            .padding(start = start)
-            .height(1.dp),
-    ) {
+    Canvas(modifier.fillMaxWidth().padding(start = start).height(1.dp)) {
         drawLine(color, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), strokeWidth = 1f)
     }
 }
 
-/** Decorative icon on a tonal circle showing what a box is about; not a button. */
 @Composable
-fun IconCircleMark(
+internal fun IconCircleMark(
     @DrawableRes icon: Int,
-    modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier
-            .size(IconCircle)
-            .background(AromaTheme.tonalFill, CircleShape),
+        Modifier.size(IconCircle).background(AromaTheme.tonalFill, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(icon), contentDescription = null, tint = AromaTheme.colors.ink, modifier = Modifier.size(Glyph.control))
+        DecorativeIcon(icon, AromaTheme.colors.ink)
     }
 }

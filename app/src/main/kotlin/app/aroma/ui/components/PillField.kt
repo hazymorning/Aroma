@@ -14,15 +14,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,86 +39,126 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hintText
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.LocalTonalFill
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.Space
 
-private val SearchFieldHeight: Dp = 48.dp
-
-/**
- * Search or quick-entry field; shows [trailing], or else a clear button while there is text. Esc clears the text
- * first, and only once it is empty goes back.
- */
 @Composable
-fun PillField(
+fun SearchField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier, focusRequester: FocusRequester? = null) {
+    val focus = LocalFocusManager.current
+    PillField(
+        value,
+        onValueChange,
+        stringResource(R.string.search_recipes_hint),
+        icon = R.drawable.ic_search,
+        keyboard = KeyboardOptions(imeAction = ImeAction.Search),
+        onSubmit = { focus.clearFocus() },
+        focusRequester,
+        modifier,
+    )
+}
+
+/** Another search shows what it finds from the first recipe on. */
+@Composable
+internal fun rememberSearchResults(query: String): LazyListState {
+    val list = rememberLazyListState()
+    var shown by rememberSaveable { mutableStateOf(query) }
+    LaunchedEffect(query) {
+        if (query == shown) return@LaunchedEffect
+        shown = query
+        list.scrollToItem(0)
+    }
+    return list
+}
+
+@Composable
+fun AddField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
+    onAdd: () -> Unit,
+    addLabel: String,
     modifier: Modifier = Modifier,
-    @DrawableRes leadingIcon: Int = R.drawable.ic_search,
-    imeAction: ImeAction = ImeAction.Search,
-    onSubmit: (() -> Unit)? = null,
     focusRequester: FocusRequester? = null,
-    capitalization: KeyboardCapitalization = KeyboardCapitalization.None,
-    trailing: @Composable (() -> Unit)? = null,
+) {
+    PillField(
+        value,
+        onValueChange,
+        placeholder,
+        icon = R.drawable.ic_add,
+        keyboard = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+        onSubmit = onAdd,
+        focusRequester,
+        modifier,
+        addLabel,
+    )
+}
+
+@Composable
+private fun PillField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    @DrawableRes icon: Int,
+    keyboard: KeyboardOptions,
+    onSubmit: () -> Unit,
+    focusRequester: FocusRequester?,
+    modifier: Modifier = Modifier,
+    addLabel: String? = null,
 ) {
     val colors = AromaTheme.colors
-    val focusManager = LocalFocusManager.current
+    val text = rememberSyncedText(value, onValueChange)
+    val typed = text.field.text
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .height(SearchFieldHeight)
+                .height(ButtonHeight)
                 .clip(AromaTheme.shapes.round)
                 .background(AromaTheme.tonalFill)
                 .padding(start = Space.s16),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(leadingIcon), contentDescription = null, tint = colors.inkSecondary, modifier = Modifier.size(Glyph.control))
+        DecorativeIcon(icon, colors.inkSecondary)
         Spacer(Modifier.width(Space.s12))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) Text(placeholder, style = AromaTheme.type.body, color = colors.inkSecondary, maxLines = 1)
+            if (typed.isEmpty()) {
+                Text(placeholder, AromaTheme.type.body, Modifier.clearAndSetSemantics {}, colors.inkSecondary, maxLines = 1)
+            }
             BasicTextField(
-                state = rememberSyncedTextFieldState(value, onValueChange),
+                state = text.field,
                 lineLimits = TextFieldLineLimits.SingleLine,
                 textStyle = AromaTheme.type.body.copy(color = colors.ink),
                 cursorBrush = SolidColor(colors.accent),
-                keyboardOptions = KeyboardOptions(capitalization = capitalization, imeAction = imeAction),
-                onKeyboardAction = {
-                    onSubmit?.invoke()
-                    if (imeAction == ImeAction.Search) focusManager.clearFocus()
-                },
+                keyboardOptions = keyboard,
+                onKeyboardAction = text.onKeyboardAction(onSubmit),
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
+                        .semantics { hintText = placeholder }
+                        .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                         .onKeyEvent { event ->
-                            if (event.key != Key.Escape || value.isEmpty()) return@onKeyEvent false
+                            if (event.key != Key.Escape || typed.isEmpty()) return@onKeyEvent false
                             if (event.type == KeyEventType.KeyDown) onValueChange("")
                             true
                         },
             )
         }
-        // The in-box fill sets buttons off from the field's own fill.
+        val end =
+            when {
+                addLabel != null && typed.isNotBlank() -> FieldEnd.Add
+                typed.isNotEmpty() -> FieldEnd.Clear
+                else -> FieldEnd.None
+            }
         CompositionLocalProvider(LocalTonalFill provides colors.surfaceInBox) {
-            // Keeps the last trailing button so it can fade out after the caller drops it.
-            val own = remember { LastButton() }
-            if (trailing != null) own.content = trailing
-            val end =
-                when {
-                    trailing != null -> FieldEnd.Own
-                    value.isNotEmpty() -> FieldEnd.Clear
-                    else -> FieldEnd.None
-                }
             AnimatedContent(
                 targetState = end,
                 transitionSpec = {
@@ -125,29 +169,13 @@ fun PillField(
                 label = "fieldEnd",
             ) { shown ->
                 when (shown) {
-                    FieldEnd.Own -> {
-                        own.content?.invoke()
-                    }
-
-                    FieldEnd.Clear -> {
-                        IconButton(
-                            R.drawable.ic_close,
-                            stringResource(R.string.action_clear),
-                            onClick = { onValueChange("") },
-                        )
-                    }
-
-                    FieldEnd.None -> {
-                        Spacer(Modifier.width(Space.s16))
-                    }
+                    FieldEnd.Add -> IconButton(R.drawable.ic_check, addLabel.orEmpty(), onSubmit)
+                    FieldEnd.Clear -> IconButton(R.drawable.ic_close, stringResource(R.string.action_clear), { onValueChange("") })
+                    FieldEnd.None -> Spacer(Modifier.width(Space.s16))
                 }
             }
         }
     }
 }
 
-private enum class FieldEnd { Own, Clear, None }
-
-private class LastButton {
-    var content: (@Composable () -> Unit)? = null
-}
+private enum class FieldEnd { Add, Clear, None }

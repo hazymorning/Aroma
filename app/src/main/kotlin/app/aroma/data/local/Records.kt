@@ -1,86 +1,38 @@
 package app.aroma.data.local
 
 import app.aroma.core.format.IngredientLines
+import app.aroma.core.format.onOneLine
 import app.aroma.core.format.readyMinutes
 import app.aroma.core.format.withoutAccents
-import app.aroma.core.model.CookbookRule
-import app.aroma.core.model.FilingCondition
 import app.aroma.core.model.Ingredient
-import app.aroma.core.model.IngredientFood
-import app.aroma.core.model.IngredientUnit
-import app.aroma.core.model.LinkedRecipe
 import app.aroma.core.model.NutritionKind
 import app.aroma.core.model.NutritionValue
 import app.aroma.core.model.Organizer
-import app.aroma.core.model.OrganizerKind
 import app.aroma.core.model.Photo
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeNote
 import app.aroma.core.model.RecipeSummary
-import app.aroma.core.model.RecipeTime
+import app.aroma.core.model.ShoppingItem
 import app.aroma.core.model.Step
 import app.aroma.core.model.enumOrNull
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import java.time.Instant
 import java.util.Locale
-
-/*
- * Mappings between table rows and domain models.
- */
-
-internal fun TimeColumns?.toTime(): RecipeTime? = this?.let { RecipeTime(it.minutes, it.text) }?.takeUnless { it.isEmpty }
-
-internal fun RecipeTime?.toColumns(): TimeColumns? = this?.takeUnless { it.isEmpty }?.let { TimeColumns(it.minutes, it.text) }
-
-internal fun UnitColumns?.toUnit(): IngredientUnit? =
-    this?.name?.let { name ->
-        IngredientUnit(
-            name = name,
-            pluralName = pluralName,
-            abbreviation = abbreviation.orEmpty(),
-            pluralAbbreviation = pluralAbbreviation,
-            useAbbreviation = useAbbreviation ?: false,
-            useFraction = useFraction ?: true,
-            standardQuantity = standardQuantity,
-            standardUnit = standardUnit,
-        )
-    }
-
-internal fun IngredientUnit?.toColumns(): UnitColumns? =
-    this?.let {
-        UnitColumns(
-            name = it.name,
-            pluralName = it.pluralName,
-            abbreviation = it.abbreviation,
-            pluralAbbreviation = it.pluralAbbreviation,
-            useAbbreviation = it.useAbbreviation,
-            useFraction = it.useFraction,
-            standardQuantity = it.standardQuantity,
-            standardUnit = it.standardUnit,
-        )
-    }
-
-internal fun FoodColumns?.toFood(): IngredientFood? = this?.name?.let { IngredientFood(it, pluralName, aisle) }
-
-internal fun IngredientFood?.toColumns(): FoodColumns? = this?.let { FoodColumns(it.name, it.pluralName, it.aisle) }
+import kotlin.math.abs
 
 internal fun OrganizerEntity.toOrganizer() = Organizer(id, name)
 
-internal fun RecipeEntity.toSummary(categories: List<Organizer>, tags: List<Organizer>) =
+internal fun RecipeEntity.toSummary(filed: List<FilingRow>) =
     RecipeSummary(
         id = id,
         name = name,
         description = description,
         photo = photoId?.let(::Photo),
-        totalTime = totalTime.toTime(),
-        prepTime = prepTime.toTime(),
-        cookTime = cookTime.toTime(),
-        servings = servings,
-        rating = rating,
+        totalTime = totalTime,
+        prepTime = prepTime,
+        cookTime = cookTime,
         isFavorite = favorite,
-        categories = categories,
-        tags = tags,
+        categories = filed.filter { it.type == OrganizerType.Category }.map { it.organizer },
+        tags = filed.filter { it.type == OrganizerType.Tag }.map { it.organizer },
     )
 
 internal fun RecipeRows.toRecipe(): Recipe {
@@ -90,9 +42,9 @@ internal fun RecipeRows.toRecipe(): Recipe {
         name = recipe.name,
         description = recipe.description,
         photo = recipe.photoId?.let(::Photo),
-        totalTime = recipe.totalTime.toTime(),
-        prepTime = recipe.prepTime.toTime(),
-        cookTime = recipe.cookTime.toTime(),
+        totalTime = recipe.totalTime,
+        prepTime = recipe.prepTime,
+        cookTime = recipe.cookTime,
         servings = recipe.servings,
         yieldText = recipe.yieldText,
         rating = recipe.rating,
@@ -102,18 +54,7 @@ internal fun RecipeRows.toRecipe(): Recipe {
         tags = filed[OrganizerType.Tag].orEmpty().map { it.toOrganizer() },
         tools = filed[OrganizerType.Tool].orEmpty().map { it.toOrganizer() },
         sourceUrl = recipe.sourceUrl,
-        ingredients =
-            ingredients.map { row ->
-                Ingredient(
-                    id = row.id,
-                    section = row.section,
-                    quantity = row.quantity,
-                    unit = row.unit.toUnit(),
-                    food = row.food.toFood(),
-                    note = row.note,
-                    linkedRecipe = row.linkedRecipe?.let(::LinkedRecipe),
-                )
-            },
+        ingredients = ingredients.map { it.toIngredient() },
         steps =
             steps.map { row ->
                 Step(row.id, row.title, row.text, row.ingredientIds.split(' ').filter { it.isNotEmpty() }, row.durationSeconds)
@@ -128,7 +69,8 @@ internal fun RecipeRows.toRecipe(): Recipe {
     )
 }
 
-/** [organizers] must already exist; readyMinutes is derived from the recipe's times. */
+internal fun IngredientEntity.toIngredient() = Ingredient(id, section, quantity, unit, food, note, linkedRecipe)
+
 internal fun rowsOf(recipe: Recipe, organizers: List<OrganizerEntity>, userUpdatedAt: Long): RecipeRows {
     val id = recipe.id
     return RecipeRows(
@@ -140,9 +82,9 @@ internal fun rowsOf(recipe: Recipe, organizers: List<OrganizerEntity>, userUpdat
                 photoId = recipe.photo?.id,
                 servings = recipe.servings,
                 yieldText = recipe.yieldText,
-                prepTime = recipe.prepTime.toColumns(),
-                cookTime = recipe.cookTime.toColumns(),
-                totalTime = recipe.totalTime.toColumns(),
+                prepTime = recipe.prepTime?.takeUnless { it.isEmpty },
+                cookTime = recipe.cookTime?.takeUnless { it.isEmpty },
+                totalTime = recipe.totalTime?.takeUnless { it.isEmpty },
                 readyMinutes = readyMinutes(recipe.totalTime, recipe.prepTime, recipe.cookTime),
                 rating = recipe.rating,
                 favorite = recipe.isFavorite,
@@ -160,10 +102,10 @@ internal fun rowsOf(recipe: Recipe, organizers: List<OrganizerEntity>, userUpdat
                     id = ingredient.id,
                     section = ingredient.section,
                     quantity = ingredient.quantity,
-                    unit = ingredient.unit.toColumns(),
-                    food = ingredient.food.toColumns(),
+                    unit = ingredient.unit,
+                    food = ingredient.food,
                     note = ingredient.note,
-                    linkedRecipe = ingredient.linkedRecipe?.name,
+                    linkedRecipe = ingredient.linkedRecipe,
                 )
             },
         steps =
@@ -177,7 +119,7 @@ internal fun rowsOf(recipe: Recipe, organizers: List<OrganizerEntity>, userUpdat
 }
 
 internal fun searchRow(recipe: Recipe): RecipeSearchEntity {
-    val ingredients = recipe.ingredients.map { IngredientLines.line(it, Locale.ROOT) }
+    val ingredients = recipe.ingredients.map(IngredientLines::line)
     val body =
         listOf(recipe.description) + ingredients + recipe.ingredients.mapNotNull { it.section } +
             recipe.steps.flatMap { listOfNotNull(it.title, it.text) } + recipe.notes.flatMap { listOf(it.title, it.text) } +
@@ -185,55 +127,14 @@ internal fun searchRow(recipe: Recipe): RecipeSearchEntity {
     return RecipeSearchEntity(recipe.id, recipe.name, body.filter { it.isNotBlank() }.joinToString("\n"), nameKey(recipe.name))
 }
 
+/** What stands on the list. An item that has another id elsewhere is known by it. */
+internal val ShoppingItemEntity.words: String
+    get() = IngredientLines.line(ShoppingItem(id, listId, quantity, unit, food, note)).trim()
+
+/** Within a minute it is the same meal, such as one that came back from Mealie or from another phone. */
+internal fun CookedEntity.isSameMealAs(at: Long): Boolean = abs(cookedAt - at) < SAME_MEAL_MILLIS
+
+private const val SAME_MEAL_MILLIS = 60_000L
+
 /** Ignores case, accents and extra whitespace, so "Pâtes " and "pates" match. */
-fun nameKey(name: String): String =
-    name
-        .trim()
-        .lowercase(Locale.ROOT)
-        .withoutAccents()
-        .replace(Whitespace, " ")
-
-private val Whitespace = Regex("""\s+""")
-
-/** JSON encoding of [CookbookEntity.rule]. */
-object CookbookRules {
-    private val RuleJson = Json { ignoreUnknownKeys = true }
-
-    fun write(rule: CookbookRule): String = RuleJson.encodeToString(RuleRecord.serializer(), RuleRecord.of(rule))
-
-    /** Unreadable rules fall back to [CookbookRule.Own], the Mealie member list. */
-    fun read(text: String): CookbookRule =
-        runCatching { RuleJson.decodeFromString(RuleRecord.serializer(), text).toRule() }.getOrDefault(CookbookRule.Own)
-
-    @Serializable
-    private data class RuleRecord(val kind: String, val conditions: List<ConditionRecord> = emptyList()) {
-        fun toRule(): CookbookRule =
-            when (kind) {
-                EVERYTHING -> CookbookRule.Everything
-                FILED -> CookbookRule.Filed(conditions.map { it.toCondition() })
-                else -> CookbookRule.Own
-            }
-
-        companion object {
-            fun of(rule: CookbookRule) =
-                when (rule) {
-                    CookbookRule.Everything -> RuleRecord(EVERYTHING)
-                    is CookbookRule.Filed -> RuleRecord(FILED, rule.conditions.map(ConditionRecord::of))
-                    CookbookRule.Own -> RuleRecord(OWN)
-                }
-        }
-    }
-
-    @Serializable
-    private data class ConditionRecord(val kind: OrganizerKind, val match: FilingCondition.Match, val ids: List<String>) {
-        fun toCondition() = FilingCondition(kind, match, ids)
-
-        companion object {
-            fun of(condition: FilingCondition) = ConditionRecord(condition.kind, condition.match, condition.organizerIds)
-        }
-    }
-
-    private const val EVERYTHING = "everything"
-    private const val FILED = "filed"
-    private const val OWN = "own"
-}
+fun nameKey(name: String): String = name.lowercase(Locale.ROOT).withoutAccents().onOneLine()

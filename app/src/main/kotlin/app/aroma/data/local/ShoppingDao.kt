@@ -2,11 +2,10 @@ package app.aroma.data.local
 
 import androidx.room.Dao
 import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
-import androidx.room.Update
 import androidx.room.Upsert
+import java.util.UUID
 
 data class ShoppingListRows(
     val list: ShoppingListEntity,
@@ -15,7 +14,6 @@ data class ShoppingListRows(
     val aisles: List<AisleEntity>,
 )
 
-/** Unchecked items on the list [listId]. */
 data class OpenCount(val listId: String, val open: Int)
 
 @Dao
@@ -38,8 +36,10 @@ abstract class ShoppingDao {
     @Query("SELECT * FROM shopping_item_recipe WHERE itemId = :itemId")
     abstract suspend fun recipesOf(itemId: String): List<ItemRecipeEntity>
 
-    /** In the list's own order. */
-    @Query("SELECT a.* FROM shopping_list_aisle la JOIN aisle a ON a.id = la.aisleId WHERE la.listId = :listId ORDER BY la.position")
+    @Query(
+        """SELECT a.* FROM shopping_list_aisle la JOIN aisle a ON a.id = la.aisleId
+        WHERE la.listId = :listId ORDER BY la.position, a.name""",
+    )
     abstract suspend fun aislesOf(listId: String): List<AisleEntity>
 
     @Transaction
@@ -48,10 +48,6 @@ abstract class ShoppingDao {
         return ShoppingListRows(list, items(listId), itemRecipes(listId), aislesOf(listId))
     }
 
-    @Query("SELECT COUNT(*) FROM shopping_item WHERE listId = :listId AND checked = 0")
-    abstract suspend fun openCount(listId: String): Int
-
-    /** Lists without unchecked items are left out. */
     @Query("SELECT listId, COUNT(*) AS open FROM shopping_item WHERE checked = 0 GROUP BY listId")
     abstract suspend fun openCounts(): List<OpenCount>
 
@@ -64,27 +60,26 @@ abstract class ShoppingDao {
     @Query("DELETE FROM shopping_list WHERE id = :id")
     abstract suspend fun deleteList(id: String)
 
-    /** Bumps updatedAt for list-level changes such as aisle order. */
     @Query("UPDATE shopping_list SET updatedAt = :at WHERE id = :id")
     abstract suspend fun touchList(id: String, at: Long)
 
-    @Insert
-    abstract suspend fun insertItems(items: List<ShoppingItemEntity>)
+    @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM shopping_item WHERE listId = :listId AND checked = 0")
+    abstract suspend fun nextPosition(listId: String): Int
 
     @Upsert
     abstract suspend fun upsertItems(items: List<ShoppingItemEntity>)
 
-    @Update
-    abstract suspend fun updateItems(items: List<ShoppingItemEntity>)
-
     @Query("DELETE FROM shopping_item WHERE id IN (:ids)")
     abstract suspend fun deleteItems(ids: List<String>)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    abstract suspend fun insertItemRecipes(rows: List<ItemRecipeEntity>)
+    @Query("DELETE FROM shopping_item WHERE listId = :listId AND checked = 1")
+    abstract suspend fun deleteChecked(listId: String)
+
+    @Upsert
+    abstract suspend fun upsertItemRecipes(rows: List<ItemRecipeEntity>)
 
     @Query("DELETE FROM shopping_item_recipe WHERE itemId = :itemId")
-    abstract suspend fun clearItemRecipes(itemId: String)
+    abstract suspend fun deleteItemRecipes(itemId: String)
 
     @Query("SELECT * FROM aisle ORDER BY position, name")
     abstract suspend fun aisles(): List<AisleEntity>
@@ -95,14 +90,17 @@ abstract class ShoppingDao {
     @Query("SELECT * FROM aisle WHERE `key` = :key")
     abstract suspend fun aisleByKey(key: String): AisleEntity?
 
-    @Insert
-    abstract suspend fun insertAisles(aisles: List<AisleEntity>)
-
     @Upsert
-    abstract suspend fun upsertAisle(aisle: AisleEntity)
+    abstract suspend fun upsertAisles(aisles: List<AisleEntity>)
 
-    @Update
-    abstract suspend fun updateAisles(aisles: List<AisleEntity>)
+    @Transaction
+    open suspend fun addAisle(name: String, at: Long): AisleEntity {
+        val last = aisles().maxOfOrNull { it.position } ?: -1
+        val aisle = AisleEntity(UUID.randomUUID().toString(), name, nameKey(name), last + 1, at)
+        upsertAisles(listOf(aisle))
+        completeAisles()
+        return aisle
+    }
 
     @Query("DELETE FROM aisle WHERE id = :id")
     abstract suspend fun deleteAisle(id: String)
@@ -113,21 +111,27 @@ abstract class ShoppingDao {
     @Query("UPDATE aisle_memory SET aisleId = :into WHERE aisleId = :from")
     protected abstract suspend fun moveMemory(from: String, into: String)
 
-    /** Moves items and remembered aisles from [from] to [into]. */
     @Transaction
     open suspend fun moveAisle(from: String, into: String, at: Long) {
         moveItems(from, into, at)
         moveMemory(from, into)
     }
 
-    @Query("SELECT * FROM shopping_list_aisle WHERE listId = :listId ORDER BY position")
-    abstract suspend fun listAisleRows(listId: String): List<ListAisleEntity>
-
     @Query("SELECT * FROM shopping_list_aisle ORDER BY listId, position")
     abstract suspend fun allListAisleRows(): List<ListAisleEntity>
 
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    abstract suspend fun insertListAisles(rows: List<ListAisleEntity>)
+    /** Aisles that [order] leaves out keep their place, and those new to the list come last. */
+    @Transaction
+    open suspend fun orderAisles(listId: String, order: List<String> = emptyList()) {
+        val before = aislesOf(listId).map { it.id }
+        val all = (before + aisles().map { it.id }).distinct()
+        val next = order.filter(all::contains).distinct().iterator()
+        val after = all.map { if (it in order) next.next() else it }
+        if (after != before) upsertListAisles(after.mapIndexed { position, aisleId -> ListAisleEntity(listId, aisleId, position) })
+    }
+
+    @Transaction
+    open suspend fun completeAisles() = lists().forEach { orderAisles(it.id) }
 
     @Upsert
     abstract suspend fun upsertListAisles(rows: List<ListAisleEntity>)

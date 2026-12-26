@@ -1,13 +1,12 @@
 package app.aroma.feature.recipes
 
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -18,73 +17,59 @@ import app.aroma.R
 import app.aroma.core.model.Cookbook
 import app.aroma.core.model.CookbookRule
 import app.aroma.core.model.FilingChoice
-import app.aroma.core.model.Organizer
-import app.aroma.core.model.Organizers
-import app.aroma.ui.components.AromaAlertDialog
 import app.aroma.ui.components.AromaBottomSheet
+import app.aroma.ui.components.DeleteDialog
+import app.aroma.ui.components.ErrorNote
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.LabeledTextField
-import app.aroma.ui.components.Pills
-import app.aroma.ui.components.PrimaryButton
-import app.aroma.ui.components.Segment
+import app.aroma.ui.components.SheetButton
 import app.aroma.ui.components.SheetGroup
 import app.aroma.ui.components.SheetGroups
-import app.aroma.ui.components.Text
-import app.aroma.ui.components.hideThen
-import app.aroma.ui.components.rememberFullSheetState
-import app.aroma.ui.theme.AromaTheme
+import app.aroma.ui.components.SmallNote
 import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.Space
 
-/** Creates a cookbook or edits [cookbook]; a Mealie rule the editor cannot express is kept as is. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** A rule from Mealie that cannot be chosen here stays as it is. */
 @Composable
-fun CookbookEditorSheet(
+internal fun CookbookEditorSheet(
     cookbook: Cookbook?,
-    organizers: Organizers?,
+    state: CookbookEditorUiState,
     onSave: (name: String, description: String, choice: FilingChoice?) -> Unit,
+    onDelete: () -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-    onDelete: (() -> Unit)? = null,
 ) {
-    val sheetState = rememberFullSheetState()
-    val scope = rememberCoroutineScope()
-    val initial = cookbook?.let { FilingChoice.of(it.rule) }
-    // Only rules expressible as a category and tag choice are editable here.
-    val choosable = cookbook == null || initial != null
+    val initial = if (cookbook == null) FilingChoice() else FilingChoice.of(cookbook.rule)
     var name by rememberSaveable { mutableStateOf(cookbook?.name.orEmpty()) }
     var description by rememberSaveable { mutableStateOf(cookbook?.description.orEmpty()) }
     var categories by rememberSaveable { mutableStateOf(initial?.categoryIds.orEmpty()) }
     var tags by rememberSaveable { mutableStateOf(initial?.tagIds.orEmpty()) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    val dismiss by rememberUpdatedState(onDismiss)
     AromaBottomSheet(
         onDismiss = onDismiss,
         title = stringResource(if (cookbook == null) R.string.cookbook_new else R.string.cookbook_edit),
-        modifier = modifier,
-        sheetState = sheetState,
         titleAction =
-            onDelete?.let {
+            cookbook?.let {
                 { IconButton(R.drawable.ic_delete, stringResource(R.string.cookbook_delete), { confirmDelete = true }) }
             },
-    ) {
+    ) { hideThen ->
+        LaunchedEffect(state.isDone) { if (state.isDone) hideThen { dismiss() } }
         SheetGroups(
             button = {
-                PrimaryButton(
-                    text = stringResource(R.string.action_save),
-                    onClick = {
-                        val choice = if (choosable) FilingChoice(categories, tags) else null
-                        scope.hideThen(sheetState) { onSave(name.trim(), description.trim(), choice) }
-                    },
+                SheetButton(
+                    stringResource(R.string.action_save),
+                    onClick = { onSave(name, description, initial?.let { FilingChoice(categories, tags) }) },
                     enabled = name.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth(),
                 )
+                state.error?.let { ErrorNote(it, Modifier.padding(top = Space.s16)) }
             },
         ) {
-            // Labelled as groups, like the choices below them, so every label stands on the same edge.
             SheetGroup(stringResource(R.string.editor_name)) {
                 LabeledTextField(
                     value = name,
                     onValueChange = { name = it },
                     label = null,
+                    spokenName = stringResource(R.string.editor_name),
                     modifier = Modifier.padding(horizontal = PageMargin),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
                 )
@@ -94,78 +79,38 @@ fun CookbookEditorSheet(
                     value = description,
                     onValueChange = { description = it },
                     label = null,
+                    spokenName = stringResource(R.string.editor_description),
                     modifier = Modifier.padding(horizontal = PageMargin),
                     singleLine = false,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
             }
-            if (choosable) {
-                organizers?.let { known ->
-                    Choices(stringResource(R.string.cookbook_categories), known.categories, categories) { categories = it }
-                    Choices(stringResource(R.string.cookbook_tags), known.tags, tags) { tags = it }
+            val known = state.organizers
+            when {
+                initial == null -> {
+                    val everything = cookbook?.rule == CookbookRule.Everything
+                    SmallNote(stringResource(if (everything) R.string.cookbook_holds_all else R.string.cookbook_by_rule))
                 }
-                Hint(
-                    stringResource(
-                        if (categories.isNotEmpty() &&
-                            tags.isNotEmpty()
-                        ) {
-                            R.string.cookbook_rule_both
-                        } else {
-                            R.string.cookbook_rule_hint
-                        },
-                    ),
-                )
-            } else {
-                Hint(
-                    stringResource(
-                        if (cookbook?.rule ==
-                            CookbookRule.Everything
-                        ) {
-                            R.string.cookbook_holds_all
-                        } else {
-                            R.string.cookbook_by_rule
-                        },
-                    ),
-                )
+
+                known != null -> {
+                    OrganizerChoices(stringResource(R.string.cookbook_categories), known.categories, { it.id in categories }) {
+                        categories = categories.toggled(it.id)
+                    }
+                    OrganizerChoices(stringResource(R.string.cookbook_tags), known.tags, { it.id in tags }) { tags = tags.toggled(it.id) }
+                    val both = known.categories.any { it.id in categories } && known.tags.any { it.id in tags }
+                    SmallNote(stringResource(if (both) R.string.cookbook_rule_both else R.string.cookbook_rule_hint))
+                }
             }
         }
     }
-    if (confirmDelete && onDelete != null) {
-        AromaAlertDialog(
-            onDismiss = { confirmDelete = false },
+    if (confirmDelete) {
+        DeleteDialog(
             title = stringResource(R.string.cookbook_delete_title),
             text = stringResource(R.string.cookbook_delete_message),
-            confirmLabel = stringResource(R.string.action_delete),
-            onConfirm = {
-                confirmDelete = false
-                scope.hideThen(sheetState, onDelete)
-            },
-            dismissLabel = stringResource(R.string.action_cancel),
-            destructive = true,
+            onDelete = onDelete,
+            onDismiss = { confirmDelete = false },
         )
     }
 }
 
-/** [chosen] holds organizer ids. */
-@Composable
-private fun Choices(title: String, options: List<Organizer>, chosen: List<String>, onChange: (List<String>) -> Unit) {
-    if (options.isEmpty()) return
-    SheetGroup(title) {
-        Pills {
-            options.forEach { option ->
-                val selected = option.id in chosen
-                Segment(
-                    text = option.name,
-                    selected = selected,
-                    onClick = { onChange(if (selected) chosen - option.id else chosen + option.id) },
-                    filled = true,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun Hint(text: String) {
-    Text(text, style = AromaTheme.type.bodySmall, modifier = Modifier.padding(horizontal = PageMargin))
-}
+private fun List<String>.toggled(id: String): List<String> = if (id in this) this - id else this + id

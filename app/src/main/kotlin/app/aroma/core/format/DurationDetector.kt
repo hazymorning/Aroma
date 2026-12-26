@@ -1,6 +1,8 @@
 package app.aroma.core.format
 
-/** A duration in step text, e.g. "1 hour and 15 minutes"; [upTo] ends a range like "10-15 min", also in seconds. */
+import kotlin.math.roundToInt
+
+/** "1 hour and 15 minutes" is one duration. [upTo] ends a range like "10-15 min". */
 data class DetectedDuration(
     val start: Int,
     val end: Int,
@@ -8,108 +10,84 @@ data class DetectedDuration(
     val upTo: Int?,
 )
 
-/** Finds durations in German and English instruction text. */
 object DurationDetector {
-    private const val NUMBER =
-        """\d+(?:[.,]\d+)?(?:/\d+)?|[½¼¾⅓⅔]|ein(?:e|er|en)?|one|a|an|zwei|two|drei|three|vier|four|fünf|five|sechs|six|zehn|ten|zwanzig|twenty|dreißig|thirty"""
-    private const val HOURS = """stunden|stunde|std\.?|hours|hour|hrs\.?|hr\.?|h"""
-    private const val MINUTES = """minuten|minute|min\.?|mins\.?|minutes"""
-    private const val UNIT = """$HOURS|$MINUTES|sekunden|sekunde|sek\.?|seconds|second|secs\.?|sec\.?"""
-
-    // "1:20 h" is 80 minutes and "1:30 min" 90 seconds, so a number after a colon never starts its own match.
-    private val Single =
-        Regex(
-            """(?<![\p{L}\d]|\d:)(?:(\d{1,2}):([0-5]\d)\s*($HOURS|$MINUTES)(?![\p{L}])|""" +
-                """($NUMBER)\s*(?:(?:-|–|bis|to)\s*($NUMBER)\s*)?($UNIT)(?![\p{L}])|(halbe[nr]?\s+stunde|half\s+an\s+hour))""",
-            RegexOption.IGNORE_CASE,
-        )
-    private val Joiner = Regex("""^\s*(?:,|und|and)?\s*$""", RegexOption.IGNORE_CASE)
-
-    private val Words =
+    private val Words: Map<String, Double> =
         mapOf(
-            "ein" to 1.0,
-            "eine" to 1.0,
-            "einer" to 1.0,
-            "einen" to 1.0,
-            "one" to 1.0,
-            "a" to 1.0,
-            "an" to 1.0,
-            "zwei" to 2.0,
-            "two" to 2.0,
-            "drei" to 3.0,
-            "three" to 3.0,
-            "vier" to 4.0,
-            "four" to 4.0,
-            "fünf" to 5.0,
-            "five" to 5.0,
-            "sechs" to 6.0,
-            "six" to 6.0,
-            "zehn" to 10.0,
-            "ten" to 10.0,
-            "zwanzig" to 20.0,
-            "twenty" to 20.0,
-            "dreißig" to 30.0,
-            "thirty" to 30.0,
-        )
+            0.5 to listOf("halbe", "halben", "halber", "half a", "half an"),
+            1.0 to listOf("ein", "eine", "einer", "einen", "one", "a", "an"),
+            1.5 to listOf("eineinhalb", "anderthalb"),
+            2.0 to listOf("zwei", "two"),
+            3.0 to listOf("drei", "three"),
+            4.0 to listOf("vier", "four"),
+            5.0 to listOf("fünf", "five"),
+            6.0 to listOf("sechs", "six"),
+            10.0 to listOf("zehn", "ten"),
+            20.0 to listOf("zwanzig", "twenty"),
+            30.0 to listOf("dreißig", "thirty"),
+        ).flatMap { (value, words) -> words.map { it to value } }.toMap()
 
     /** Includes articles such as "a" and "eine", which count as 1. */
     val NumberWords: Set<String> = Words.keys
 
+    private const val CLOCK = """$DIGIT{1,2}:[0-5]$DIGIT"""
+    private val NUMBER = "$CLOCK|$AMOUNT|${NumberWords.joinToString("|")}"
+    private const val UNIT = """stunden?|std\.?|hours?|hrs?\.?|h|minuten?|minutes|mins?\.?|sekunden?|sek\.?|seconds?|secs?\.?"""
+
+    /** The number before the half hour of "Bake at 350 1/2 hour" is a temperature. */
+    private const val NOT_A_TEMPERATURE = """(?!\d{3,}\s+\d+/)"""
+
+    private val Single =
+        Regex(
+            """(?<![\p{L}\d]|\d:)$NOT_A_TEMPERATURE($NUMBER)\s*(?:(?:-|–|bis|to)\s*($NUMBER)\s*)?($UNIT)(?!\p{L})""",
+            RegexOption.IGNORE_CASE,
+        )
+    private val Joiner = Regex("""\s*(?:,|und|and)?\s*""", RegexOption.IGNORE_CASE)
+
     fun detect(text: String): List<DetectedDuration> {
-        // Not every regex engine counts UnitSpacing's no-break spaces as `\s`; a same-length swap keeps the offsets.
-        val spaced = text.replace(NO_BREAK_SPACE, ' ').replace(NARROW_NO_BREAK_SPACE, ' ')
-        val parts = Single.findAll(spaced).mapNotNull { match -> toDuration(match) }.toList()
-        if (parts.isEmpty()) return emptyList()
-        val merged = mutableListOf<DetectedDuration>()
-        for (part in parts) {
-            val previous = merged.lastOrNull()
-            val canMerge =
-                previous != null &&
-                    previous.upTo == null &&
-                    part.upTo == null &&
-                    previous.seconds > part.seconds &&
-                    Joiner.matches(spaced.substring(previous.end, part.start))
-            if (canMerge) {
-                merged[merged.lastIndex] = previous.copy(end = part.end, seconds = previous.seconds + part.seconds)
+        val spaced = text.withPlainSpaces()
+        val found = mutableListOf<DetectedDuration>()
+        Single.findAll(spaced).map(::duration).forEach { next ->
+            val last = found.lastOrNull()
+            if (last != null &&
+                last.upTo == null &&
+                next.upTo == null &&
+                last.seconds > next.seconds &&
+                Joiner.matches(spaced.substring(last.end, next.start))
+            ) {
+                found[found.lastIndex] = last.copy(end = next.end, seconds = last.seconds + next.seconds)
             } else {
-                merged += part
+                found += next
             }
         }
-        return merged.filter { it.seconds in 1..(48 * 3600) }
+        return found.filter { it.seconds in SHORTEST..LONGEST }
     }
 
-    private fun toDuration(match: MatchResult): DetectedDuration? {
-        val range = match.range
-        val groups = match.groupValues
-        if (groups[7].isNotEmpty()) return DetectedDuration(range.first, range.last + 1, 1800, null)
-        if (groups[1].isNotEmpty()) {
-            val factor = unitSeconds(groups[3]) ?: return null
-            return DetectedDuration(range.first, range.last + 1, groups[1].toInt() * factor + groups[2].toInt() * factor / 60, null)
-        }
-        val amount = number(groups[4]) ?: return null
-        val upper = groups[5].takeIf { it.isNotEmpty() }?.let(::number)
-        val factor = unitSeconds(groups[6]) ?: return null
-        val seconds = (amount * factor).toInt()
-        val upTo = upper?.let { (it * factor).toInt() }?.takeIf { it > seconds }
-        return DetectedDuration(range.first, range.last + 1, seconds, upTo)
+    private fun duration(match: MatchResult): DetectedDuration {
+        val (from, to, unit) = match.destructured
+        val seconds = seconds(from, unit)
+        val upTo = if (to.isEmpty()) null else seconds(to, unit).takeIf { it > seconds }
+        return DetectedDuration(match.range.first, match.range.last + 1, seconds, upTo)
     }
 
-    private fun number(raw: String): Double? {
-        if (raw.length == 1) GlyphValues[raw[0]]?.let { return it }
-        if ('/' in raw) {
-            val (numerator, denominator) = raw.split('/').map { it.toDoubleOrNull() ?: return null }
-            return if (denominator == 0.0) null else numerator / denominator
-        }
-        return raw.replace(',', '.').toDoubleOrNull() ?: Words[raw.lowercase()]
+    /** "1:20 h" is 80 minutes, and "1:30 min" as well as "1:30 sec" is 90 seconds. */
+    private fun seconds(number: String, unit: String): Int {
+        val seconds =
+            when {
+                unit.startsWith("h", ignoreCase = true) || unit.startsWith("st", ignoreCase = true) -> 3600
+                unit.startsWith("m", ignoreCase = true) || ':' in number -> 60
+                else -> 1
+            }
+        return (value(number) * seconds).roundToInt()
     }
 
-    private fun unitSeconds(raw: String): Int? {
-        val unit = raw.lowercase().trimEnd('.')
-        return when {
-            unit.startsWith("st") || unit.startsWith("h") -> 3600
-            unit.startsWith("min") -> 60
-            unit.startsWith("se") -> 1
-            else -> null
+    private fun value(number: String): Double =
+        if (':' in number) {
+            number.substringBefore(':').toInt() + number.substringAfter(':').toInt() / 60.0
+        } else {
+            LeadingQuantityParser.amount(number) ?: Words[number.lowercase()] ?: 0.0
         }
-    }
+
+    /** Not the "a second" of "Add a second layer". */
+    private const val SHORTEST = 2
+    private const val LONGEST = 48 * 3600
 }

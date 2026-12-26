@@ -1,13 +1,10 @@
 package app.aroma.feature.recipes
 
 import androidx.annotation.Keep
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -16,34 +13,30 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntRect
 import app.aroma.R
+import app.aroma.core.format.SEPARATOR
 import app.aroma.core.model.RecipeSummary
 import app.aroma.ui.components.BackButton
-import app.aroma.ui.components.EmptyState
+import app.aroma.ui.components.CardPage
 import app.aroma.ui.components.HeaderState
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.IconButtonPlace
 import app.aroma.ui.components.LargeHeader
-import app.aroma.ui.components.RecipeGrid
-import app.aroma.ui.components.SEPARATOR
 import app.aroma.ui.components.Subtitle
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.TopBar
-import app.aroma.ui.components.animateOpenRow
+import app.aroma.ui.components.deletedRes
+import app.aroma.ui.components.noCards
 import app.aroma.ui.components.pageColumn
+import app.aroma.ui.components.recipeCards
 import app.aroma.ui.components.recipeGridSkeletons
 import app.aroma.ui.components.rememberHeaderState
 import app.aroma.ui.components.scrolledBeneath
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.EndSpace
 import app.aroma.ui.theme.HeaderGap
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.PageMaxWidth
 import app.aroma.ui.theme.Space
 
-/**
- * Part of [app.aroma.ui.navigation.CollectionRoute]; navigation looks it up by class name, hence @Keep. [Section] is
- * all the recipes of a section of Home, in its order.
- */
 @Keep
 enum class CollectionKind { Cookbook, Meal, Saved, Section }
 
@@ -52,26 +45,23 @@ data class CollectionActions(
     val onBack: (() -> Unit)? = {},
     val onOpenRecipe: (RecipeSummary) -> Unit = {},
     val onRecipeMenu: (RecipeSummary, IntRect?) -> Unit = { _, _ -> },
-    /** Null for collections that cannot be edited, such as meals and the saved recipes. */
     val onEdit: (() -> Unit)? = null,
     val onToggleHome: () -> Unit = {},
-    /** Files recipes into an empty cookbook; null where its rule decides what it holds. */
     val onAddRecipes: (() -> Unit)? = null,
 )
 
-/** [onHome] says whether the collection has a section on Home, null where it cannot have one. */
+/** [onHome] is null for a collection that cannot have a section on Home. */
 @Composable
-fun CollectionScreen(
+internal fun CollectionScreen(
     kind: CollectionKind,
     name: String,
     description: String,
-    state: RecipesUiState,
+    state: CollectionUiState,
     actions: CollectionActions,
-    modifier: Modifier = Modifier,
     onHome: Boolean? = null,
 ) {
     val list = rememberLazyListState()
-    val header = rememberHeaderState()
+    val header = rememberHeaderState(list)
     val back: (@Composable () -> Unit)? = actions.onBack?.let { onBack -> { BackButton(onBack) } }
     val headActions: @Composable () -> Unit = {
         onHome?.let { shown ->
@@ -86,47 +76,24 @@ fun CollectionScreen(
             IconButton(R.drawable.ic_edit, stringResource(R.string.cookbook_edit), edit, place = IconButtonPlace.Header)
         }
     }
-    Box(modifier.fillMaxSize()) {
-        RecipeGrid(
-            recipes = state.recipes,
-            onOpen = actions.onOpenRecipe,
-            onLongClick = actions.onRecipeMenu,
-            state = list,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = EndSpace + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
-            header = { columns ->
-                item(key = "header") { Header(kind, name, description, state, header, back, headActions) }
-                when {
-                    state.isLoading -> {
-                        recipeGridSkeletons(columns)
-                    }
-
-                    state.recipes.isEmpty() -> {
-                        item(
-                            key = "empty",
-                        ) {
-                            EmptyState(
-                                text = stringResource(kind.emptyRes()),
-                                actionLabel = actions.onAddRecipes?.let { stringResource(R.string.cookbook_add_recipes) },
-                                onAction = actions.onAddRecipes,
-                                modifier =
-                                    Modifier
-                                        .animateOpenRow(this)
-                                        .pageColumn(PageMaxWidth),
-                            )
-                        }
-                    }
-                }
-            },
-        )
+    val onRefill = actions.onEdit.takeIf { state.canRefill }
+    Box(Modifier.fillMaxSize()) {
+        CardPage(list) { columns ->
+            item(key = "header") { Header(kind, name, description, state.recipes?.size ?: 0, header, back, headActions) }
+            when {
+                state.recipes == null -> recipeGridSkeletons(columns)
+                state.recipes.isNotEmpty() -> recipeCards(state.recipes, columns, actions.onOpenRecipe, actions.onRecipeMenu)
+                state.missing != null -> noCards(state.missing.deletedRes(), R.string.cookbook_edit, onRefill)
+                else -> noCards(kind.emptyRes(), R.string.cookbook_add_recipes, actions.onAddRecipes)
+            }
+        }
         TopBar(
             title = name,
             collapsed = header.collapsed,
-            raised = list.canScrollBackward,
             columnWidth = PageMaxWidth,
             scrolled = list::scrolledBeneath,
             navigation = back,
-            actions = { headActions() },
+            actions = headActions,
         )
     }
 }
@@ -136,50 +103,33 @@ private fun Header(
     kind: CollectionKind,
     name: String,
     description: String,
-    state: RecipesUiState,
+    recipes: Int,
     header: HeaderState,
     back: (@Composable () -> Unit)?,
     headActions: @Composable () -> Unit,
 ) {
-    val count =
-        state.recipes.size
-            .takeIf { it > 0 }
-            ?.let { pluralStringResource(R.plurals.recipe_count, it, it) }
-    val kindName = kind.labelRes()?.let { stringResource(it) }
-    Column(
-        Modifier
-            .pageColumn(PageMaxWidth)
-            .padding(bottom = HeaderGap),
-    ) {
+    val label = if (kind == CollectionKind.Cookbook) stringResource(R.string.collection_cookbook) else null
+    val count = if (recipes > 0) pluralStringResource(R.plurals.recipe_count, recipes, recipes) else null
+    val subtitle = listOfNotNull(label, count).joinToString(SEPARATOR).ifEmpty { null }
+    Column(Modifier.pageColumn(PageMaxWidth).padding(bottom = HeaderGap)) {
         LargeHeader(
             title = name,
             state = header,
             navigation = back,
-            actions = { headActions() },
-            subtitle =
-                listOfNotNull(kindName, count).takeIf { it.isNotEmpty() }?.let { parts ->
-                    { Subtitle(parts.joinToString(SEPARATOR)) }
-                },
+            actions = headActions,
+            subtitle = subtitle?.let { { Subtitle(it) } },
         )
         if (description.isNotBlank()) {
             Text(
                 text = description,
                 style = AromaTheme.type.bodySmall,
-                modifier =
-                    Modifier
-                        .pageColumn()
-                        .padding(start = PageMargin, end = PageMargin, top = Space.s12),
+                modifier = Modifier.pageColumn().padding(start = PageMargin, end = PageMargin, top = Space.s12),
             )
         }
     }
 }
 
-private fun CollectionKind.labelRes(): Int? =
-    when (this) {
-        CollectionKind.Cookbook -> R.string.collection_cookbook
-        CollectionKind.Meal, CollectionKind.Saved, CollectionKind.Section -> null
-    }
-
+@StringRes
 private fun CollectionKind.emptyRes(): Int =
     when (this) {
         CollectionKind.Cookbook -> R.string.cookbook_empty_title

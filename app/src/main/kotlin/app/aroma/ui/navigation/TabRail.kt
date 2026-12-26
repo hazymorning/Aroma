@@ -26,22 +26,12 @@ import androidx.compose.ui.unit.dp
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Space
 
-/** Wide enough for the longest name, "Wochenplan", at 130 % font size. */
 internal val RailWidth = 104.dp
-
-/** One tab's touch target; at 100 % font size its pill and name sit centred in it. */
 private val RailItemHeight = 64.dp
-
-/** Fixed, so a tab's pill stays where the rail draws the selection while a larger name grows down. */
 private val RailItemTop = (RailItemHeight - TabFaceHeight) / 2
 
 private val RailItemGap = Space.s8
 
-/**
- * The tabs at the window's side, from 600 dp, where the page leaves room beside its column. On the page's paper,
- * without a shadow, since nothing scrolls beneath it. The tabs stand in the middle of the height, where a thumb
- * reaches them on a tablet held at its sides, and TalkBack reads them before the page.
- */
 @Composable
 internal fun TabRail(selected: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier, onReselect: (Tab) -> Unit = {}) {
     Box(
@@ -50,6 +40,7 @@ internal fun TabRail(selected: Tab, onSelect: (Tab) -> Unit, modifier: Modifier 
             .width(RailWidth)
             .background(AromaTheme.colors.background)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
+            // TalkBack reads the tabs before the page.
             .semantics {
                 isTraversalGroup = true
                 traversalIndex = -1f
@@ -70,11 +61,7 @@ internal fun TabRail(selected: Tab, onSelect: (Tab) -> Unit, modifier: Modifier 
                     selected = tab == selected,
                     onSelect = onSelect,
                     onReselect = onReselect,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(RailItemHeight)
-                            .padding(top = RailItemTop),
+                    modifier = Modifier.fillMaxWidth().height(RailItemHeight).padding(top = RailItemTop),
                 )
             }
         }

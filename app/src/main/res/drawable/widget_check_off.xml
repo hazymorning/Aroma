@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- An open shopping item: the fine ring of the app's check, tinted where it is used. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -7,7 +6,6 @@
     android:viewportHeight="24">
     <path
         android:pathData="M12,0.625 A11.375,11.375 0 1,1 12,23.375 A11.375,11.375 0 1,1 12,0.625 Z"
-        android:fillColor="#00000000"
         android:strokeColor="@android:color/white"
         android:strokeWidth="1.25" />
 </vector>

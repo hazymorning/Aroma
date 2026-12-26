@@ -3,18 +3,19 @@ package app.aroma.ui.components
 import android.content.res.Resources
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -22,20 +23,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import app.aroma.R
+import app.aroma.core.format.totalTime
 import app.aroma.core.model.CookbookCover
 import app.aroma.core.model.Photo
 import app.aroma.core.model.PhotoSize
@@ -44,61 +46,43 @@ import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.CardCaptionTop
 import app.aroma.ui.theme.EyebrowGap
 import app.aroma.ui.theme.Glyph
+import app.aroma.ui.theme.PressTint
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.ThumbnailSize
 
-/** Card photo aspect ratio; portrait, like a cookbook page. */
 internal const val CARD_PHOTO = 4f / 5f
 
-const val MIN_TITLE_LINES = 2
+internal const val MIN_TITLE_LINES = 2
 private const val MAX_TITLE_LINES = 3
 
-/**
- * [titleLines] keeps the cards of a row equally tall; see [rememberTitleLines]. [onLongClick] gets the card's
- * bounds in the window, for a menu beside it.
- */
 @Composable
 fun RecipeCard(
     recipe: RecipeSummary,
     onClick: () -> Unit,
+    onLongClick: (IntRect?) -> Unit,
     modifier: Modifier = Modifier,
-    onLongClick: ((IntRect?) -> Unit)? = null,
     saved: Boolean = false,
     titleLines: Int = MIN_TITLE_LINES,
 ) {
     val interaction = remember { MutableInteractionSource() }
     Column(modifier.clickableWithMenu(interaction, onClick, onLongClick, scales = true)) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(CARD_PHOTO),
-        ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(CARD_PHOTO)) {
             RecipeImage(
                 image = recipe.photo,
                 size = PhotoSize.Small,
                 shape = AromaTheme.shapes.cardImage,
-                modifier =
-                    Modifier
-                        .matchParentSize()
-                        .indication(interaction, PressTint),
+                modifier = Modifier.matchParentSize().indication(interaction, PressTint),
             )
-            Ribbon(saved, Modifier.align(Alignment.TopEnd).padding(end = Space.s12), animated = true)
+            Ribbon(saved, Modifier.align(Alignment.TopEnd).padding(end = Space.s12))
         }
-        CardCaption(recipe.name, titleLines.coerceIn(MIN_TITLE_LINES, MAX_TITLE_LINES)) { RecipeMetaLine(recipe) }
+        CardCaption(recipe.name, titleLines) { RecipeMetaLine(recipe) }
     }
 }
 
-/**
- * What stands under a card's photo: the [meta] first, in a line held even while it is empty, then the [title], so
- * the names of a row start on one line however long they are. [titleLines] keeps a row's cards equally tall.
- */
 @Composable
 private fun CardCaption(title: String, titleLines: Int = 1, color: Color = Color.Unspecified, meta: @Composable () -> Unit) {
-    val metaLine =
-        with(LocalDensity.current) {
-            AromaTheme.type.meta.lineHeight
-                .toDp()
-        }
+    val lineHeight = AromaTheme.type.meta.lineHeight
+    val metaLine = with(LocalDensity.current) { lineHeight.toDp() }
     Column(Modifier.padding(top = CardCaptionTop)) {
         Box(Modifier.heightIn(min = metaLine), contentAlignment = Alignment.CenterStart) { meta() }
         Text(
@@ -107,91 +91,64 @@ private fun CardCaption(title: String, titleLines: Int = 1, color: Color = Color
             color = color,
             minLines = titleLines,
             maxLines = MAX_TITLE_LINES,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = CaptionGap),
+            modifier = Modifier.padding(top = EyebrowGap),
         )
     }
 }
 
-/** From a card's meta to its name, as from any small line above a title. */
-private val CaptionGap: Dp = EyebrowGap
-
-/**
- * Sized like [RecipeCard], where a card is still to come: a tonal place with a sage plus where the photo will be,
- * named and described in a card's own type.
- */
 @Composable
 fun SlotCard(title: String, meta: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
-    Column(
-        modifier =
-            modifier
-                .pressScale(interaction)
-                .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(CARD_PHOTO)
-                .clip(AromaTheme.shapes.cardImage)
-                .background(AromaTheme.tonalFill)
-                .indication(interaction, PressTint),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painterResource(R.drawable.ic_add),
-                contentDescription = null,
-                tint = AromaTheme.colors.accent,
-                modifier = Modifier.size(Glyph.nav),
-            )
-        }
+    Column(modifier.clickableWithMenu(interaction, onClick, onLongClick = null, scales = true)) {
+        PlusPlace(interaction, AromaTheme.shapes.cardImage, Modifier.fillMaxWidth().aspectRatio(CARD_PHOTO))
         CardCaption(title) { Text(text = meta, style = AromaTheme.type.meta) }
     }
 }
 
-/** Sized like [RecipeCard]; the book icon by the recipe count tells it apart from a recipe. */
 @Composable
-fun CookbookCard(cover: CookbookCover, onClick: () -> Unit, modifier: Modifier = Modifier, titleLines: Int = MIN_TITLE_LINES) {
+fun PlusPlace(
+    interaction: InteractionSource,
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    glyph: Dp = Glyph.nav,
+    tint: Color = AromaTheme.colors.accent,
+) {
+    Box(
+        modifier.clip(shape).background(AromaTheme.tonalFill).indication(interaction, PressTint),
+        contentAlignment = Alignment.Center,
+    ) {
+        DecorativeIcon(R.drawable.ic_add, tint, size = glyph)
+    }
+}
+
+@Composable
+fun CookbookCard(cover: CookbookCover, onClick: () -> Unit, titleLines: Int, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val count = pluralStringResource(R.plurals.recipe_count, cover.recipeCount, cover.recipeCount)
-    Column(
-        modifier =
-            modifier
-                .pressScale(interaction)
-                .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
-    ) {
+    Column(modifier.clickableWithMenu(interaction, onClick, onLongClick = null, scales = true)) {
         RecipeImage(
             image = cover.photo,
             size = PhotoSize.Small,
             shape = AromaTheme.shapes.cardImage,
             fallbackIcon = R.drawable.ic_recipes,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(CARD_PHOTO)
-                    .indication(interaction, PressTint),
+            modifier = Modifier.fillMaxWidth().aspectRatio(CARD_PHOTO).indication(interaction, PressTint),
         )
-        CardCaption(cover.cookbook.name, titleLines.coerceIn(1, MAX_TITLE_LINES)) {
+        CardCaption(cover.cookbook.name, titleLines) {
             MetaLine(items = listOf(count), icon = R.drawable.ic_recipes)
         }
     }
 }
 
-/**
- * A planned meal in a column of the week: photo, meta and name as on a [RecipeCard], with a wider photo, so a day
- * of three meals still fits the window. [dimmed] marks a past day, and [onLongClick] gets the card's bounds in the
- * window, for a menu beside it.
- */
 @Composable
 fun MealCard(
     title: String,
     image: Photo?,
     meta: List<String>,
     onClick: () -> Unit,
+    onLongClick: (IntRect?) -> Unit,
+    dimmed: Boolean,
+    @DrawableRes fallbackIcon: Int,
     modifier: Modifier = Modifier,
-    onLongClick: ((IntRect?) -> Unit)? = null,
-    dimmed: Boolean = false,
-    @DrawableRes fallbackIcon: Int = R.drawable.ic_plate,
 ) {
     val colors = AromaTheme.colors
     val interaction = remember { MutableInteractionSource() }
@@ -214,16 +171,12 @@ fun MealCard(
     }
 }
 
-/** Photo aspect ratio of a [MealCard], wider than a card's. */
 const val MEAL_PHOTO = 4f / 3f
 
-/** Card width in a horizontal row; the third card is cut off at the edge to hint at more. */
 val CarouselCardWidth: Dp = 148.dp
 
-/** Halfway down the photo of a card in such a row, where arrows over the row stand. */
 val CarouselPhotoMiddle: Dp = CarouselCardWidth / CARD_PHOTO / 2
 
-/** Lines the longest of [names] needs at [width], so the cards of a row can be equally tall. */
 @Composable
 fun rememberTitleLines(names: List<String>, width: Dp, least: Int = MIN_TITLE_LINES): Int {
     val measurer = rememberTextMeasurer()
@@ -239,10 +192,6 @@ fun rememberTitleLines(names: List<String>, width: Dp, least: Int = MIN_TITLE_LI
     }
 }
 
-/**
- * [dimmed] marks a past day; [trailing] moves below when it would squeeze the title too narrow. [onLongClick] gets
- * the row's bounds in the window, for a menu beside it.
- */
 @Composable
 fun RecipeRow(
     title: String,
@@ -285,9 +234,7 @@ fun RecipeRow(
                             style = AromaTheme.type.cardTitle,
                             color = if (dimmed) colors.inkTertiary else colors.ink,
                             maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
                         )
-                        // Allows a second line so large text does not cut the meta off.
                         MetaLine(
                             items = meta,
                             icon = metaIcon,
@@ -299,18 +246,13 @@ fun RecipeRow(
                 },
                 { trailing?.invoke() },
             ),
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .heightIn(min = thumbnail)
-                .then(tap),
+        modifier = modifier.fillMaxWidth().heightIn(min = thumbnail).then(tap),
     ) { (photo, words, action), constraints ->
         val gap = Space.s16.roundToPx()
         val picture = photo.first().measure(Constraints())
         val width = constraints.maxWidth
         val wordsWidth = (width - picture.width - gap).coerceAtLeast(0)
         val end = action.firstOrNull()?.measure(Constraints(maxWidth = wordsWidth))
-        // The action goes below when beside it the title would be narrower than NameColumn.
         val besideWidth = wordsWidth - (end?.let { it.width + gap } ?: 0)
         val below = end != null && besideWidth < (NameColumn * fontScale).roundToPx()
         val text = words.first().measure(Constraints(maxWidth = if (end == null || below) wordsWidth else besideWidth))
@@ -332,7 +274,6 @@ fun RecipeRow(
     }
 }
 
-/** [RecipeRow] for a library recipe, showing its time or else its category. */
 @Composable
 fun RecipeRow(
     recipe: RecipeSummary,
@@ -354,36 +295,31 @@ fun RecipeRow(
     )
 }
 
-/** The recipe's time, or else its first category; renders nothing if neither exists. */
 @Composable
 fun RecipeMetaLine(recipe: RecipeSummary, modifier: Modifier = Modifier) {
     val (meta, icon) = recipeMeta(recipe)
     MetaLine(items = meta, icon = icon, modifier = modifier)
 }
 
-/** The recipe's time with a clock, or else its first category. */
+/** The first category stands in for a time that is not known. */
 @Composable
 private fun recipeMeta(recipe: RecipeSummary): Pair<List<String>, Int?> {
     val time = recipeTime(recipe)
     return listOfNotNull(time ?: recipe.categories.firstOrNull()?.name) to if (time != null) R.drawable.ic_clock else null
 }
 
-/** Total time, or prep plus cook, or whichever of the two exists. */
 @Composable
 fun recipeTime(recipe: RecipeSummary): String? {
     val resources = LocalResources.current
     return remember(recipe, resources) { resources.recipeTime(recipe) }
 }
 
+/** The total time, or that for cooking or for preparing alone where no more is known. */
 fun Resources.recipeTime(recipe: RecipeSummary): String? =
     recipeTimeText(totalTime(recipe.totalTime, recipe.prepTime, recipe.cookTime))
         ?: recipeTimeText(recipe.cookTime)
         ?: recipeTimeText(recipe.prepTime)
 
-/**
- * [onClick] on a tap; holding the item, or a right click, opens its menu through [onLongClick], with the item's
- * bounds in the window or the point clicked. With [scales], the item gives way to a press, as a card does.
- */
 @Composable
 private fun Modifier.clickableWithMenu(
     interaction: MutableInteractionSource,
@@ -405,10 +341,19 @@ private fun Modifier.clickableWithMenu(
         )
 }
 
-/** Photo alpha of a dimmed row. */
 private const val DIMMED_PHOTO = 0.6f
 
 private const val ROW_META_LINES = 2
 
-/** Min title width beside the action at 1x font scale; any narrower moves the action below. */
 private val NameColumn = 136.dp
+
+@Composable
+fun SkeletonRow(modifier: Modifier = Modifier, thumbnail: Dp = ThumbnailSize) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s16), verticalAlignment = Alignment.CenterVertically) {
+        Skeleton(Modifier.size(thumbnail), shape = AromaTheme.shapes.thumbnail)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
+            SkeletonLine(Modifier.fillMaxWidth(0.7f))
+            SkeletonLine(Modifier.fillMaxWidth(0.4f))
+        }
+    }
+}

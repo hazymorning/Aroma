@@ -17,7 +17,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/** Home's sections as the settings keep them, from those of earlier versions to deleting all data. */
 class HomeSettingsTest {
     @get:Rule
     val folder = TemporaryFolder()
@@ -48,7 +47,7 @@ class HomeSettingsTest {
     @Test
     fun `deleting all data keeps Home's sections but those of cookbooks, categories and tags, and empties its lists`() =
         runBlocking {
-            settings.setHome(
+            settings.changeHome {
                 HomeLayout.DEFAULT
                     .adding(HomeKind.Cookbook, "soups")
                     .adding(HomeKind.Shopping, "weekly")
@@ -56,8 +55,8 @@ class HomeSettingsTest {
                     .adding(HomeKind.Saved)
                     .changing("saved") { it.copy(title = "Leckereien", order = HomeOrder.Own, arranged = listOf("a", "b")) }
                     .addingList("Für Gäste", listOf("c"))
-                    .addingList("Sonntags", listOf("d")),
-            )
+                    .addingList("Sonntags", listOf("d"))
+            }
 
             settings.forgetData()
 

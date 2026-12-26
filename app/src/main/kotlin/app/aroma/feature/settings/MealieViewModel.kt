@@ -1,25 +1,26 @@
 package app.aroma.feature.settings
 
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import app.aroma.data.AromaError
+import app.aroma.data.ai.ServerReading
 import app.aroma.data.attempt
+import app.aroma.data.onError
 import app.aroma.data.sync.AfterDisconnect
 import app.aroma.data.sync.FoundServer
 import app.aroma.data.sync.ServerImports
-import app.aroma.data.sync.ServerReading
 import app.aroma.data.sync.ServerSync
 import app.aroma.data.sync.SyncStatus
-import app.aroma.data.toAromaError
+import app.aroma.ui.AromaViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** Sync status plus the connect form, which finds the server by address before signing in. */
+enum class MealieWork { Connecting, Disconnecting }
+
+/** Without an account, a form asks for the address first, and for the sign-in once a [server] was found there. */
 data class MealieUiState(
     val status: SyncStatus = SyncStatus(),
     val reading: ServerReading = ServerReading(),
@@ -27,25 +28,34 @@ data class MealieUiState(
     val server: FoundServer? = null,
     val username: String = "",
     val useToken: Boolean = false,
-    val working: Boolean = false,
+    val work: MealieWork? = null,
     val error: AromaError? = null,
 )
 
-/** Passwords and tokens go straight to sign-in and never into state, which Android may write to disk. */
-class MealieViewModel(private val sync: ServerSync, private val imports: ServerImports) : ViewModel() {
+/** Passwords and tokens only go to the server, never into the state, which Android may write to the phone's storage. */
+class MealieViewModel(private val sync: ServerSync, private val imports: ServerImports, saved: SavedStateHandle) :
+    AromaViewModel<Nothing>() {
+    private val address = saved.getMutableStateFlow("address", "")
+    private val username = saved.getMutableStateFlow("username", "")
     private val form = MutableStateFlow(MealieUiState())
 
     val state: StateFlow<MealieUiState> =
-        combine(sync.status, imports.reading, form) { status, reading, form -> form.copy(status = status, reading = reading) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MealieUiState())
+        combine(sync.status, imports.reading, address, username, form) { status, reading, address, username, form ->
+            form.copy(status = status, reading = reading, address = address, username = username)
+        }.whileShown(MealieUiState())
 
-    fun setAddress(text: String) = form.update { it.copy(address = text, error = null) }
+    fun setAddress(text: String) = type(address, text)
 
-    fun setUsername(text: String) = form.update { it.copy(username = text, error = null) }
+    fun setUsername(text: String) = type(username, text)
+
+    private fun type(field: MutableStateFlow<String>, text: String) {
+        field.value = text
+        form.update { it.copy(error = null) }
+    }
 
     fun find() =
-        work {
-            val server = sync.find(form.value.address)
+        start(MealieWork.Connecting) {
+            val server = sync.find(address.value)
             form.update { it.copy(server = server, useToken = !server.passwordSignIn) }
         }
 
@@ -53,37 +63,34 @@ class MealieViewModel(private val sync: ServerSync, private val imports: ServerI
 
     fun toggleToken() = form.update { it.copy(useToken = !it.useToken, error = null) }
 
-    fun connect(password: String) =
-        work {
-            val server = form.value.server ?: return@work
-            sync.connect(server, form.value.username, password)
-            form.value = MealieUiState()
-        }
-
-    fun connectWithToken(token: String) =
-        work {
-            val server = form.value.server ?: return@work
-            sync.connectWithToken(server, token)
-            form.value = MealieUiState()
+    /** The [secret] is a token or the password, whichever the form asks for. */
+    fun connect(secret: String) =
+        start(MealieWork.Connecting) {
+            val filled = form.value
+            val server = filled.server ?: return@start
+            sync.connect(server, username.value.takeUnless { filled.useToken }, secret)
+            address.value = ""
+            username.value = ""
+            form.update { it.copy(server = null) }
         }
 
     fun syncNow() = sync.syncNow()
 
     fun stop() = sync.stop()
 
-    fun setPhotosOffline(offline: Boolean) = viewModelScope.launch { attempt { sync.setPhotosOffline(offline) } }
+    fun setPhotosOffline(offline: Boolean) = change { sync.setPhotosOffline(offline) }
 
-    fun setReadLinks(read: Boolean) = viewModelScope.launch { imports.setReadLinks(read) }
+    fun setReadLinks(read: Boolean) = change { imports.setReadLinks(read) }
 
-    fun disconnect(data: AfterDisconnect) = work { sync.disconnect(data) }
+    fun disconnect(data: AfterDisconnect) = start(MealieWork.Disconnecting) { sync.disconnect(data) }
 
-    /** Ignored while busy; any error shows under the form. */
-    private fun work(block: suspend () -> Unit) {
-        if (form.value.working) return
-        form.update { it.copy(working = true, error = null) }
+    /** One thing at a time. What goes wrong stands on the page, beside what was asked for. */
+    private fun start(work: MealieWork, block: suspend () -> Unit) {
+        if (form.value.work != null) return
+        form.update { it.copy(work = work, error = null) }
         viewModelScope.launch {
-            val error = attempt { block() }.exceptionOrNull()?.toAromaError()
-            form.update { it.copy(working = false, error = error) }
+            attempt { block() }.onError { error -> form.update { it.copy(error = error) } }
+            form.update { it.copy(work = null) }
         }
     }
 }

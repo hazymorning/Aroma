@@ -1,12 +1,12 @@
 package app.aroma.data.settings
 
+import app.aroma.core.format.onOneLine
 import app.aroma.core.model.enumOrNull
+import app.aroma.data.TolerantJson
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.Json
 import java.util.UUID
 
-/** What a section of Home shows; [own] is the look it starts with. */
 enum class HomeKind(val own: HomeLook) {
     Today(HomeLook.Photo),
     Week(HomeLook.Strip),
@@ -22,17 +22,16 @@ enum class HomeKind(val own: HomeLook) {
     CookedLately(HomeLook.Row),
     CookedOften(HomeLook.List),
     TopRated(HomeLook.Row),
+
+    /** Recipes pinned to a list of its own. It leaves the phone only in a backup, as all of Home does. */
+    Pinned(HomeLook.Row),
     Saved(HomeLook.Row),
     Cookbook(HomeLook.Row),
     Category(HomeLook.Row),
     Tag(HomeLook.Row),
     Cookbooks(HomeLook.Row),
-
-    /** A list of its own, holding the recipes pinned to it in [HomeBlock.arranged]; on this phone only, as Home is. */
-    Pinned(HomeLook.Row),
     ;
 
-    /** The looks to choose from, in the same order for every kind. */
     val looks: List<HomeLook>
         get() =
             when (this) {
@@ -41,22 +40,12 @@ enum class HomeKind(val own: HomeLook) {
                 Shopping -> listOf(HomeLook.Count, HomeLook.Items)
                 Pantry, Rating -> listOf(HomeLook.Box)
                 Cookbooks -> listOf(HomeLook.Row, HomeLook.Grid)
-                else -> HomeLook.RECIPES
+                else -> listOf(HomeLook.Row, HomeLook.List, HomeLook.Grid, HomeLook.Large)
             }
 
-    /** Shows recipes, one per card or row. */
-    val showsRecipes: Boolean get() = looks == HomeLook.RECIPES
-
-    /** Shows one cookbook, category or tag, named by [HomeBlock.source]. */
     val sourced: Boolean get() = this == Cookbook || this == Category || this == Tag
-
-    /** Its recipes follow the [HomeOrder] chosen, a hand-made one included. */
     val ordered: Boolean get() = this == Saved || this == Pinned || sourced
-
-    /** On Home at most once; cookbooks, categories, tags, shopping lists and lists of its own may each have several. */
     val once: Boolean get() = !sourced && this != Shopping && this != Pinned
-
-    /** A tonal box for the day: what is planned, to buy, at hand or to rate. */
     val boxed: Boolean get() = this == Today || this == Week || this == Shopping || this == Pantry || this == Rating
 }
 
@@ -72,20 +61,14 @@ enum class HomeLook {
     Count,
     Items,
     Box,
-    ;
-
-    companion object {
-        val RECIPES: List<HomeLook> = listOf(Row, List, Grid, Large)
-    }
 }
 
-/** How a section of chosen recipes orders them; [Own] puts the ones set by hand first, then the newest. */
+/** With [Own] the recipes put in order by hand come first, then the newest. */
 enum class HomeOrder { Own, Daily, Newest, Rating, Name }
 
 /**
- * A section of Home. A null [title] keeps the default name, which follows the app's language or the name of the
- * [source]: a cookbook, category or tag, or a shopping list where null means the current one. [arranged] holds the
- * recipe ids in the order set by hand.
+ * Without a [title] the section goes by the name of its [source], or by its own in the app's language. A shopping section
+ * without a source shows the current list.
  */
 data class HomeBlock(
     val id: String,
@@ -97,13 +80,12 @@ data class HomeBlock(
     val arranged: List<String> = emptyList(),
 )
 
-/** Home as it comes, and as it came before sections could be moved; ids are fixed so a reset keeps them. */
 object HomeLayout {
     val DEFAULT: List<HomeBlock> =
         listOf(HomeKind.Today, HomeKind.Week, HomeKind.Pantry, HomeKind.Rating, HomeKind.Ideas, HomeKind.Quick, HomeKind.Newest)
             .map(::standard)
 
-    /** Home's sections up to Aroma 1.5 in their order; the rating prompt was always shown. */
+    /** Home up to Aroma 1.5. The prompt to rate a dish was always shown. */
     private val LEGACY =
         listOf(
             HomeKind.Today,
@@ -116,34 +98,26 @@ object HomeLayout {
             HomeKind.Newest,
         )
 
-    /** Shown up to Aroma 1.0, when settings stored the shown sections. */
+    /** Home up to Aroma 1.0. */
     private val FIRST = setOf("Today", "Week", "Shopping", "Ideas", "Quick", "Newest")
 
     fun standard(kind: HomeKind): HomeBlock = HomeBlock(id = kind.name.lowercase(), kind = kind)
 
-    /** Home as settings up to Aroma 1.5 set it: by the [hidden] sections, or before that by the [shown] ones. */
+    /** Up to Aroma 1.5 the settings named the [hidden] sections, up to 1.0 the [shown] ones. */
     fun legacy(hidden: Set<String>?, shown: Set<String>?): List<HomeBlock> {
         val left = hidden ?: shown?.let { FIRST - it } ?: setOf(HomeKind.Shopping.name)
         return LEGACY.filter { it.name !in left }.map(::standard)
     }
 
-    /** The sections up to Aroma 1.5 that [blocks] leaves out, for backups an older version reads. */
+    /** For backups that an older Aroma reads. */
     fun hidden(blocks: List<HomeBlock>): List<String> =
         (LEGACY - HomeKind.Rating).filter { kind -> blocks.none { it.kind == kind } }.map { it.name }
 
-    private val Format =
-        Json {
-            ignoreUnknownKeys = true
-            explicitNulls = false
-        }
+    private val Stored = ListSerializer(HomeBlockRecord.serializer())
 
-    fun write(blocks: List<HomeBlock>): String = Format.encodeToString(ListSerializer(HomeBlockRecord.serializer()), blocks.map(::record))
+    fun write(blocks: List<HomeBlock>): String = TolerantJson.encodeToString(Stored, blocks.map(::record))
 
-    /** Null when [text] cannot be read at all; sections this version does not know are left out. */
-    fun read(text: String): List<HomeBlock>? =
-        runCatching { Format.decodeFromString(ListSerializer(HomeBlockRecord.serializer()), text) }
-            .getOrNull()
-            ?.let(::blocks)
+    fun read(text: String): List<HomeBlock>? = runCatching { blocks(TolerantJson.decodeFromString(Stored, text)) }.getOrNull()
 
     internal fun record(block: HomeBlock) =
         HomeBlockRecord(
@@ -156,77 +130,62 @@ object HomeLayout {
             arranged = block.arranged.takeIf { it.isNotEmpty() && block.kind.ordered },
         )
 
-    /** Leaves out what this version does not know, sections without their source, and repeats. */
+    /** What this version does not know is left out, and so are repeats and sections without their source. */
     internal fun blocks(records: List<HomeBlockRecord>): List<HomeBlock> {
-        val ids = mutableSetOf<String>()
         val kept = mutableListOf<HomeBlock>()
         for (record in records) {
             val kind = enumOrNull<HomeKind>(record.kind) ?: continue
-            if (kind.sourced && record.source.isNullOrBlank()) continue
-            val block =
+            val source = record.source?.ifBlank { null }
+            if (kept.has(kind, source) || (kind.sourced && source == null)) continue
+            kept +=
                 HomeBlock(
-                    id = record.id.takeIf { it.isNotBlank() && it !in ids } ?: UUID.randomUUID().toString(),
+                    id = record.id.takeIf { id -> id.isNotBlank() && kept.none { it.id == id } } ?: UUID.randomUUID().toString(),
                     kind = kind,
                     title = record.title?.let(::titleOf),
                     look = enumOrNull<HomeLook>(record.look)?.takeIf { it in kind.looks } ?: kind.own,
                     order = enumOrNull<HomeOrder>(record.order) ?: HomeOrder.Own,
-                    source = record.source?.takeIf { it.isNotBlank() },
+                    source = source,
                     arranged = record.arranged.orEmpty().distinct(),
                 )
-            if (kept.any { it.sameAs(block.kind, block.source) }) continue
-            ids += block.id
-            kept += block
         }
         return kept
     }
 
-    /** A name on one line, or null for the default; anything longer than [MAX_TITLE] is a mistake, not a name. */
-    fun titleOf(text: String): String? =
-        text
-            .replace(Spaces, " ")
-            .trim()
-            .take(MAX_TITLE)
-            .takeIf { it.isNotEmpty() }
+    fun titleOf(text: String): String? = text.onOneLine().take(MAX_TITLE).ifEmpty { null }
 
     private const val MAX_TITLE = 60
-    private val Spaces = Regex("""\s+""")
 }
 
-/** Whether this section shows [kind] from [source], so a second one would repeat it; a list of its own never repeats one. */
+/** Lists of Home's own never repeat one another. */
 fun HomeBlock.sameAs(kind: HomeKind, source: String?): Boolean =
     this.kind == kind && kind != HomeKind.Pinned && (kind.once || this.source == source)
 
 fun List<HomeBlock>.has(kind: HomeKind, source: String? = null): Boolean = any { it.sameAs(kind, source) }
 
-/** Adds a section for [kind] at the end, unless Home has it already. */
-fun List<HomeBlock>.adding(kind: HomeKind, source: String? = null): List<HomeBlock> {
-    if (has(kind, source)) return this
-    val block = if (kind.once && none { it.id == HomeLayout.standard(kind).id }) HomeLayout.standard(kind) else null
-    return this + (block ?: HomeBlock(id = UUID.randomUUID().toString(), kind = kind, source = source))
-}
+fun List<HomeBlock>.adding(kind: HomeKind, source: String? = null): List<HomeBlock> =
+    when {
+        has(kind, source) -> this
+        kind.once && none { it.id == HomeLayout.standard(kind).id } -> this + HomeLayout.standard(kind)
+        else -> this + HomeBlock(id = UUID.randomUUID().toString(), kind = kind, source = source)
+    }
 
-/** Adds a section for [kind] where it is seen first, after the boxes Home opens with, unless Home has it already. */
+/** A pinned section stands where it is seen first, after the boxes Home opens with. */
 fun List<HomeBlock>.pinning(kind: HomeKind, source: String? = null): List<HomeBlock> {
     val added = adding(kind, source)
-    if (added.size == size) return this
-    val at = indexOfFirst { !it.kind.boxed }.takeIf { it >= 0 } ?: size
-    return toMutableList().apply { add(at, added.last()) }
+    return if (added.size == size) this else afterBoxes(added.last())
+}
+
+private fun List<HomeBlock>.afterBoxes(block: HomeBlock): List<HomeBlock> {
+    val boxes = takeWhile { it.kind.boxed }
+    return boxes + block + drop(boxes.size)
 }
 
 fun List<HomeBlock>.removing(id: String): List<HomeBlock> = filterNot { it.id == id }
 
-/** Puts a removed section back at [index], unless Home has it again. */
 fun List<HomeBlock>.restoring(block: HomeBlock, index: Int): List<HomeBlock> =
-    if (any { it.id == block.id || it.sameAs(block.kind, block.source) }) {
-        this
-    } else {
-        toMutableList().apply { add(index.coerceIn(0, size), block) }
-    }
+    if (any { it.id == block.id } || has(block.kind, block.source)) this else take(index) + block + drop(index)
 
-/**
- * A list of its own named [name], holding [recipes] in that order. [first] puts it where Home is seen first, after the
- * boxes Home opens with, as for one made while pinning a recipe; else it comes last.
- */
+/** A list made while pinning a recipe stands where it is seen first, any other at the end. */
 fun List<HomeBlock>.addingList(name: String, recipes: List<String> = emptyList(), first: Boolean = false): List<HomeBlock> {
     val list =
         HomeBlock(
@@ -235,26 +194,28 @@ fun List<HomeBlock>.addingList(name: String, recipes: List<String> = emptyList()
             title = HomeLayout.titleOf(name),
             arranged = recipes.distinct(),
         )
-    if (!first) return this + list
-    val at = indexOfFirst { !it.kind.boxed }.takeIf { it >= 0 } ?: size
-    return toMutableList().apply { add(at, list) }
+    return if (first) afterBoxes(list) else this + list
 }
 
-/** Pins [recipe] to the list [id], first in it so it shows straight away, or takes it out of the list. */
+/** The recipe pinned last comes first. */
 fun List<HomeBlock>.togglingRecipe(id: String, recipe: String): List<HomeBlock> =
     changing(id) { list ->
         list.copy(arranged = if (recipe in list.arranged) list.arranged - recipe else listOf(recipe) + list.arranged)
     }
 
-fun List<HomeBlock>.moving(from: Int, to: Int): List<HomeBlock> {
-    if (from !in indices || to !in indices || from == to) return this
-    return toMutableList().apply { add(to, removeAt(from)) }
+fun List<HomeBlock>.inOrder(ids: List<String>): List<HomeBlock> {
+    val byId = associateBy { it.id }
+    return ids.mapNotNull(byId::get) + filter { it.id !in ids }
 }
 
-/** Changes the section [id], if Home still has it. */
 fun List<HomeBlock>.changing(id: String, change: (HomeBlock) -> HomeBlock): List<HomeBlock> = map { if (it.id == id) change(it) else it }
 
-/** As stored in the settings and in backups; names, not enums, so a section a later version adds is skipped, not fatal. */
+/** No two sections show the same list. One whose list was deleted shows the current one. */
+fun List<HomeBlock>.listsFor(block: HomeBlock, lists: Set<String>): List<String?> {
+    val own = block.source.takeIf { it in lists }
+    return (listOf(null) + lists).filter { it == own || !has(HomeKind.Shopping, it) }
+}
+
 @Serializable
 internal data class HomeBlockRecord(
     val id: String,

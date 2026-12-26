@@ -9,25 +9,29 @@ import app.aroma.core.model.enumOrNull
 import app.aroma.data.secret.SecretCipher
 import app.aroma.data.secret.open
 import app.aroma.data.secret.seal
-import app.aroma.data.sync.ServerReading
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 
-/**
- * [disclosed] means the user saw what goes to this server; [configured] is false for the built-in default.
- * [server] holds the sync server's capabilities, which Mealie's AI depends on.
- */
+/** What the server at [address] reads for an import: with [links] pages the phone finds no recipe in, with [ai] texts. */
+data class ServerReading(
+    val address: String? = null,
+    val links: Boolean = false,
+    val ai: Boolean = false,
+    val aiPhotos: Boolean = false,
+)
+
+/** [disclosed] once the user has read what goes to this AI, [configured] once they have chosen one. */
 data class AiSettingsState(
-    val setup: AiSetup,
-    val on: Boolean,
-    val hasKey: Boolean,
-    val disclosed: Boolean,
+    val setup: AiSetup = AiSetup(),
+    val on: Boolean = false,
+    val hasKey: Boolean = false,
+    val disclosed: Boolean = false,
     val configured: Boolean = false,
     val server: ServerReading = ServerReading(),
 ) {
-    /** On, with a model and a key where needed; for Mealie, when the server has an AI set up. */
+    /** Claude always needs a key, a server at home may not, and for Mealie it depends on what its admin set up. */
     val ready: Boolean
         get() =
             on &&
@@ -37,13 +41,13 @@ data class AiSettingsState(
                     AiProvider.Mealie -> server.ai
                 }
 
-    /** Mealie's AI reads photos only if its admin enabled image support. */
+    /** Mealie reads photos only if its admin allows it. */
     val readsPhotos: Boolean get() = ready && (setup.provider != AiProvider.Mealie || server.aiPhotos)
 }
 
 /**
- * The key is encrypted with a Keystore key, never shown again and excluded from backups. It is bound to
- * the server it was entered for and dropped when the address points elsewhere.
+ * The key is stored encrypted, never shown again and in no backup. It belongs to the server it was entered for
+ * and is deleted when the address leads to another.
  */
 class AiSettings(
     private val dataStore: DataStore<Preferences>,
@@ -56,8 +60,6 @@ class AiSettings(
         val address = stringPreferencesKey("ai_address")
         val model = stringPreferencesKey("ai_model")
         val key = stringPreferencesKey("ai_key")
-
-        /** Server whose data disclosure the user has seen. */
         val disclosed = stringPreferencesKey("ai_disclosed")
     }
 
@@ -74,29 +76,16 @@ class AiSettings(
             )
         }
 
-    /** Null if off or incomplete; Mealie needs neither model nor key. */
-    suspend fun current(): Pair<AiSetup, String?>? {
-        val prefs = dataStore.data.first()
-        val setup = setupOf(prefs, server.first())
-        if (prefs[Keys.on] != true) return null
-        if (setup.provider == AiProvider.Mealie) return setup to null
-        if (setup.model.isBlank()) return null
-        val key = keyFor(setup.address)
-        if (key == null && setup.provider == AiProvider.Anthropic) return null
-        return setup to key
-    }
-
-    /** True when Mealie's AI is ready; it creates imported recipes in Mealie itself. */
+    /** Mealie's own AI saves what it imports in Mealie. */
     suspend fun atServer(): Boolean = state.first().let { it.ready && it.setup.provider == AiProvider.Mealie }
 
-    /** Null unless the stored key was entered for the same server, so a key never goes elsewhere. */
     suspend fun keyFor(address: String): String? {
         val sealed = dataStore.data.first()[Keys.key] ?: return null
         val server = AiSetup.serverOf(address) ?: return null
         return cipher.open(sealed, StoredKey.serializer())?.takeIf { AiSetup.serverOf(it.address) == server }?.value
     }
 
-    /** A null [key] keeps the stored key while the server stays the same; a blank key removes it. */
+    /** Without a new [key] the one there stays, as long as the server is the same. A blank key deletes it. */
     suspend fun save(setup: AiSetup, key: String? = null) {
         val sealed = key?.trim()?.takeIf { it.isNotEmpty() }?.let { cipher.seal(StoredKey(setup.address, it), StoredKey.serializer()) }
         dataStore.edit { prefs ->
@@ -113,23 +102,22 @@ class AiSettings(
 
     suspend fun setOn(on: Boolean) = dataStore.edit { it[Keys.on] = on }
 
-    /** Records the disclosure for this server only; a different server asks again. */
+    /** The user has read what goes to this server. Another one asks again. */
     suspend fun disclose(setup: AiSetup) = dataStore.edit { prefs -> setup.server?.let { prefs[Keys.disclosed] = it } }
 
-    /** Clears the settings and key, e.g. when all data is deleted. */
     suspend fun forget() =
         dataStore.edit { prefs ->
             listOf(Keys.on, Keys.provider, Keys.address, Keys.model, Keys.key, Keys.disclosed).forEach { prefs.remove(it) }
         }
 
-    private fun setupOf(prefs: Preferences, server: ServerReading): AiSetup {
-        val provider = enumOrNull<AiProvider>(prefs[Keys.provider]) ?: AiProvider.Anthropic
-        if (provider == AiProvider.Mealie) return AiSetup(provider, server.address.orEmpty(), model = "")
-        val fallback = AiSetup()
-        return AiSetup(provider, prefs[Keys.address] ?: fallback.address, prefs[Keys.model] ?: fallback.model)
-    }
+    /** Claude is asked at Anthropic only, even if a restored backup names another address. */
+    private fun setupOf(prefs: Preferences, server: ServerReading): AiSetup =
+        when (val provider = enumOrNull<AiProvider>(prefs[Keys.provider])) {
+            AiProvider.OpenAiCompatible -> AiSetup(provider, prefs[Keys.address].orEmpty(), prefs[Keys.model].orEmpty())
+            AiProvider.Mealie -> AiSetup(provider, server.address.orEmpty(), model = "")
+            else -> AiSetup(model = prefs[Keys.model] ?: AiSetup.CLAUDE)
+        }
 
-    /** The address binds the key to the server it was entered for. */
     @Serializable
-    private data class StoredKey(val address: String, val value: String)
+    private class StoredKey(val address: String, val value: String)
 }

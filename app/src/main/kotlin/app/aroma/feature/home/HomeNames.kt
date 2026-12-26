@@ -4,7 +4,8 @@ import android.content.res.Resources
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.res.stringResource
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.platform.LocalResources
 import app.aroma.R
 import app.aroma.core.model.Cookbook
 import app.aroma.core.model.Organizers
@@ -14,118 +15,64 @@ import app.aroma.data.settings.HomeKind
 import app.aroma.data.settings.HomeLook
 import app.aroma.data.settings.HomeOrder
 
-/** The cookbooks, categories, tags and shopping lists Home's sections may show. */
 data class HomeSources(
     val cookbooks: List<Cookbook> = emptyList(),
     val organizers: Organizers = Organizers(),
     val lists: List<ShoppingListInfo> = emptyList(),
 ) {
-    /** The name of the cookbook, category, tag or list [block] shows; null where it names none or it is gone. */
-    fun name(block: HomeBlock): String? {
-        val source = block.source ?: return null
-        return when (block.kind) {
-            HomeKind.Cookbook -> cookbooks.firstOrNull { it.id == source }?.name
-            HomeKind.Category -> organizers.categories.firstOrNull { it.id == source }?.name
-            HomeKind.Tag -> organizers.tags.firstOrNull { it.id == source }?.name
-            HomeKind.Shopping -> lists.firstOrNull { it.id == source }?.name
-            else -> null
+    fun namesById(kind: HomeKind): Map<String, String> =
+        when (kind) {
+            HomeKind.Cookbook -> cookbooks.associate { it.id to it.name }
+            HomeKind.Category -> organizers.categories.associate { it.id to it.name }
+            HomeKind.Tag -> organizers.tags.associate { it.id to it.name }
+            HomeKind.Shopping -> lists.associate { it.id to it.name }
+            else -> emptyMap()
         }
-    }
 
-    /** False for a section whose cookbook, category or tag is gone; it waits, unseen, in case it comes back. */
+    fun name(block: HomeBlock): String? = namesById(block.kind)[block.source]
+
+    /** A section whose cookbook, category or tag is gone waits, unseen, in case it comes back. */
     fun has(block: HomeBlock): Boolean = !block.kind.sourced || name(block) != null
-
-    fun cookbook(block: HomeBlock): Cookbook? = cookbooks.firstOrNull { it.id == block.source }.takeIf { block.kind == HomeKind.Cookbook }
 }
 
-/** The section's own name, else the name of what it shows. */
-@Composable
-fun HomeBlock.shownTitle(sources: HomeSources): String = title ?: defaultTitle(sources)
-
-/** As [shownTitle], outside of composition, such as for a message. */
 fun HomeBlock.titleIn(sources: HomeSources, resources: Resources): String =
-    title ?: sources.name(this) ?: resources.getString(kind.nameRes())
+    title ?: sources.name(this) ?: resources.getString(kind.label().name)
 
-/** The name a section goes by until it is given one. */
 @Composable
-fun HomeBlock.defaultTitle(sources: HomeSources): String = sources.name(this) ?: stringResource(kind.nameRes())
+@ReadOnlyComposable
+fun HomeBlock.shownTitle(sources: HomeSources = HomeSources()): String = titleIn(sources, LocalResources.current)
 
-@StringRes
-fun HomeKind.nameRes(): Int =
+internal class KindLabel(
+    @param:StringRes val name: Int,
+    @param:StringRes val about: Int,
+    @param:DrawableRes val icon: Int,
+)
+
+internal fun HomeKind.label(): KindLabel =
     when (this) {
-        HomeKind.Today -> R.string.home_today
-        HomeKind.Week -> R.string.home_this_week
-        HomeKind.Shopping -> R.string.home_shopping_list
-        HomeKind.Pantry -> R.string.pantry_title
-        HomeKind.Rating -> R.string.home_kind_rating
-        HomeKind.Ideas -> R.string.home_ideas
-        HomeKind.Quick -> R.string.home_quick
-        HomeKind.Newest -> R.string.home_newest
-        HomeKind.Random -> R.string.home_kind_random
-        HomeKind.NotCooked -> R.string.home_kind_not_cooked
-        HomeKind.LongAgo -> R.string.recipes_long_ago
-        HomeKind.CookedLately -> R.string.home_kind_cooked_lately
-        HomeKind.CookedOften -> R.string.home_kind_cooked_often
-        HomeKind.TopRated -> R.string.home_kind_top_rated
-        HomeKind.Saved -> R.string.recipes_saved_open
-        HomeKind.Cookbook -> R.string.collection_cookbook
-        HomeKind.Category -> R.string.home_kind_category
-        HomeKind.Tag -> R.string.home_kind_tag
-        HomeKind.Cookbooks -> R.string.recipes_cookbooks
-        HomeKind.Pinned -> R.string.home_kind_pinned
+        HomeKind.Today -> KindLabel(R.string.home_today, R.string.home_about_today, R.drawable.ic_plate)
+        HomeKind.Week -> KindLabel(R.string.home_this_week, R.string.home_about_week, R.drawable.ic_plan)
+        HomeKind.Shopping -> KindLabel(R.string.home_shopping_list, R.string.home_about_shopping, R.drawable.ic_basket)
+        HomeKind.Pantry -> KindLabel(R.string.pantry_title, R.string.home_about_pantry, R.drawable.ic_pantry)
+        HomeKind.Rating -> KindLabel(R.string.home_kind_rating, R.string.home_about_rating, R.drawable.ic_star_half_filled)
+        HomeKind.Ideas -> KindLabel(R.string.home_ideas, R.string.home_about_ideas, R.drawable.ic_sparkle)
+        HomeKind.Quick -> KindLabel(R.string.home_quick, R.string.home_about_quick, R.drawable.ic_clock)
+        HomeKind.Newest -> KindLabel(R.string.home_newest, R.string.home_about_newest, R.drawable.ic_book_add)
+        HomeKind.Random -> KindLabel(R.string.home_kind_random, R.string.home_about_random, R.drawable.ic_refresh)
+        HomeKind.NotCooked -> KindLabel(R.string.home_kind_not_cooked, R.string.home_about_not_cooked, R.drawable.ic_utensils)
+        HomeKind.LongAgo -> KindLabel(R.string.recipes_long_ago, R.string.home_about_long_ago, R.drawable.ic_timer)
+        HomeKind.CookedLately -> KindLabel(R.string.home_kind_cooked_lately, R.string.home_about_cooked_lately, R.drawable.ic_cooking)
+        HomeKind.CookedOften -> KindLabel(R.string.home_kind_cooked_often, R.string.home_about_cooked_often, R.drawable.ic_flame)
+        HomeKind.TopRated -> KindLabel(R.string.home_kind_top_rated, R.string.home_about_top_rated, R.drawable.ic_star)
+        HomeKind.Pinned -> KindLabel(R.string.home_kind_pinned, R.string.home_about_pinned, R.drawable.ic_pin)
+        HomeKind.Saved -> KindLabel(R.string.recipes_saved_open, R.string.home_about_saved, R.drawable.ic_bookmark)
+        HomeKind.Cookbook -> KindLabel(R.string.collection_cookbook, R.string.home_about_cookbook, R.drawable.ic_book)
+        HomeKind.Category -> KindLabel(R.string.home_kind_category, R.string.home_about_category, R.drawable.ic_tag)
+        HomeKind.Tag -> KindLabel(R.string.home_kind_tag, R.string.home_about_tag, R.drawable.ic_tag)
+        HomeKind.Cookbooks -> KindLabel(R.string.recipes_cookbooks, R.string.home_about_cookbooks, R.drawable.ic_recipes)
     }
 
-/** One line on what the section shows, for choosing one. */
-@StringRes
-fun HomeKind.aboutRes(): Int =
-    when (this) {
-        HomeKind.Today -> R.string.home_about_today
-        HomeKind.Week -> R.string.home_about_week
-        HomeKind.Shopping -> R.string.home_about_shopping
-        HomeKind.Pantry -> R.string.home_about_pantry
-        HomeKind.Rating -> R.string.home_about_rating
-        HomeKind.Ideas -> R.string.home_about_ideas
-        HomeKind.Quick -> R.string.home_about_quick
-        HomeKind.Newest -> R.string.home_about_newest
-        HomeKind.Random -> R.string.home_about_random
-        HomeKind.NotCooked -> R.string.home_about_not_cooked
-        HomeKind.LongAgo -> R.string.home_about_long_ago
-        HomeKind.CookedLately -> R.string.home_about_cooked_lately
-        HomeKind.CookedOften -> R.string.home_about_cooked_often
-        HomeKind.TopRated -> R.string.home_about_top_rated
-        HomeKind.Saved -> R.string.home_about_saved
-        HomeKind.Cookbook -> R.string.home_about_cookbook
-        HomeKind.Category -> R.string.home_about_category
-        HomeKind.Tag -> R.string.home_about_tag
-        HomeKind.Cookbooks -> R.string.home_about_cookbooks
-        HomeKind.Pinned -> R.string.home_about_pinned
-    }
-
-@DrawableRes
-fun HomeKind.icon(): Int =
-    when (this) {
-        HomeKind.Today -> R.drawable.ic_plate
-        HomeKind.Week -> R.drawable.ic_plan
-        HomeKind.Shopping -> R.drawable.ic_basket
-        HomeKind.Pantry -> R.drawable.ic_pantry
-        HomeKind.Rating -> R.drawable.ic_star_half_filled
-        HomeKind.Ideas -> R.drawable.ic_sparkle
-        HomeKind.Quick -> R.drawable.ic_clock
-        HomeKind.Newest -> R.drawable.ic_book_add
-        HomeKind.Random -> R.drawable.ic_refresh
-        HomeKind.NotCooked -> R.drawable.ic_utensils
-        HomeKind.LongAgo -> R.drawable.ic_timer
-        HomeKind.CookedLately -> R.drawable.ic_cooking
-        HomeKind.CookedOften -> R.drawable.ic_flame
-        HomeKind.TopRated -> R.drawable.ic_star
-        HomeKind.Saved -> R.drawable.ic_bookmark
-        HomeKind.Cookbook -> R.drawable.ic_book
-        HomeKind.Category, HomeKind.Tag -> R.drawable.ic_tag
-        HomeKind.Cookbooks -> R.drawable.ic_recipes
-        HomeKind.Pinned -> R.drawable.ic_pin
-    }
-
-/** Null for the one look of a section that has no other. */
+/** A section that has only one look does not name it. */
 @StringRes
 fun HomeLook.labelRes(): Int? =
     when (this) {

@@ -2,47 +2,52 @@ package app.aroma.data.sync
 
 import app.aroma.core.model.Recipe
 import app.aroma.data.ai.RecipeAi
-import app.aroma.data.importer.ImportStep
+import app.aroma.data.ai.ServerReading
 import kotlinx.coroutines.flow.Flow
 import java.io.File
 
-/** Import options of the server at [address]; [links] covers links the phone finds no recipe in. */
-data class ServerReading(
-    val address: String? = null,
-    val links: Boolean = false,
-    val ai: Boolean = false,
-    val aiPhotos: Boolean = false,
-)
-
-/** Input for a server import; without [ai], only the page at [url] is read. */
-data class ServerSource(
-    val url: String? = null,
-    val text: String = "",
-    val photos: List<File> = emptyList(),
-    val ai: Boolean = false,
-    val translateTo: String? = null,
+/** Without [ai], the server only looks for a recipe on the page at [url]. */
+class ServerSource(
+    val url: String?,
+    val text: String,
+    val photos: List<File>,
+    val ai: Boolean,
+    val translateTo: String?,
 )
 
 /**
- * Imports done by the server. The server keeps every recipe it imports, so the result is linked rather than copied;
- * leftovers of failed or stopped imports and AI drafts are deleted there.
+ * Imports the server reads for the phone. It keeps each recipe it reads, so both have it from then on. What a stopped
+ * import or a draft of its AI leaves there is deleted.
  */
 interface ServerImports {
-    /** All options off while no server is connected. */
+    /** Nothing while no server is connected. */
     val reading: Flow<ServerReading>
 
-    /** Re-reads the options, e.g. after the admin set up an AI. */
+    /** Asks the server again, as it may have an AI by now. */
     suspend fun check(): ServerReading
 
-    /** Lets the server import links the phone finds no recipe in. */
+    /** Whether the server may read links the phone finds no recipe in. */
     suspend fun setReadLinks(read: Boolean)
 
     /**
-     * Imports [source] on the server as the phone's recipe [id]. Repeated for the same [id], e.g. after process death,
-     * it sends no new request and takes the recipe the server made or is still making.
+     * Makes [source] the phone's recipe [id]. If Android ended the app meanwhile, a second import of the same [id] takes
+     * the recipe the server already made or is still making.
      */
     suspend fun import(id: String, source: ServerSource, onStep: (ImportStep) -> Unit): Recipe
 
-    /** The server's AI for reworking local recipes; null if none is set up. */
+    /** The server's AI, if it has one. It also reworks the phone's recipes. */
     suspend fun ai(): RecipeAi?
+}
+
+enum class ImportStep {
+    ReadingPost,
+
+    /** The server reads and stores the recipe. */
+    ToServer,
+    LoadingPage,
+    ReadingRecipe,
+    ReadingPhotos,
+    Translating,
+    Saving,
+    AddingPhoto,
 }

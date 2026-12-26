@@ -1,6 +1,5 @@
 package app.aroma.ui.components
 
-import android.text.format.DateFormat
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.indication
@@ -33,56 +32,40 @@ import app.aroma.R
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.PressTint
 import app.aroma.ui.theme.TouchTarget
+import app.aroma.ui.theme.currentLocale
 import app.aroma.ui.theme.tabular
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.math.roundToInt
 
-/**
- * [weeks] from [first] as a calendar: the days' names over a row of figures per week. Today's figure is sage,
- * and the [selected] day stands on the selection's sage circle; a day outside the calendar leaves it empty.
- */
+/** Two weeks, so a dish can go to the same day next week. */
 @Composable
-fun DayPicker(
-    first: LocalDate,
-    today: LocalDate,
-    selected: LocalDate,
-    onSelect: (LocalDate) -> Unit,
-    modifier: Modifier = Modifier,
-    weeks: Int = 2,
-) {
+internal fun DayPicker(today: LocalDate, selected: LocalDate, onSelect: (LocalDate) -> Unit) {
     val locale = currentLocale()
     val haptics = LocalHapticFeedback.current
-    Column(modifier.selectableGroup()) {
-        // Every day tells TalkBack its whole date, so the names above them are for the eye only.
+    Column(Modifier.selectableGroup()) {
+        // TalkBack reads each day with its whole date, so the names above are for the eye only.
         WeekColumns(Modifier.clearAndSetSemantics {}) {
             repeat(DAYS_PER_WEEK) { index ->
                 Text(
-                    text = remember(first, index, locale) { weekdayShort(first.plusDays(index.toLong()), locale) },
+                    text = remember(today, index, locale) { weekdayShort(today.plusDays(index.toLong()), locale) },
                     style = AromaTheme.type.meta,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                 )
             }
         }
-        repeat(weeks) { week ->
+        repeat(WEEKS) { week ->
             WeekColumns {
                 repeat(DAYS_PER_WEEK) { index ->
-                    val day = first.plusDays(week * DAYS_PER_WEEK.toLong() + index)
-                    Day(
-                        day = day,
-                        isToday = day == today,
-                        chosen = day == selected,
-                        locale = locale,
-                        onClick = {
-                            if (day != selected) {
-                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                onSelect(day)
-                            }
-                        },
-                    )
+                    val day = today.plusDays(week * DAYS_PER_WEEK.toLong() + index)
+                    Day(day, isToday = day == today, chosen = day == selected) {
+                        if (day != selected) {
+                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            onSelect(day)
+                        }
+                    }
                 }
             }
         }
@@ -90,18 +73,12 @@ fun DayPicker(
 }
 
 @Composable
-private fun Day(
-    day: LocalDate,
-    isToday: Boolean,
-    chosen: Boolean,
-    locale: Locale,
-    onClick: () -> Unit,
-) {
+private fun Day(day: LocalDate, isToday: Boolean, chosen: Boolean, onClick: () -> Unit) {
     val colors = AromaTheme.colors
+    val locale = currentLocale()
     val fill by animateColorAsState(if (chosen) colors.accentSoft else colors.accentSoft.copy(alpha = 0f), Motion.state(), label = "day")
     val interaction = remember { MutableInteractionSource() }
-    val date =
-        remember(day, locale) { day.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEEMMMMd"), locale)) }
+    val date = remember(day, locale) { longDate(day, locale) }
     val description = if (isToday) stringResource(R.string.day_today, date) else date
     Box(
         Modifier
@@ -129,10 +106,6 @@ private fun Day(
     }
 }
 
-/**
- * Seven columns whose outer circles meet the page margins, each as wide as the step between their centres,
- * so the days take every bit of the row for their taps while their circles keep to the margins.
- */
 @Composable
 private fun WeekColumns(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Layout(content, modifier.fillMaxWidth()) { measurables, constraints ->
@@ -151,4 +124,5 @@ private fun WeekColumns(modifier: Modifier = Modifier, content: @Composable () -
     }
 }
 
+private const val WEEKS = 2
 private const val DAYS_PER_WEEK = 7

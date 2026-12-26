@@ -4,7 +4,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** A key is bound to one server and flagged when it would cross the internet unencrypted. */
 class AiSetupTest {
     private fun compatible(address: String) = AiSetup(AiProvider.OpenAiCompatible, address, "model")
 
@@ -21,6 +20,7 @@ class AiSetupTest {
             "http://ollama.local:11434/v1",
             "http://server.lan/v1",
             "http://server.home.arpa/v1",
+            "http://mealie.fritz.box",
             "http://ollama:11434/v1",
             "http://kitchen.tail1234.ts.net/v1",
             "http://[fd12:3456::1]:11434/v1",

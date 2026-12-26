@@ -1,115 +1,63 @@
 package app.aroma.core.format
 
-import kotlin.math.pow
+/** Not the bold digits of posts ("𝟮𝟬𝟬"), which are two chars each. */
+internal const val DIGIT = """[\p{Nd}&&[\u0000-\uFFFF]]"""
+private const val NUMBER = """$DIGIT{1,9}(?!\p{Nd})"""
+private const val FRACTION = """(?:$NUMBER[/⁄]$NUMBER|[½⅓⅔¼¾⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚])"""
+private const val SPACE = """[\s\p{Z}]"""
+private const val RANGE_SIGN = """$SPACE*(?:[-–]|bis |to )$SPACE*"""
+
+/** An amount in a recipe: "1", "1.5", "1,5", "1/2", "½", "1 1/2", "1-1/2" or "1½". "0-1/2" is a range. */
+internal const val AMOUNT = """(?:(?:(?!0[-–])$NUMBER(?:$SPACE*|[-–]))?$FRACTION|$NUMBER(?:[.,]$DIGIT+)?)"""
+
+/** What servings are called behind their number: "4 Portionen", "4 Pers.", "serves 4 people". */
+internal const val SERVINGS = "portion|portionen|person|personen|pers|serving|servings|persons|people"
 
 /** The amount leading free text such as "2 1/2 EL Olivenöl" or "3-4 Kartoffeln", so unparsed ingredients still scale. */
 data class LeadingQuantity(val value: Double, val upTo: Double?, val rest: String)
 
 object LeadingQuantityParser {
-    private val RangeWords = listOf("bis", "to")
+    private val Amount = Regex(AMOUNT)
+    private val Part = Regex("""[$DIGIT.,/⁄]+|\p{No}""")
+    private val RangeSign = Regex(RANGE_SIGN, RegexOption.IGNORE_CASE)
 
-    fun parse(text: String): LeadingQuantity? {
-        val reader = Reader(text)
-        reader.skipSpaces()
-        val value = reader.readAmount() ?: return null
-        val afterValue = reader.position
-        reader.skipSpaces()
-        var upTo: Double? = null
-        if (reader.skipRangeSign()) {
-            reader.skipSpaces()
-            upTo = reader.readAmount()
-            if (upTo == null || upTo <= value) {
-                upTo = null
-                reader.position = afterValue
-            }
-        } else {
-            reader.position = afterValue
-        }
-        val rest = text.substring(reader.position).trim()
-        if (rest.isEmpty() || rest.first() == '.' || rest.first() == ')') return null
-        return LeadingQuantity(value, upTo, rest)
+    /** "1.000 g" are a thousand, as only kilograms and litres are given to three places. */
+    private val Thousands =
+        Regex(
+            """([1-9]$DIGIT{0,2})[.,'’]($DIGIT{3})(?=(?:$RANGE_SIGN$AMOUNT)?$SPACE*(?:gr?|gramm|grams?|ml)(?!\p{L}))""",
+            RegexOption.IGNORE_CASE,
+        )
+
+    /** The numbers of "1. Mehl" and "2) Zucker" only count the lines, and the one of "6er-Pack Eier" is part of a name. */
+    private val NoAmount = Regex("""[.)]|er(?!\p{L})""")
+
+    fun parse(text: String): LeadingQuantity? = read(text)?.takeUnless { it.rest.isEmpty() || NoAmount.matchesAt(it.rest, 0) }
+
+    fun amount(text: String): Double? = read(text)?.takeIf { it.upTo == null && it.rest.isEmpty() }?.value
+
+    internal fun read(text: String): LeadingQuantity? {
+        val from = first(text.trim()) ?: return null
+        val sign = RangeSign.matchAt(from.rest, 0)?.value
+        val upTo = sign?.let { first(from.rest.removePrefix(it)) }?.takeIf { it.value > from.value }
+        return LeadingQuantity(from.value, upTo?.value, (upTo ?: from).rest.trim())
     }
 
-    /** Null unless all of [text] is one amount, such as "1 1/2", "½" or "2,5". */
-    fun amount(text: String): Double? {
-        val reader = Reader(text.trim())
-        return reader.readAmount()?.takeIf { reader.position == reader.text.length }
+    /** "2 400/240 g Dosen" are two cans, so what follows a whole number only counts if it is less than one. */
+    private fun first(text: String): LeadingQuantity? {
+        Thousands.matchAt(text, 0)?.let {
+            val (thousands, rest) = it.destructured
+            return LeadingQuantity(decimal(thousands + rest), null, text.substring(it.range.last + 1))
+        }
+        val written = Amount.matchAt(text, 0)?.value ?: return null
+        val whole = written.takeWhile(Char::isDigit)
+        val amount = if (value(written) < value(whole) + 1) written else whole
+        return LeadingQuantity(value(amount), null, text.substring(amount.length))
     }
 
-    private class Reader(val text: String) {
-        var position = 0
+    private fun value(amount: String): Double = Part.findAll(amount).sumOf { GlyphValues[it.value.first()] ?: number(it.value) }
 
-        fun peek(): Char? = text.getOrNull(position)
+    private fun number(written: String): Double = written.split('/', '⁄').map(::decimal).reduce(Double::div)
 
-        fun advance() {
-            position++
-        }
-
-        fun skipSpaces() {
-            while (peek()?.isWhitespace() == true) position++
-        }
-
-        /** Skips a dash, "bis " or "to "; it only makes a range if a second amount follows. */
-        fun skipRangeSign(): Boolean {
-            if (peek() == '-' || peek() == '–') {
-                advance()
-                return true
-            }
-            val word = RangeWords.firstOrNull { text.startsWith("$it ", position, ignoreCase = true) } ?: return false
-            position += word.length
-            return true
-        }
-
-        /** Reads "1", "1.5", "1,5", "1/2", "½", "1 1/2" or "1½". */
-        fun readAmount(): Double? {
-            peek()?.let { glyph ->
-                GlyphValues[glyph]?.let {
-                    advance()
-                    return it
-                }
-            }
-            val whole = readDigits() ?: return null
-            if (peek() == '/') {
-                val slash = position
-                advance()
-                val denominator = readDigits()
-                if (denominator != null && denominator.toInt() != 0) return whole.toDouble() / denominator.toDouble()
-                position = slash
-                return whole.toDouble()
-            }
-            if ((peek() == '.' || peek() == ',') && text.getOrNull(position + 1)?.isDigit() == true) {
-                advance()
-                val start = position
-                val decimals = readDigits() ?: return null
-                // Counting the digits keeps the zero of "1.05".
-                return whole + decimals / 10.0.pow(position - start)
-            }
-            val afterWhole = position
-            skipSpaces()
-            GlyphValues[peek() ?: ' ']?.let {
-                advance()
-                return whole.toDouble() + it
-            }
-            val numerator = readDigits()
-            if (numerator != null && peek() == '/') {
-                advance()
-                val denominator = readDigits()
-                if (denominator != null && denominator.toInt() != 0 && numerator.toInt() < denominator.toInt()) {
-                    return whole.toDouble() + numerator.toDouble() / denominator.toDouble()
-                }
-            }
-            position = afterWhole
-            return whole.toDouble()
-        }
-
-        private fun readDigits(): Long? {
-            val start = position
-            while (peek()?.isDigit() == true) position++
-            if (position == start || position - start > 9) {
-                position = start
-                return null
-            }
-            return text.substring(start, position).toLong()
-        }
-    }
+    private fun decimal(written: String): Double =
+        written.map { if (it.isDigit()) it.digitToInt().digitToChar() else '.' }.joinToString("").toDouble()
 }

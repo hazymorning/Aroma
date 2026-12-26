@@ -1,188 +1,156 @@
 package app.aroma.feature.shopping
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.ResolvedTextDirection
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.aroma.R
-import app.aroma.core.format.IngredientFormatter
-import app.aroma.core.format.IngredientLine
-import app.aroma.core.model.Aisle
+import app.aroma.core.model.ShoppingGroups
 import app.aroma.core.model.ShoppingItem
-import app.aroma.core.model.ShoppingList
 import app.aroma.ui.components.BoxPart
-import app.aroma.ui.components.CheckCircle
 import app.aroma.ui.components.CheckSize
+import app.aroma.ui.components.DecorativeIcon
 import app.aroma.ui.components.EmptyState
 import app.aroma.ui.components.GroupHead
+import app.aroma.ui.components.ItemRow
+import app.aroma.ui.components.ItemSize
 import app.aroma.ui.components.ListReorder
+import app.aroma.ui.components.LocalBottomBarInset
 import app.aroma.ui.components.RollingText
 import app.aroma.ui.components.Separator
+import app.aroma.ui.components.Skeleton
+import app.aroma.ui.components.SkeletonLine
 import app.aroma.ui.components.SwipeToRemove
-import app.aroma.ui.components.Text
 import app.aroma.ui.components.TextAction
+import app.aroma.ui.components.TonalBox
 import app.aroma.ui.components.TonalBoxPart
+import app.aroma.ui.components.TopBarHeight
 import app.aroma.ui.components.animateRow
-import app.aroma.ui.components.currentLocale
+import app.aroma.ui.components.dragToMove
 import app.aroma.ui.components.liftedShape
+import app.aroma.ui.components.moved
 import app.aroma.ui.components.pageColumn
-import app.aroma.ui.components.styledMeasure
+import app.aroma.ui.components.pageTop
+import app.aroma.ui.components.rememberListReorder
+import app.aroma.ui.components.rememberMoves
+import app.aroma.ui.components.skeletonRow
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.BoxPadding
-import app.aroma.ui.theme.Glyph
+import app.aroma.ui.theme.EndSpace
+import app.aroma.ui.theme.HeaderGap
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.TouchTarget
 import app.aroma.ui.theme.layeredShadow
-import java.util.Locale
-import kotlin.math.abs
 
-/** One aisle's open items; a null [aisle] holds the items without one. */
-data class ShoppingSection(val aisle: Aisle?, val items: List<ShoppingItem>)
-
-data class ShoppingGroups(val sections: List<ShoppingSection>, val checked: List<ShoppingItem>)
-
-fun ShoppingList.grouped(): ShoppingGroups {
-    val checked = items.filter { it.checked }.sortedBy { it.position }
-    return ShoppingGroups(aisles(items.filterNot { it.checked }), checked)
-}
-
-/** Keeps the [session] items even once checked, plus open items added since. */
-fun ShoppingList.shoppingAisles(session: Set<String>): List<ShoppingSection> = aisles(items.filter { it.id in session || !it.checked })
-
-/** Groups [shown] in the list's aisle order, with items in no aisle last. */
-private fun ShoppingList.aisles(shown: List<ShoppingItem>): List<ShoppingSection> {
-    val order = aisles.withIndex().associate { (index, aisle) -> aisle.id to index }
-    return shown
-        .groupBy { it.aisle?.id }
-        .map { (_, groupItems) -> ShoppingSection(groupItems.first().aisle, groupItems.sortedBy { it.position }) }
-        .sortedWith(
-            compareBy<ShoppingSection> { it.aisle == null }
-                .thenBy { section -> section.aisle?.let { order[it.id] } ?: Int.MAX_VALUE }
-                .thenBy { it.aisle?.name?.lowercase() },
-        )
-}
-
-// Instrument Sans's strikeout metrics in ems: top 0.3 above the baseline, 0.04 thick.
-private const val STRIKE_CENTER = 0.28f
-private const val STRIKE_THICKNESS = 0.04f
-
-/**
- * Holding an open item drags it within its aisle through [reorder]; let go unmoved, it opens [onEdit].
- * [onDrop] runs after every release.
- */
-internal fun LazyListScope.shoppingSections(
-    groups: ShoppingGroups,
+@Composable
+internal fun ItemList(
     state: ShoppingUiState,
     actions: ShoppingActions,
-    showDone: Boolean,
-    onShowDone: (Boolean) -> Unit,
+    list: LazyListState,
+    newItem: NewItemState,
     onEdit: (ShoppingItem) -> Unit,
-    reorder: ListReorder? = null,
-    onDrop: () -> Unit = {},
+    header: @Composable () -> Unit,
 ) {
-    if (groups.sections.isEmpty()) {
-        item(key = "empty") {
-            if (groups.checked.isEmpty()) {
-                EmptyList(state.plannedRecipes, actions.onAddFromPlan, Modifier.animateRow(this).paperGround())
-            } else {
-                EmptyState(text = stringResource(R.string.shopping_done_title), modifier = Modifier.animateRow(this).paperGround())
+    var showDone by rememberSaveable { mutableStateOf(false) }
+    val order = rememberItemOrder(state, list, actions.onReorder)
+    val (sections, checked) = order.groups
+    val bar = LocalBottomBarInset.current
+    LazyColumn(
+        state = list,
+        contentPadding = PaddingValues(bottom = bar + EndSpace),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets(bottom = bar))),
+    ) {
+        item(key = "header") { header() }
+        if (!state.isLoading && (state.list?.items.isNullOrEmpty() || newItem.isOpen)) {
+            item(key = "add") { NewItemField(newItem, actions.onAddItem, Modifier.animateRow(this).pageColumn()) }
+        }
+        item(key = "headGap") { Spacer(Modifier.animateRow(this).height(HeaderGap)) }
+        if (state.isLoading) {
+            item(key = "loading") { Loading(Modifier.skeletonRow(this).pageColumn()) }
+        } else if (sections.isEmpty()) {
+            item(key = "empty") { NothingOpen(state, actions.onAddFromPlan, Modifier.animateRow(this).paperGround()) }
+        }
+        sections.forEachIndexed { index, section ->
+            item(key = "label-${section.aisle?.id}", contentType = "label") {
+                GroupHead(
+                    text = section.aisle?.name ?: stringResource(R.string.shopping_other),
+                    modifier =
+                        Modifier
+                            .animateRow(this)
+                            .paperGround()
+                            .padding(start = PageMargin, end = PageMargin, top = if (index == 0) 0.dp else Space.s24, bottom = Space.s12),
+                )
             }
+            itemRows(section.items, actions, onEdit, order)
         }
-    }
-    groups.sections.forEachIndexed { index, section ->
-        item(key = "label-${section.aisle?.id ?: "none"}", contentType = "label") {
-            GroupHead(
-                text = section.aisle?.name ?: stringResource(R.string.shopping_other),
-                modifier =
-                    Modifier
-                        .animateRow(this)
-                        .paperGround()
-                        .padding(start = PageMargin, end = PageMargin, top = if (index == 0) 0.dp else Space.s24, bottom = Space.s12),
-            )
+        if (checked.isNotEmpty()) {
+            item(key = "done", contentType = "done") {
+                DoneHead(
+                    count = checked.size,
+                    open = showDone,
+                    onToggle = { showDone = !showDone },
+                    onClear = actions.onClearChecked,
+                    modifier = Modifier.animateRow(this).paperGround(),
+                )
+            }
+            if (showDone) itemRows(checked, actions, onEdit, order = null)
         }
-        itemRows(section.items, state, actions, onEdit, reorder, onDrop)
-    }
-    if (groups.checked.isNotEmpty()) {
-        item(key = "done", contentType = "done") {
-            DoneHead(
-                count = groups.checked.size,
-                open = showDone,
-                onToggle = { onShowDone(!showDone) },
-                onClear = actions.onClearChecked,
-                modifier = Modifier.animateRow(this).paperGround(),
-            )
-        }
-        if (showDone) itemRows(groups.checked, state, actions, onEdit, reorder = null, onDrop = onDrop)
     }
 }
 
-/**
- * Under an empty list's open field: the way to the ingredients of the [planned] recipes of the coming days while
- * there are any, else a word on how the list fills.
- */
 @Composable
-internal fun EmptyList(planned: Int, onAddFromPlan: () -> Unit, modifier: Modifier = Modifier) {
-    if (planned > 0) {
+private fun NothingOpen(state: ShoppingUiState, onAddFromPlan: () -> Unit, modifier: Modifier = Modifier) {
+    if (state.groups.checked.isEmpty() && state.plannedRecipes > 0) {
         EmptyState(
             text = stringResource(R.string.shopping_planned),
             actionLabel = stringResource(R.string.shopping_add_from_plan),
@@ -190,35 +158,61 @@ internal fun EmptyList(planned: Int, onAddFromPlan: () -> Unit, modifier: Modifi
             modifier = modifier,
         )
     } else {
-        EmptyState(text = stringResource(R.string.shopping_empty_hint), modifier = modifier)
+        val text = if (state.groups.checked.isEmpty()) R.string.shopping_empty_hint else R.string.shopping_done_title
+        EmptyState(stringResource(text), modifier)
     }
 }
 
-/** Includes the checked state, so a toggled row fades between groups instead of sliding. */
-internal fun rowKey(item: ShoppingItem): String = (if (item.checked) "done-" else "open-") + item.id
-
-/** Opaque background across the page's column, so heads cover the rows that animate out beneath them. */
 @Composable
+@ReadOnlyComposable
 private fun Modifier.paperGround(): Modifier = pageColumn().background(AromaTheme.colors.background)
 
-/** A lifted row floats with a shadow and rounding corners, and the separators beside its gap hide. */
+private class ItemOrder(val groups: ShoppingGroups, val reorder: ListReorder, val onDrop: () -> Unit)
+
+/** Items only move within their aisle. */
+@Composable
+private fun rememberItemOrder(state: ShoppingUiState, list: LazyListState, onReorder: (List<String>) -> Unit): ItemOrder {
+    var dragged by remember { mutableStateOf(emptyList<String>()) }
+    val groups = remember(state.groups, dragged) { state.groups.inOrder(dragged) }
+    val haptics = LocalHapticFeedback.current
+    val reorder =
+        rememberListReorder(
+            list = list,
+            onMove = { from, to ->
+                val aisle = groups.aisleWith(from)
+                dragged = aisle.moved(aisle.indexOf(from), aisle.indexOf(to))
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            },
+            canMove = { from, to -> to in groups.aisleWith(from) },
+            startEdge = WindowInsets.pageTop.asPaddingValues().calculateTopPadding() + TopBarHeight,
+            endEdge = LocalBottomBarInset.current,
+        )
+    LaunchedEffect(state.list) { if (reorder.held == null) dragged = emptyList() }
+    return ItemOrder(groups, reorder, onDrop = { if (dragged.isNotEmpty()) onReorder(dragged) })
+}
+
+private fun ShoppingGroups.aisleWith(item: Any): List<String> =
+    sections.map { section -> section.items.map { it.id } }.firstOrNull { item in it }.orEmpty()
+
+private fun ShoppingGroups.inOrder(ids: List<String>): ShoppingGroups {
+    val places = ids.withIndex().associate { (place, id) -> id to place }
+    return copy(sections = sections.map { section -> section.copy(items = section.items.sortedBy { places[it.id] ?: ids.size }) })
+}
+
+/** Held, an open item can be dragged to another place in the [order]. Any item let go where it was opens for editing. */
 private fun LazyListScope.itemRows(
     items: List<ShoppingItem>,
-    state: ShoppingUiState,
     actions: ShoppingActions,
     onEdit: (ShoppingItem) -> Unit,
-    reorder: ListReorder?,
-    onDrop: () -> Unit,
+    order: ItemOrder?,
 ) {
-    itemsIndexed(items, key = { _, item -> rowKey(item) }, contentType = { _, _ -> "item" }) { index, item ->
-        val key = rowKey(item)
-        val edit = stringResource(R.string.shopping_edit_item)
-        val delete = stringResource(R.string.action_delete)
-        val moves = if (reorder != null) rememberMoves(items, index, actions.onReorder) else emptyList()
-        val lifted = reorder?.isLifted(key) == true
-        val lift by animateFloatAsState(if (reorder?.held == key) 1f else 0f, Motion.state(), label = "rowLift")
+    fun key(item: ShoppingItem) = if (order == null) "done-${item.id}" else item.id
+    itemsIndexed(items, key = { _, item -> key(item) }, contentType = { _, _ -> "item" }) { index, item ->
+        val row = key(item)
+        val reorder = order?.reorder
+        val lifted = reorder?.isLifted(row) == true
+        val lift by animateFloatAsState(if (reorder?.held == row) 1f else 0f, Motion.state(), label = "rowLift")
         val part = BoxPart.of(index, items.size)
-        val besideHeld = reorder?.held?.let { held -> held == key || (index > 0 && held == rowKey(items[index - 1])) } == true
         TonalBoxPart(
             part = part,
             clip = !lifted,
@@ -230,29 +224,25 @@ private fun LazyListScope.itemRows(
                     .padding(horizontal = PageMargin),
         ) {
             if (index > 0) {
-                Separator(start = ItemSize.Regular.textEdge, modifier = Modifier.graphicsLayer { alpha = if (besideHeld) 0f else 1f })
+                val besideGap = reorder?.held == row || reorder?.held == key(items[index - 1])
+                Separator(Modifier.alpha(if (besideGap) 0f else 1f), start = ItemSize.Regular.textEdge)
             }
-            val shape = part.liftedShape(lift)
-            Box(
-                Modifier
-                    .graphicsLayer { translationY = reorder?.shift(key) ?: 0f }
-                    .then(if (lifted) Modifier.layeredShadow(AromaTheme.shadows.menu, shape) { lift }.clip(shape) else Modifier),
-            ) {
+            val floating =
+                if (lifted) {
+                    Modifier.layeredShadow(AromaTheme.shadows.menu, AromaTheme.shapes.box) { lift }.clip(part.liftedShape(lift))
+                } else {
+                    Modifier
+                }
+            Box(Modifier.graphicsLayer { translationY = reorder?.shift(row) ?: 0f }.then(floating)) {
                 SwipeToRemove(onRemove = { actions.onDelete(item) }) {
                     ItemRow(
                         item = item,
-                        checked = state.isChecked(item),
                         onToggle = { actions.onToggle(item) },
-                        talkBack =
-                            listOf(CustomAccessibilityAction(edit) { onEdit(item).let { true } }) +
-                                moves +
-                                CustomAccessibilityAction(delete) { actions.onDelete(item).let { true } },
+                        talkBack = talkBackActions(items, index, actions, onEdit, movable = order != null),
                         modifier =
                             Modifier
-                                // Opaque, so the swipe background shows only where the row has moved away. Lifted rows
-                                // turn a step lighter than the box, in both themes.
                                 .background(lerp(AromaTheme.colors.surface, AromaTheme.colors.surfaceInBox, lift))
-                                .holdToMove(key, reorder, onEdit = { onEdit(item) }, onDrop = onDrop),
+                                .dragToMove(reorder, row, afterHold = true, order?.onDrop ?: {}, onHold = { onEdit(item) }),
                     )
                 }
             }
@@ -260,57 +250,23 @@ private fun LazyListScope.itemRows(
     }
 }
 
-/** Accessibility actions that move an item one place within its aisle, as a drag would. */
 @Composable
-private fun rememberMoves(items: List<ShoppingItem>, index: Int, onReorder: (List<String>) -> Unit): List<CustomAccessibilityAction> {
-    val up = stringResource(R.string.shopping_move_up)
-    val down = stringResource(R.string.shopping_move_down)
-    return remember(items, index, up, down, onReorder) {
-        val ids = items.map { it.id }
-        buildList {
-            if (index > 0) add(CustomAccessibilityAction(up) { onReorder(ids.moved(index, index - 1)).let { true } })
-            if (index < ids.lastIndex) add(CustomAccessibilityAction(down) { onReorder(ids.moved(index, index + 1)).let { true } })
-        }
-    }
+private fun talkBackActions(
+    items: List<ShoppingItem>,
+    index: Int,
+    actions: ShoppingActions,
+    onEdit: (ShoppingItem) -> Unit,
+    movable: Boolean,
+): List<CustomAccessibilityAction> {
+    val item = items[index]
+    val edit = CustomAccessibilityAction(stringResource(R.string.shopping_edit_item)) { onEdit(item).let { true } }
+    val delete = CustomAccessibilityAction(stringResource(R.string.action_delete)) { actions.onDelete(item).let { true } }
+    if (!movable) return listOf(edit, delete)
+    val moves = rememberMoves(index, items.lastIndex) { from, to -> actions.onReorder(items.map { it.id }.moved(from, to)) }
+    return listOf(edit) + moves + delete
 }
 
-internal fun <T> List<T>.moved(from: Int, to: Int): List<T> = toMutableList().apply { add(to, removeAt(from)) }
-
-/** Long press drags through [reorder]; let go within touch slop, it calls [onEdit] instead. */
-@Composable
-private fun Modifier.holdToMove(key: Any, reorder: ListReorder?, onEdit: () -> Unit, onDrop: () -> Unit): Modifier {
-    val haptics = LocalHapticFeedback.current
-    val slop = LocalViewConfiguration.current.touchSlop
-    val edit by rememberUpdatedState(onEdit)
-    val drop by rememberUpdatedState(onDrop)
-    val mover by rememberUpdatedState(reorder)
-    return pointerInput(key) {
-        var moved = 0f
-        detectDragGesturesAfterLongPress(
-            onDragStart = {
-                moved = 0f
-                mover?.lift(key)
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            },
-            onDrag = { change, amount ->
-                change.consume()
-                moved += abs(amount.x) + abs(amount.y)
-                mover?.drag(amount.y)
-            },
-            onDragEnd = {
-                mover?.drop()
-                drop()
-                if (moved < slop) edit()
-            },
-            onDragCancel = {
-                mover?.drop()
-                drop()
-            },
-        )
-    }
-}
-
-/** "Done (3)" toggles the checked items; the clear action shows only while they are open. */
+/** "Done (3)" opens and folds the checked items. The way to clear them shows only while they are open. */
 @Composable
 private fun DoneHead(
     count: Int,
@@ -341,144 +297,35 @@ private fun DoneHead(
                 color = AromaTheme.colors.inkSecondary,
             )
             Spacer(Modifier.width(Space.s4))
-            Icon(
-                painterResource(R.drawable.ic_expand_more),
-                contentDescription = null,
-                tint = AromaTheme.colors.inkSecondary,
-                modifier =
-                    Modifier
-                        .size(Glyph.control)
-                        .rotate(turn),
-            )
+            DecorativeIcon(R.drawable.ic_expand_more, AromaTheme.colors.inkSecondary, Modifier.rotate(turn))
         }
         AnimatedVisibility(visible = open, enter = fadeIn(Motion.edge()), exit = fadeOut(Motion.edge())) {
-            TextAction(stringResource(R.string.shopping_clear_checked), onClear)
+            TextAction(stringResource(R.string.action_clear), onClear)
         }
     }
 }
 
 private const val HALF_TURN = 180f
 
-/** The list's rows, and shopping mode's larger ones in cook mode's type. */
-internal enum class ItemSize(val check: Dp, val minHeight: Dp, val inset: Dp) {
-    Regular(CheckSize, 56.dp, Space.s12),
-
-    /** The check is large enough to find at a glance. */
-    Large(32.dp, 64.dp, Space.s16),
-    ;
-
-    /** Where the text starts, and the separators with it. */
-    val textEdge: Dp get() = BoxPadding + check + Space.s12
-}
-
-/**
- * An item with its check, struck through in place once checked. [modifier] carries the list's hold gesture, and
- * TalkBack offers [talkBack] as custom actions.
- */
 @Composable
-internal fun ItemRow(
-    item: ShoppingItem,
-    checked: Boolean,
-    onToggle: () -> Unit,
-    modifier: Modifier = Modifier,
-    size: ItemSize = ItemSize.Regular,
-    talkBack: List<CustomAccessibilityAction> = emptyList(),
-) {
-    val colors = AromaTheme.colors
-    val locale = currentLocale()
-    val line = remember(item, locale) { itemLine(item, locale) }
-    val amount by animateColorAsState(if (checked) colors.inkTertiary else colors.accent, Motion.state(), label = "itemAmount")
-    val ink by animateColorAsState(if (checked) colors.inkTertiary else colors.ink, Motion.state(), label = "itemInk")
-    val text = remember(line, amount) { itemText(line, amount) }
-    val strike = remember { Animatable(if (checked) 1f else 0f) }
-    LaunchedEffect(checked) { strike.animateTo(if (checked) 1f else 0f, Motion.state()) }
-    val haptics = LocalHapticFeedback.current
-    val stateLabel = stringResource(if (checked) R.string.shopping_checked else R.string.shopping_unchecked)
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                // The hold modifier comes later, so it sees the pointer first and a released hold is no tap.
-                .clickable(role = Role.Checkbox) {
-                    haptics.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
-                    onToggle()
-                }.then(modifier)
-                .semantics(mergeDescendants = true) {
-                    toggleableState = ToggleableState(checked)
-                    stateDescription = stateLabel
-                    if (talkBack.isNotEmpty()) customActions = talkBack
-                }.heightIn(min = size.minHeight)
-                .padding(horizontal = BoxPadding, vertical = size.inset),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CheckCircle(checked, size = size.check)
-        Spacer(Modifier.width(Space.s12))
-        Column(Modifier.weight(1f)) {
-            val style = if (size == ItemSize.Large) AromaTheme.type.cookStep else AromaTheme.type.body
-            StruckText(text = text, style = style, color = ink, progress = { strike.value })
-            if (item.recipeNames.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.shopping_for_recipe, item.recipeNames.joinToString(", ")),
-                    style = AromaTheme.type.bodySmall,
-                    color = if (checked) colors.inkTertiary else colors.inkSecondary,
-                )
+private fun Loading(modifier: Modifier = Modifier) {
+    Column(modifier.padding(horizontal = PageMargin)) {
+        SkeletonLine(Modifier.width(HeadWidth))
+        Spacer(Modifier.height(Space.s12))
+        TonalBox {
+            LineWidths.forEachIndexed { index, width ->
+                Row(
+                    Modifier.padding(top = if (index == 0) 0.dp else Space.s24),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Skeleton(Modifier.size(CheckSize), shape = CircleShape)
+                    Spacer(Modifier.width(Space.s12))
+                    SkeletonLine(Modifier.width(width))
+                }
             }
         }
     }
 }
 
-/** Draws its own strikethrough across all lines up to [progress], so the strike can animate. */
-@Composable
-internal fun StruckText(text: AnnotatedString, style: TextStyle, color: Color, progress: () -> Float) {
-    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    Text(
-        text = text,
-        style = style,
-        color = color,
-        onTextLayout = { layout = it },
-        modifier =
-            Modifier.drawWithContent {
-                drawContent()
-                layout?.let { drawStrike(it, progress(), color) }
-            },
-    )
-}
-
-private fun DrawScope.drawStrike(layout: TextLayoutResult, progress: Float, color: Color) {
-    if (progress <= 0f) return
-    val em =
-        layout.layoutInput.style.fontSize
-            .toPx()
-    val lines = 0 until layout.lineCount
-    var remaining = progress * lines.sumOf { (layout.getLineRight(it) - layout.getLineLeft(it)).toDouble() }.toFloat()
-    for (line in lines) {
-        if (remaining <= 0f) return
-        val left = layout.getLineLeft(line)
-        val right = layout.getLineRight(line)
-        val length = minOf(remaining, right - left)
-        val y = layout.getLineBaseline(line) - em * STRIKE_CENTER
-        val rtl = layout.getParagraphDirection(layout.getLineStart(line)) == ResolvedTextDirection.Rtl
-        val start = if (rtl) right else left
-        val end = if (rtl) right - length else left + length
-        drawLine(color, Offset(start, y), Offset(end, y), strokeWidth = em * STRIKE_THICKNESS)
-        remaining -= length
-    }
-}
-
-internal fun itemLine(item: ShoppingItem, locale: Locale): IngredientLine =
-    if (item.unit != null || item.food != null) {
-        IngredientFormatter.parsed(item.quantity, item.unit, item.food, item.note, 1.0, locale)
-    } else {
-        IngredientFormatter.freeText(item.note, if (item.quantity > 1) item.quantity else 0.0, 1.0, locale)
-    }
-
-/** "300 ml milk", the amount in [amountColor] with tabular figures. */
-internal fun itemText(line: IngredientLine, amountColor: Color): AnnotatedString =
-    buildAnnotatedString {
-        if (line.hasMeasure) {
-            withStyle(SpanStyle(color = amountColor, fontFeatureSettings = "tnum")) { append(styledMeasure(line)) }
-            append(' ')
-        }
-        append(line.text)
-        line.note?.let { append(", $it") }
-    }
+private val HeadWidth = 96.dp
+private val LineWidths = listOf(176.dp, 128.dp, 216.dp, 152.dp, 192.dp)

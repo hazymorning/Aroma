@@ -1,48 +1,43 @@
 package app.aroma.core.model
 
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 
 /**
- * Meal kinds, recognised by category or tag [names] since recipes have no meal field.
- * [hints] only suggest a meal, like cake for the afternoon, for the home tab's time-of-day picks.
+ * In the order of the plan. A recipe belongs to a meal through a category or tag with one of the meal's [names]. [hints]
+ * only suggest a meal, as cake does for the afternoon.
  */
-enum class Meal(private val names: List<String>, private val hints: Set<String> = emptySet()) {
-    Breakfast(listOf("frühstück", "breakfast"), hints = setOf("brunch")),
-    Lunch(listOf("mittagessen", "mittag", "lunch")),
-    Snack(listOf("snack", "snacks", "zwischendurch", "zwischenmahlzeit"), hints = setOf("kuchen", "gebäck", "cake", "cakes")),
+enum class Meal(overAt: Int, private val names: List<String>, private val hints: Set<String> = emptySet()) {
+    Breakfast(overAt = 11, listOf("frühstück", "breakfast"), hints = setOf("brunch")),
+    Lunch(overAt = 14, listOf("mittagessen", "mittag", "lunch")),
     Dinner(
+        overAt = 21,
         listOf("abendessen", "abendbrot", "dinner"),
         hints = setOf("hauptgericht", "hauptgerichte", "hauptspeise", "main", "main course", "mains"),
     ),
-    Dessert(listOf("nachtisch", "dessert", "desserts", "nachspeise", "nachspeisen")),
-    Side(listOf("beilage", "beilagen", "side", "sides", "side dish", "side dishes")),
-    Drink(listOf("getränk", "getränke", "drink", "drinks", "beverage", "beverages")),
+    Side(overAt = 21, listOf("beilage", "beilagen", "side", "sides", "side dish", "side dishes")),
+    Snack(
+        overAt = 17,
+        listOf("snack", "snacks", "zwischendurch", "zwischenmahlzeit"),
+        hints = setOf("kuchen", "gebäck", "cake", "cakes"),
+    ),
+    Drink(overAt = 21, listOf("getränk", "getränke", "drink", "drinks", "beverage", "beverages")),
+    Dessert(overAt = 21, listOf("nachtisch", "dessert", "desserts", "nachspeise", "nachspeisen")),
     ;
 
-    /** Organizer names for this meal or its hints, as spelled. */
-    fun namesIn(organizers: Organizers): List<String> =
-        (organizers.categories + organizers.tags)
-            .map { it.name }
-            .filter { it.key() in names || it.key() in hints }
-            .distinct()
+    /** From then on the next meal leads. Sides, drinks and desserts go with dinner. */
+    val over: LocalTime = LocalTime.of(overAt, 0)
 
-    val mealType: MealType
-        get() =
-            when (this) {
-                Breakfast -> MealType.Breakfast
-                Lunch -> MealType.Lunch
-                Snack -> MealType.Snack
-                Dinner -> MealType.Dinner
-                Dessert -> MealType.Dessert
-                Side -> MealType.Side
-                Drink -> MealType.Drink
-            }
+    fun namesIn(organizers: Organizers): List<String> = (organizers.categories + organizers.tags).filter(::suits).map { it.name }.distinct()
 
-    /** Only [names] count, not [hints]. */
+    fun suits(recipe: RecipeSummary): Boolean = (recipe.categories + recipe.tags).any(::suits)
+
+    private fun suits(organizer: Organizer): Boolean = organizer.name.key() in names || organizer.name.key() in hints
+
     fun matches(organizer: Organizer): Boolean = organizer.name.key() in names
 
-    /** Prefers an [available] category called [label], then any matching one, else a new one created on save. */
+    /** A category called [label] comes first, then any that names the meal, else a new one. */
     fun categoryIn(available: List<Organizer>, label: String): Organizer {
         val own = available.filter(::matches)
         return own.firstOrNull { it.name.key() == label.key() }
@@ -51,39 +46,26 @@ enum class Meal(private val names: List<String>, private val hints: Set<String> 
     }
 
     companion object {
-        /** Only breakfast, lunch, snack or dinner, which follow the day. */
+        val CHOICES = listOf(Breakfast, Lunch, Snack, Dinner, Dessert, Side, Drink)
+
         fun at(time: LocalTime): Meal =
-            when (time.hour) {
-                in 5..10 -> Breakfast
-                in 11..13 -> Lunch
-                in 14..16 -> Snack
-                else -> Dinner
-            }
+            if (time.hour < 5) Dinner else listOf(Breakfast, Lunch, Snack).firstOrNull { time < it.over } ?: Dinner
     }
 }
 
 private fun String.key() = trim().lowercase()
 
-data class Filing(val categories: List<Organizer>, val tags: List<Organizer>) {
-    val meals: Set<Meal> get() = Meal.entries.filterTo(mutableSetOf()) { meal -> (categories + tags).any(meal::matches) }
-
-    /** Adds a [meal] category (see [Meal.categoryIn]), or removes every category and tag named for it. */
-    fun toggle(meal: Meal, available: List<Organizer>, label: String): Filing =
-        if (meal in meals) {
-            Filing(categories.filterNot(meal::matches), tags.filterNot(meal::matches))
-        } else {
-            copy(categories = categories + meal.categoryIn(available, label))
-        }
-}
-
-enum class MealType { Breakfast, Lunch, Dinner, Side, Snack, Drink, Dessert }
-
-/** A planned [recipe], or a free dish described by [title] and [note]. */
 data class MealPlanEntry(
     val id: String,
     val date: LocalDate,
-    val type: MealType,
+    val meal: Meal,
     val title: String,
     val note: String,
     val recipe: RecipeSummary?,
-)
+    val createdAt: Instant = Instant.EPOCH,
+) {
+    val name: String get() = recipe?.name ?: title.ifBlank { note }
+}
+
+/** One day's dishes as the day goes, so the afternoon's cake stands before dinner. */
+fun List<MealPlanEntry>.throughTheDay(): List<MealPlanEntry> = sortedWith(compareBy({ it.meal.over }, { it.meal }))

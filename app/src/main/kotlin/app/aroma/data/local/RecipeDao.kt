@@ -1,12 +1,14 @@
 package app.aroma.data.local
 
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.RawQuery
 import androidx.room.Transaction
 import androidx.room.Upsert
 import androidx.sqlite.db.SupportSQLiteQuery
+import app.aroma.core.model.Organizer
 
 data class RecipeRows(
     val recipe: RecipeEntity,
@@ -17,13 +19,17 @@ data class RecipeRows(
     val organizers: List<OrganizerEntity>,
 )
 
-/** [id] is the organizer's id. */
 data class FilingRow(
     val recipeId: String,
-    val id: String,
     val type: OrganizerType,
-    val name: String,
+    @Embedded val organizer: Organizer,
 )
+
+data class PhotoRow(val photoId: String?)
+
+data class RecipeVersion(val id: String, val updatedAt: Long)
+
+private const val MAX_IDS = 900
 
 @Dao
 abstract class RecipeDao {
@@ -48,42 +54,41 @@ abstract class RecipeDao {
     )
     abstract suspend fun organizers(id: String): List<OrganizerEntity>
 
-    /** Read in one transaction for a consistent snapshot. */
     @Transaction
     open suspend fun rows(id: String): RecipeRows? {
         val recipe = recipe(id) ?: return null
         return RecipeRows(recipe, ingredients(id), steps(id), notes(id), nutrition(id), organizers(id))
     }
 
-    /** Runs a query built by [RecipeQueries]. */
     @RawQuery
-    abstract suspend fun recipes(query: SupportSQLiteQuery): List<RecipeEntity>
+    abstract suspend fun find(query: SupportSQLiteQuery): List<RecipeEntity>
 
-    /** Runs an id query built by [RecipeQueries]. */
     @RawQuery
-    abstract suspend fun ids(query: SupportSQLiteQuery): List<String>
+    abstract suspend fun findIds(query: SupportSQLiteQuery): List<String>
 
-    /** Categories and tags of all recipes, in filing order. */
-    @Query(
-        """SELECT ro.recipeId, o.id, o.type, o.name FROM recipe_organizer ro JOIN organizer o ON o.id = ro.organizerId
-        WHERE o.type != 'Tool' ORDER BY ro.recipeId, ro.position""",
-    )
-    abstract suspend fun filings(): List<FilingRow>
+    @RawQuery
+    abstract suspend fun findPhotos(query: SupportSQLiteQuery): List<PhotoRow>
 
     @Query(
-        """SELECT ro.recipeId, o.id, o.type, o.name FROM recipe_organizer ro JOIN organizer o ON o.id = ro.organizerId
+        """SELECT ro.recipeId, o.type, o.id, o.name FROM recipe_organizer ro JOIN organizer o ON o.id = ro.organizerId
         WHERE o.type != 'Tool' AND ro.recipeId IN (:ids) ORDER BY ro.recipeId, ro.position""",
     )
-    abstract suspend fun filingsOf(ids: List<String>): List<FilingRow>
+    protected abstract suspend fun filingsIn(ids: List<String>): List<FilingRow>
+
+    suspend fun filings(ids: List<String>): List<FilingRow> = ids.chunked(MAX_IDS).flatMap { filingsIn(it) }
 
     @Query("SELECT * FROM recipe WHERE id IN (:ids)")
-    abstract suspend fun recipesOf(ids: List<String>): List<RecipeEntity>
+    protected abstract suspend fun recipesIn(ids: List<String>): List<RecipeEntity>
+
+    suspend fun recipes(ids: Collection<String>): List<RecipeEntity> = ids.distinct().chunked(MAX_IDS).flatMap { recipesIn(it) }
 
     @Query("SELECT COUNT(*) FROM recipe")
     abstract suspend fun count(): Int
 
     @Query("SELECT COUNT(*) FROM ingredient WHERE recipeId IN (:ids)")
-    abstract suspend fun ingredientCount(ids: List<String>): Int
+    protected abstract suspend fun ingredientsIn(ids: List<String>): Int
+
+    suspend fun ingredientCount(ids: Collection<String>): Int = ids.chunked(MAX_IDS).sumOf { ingredientsIn(it) }
 
     @Query("SELECT id FROM recipe")
     abstract suspend fun ids(): List<String>
@@ -92,74 +97,86 @@ abstract class RecipeDao {
     abstract suspend fun photoIds(): List<String>
 
     @Query("SELECT id FROM recipe WHERE id IN (:ids)")
-    abstract suspend fun existing(ids: List<String>): List<String>
+    protected abstract suspend fun existingIn(ids: List<String>): List<String>
+
+    suspend fun existing(ids: Collection<String>): Set<String> = ids.chunked(MAX_IDS).flatMapTo(mutableSetOf()) { existingIn(it) }
 
     @Upsert
-    abstract suspend fun upsert(recipe: RecipeEntity)
+    protected abstract suspend fun upsert(recipe: RecipeEntity)
 
-    @Query("DELETE FROM recipe WHERE id = :id")
-    protected abstract suspend fun deleteRecipe(id: String)
+    @Query("DELETE FROM recipe WHERE id IN (:ids)")
+    protected abstract suspend fun deleteRecipes(ids: List<String>)
 
-    /** Deletes the search row too, which has no foreign key to cascade. */
     @Transaction
-    open suspend fun delete(id: String) {
-        deleteRecipe(id)
-        clearSearch(id)
+    open suspend fun delete(ids: List<String>) {
+        ids.chunked(MAX_IDS).forEach {
+            deleteRecipes(it)
+            clearSearch(it)
+        }
     }
 
+    suspend fun delete(id: String) = delete(listOf(id))
+
     @Query("DELETE FROM ingredient WHERE recipeId = :id")
-    abstract suspend fun clearIngredients(id: String)
+    protected abstract suspend fun clearIngredients(id: String)
 
     @Query("DELETE FROM step WHERE recipeId = :id")
-    abstract suspend fun clearSteps(id: String)
+    protected abstract suspend fun clearSteps(id: String)
 
     @Query("DELETE FROM recipe_note WHERE recipeId = :id")
-    abstract suspend fun clearNotes(id: String)
+    protected abstract suspend fun clearNotes(id: String)
 
     @Query("DELETE FROM nutrition WHERE recipeId = :id")
-    abstract suspend fun clearNutrition(id: String)
+    protected abstract suspend fun clearNutrition(id: String)
 
     @Query("DELETE FROM recipe_organizer WHERE recipeId = :id")
-    abstract suspend fun clearOrganizers(id: String)
+    protected abstract suspend fun clearOrganizers(id: String)
 
-    @Query("DELETE FROM recipe_search WHERE recipeId = :id")
-    abstract suspend fun clearSearch(id: String)
-
-    @Insert
-    abstract suspend fun insertIngredients(rows: List<IngredientEntity>)
+    @Query("DELETE FROM recipe_search WHERE recipeId IN (:ids)")
+    protected abstract suspend fun clearSearch(ids: List<String>)
 
     @Insert
-    abstract suspend fun insertSteps(rows: List<StepEntity>)
+    protected abstract suspend fun insertIngredients(rows: List<IngredientEntity>)
 
     @Insert
-    abstract suspend fun insertNotes(rows: List<NoteEntity>)
+    protected abstract suspend fun insertSteps(rows: List<StepEntity>)
 
     @Insert
-    abstract suspend fun insertNutrition(rows: List<NutritionEntity>)
+    protected abstract suspend fun insertNotes(rows: List<NoteEntity>)
 
     @Insert
-    abstract suspend fun insertOrganizers(rows: List<RecipeOrganizerEntity>)
+    protected abstract suspend fun insertNutrition(rows: List<NutritionEntity>)
 
     @Insert
-    abstract suspend fun insertSearch(row: RecipeSearchEntity)
+    protected abstract suspend fun insertOrganizers(rows: List<RecipeOrganizerEntity>)
 
-    /** Replaces the recipe and all its child rows atomically. */
+    @Insert
+    protected abstract suspend fun insertSearch(row: RecipeSearchEntity)
+
     @Transaction
-    open suspend fun write(rows: RecipeRows, search: RecipeSearchEntity) {
+    open suspend fun write(rows: RecipeRows) {
         val id = rows.recipe.id
+        val known = recipe(id) != null
         upsert(rows.recipe)
         clearIngredients(id)
         clearSteps(id)
         clearNotes(id)
         clearNutrition(id)
         clearOrganizers(id)
-        clearSearch(id)
         insertIngredients(rows.ingredients)
         insertSteps(rows.steps)
         insertNotes(rows.notes)
         insertNutrition(rows.nutrition)
         insertOrganizers(rows.organizers.mapIndexed { index, organizer -> RecipeOrganizerEntity(id, organizer.id, index) })
-        insertSearch(search)
+        if (known) clearSearch(listOf(id))
+        insertSearch(searchRow(rows.toRecipe()))
+    }
+
+    /** Recipes are also found by the names of their categories, tags and tools, so a new name is indexed again. */
+    @Transaction
+    open suspend fun reindex(ids: List<String>) {
+        ids.chunked(MAX_IDS).forEach { clearSearch(it) }
+        ids.forEach { id -> rows(id)?.let { insertSearch(searchRow(it.toRecipe())) } }
     }
 
     @Query("UPDATE recipe SET favorite = :favorite, userUpdatedAt = :at WHERE id = :id")
@@ -171,9 +188,9 @@ abstract class RecipeDao {
     @Query("UPDATE recipe SET lastCooked = :cookedAt, userUpdatedAt = :at WHERE id = :id")
     abstract suspend fun setLastCooked(id: String, cookedAt: Long?, at: Long): Int
 
-    /** Bumps updatedAt, e.g. after re-filing, so the sync sends the change. */
-    @Query("UPDATE recipe SET updatedAt = :at WHERE id IN (:ids)")
-    abstract suspend fun touch(ids: List<String>, at: Long)
+    /** Counts as a change to every recipe filed under the organizer, so the sync sends it. */
+    @Query("UPDATE recipe SET updatedAt = :at WHERE id IN (SELECT recipeId FROM recipe_organizer WHERE organizerId = :organizerId)")
+    abstract suspend fun touchFiledUnder(organizerId: String, at: Long)
 
     @Insert
     abstract suspend fun insertCooked(row: CookedEntity)
@@ -184,7 +201,9 @@ abstract class RecipeDao {
     @Query("SELECT * FROM cooked WHERE recipeId = :id ORDER BY cookedAt DESC")
     abstract suspend fun cooked(id: String): List<CookedEntity>
 
-    /** Logs [row] and advances lastCooked unless a later time is already set. */
+    @Query("SELECT * FROM cooked ORDER BY cookedAt")
+    abstract suspend fun allCooked(): List<CookedEntity>
+
     @Transaction
     open suspend fun cook(row: CookedEntity, at: Long) {
         insertCooked(row)
@@ -192,8 +211,17 @@ abstract class RecipeDao {
         if (last == null || last < row.cookedAt) setLastCooked(row.recipeId, row.cookedAt, at)
     }
 
-    @Query("SELECT * FROM pantry_needs")
-    abstract suspend fun pantryNeeds(): List<PantryNeedsEntity>
+    @Query(
+        """SELECT p.* FROM pantry_needs p JOIN recipe r ON r.id = p.recipeId AND r.updatedAt = p.recipeVersion
+        WHERE p.format = :format""",
+    )
+    abstract suspend fun pantryNeeds(format: Int): List<PantryNeedsEntity>
+
+    @Query(
+        """SELECT r.id, r.updatedAt FROM recipe r LEFT JOIN pantry_needs p
+        ON p.recipeId = r.id AND p.recipeVersion = r.updatedAt AND p.format = :format WHERE p.recipeId IS NULL""",
+    )
+    abstract suspend fun unreadForPantry(format: Int): List<RecipeVersion>
 
     @Upsert
     abstract suspend fun upsertPantryNeeds(rows: List<PantryNeedsEntity>)
@@ -201,5 +229,3 @@ abstract class RecipeDao {
     @Query("SELECT id, updatedAt FROM recipe")
     abstract suspend fun versions(): List<RecipeVersion>
 }
-
-data class RecipeVersion(val id: String, val updatedAt: Long)

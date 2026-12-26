@@ -11,7 +11,6 @@ import app.aroma.data.secret.seal
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 
-/** The signed-in Mealie session; [ai] and [aiPhotos] are as of the last refresh. */
 @Serializable
 data class Session(
     val serverUrl: String,
@@ -25,15 +24,13 @@ data class Session(
     val aiPhotos: Boolean = false,
 )
 
-/** A token Aroma created for an ended session, still to be revoked. */
+/** A token Aroma made for a session that ended. Mealie still has to take it back. */
 @Serializable
 data class Revocation(val serverUrl: String, val tokenId: Int, val token: String)
 
-/** Stores the session and tokens still to revoke, always encrypted. */
+/** Every token is stored encrypted. */
 class SessionStore(private val dataStore: DataStore<Preferences>, private val cipher: SecretCipher) {
     private val key = stringPreferencesKey("session")
-
-    // Encrypted one by one, so a token can be added or removed without decrypting the others.
     private val revocationsKey = stringSetPreferencesKey("revocations")
 
     suspend fun load(): Session? {
@@ -46,8 +43,8 @@ class SessionStore(private val dataStore: DataStore<Preferences>, private val ci
         dataStore.edit { it[key] = sealed }
     }
 
-    /** Removes the session and queues [revoke] in one write, so the token survives process death. */
-    suspend fun clear(revoke: Revocation? = null) {
+    /** Forgets the session and notes its token in one step, so that the token is taken back even if Android ends the app now. */
+    suspend fun clear(revoke: Revocation?) {
         val kept = revoke?.let { cipher.seal(it, Revocation.serializer()) }
         dataStore.edit {
             it.remove(key)
@@ -55,20 +52,14 @@ class SessionStore(private val dataStore: DataStore<Preferences>, private val ci
         }
     }
 
-    /** Tokens queued by [clear] and not yet [revoked]. */
-    suspend fun revocations(): List<Revocation> =
-        dataStore.data
-            .first()[revocationsKey]
-            .orEmpty()
-            .mapNotNull { cipher.open(it, Revocation.serializer()) }
+    suspend fun revocations(): Map<String, Revocation> =
+        buildMap {
+            for (stored in dataStore.data.first()[revocationsKey].orEmpty()) {
+                cipher.open(stored, Revocation.serializer())?.let { put(stored, it) }
+            }
+        }
 
-    /** Drops [revocation] once Mealie revoked the token or never will. */
-    suspend fun revoked(revocation: Revocation) {
-        val stored =
-            dataStore.data
-                .first()[revocationsKey]
-                .orEmpty()
-                .filter { cipher.open(it, Revocation.serializer()) == revocation }
+    suspend fun revoked(stored: String) {
         dataStore.edit { it[revocationsKey] = it[revocationsKey].orEmpty() - stored }
     }
 }

@@ -3,11 +3,11 @@ package app.aroma.data.ai
 import app.aroma.core.model.Recipe
 import app.aroma.data.AromaError
 import app.aroma.data.AromaError.AiFailed.Reason
-import app.aroma.data.abortOnCancel
-import com.anthropic.client.AnthropicClient
-import com.anthropic.client.okhttp.AnthropicOkHttpClient
+import com.anthropic.client.AnthropicClientAsync
+import com.anthropic.client.okhttp.AnthropicOkHttpClientAsync
 import com.anthropic.core.JsonValue
 import com.anthropic.core.RequestOptions
+import com.anthropic.core.jsonMapper
 import com.anthropic.errors.AnthropicException
 import com.anthropic.errors.AnthropicIoException
 import com.anthropic.errors.AnthropicServiceException
@@ -22,143 +22,115 @@ import com.anthropic.models.messages.MessageCreateParams
 import com.anthropic.models.messages.OutputConfig
 import com.anthropic.models.messages.StopReason
 import com.anthropic.models.messages.TextBlockParam
-import kotlinx.coroutines.Dispatchers
+import com.anthropic.models.models.ModelInfo
+import com.anthropic.models.models.ModelListParams
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.runInterruptible
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.longOrNull
+import kotlinx.coroutines.future.await
 import java.io.InterruptedIOException
 import java.time.Duration
 import kotlin.io.encoding.Base64
+import kotlin.jvm.optionals.getOrNull
 
-/** Claude at [setup]'s address only; structured output holds it to [AiRecipe.Schema]. */
-internal class AnthropicAi(
-    private val setup: AiSetup,
-    private val key: String,
-    private val prompt: AiPrompt,
-    private val timeoutSeconds: Long = AiService.TIMEOUT_SECONDS,
-) : AiService {
-    private val client: AnthropicClient =
-        AnthropicOkHttpClient
+internal class AnthropicAi(private val setup: AiSetup, key: String) : AiService {
+    private val client: AnthropicClientAsync =
+        AnthropicOkHttpClientAsync
             .builder()
             .apiKey(key)
             .baseUrl(setup.address)
-            .timeout(Duration.ofSeconds(timeoutSeconds))
-            .maxRetries(RETRIES)
-            // No request tracing, even if another library installed a tracer.
+            .timeout(Duration.ofSeconds(AiService.TIMEOUT_SECONDS))
+            .maxRetries(1)
             .openTelemetry(false)
             .build()
 
-    /** No redirects, so the key goes only to the address it was entered for. */
+    /** The key goes only to the server it was entered for. */
     private val noRedirects = RequestOptions.builder().followRedirects(false).build()
 
     override suspend fun read(request: AiRequest): Recipe? {
-        val photos =
-            request.photos.map { photo ->
-                val source =
-                    Base64ImageSource
-                        .builder()
-                        .data(
-                            Base64.encode(photo),
-                        ).mediaType(Base64ImageSource.MediaType.IMAGE_JPEG)
-                        .build()
-                ContentBlockParam.ofImage(ImageBlockParam.builder().source(source).build())
-            }
-        val text = ContentBlockParam.ofText(TextBlockParam.builder().text(prompt.user(request)).build())
-        val params =
+        val schema = JsonValue.fromJsonNode(jsonMapper().readTree(AiRecipeSchema.toString()))
+        val output =
+            OutputConfig
+                .builder()
+                .effort(OutputConfig.Effort.LOW)
+                .format(JsonOutputFormat.builder().schema(schema).build())
+                .build()
+        val question =
             MessageCreateParams
                 .builder()
                 .model(setup.model)
                 .maxTokens(MAX_TOKENS)
-                .system(prompt.system)
-                .outputConfig(
-                    OutputConfig
-                        .builder()
-                        // Extraction needs accuracy, not deep reasoning.
-                        .effort(OutputConfig.Effort.LOW)
-                        .format(JsonOutputFormat.builder().schema(schema()).build())
-                        .build(),
-                ).addUserMessageOfContentBlockParams(photos + text)
+                .system(AiPrompt.System)
+                .outputConfig(output)
+                .addUserMessageOfContentBlockParams(request.photos.map(::image) + text(AiPrompt.user(request)))
                 .build()
-        val message = create(params)
-        if (message.stopReason().orElse(null) == StopReason.REFUSAL) throw AromaError.AiFailed(Reason.Refused)
-        val answer = message.content().mapNotNull { block -> block.text().orElse(null)?.text() }.joinToString("")
-        return AiRecipe.read(answer)
+        val answer = answer(question)
+        val text = answer.content().mapNotNull { it.text().getOrNull()?.text() }.joinToString("")
+        return when (answer.stopReason().getOrNull()) {
+            StopReason.END_TURN -> AiRecipe.read(text)
+            StopReason.REFUSAL -> throw AromaError.AiFailed(Reason.Refused)
+            else -> throw AromaError.AiFailed(Reason.Unreadable)
+        }
     }
 
     override suspend fun models(): List<String> =
         call {
             client
                 .models()
-                .list(noRedirects)
+                .list(ModelListParams.builder().limit(1000).build(), noRedirects)
+                .await()
                 .data()
+                .filter(::readsRecipes)
                 .map { it.id() }
         }
 
-    /** Closes the SDK client, which keeps its own connections. */
     override fun close() = client.close()
 
-    /**
-     * Streams, since mobile networks may drop a connection that is idle for minutes. Cancelling the
-     * coroutine closes the stream to abort the request.
-     */
-    private suspend fun create(params: MessageCreateParams): Message {
-        val stream = call { client.messages().createStreaming(params, noRedirects) }
-        return abortOnCancel(stream::close) {
-            val accumulator = MessageAccumulator.create()
-            call {
-                stream.stream().forEach { accumulator.accumulate(it) }
-                accumulator.message()
+    private fun text(text: String) = ContentBlockParam.ofText(TextBlockParam.builder().text(text).build())
+
+    private fun image(photo: ByteArray): ContentBlockParam {
+        val source =
+            Base64ImageSource
+                .builder()
+                .data(Base64.encode(photo))
+                .mediaType(Base64ImageSource.MediaType.IMAGE_JPEG)
+                .build()
+        return ContentBlockParam.ofImage(ImageBlockParam.builder().source(source).build())
+    }
+
+    /** A model that can't answer the way Aroma asks would fail at every import. */
+    private fun readsRecipes(model: ModelInfo): Boolean {
+        val able = model.capabilities().getOrNull() ?: return true
+        return able.effort().low().supported() && able.structuredOutputs().supported()
+    }
+
+    private suspend fun answer(question: MessageCreateParams): Message =
+        call {
+            val message = MessageAccumulator.create()
+            val stream = client.messages().createStreaming(question, noRedirects)
+            try {
+                stream.subscribe { message.accumulate(it) }.onCompleteFuture().await()
+            } finally {
+                stream.close()
+            }
+            message.message()
+        }
+
+    private suspend fun <T> call(block: suspend () -> T): T =
+        try {
+            block()
+        } catch (error: RuntimeException) {
+            currentCoroutineContext().ensureActive()
+            throw when (error) {
+                is SseException -> AromaError.AiFailed(Reason.Busy, error)
+                is AnthropicServiceException -> AromaError.AiFailed(AiService.failure(error.statusCode()), error)
+                is AnthropicIoException if error.cause is InterruptedIOException -> AromaError.AiFailed(Reason.NoAnswer, error)
+                is AnthropicIoException -> AromaError.Offline(error)
+                is AnthropicException, is IllegalStateException -> AromaError.AiFailed(Reason.Unreadable, error)
+                else -> error
             }
         }
-    }
-
-    /** Runs [block] on IO, mapping SDK errors to [AromaError] but letting cancellation through. */
-    private suspend fun <T> call(block: () -> T): T =
-        try {
-            runInterruptible(Dispatchers.IO, block)
-        } catch (error: SseException) {
-            // Errors mid-stream come from the service, e.g. when it is overloaded.
-            throw AromaError.AiFailed(Reason.Busy, error)
-        } catch (error: AnthropicServiceException) {
-            throw AromaError.AiFailed(AiService.failure(error.statusCode()), error)
-        } catch (error: AnthropicIoException) {
-            currentCoroutineContext().ensureActive()
-            throw if (error.cause is InterruptedIOException) AromaError.AiFailed(Reason.NoAnswer, error) else AromaError.Offline(error)
-        } catch (error: AnthropicException) {
-            currentCoroutineContext().ensureActive()
-            throw AromaError.AiFailed(Reason.Unreadable, error)
-        } catch (error: IllegalStateException) {
-            // Thrown when the stream ends before the message is complete.
-            currentCoroutineContext().ensureActive()
-            throw AromaError.AiFailed(Reason.Unreadable, error)
-        }
-
-    private fun schema(): JsonOutputFormat.Schema {
-        val builder = JsonOutputFormat.Schema.builder()
-        AiRecipe.Schema.forEach { (name, value) -> builder.putAdditionalProperty(name, JsonValue.from(value.toPlain())) }
-        return builder.build()
-    }
 
     private companion object {
-        /** Fits the longest recipe plus any thinking. */
         const val MAX_TOKENS = 16_000L
-        const val RETRIES = 1
     }
 }
-
-/** Plain maps, lists and primitives, the form the SDK accepts for arbitrary JSON. */
-private fun JsonElement.toPlain(): Any? =
-    when (this) {
-        is JsonObject -> mapValues { it.value.toPlain() }
-        is JsonArray -> map { it.toPlain() }
-        JsonNull -> null
-        is JsonPrimitive -> if (isString) content else booleanOrNull ?: longOrNull ?: doubleOrNull
-    }

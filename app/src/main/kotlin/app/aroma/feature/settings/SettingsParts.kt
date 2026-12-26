@@ -1,31 +1,26 @@
 package app.aroma.feature.settings
 
 import android.text.format.DateUtils
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import app.aroma.ui.components.GroupHead
+import androidx.compose.ui.res.stringResource
+import app.aroma.ui.components.AromaBottomSheet
+import app.aroma.ui.components.SheetAction
 import app.aroma.ui.components.Text
-import app.aroma.ui.components.TonalBox
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.PageMargin
-import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.Space
 import java.time.Instant
 
-/** A group's head over its box of rows; the [first] group of a page has no room above it. */
-@Composable
-internal fun Group(title: String, first: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    GroupHead(title, Modifier.padding(top = if (first) 0.dp else SectionGap, bottom = Space.s12))
-    TonalBox(contentPadding = PaddingValues(), content = content)
-}
-
-/** A note under a box. */
 @Composable
 internal fun Note(text: String) {
     Text(
@@ -35,20 +30,53 @@ internal fun Note(text: String) {
     )
 }
 
-/** What the sheet action above it does, set under its label. */
+internal class DataChoice(
+    @param:DrawableRes val icon: Int,
+    @param:StringRes val label: Int,
+    @param:StringRes val hint: Int,
+    val onChoose: () -> Unit,
+)
+
 @Composable
-internal fun Hint(text: String) {
-    Text(
-        text = text,
-        style = AromaTheme.type.bodySmall,
-        modifier = Modifier.padding(start = PageMargin + SheetActionText, end = PageMargin, bottom = Space.s12),
-    )
+internal fun KeepOrDeleteSheet(
+    title: String,
+    text: String,
+    keep: DataChoice,
+    delete: DataChoice,
+    onDismiss: () -> Unit,
+) {
+    AromaBottomSheet(onDismiss = onDismiss, title = title) { hideThen ->
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = Space.s16)) {
+            Text(
+                text = text,
+                style = AromaTheme.type.body,
+                color = AromaTheme.colors.inkSecondary,
+                modifier = Modifier.padding(start = PageMargin, end = PageMargin, bottom = Space.s16),
+            )
+            listOf(keep, delete).forEach { choice ->
+                SheetAction(
+                    icon = choice.icon,
+                    label = stringResource(choice.label),
+                    onClick = {
+                        hideThen {
+                            choice.onChoose()
+                            onDismiss()
+                        }
+                    },
+                    destructive = choice == delete,
+                )
+                Text(
+                    text = stringResource(choice.hint),
+                    style = AromaTheme.type.bodySmall,
+                    modifier = Modifier.padding(start = PageMargin + Glyph.control + Space.s16, end = PageMargin, bottom = Space.s12),
+                )
+            }
+        }
+    }
 }
 
-/** Label inset of a sheet action: its glyph plus the gap. */
-private val SheetActionText = Glyph.control + Space.s16
-
 @Composable
+@ReadOnlyComposable
 internal fun dateTime(at: Instant): String =
     DateUtils.formatDateTime(
         LocalContext.current,

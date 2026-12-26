@@ -1,179 +1,218 @@
 package app.aroma.data.sync.mealie
 
 import app.aroma.core.format.slug
+import app.aroma.core.model.Organizer
+import app.aroma.data.local.AromaDatabase
+import app.aroma.data.local.MealieKind
+import app.aroma.data.local.MealieLink
 import app.aroma.data.local.OrganizerEntity
+import app.aroma.data.local.OrganizerType
 import app.aroma.data.local.nameKey
+import app.aroma.data.local.toOrganizer
 import app.aroma.data.repository.mergeOrganizers
-import app.aroma.data.repository.reindex
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import retrofit2.HttpException
 import java.util.UUID
 
 /**
- * Syncs categories, tags and tools; runs before recipes, which reference them. Unlinked ones are matched by name,
- * and a local rename wins over Mealie's.
+ * Syncs categories, tags or tools. New ones are matched by name, and a new name from the phone counts more than one from
+ * Mealie. They come before the recipes, which are filed under them.
  */
-internal class OrganizerSync(private val round: SyncRound) {
+internal class OrganizerSync(private val round: SyncRound, private val type: OrganizerType) {
+    private val api = round.api
+    private val links = round.links
     private val dao = round.database.organizers()
 
+    /** Mealie's names by id as its web addresses have them. Each exists only once, so "One-Pot" and "One Pot" are the same. */
+    private val slugs = mutableMapOf<String, String>()
+
     suspend fun run() {
-        for (kind in MealieOrganizerKinds) sync(kind)
-        round.organizers = OrganizerLinks.read(round)
+        val listed = api.organizers(type.path).items.filter { it.name.isNotEmpty() }
+        listed.forEach { slugs[it.id] = it.text("slug").orEmpty() }
+        round.pass(
+            type.kind,
+            listed,
+            rows = { dao.all(type) },
+            row = dao::get,
+            id = OrganizerEntity::id,
+            adopt = ::adopt,
+            merge = ::merge,
+            create = ::create,
+            removeOnPhone = ::deletedInMealie,
+            deleteInMealie = {
+                slugs -= it
+                api.deleteOrganizer(type.path, it)
+            },
+            restore = ::restore,
+            changedAt = OrganizerEntity::updatedAt,
+        )
     }
 
-    private suspend fun sync(kind: MealieKind) {
-        val path = kind.path()
-        val type = kind.organizerType()
-        val server =
-            round.api
-                .organizers(path)
-                .items
-                .map(::Listed)
-                .filter { it.name.isNotBlank() }
-        val links = round.links.links(kind)
-        val byMealie = links.associateBy { it.mealieId }
-        for (organizer in server) {
-            currentCoroutineContext().ensureActive()
-            val link = byMealie[organizer.id]
-            if (link == null) {
-                adopt(kind, organizer)
-                continue
-            }
-            val entity = dao.get(link.localId)?.takeIf { it.type == type }
-            val agreed = link.base?.let { Listed(MealieJson.parseToJsonElement(it).jsonObject).name }
-            when {
-                entity == null -> {
-                    orMissing { round.api.deleteOrganizer(path, organizer.id) }
-                    round.links.deleteLink(kind, link.localId)
-                }
-
-                entity.updatedAt != link.localVersion && entity.name != organizer.name -> {
-                    val renamed =
-                        round.api.updateOrganizer(
-                            path,
-                            organizer.id,
-                            JsonObject(organizer.json + ("name" to JsonPrimitive(entity.name))),
-                        )
-                    round.links.upsertLinks(listOf(link.copy(localVersion = entity.updatedAt, base = renamed.toString())))
-                }
-
-                entity.name != organizer.name && agreed != organizer.name -> {
-                    rename(kind, entity, organizer)
-                }
-
-                link.localVersion != entity.updatedAt || agreed != organizer.name -> {
-                    round.links.upsertLinks(listOf(link.copy(localVersion = entity.updatedAt, base = organizer.json.toString())))
-                }
-            }
-        }
-        val listed = server.mapTo(mutableSetOf()) { it.id }
-        for (link in links.filter { it.mealieId !in listed }) gone(kind, link)
-        val linked = round.links.links(kind).mapTo(mutableSetOf()) { it.localId }
-        for (entity in dao.all(type).filter { it.id !in linked }) make(kind, entity)
-    }
-
-    /** Links a new Mealie organizer to an unlinked local one of the same name, taking Mealie's spelling, or creates it. */
-    private suspend fun adopt(kind: MealieKind, organizer: Listed) {
-        val type = kind.organizerType()
-        val key = nameKey(organizer.name)
+    /** Joins a new one of Mealie's with the phone's own of that name, or adds it to the phone. */
+    suspend fun adopt(theirs: JsonObject) {
+        val name = theirs.name.ifEmpty { return }
         round.transaction {
-            val linked = round.links.links(kind).mapTo(mutableSetOf()) { it.localId }
-            val same = dao.byKey(type, key)?.takeIf { it.id !in linked }
-            val entity =
-                when {
-                    same == null -> {
-                        OrganizerEntity(
-                            UUID.randomUUID().toString(),
-                            type,
-                            organizer.name.trim(),
-                            key,
-                            round.now(),
-                        ).also { dao.insert(it) }
-                    }
-
-                    same.name != organizer.name.trim() -> {
-                        same
-                            .copy(
-                                name = organizer.name.trim(),
-                                updatedAt = round.now(),
-                            ).also { dao.update(it) }
-                    }
-
-                    else -> {
-                        same
-                    }
-                }
-            round.links.upsertLinks(listOf(MealieLink(kind, entity.id, organizer.id, entity.updatedAt, organizer.json.toString())))
+            if (links.linkOf(type.kind, theirs.id) != null) return@transaction
+            val same = namesake(name)
+            val here = same ?: OrganizerEntity(UUID.randomUUID().toString(), type, name, nameKey(name), round.now()).also { dao.insert(it) }
+            takeName(here, theirs)
+            if (same != null) links.sendFiledUnder(same.id)
         }
     }
 
-    /** Takes Mealie's rename; a local namesake is merged in and its recipes touched so they sync again. */
-    private suspend fun rename(kind: MealieKind, entity: OrganizerEntity, organizer: Listed) {
-        round.transaction {
-            val key = nameKey(organizer.name)
-            val now = round.now()
-            dao.byKey(entity.type, key)?.takeIf { it.id != entity.id }?.let { other ->
-                round.database.mergeOrganizers(from = other.id, into = entity.id, now)
-            }
-            val renamed = entity.copy(name = organizer.name.trim(), key = key, updatedAt = now)
-            dao.update(renamed)
-            round.database.reindex(dao.recipeIds(entity.id))
-            round.links.upsertLinks(listOf(MealieLink(kind, entity.id, organizer.id, now, organizer.json.toString())))
+    private suspend fun merge(link: MealieLink, here: OrganizerEntity, theirs: JsonObject) {
+        val renamedHere = here.updatedAt != link.localVersion && here.name != theirs.name
+        if (!renamedHere || !sendName(here, theirs)) takeName(here, theirs)
+    }
+
+    private suspend fun sendName(here: OrganizerEntity, theirs: JsonObject): Boolean {
+        if (twin(here.name, except = theirs.id) != null) {
+            round.noteRefusal()
+            return false
+        }
+        return round.item {
+            val renamed = unlessTaken { api.updateOrganizer(type.path, theirs.id, theirs.withName(here.name)) }
+            if (renamed == null) round.noteRefusal() else agree(here, renamed)
         }
     }
 
-    /** Deleted in Mealie: deletes it locally unless changed here since, in which case it is recreated in Mealie. */
-    private suspend fun gone(kind: MealieKind, link: MealieLink) {
+    /** Gives the phone's one the name it has in Mealie. Another one the phone calls so and Mealie does not have joins it. */
+    private suspend fun takeName(here: OrganizerEntity, theirs: JsonObject) =
         round.transaction {
-            val entity = dao.get(link.localId)
-            if (entity != null && entity.updatedAt == link.localVersion) {
-                val filed = dao.recipeIds(entity.id)
-                dao.delete(entity.id)
-                round.database.reindex(filed)
+            val name = theirs.name
+            var named = here
+            if (here.name != name || here.key != nameKey(name)) {
+                namesake(name, except = here)?.let { round.database.mergeOrganizers(from = it.id, into = here.id, round.now()) }
+                named = here.copy(name = name, key = nameKey(name), updatedAt = round.now())
+                dao.update(named)
+                round.recipeDao.reindex(dao.recipeIds(here.id))
             }
-            round.links.deleteLink(kind, link.localId)
+            agree(named, theirs)
+        }
+
+    /**
+     * The phone's one called [name] that Mealie does not have. If Mealie has it, it goes by another name there by now, which
+     * the phone takes over too, so it gives up this one.
+     */
+    private suspend fun namesake(name: String, except: OrganizerEntity? = null): OrganizerEntity? {
+        val same = dao.byKey(type, nameKey(name))?.takeIf { it.id != except?.id } ?: return null
+        if (links.link(type.kind, same.id) == null) return same
+        dao.update(same.copy(key = same.id))
+        return null
+    }
+
+    /** Without the right to add categories in Mealie, the phone's own stay on the phone. */
+    private suspend fun create(here: OrganizerEntity) {
+        val twin = twin(here.name)
+        if (twin != null) {
+            val link = links.linkOf(type.kind, twin) ?: return
+            return round.transaction { round.database.mergeOrganizers(from = here.id, into = link.localId, round.now()) }
+        }
+        val created = round.organize { unlessTaken { api.createOrganizer(type.path, NameDto(here.name)) } } ?: return
+        round.transaction {
+            agree(here, created)
+            links.sendFiledUnder(here.id)
         }
     }
 
     /**
-     * Creates [entity] in Mealie. Slugs are unique there, so on a clash ("One-Pot" vs "One Pot") it links to the
-     * existing organizer and merges into its local twin, if any.
+     * If the phone gave it a new name since, it stays and is made again in Mealie. The recipes under it are loaded again: if
+     * Mealie put it together with another, they are filed under that one now, but have no new version.
      */
-    private suspend fun make(kind: MealieKind, entity: OrganizerEntity) {
-        val path = kind.path()
-        val made =
-            try {
-                Listed(round.api.createOrganizer(path, CreateOrganizerDto(entity.name)))
-            } catch (error: HttpException) {
-                if (!refusedForGood(error)) throw error
-                val slug = slug(entity.name)
-                round.api
-                    .organizers(path)
-                    .items
-                    .map(::Listed)
-                    .firstOrNull { it.json.text("slug") == slug || nameKey(it.name) == entity.key } ?: throw error
-            }
-        round.transaction {
-            val same =
-                round.links
-                    .linkOf(kind, made.id)
-                    ?.localId
-                    ?.takeIf { it != entity.id }
-            if (same == null) {
-                round.links.upsertLinks(listOf(MealieLink(kind, entity.id, made.id, entity.updatedAt, made.json.toString())))
-                return@transaction
-            }
-            round.database.mergeOrganizers(from = entity.id, into = same, round.now())
-        }
+    private suspend fun deletedInMealie(link: MealieLink, here: OrganizerEntity) {
+        if (here.updatedAt != link.localVersion) return
+        links.loadFiledUnder(here.id)
+        val filed = dao.recipeIds(here.id)
+        dao.delete(here.id)
+        round.recipeDao.reindex(filed)
     }
 
-    /** Raw organizer JSON, sent back whole on rename so fields Aroma doesn't know survive. */
-    private class Listed(val json: JsonObject) {
-        val id: String = json.text("id").orEmpty()
-        val name: String = json.text("name").orEmpty()
+    /** Back on the phone with the recipes that are filed under it in Mealie. */
+    private suspend fun restore(theirs: JsonObject) =
+        round.transaction {
+            adopt(theirs)
+            val here = links.linkOf(type.kind, theirs.id)?.localId ?: return@transaction
+            links.fileAsInMealie(here, theirs.id)
+            round.recipeDao.reindex(dao.recipeIds(here))
+        }
+
+    private suspend fun agree(here: OrganizerEntity, theirs: JsonObject) {
+        slugs[theirs.id] = theirs.text("slug").orEmpty()
+        round.agree(type.kind, here.id, theirs, here.updatedAt)
+    }
+
+    private fun twin(name: String, except: String? = null): String? {
+        val slug = slug(name).ifEmpty { return null }
+        return slugs.entries.firstOrNull { (id, other) -> id != except && other == slug }?.key
+    }
+
+    /** If two tags are the same to Mealie, it answers as if it were broken. The one on the phone then keeps its name. */
+    private suspend fun unlessTaken(block: suspend () -> JsonObject): JsonObject? =
+        try {
+            block()
+        } catch (error: HttpException) {
+            if (error.code() == SERVER_ERROR) null else throw error
+        }
+}
+
+/** The categories, tags and tools that both sides have. */
+internal class OrganizerLinks(private val linked: Collection<Linked>) {
+    class Linked(val type: OrganizerType, val here: Organizer, val there: OrganizerDto)
+
+    private val byId = linked.associateBy { it.here.id }
+    private val byMealieId = linked.associateBy { it.there.id }
+
+    fun mealieId(localId: String): String? = byId[localId]?.there?.id
+
+    /** As Mealie's recipes name it. */
+    fun json(organizer: Organizer): JsonObject? = byId[organizer.id]?.there?.json()
+
+    fun local(organizer: OrganizerDto): Organizer? = byMealieId[organizer.id]?.here
+
+    /** The one a cookbook's filter names by its [key]: "id", "slug" or "name". */
+    fun find(type: OrganizerType, key: String, value: String): Organizer? =
+        linked
+            .firstOrNull {
+                it.type == type &&
+                    when (key) {
+                        "id" -> it.there.id == value
+                        "slug" -> it.there.slug == value
+                        "name" -> nameKey(it.there.name) == nameKey(value)
+                        else -> false
+                    }
+            }?.here
+
+    companion object {
+        suspend fun read(database: AromaDatabase): OrganizerLinks =
+            OrganizerLinks(
+                OrganizerType.entries.flatMap { type ->
+                    val here = database.organizers().all(type).associateBy { it.id }
+                    database.mealie().links(type.kind).mapNotNull { link ->
+                        here[link.localId]?.toOrganizer()?.let { organizer ->
+                            val there = link.base?.let { MealieJson.decodeFromString(OrganizerDto.serializer(), it) }
+                            Linked(type, organizer, there ?: OrganizerDto(link.mealieId, organizer.name))
+                        }
+                    }
+                },
+            )
     }
 }
+
+internal val OrganizerType.kind: MealieKind
+    get() =
+        when (this) {
+            OrganizerType.Category -> MealieKind.Category
+            OrganizerType.Tag -> MealieKind.Tag
+            OrganizerType.Tool -> MealieKind.Tool
+        }
+
+private val OrganizerType.path: String
+    get() =
+        when (this) {
+            OrganizerType.Category -> "categories"
+            OrganizerType.Tag -> "tags"
+            OrganizerType.Tool -> "tools"
+        }
+
+internal fun OrganizerDto.json(): JsonObject = MealieJson.encodeToJsonElement(OrganizerDto.serializer(), this).jsonObject

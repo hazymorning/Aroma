@@ -1,86 +1,48 @@
 package app.aroma.ui.navigation
 
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
-import androidx.core.content.FileProvider
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.flowWithLifecycle
 import app.aroma.R
 import app.aroma.data.update.UpdateMessage
 import app.aroma.data.update.Updates
-import kotlinx.coroutines.launch
-import java.io.File
 
-/**
- * Update snackbars, and the installer once a download is ready.
- * Collects only while started, so the installer never opens behind another app.
- */
+/** The installer opens only while Aroma is in front, never over another app. */
 @Composable
-fun UpdateMessages(updates: Updates, snackbar: SnackbarHostState) {
+internal fun UpdateMessages(updates: Updates, snackbar: SnackbarHostState) {
+    val messages = rememberMessages(snackbar)
     val context = LocalContext.current
     val resources = LocalResources.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(updates, lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            updates.messages.collect { message ->
-                when (message) {
-                    is UpdateMessage.Found -> {
-                        launch {
-                            val result =
-                                snackbar.showSnackbar(
-                                    message = resources.getString(R.string.update_found, message.update.version),
-                                    actionLabel = resources.getString(R.string.settings_updates_install),
-                                    duration = SnackbarDuration.Long,
-                                )
-                            if (result == SnackbarResult.ActionPerformed) updates.install(message.update)
-                        }
-                    }
-
-                    is UpdateMessage.Install -> {
-                        if (!openInstaller(context, message.apk)) {
-                            launch { snackbar.showSnackbar(resources.getString(R.string.update_no_installer)) }
-                        }
-                    }
-
-                    is UpdateMessage.NotDownloaded -> {
-                        launch {
-                            val result =
-                                snackbar.showSnackbar(
-                                    message = resources.getString(R.string.update_not_downloaded, message.update.version),
-                                    actionLabel = resources.getString(R.string.action_retry),
-                                )
-                            if (result == SnackbarResult.ActionPerformed) updates.install(message.update)
-                        }
-                    }
-
-                    is UpdateMessage.NotAroma -> {
-                        launch { snackbar.showSnackbar(resources.getString(R.string.update_not_aroma)) }
-                    }
+    EventEffect(remember(updates, lifecycle) { updates.messages.flowWithLifecycle(lifecycle) }) { message ->
+        when (message) {
+            is UpdateMessage.Found -> {
+                messages.offer(resources.getString(R.string.update_found, message.update.version), R.string.settings_updates_install) {
+                    updates.install(message.update)
                 }
+            }
+
+            is UpdateMessage.Install -> {
+                messages.opening { context.openInstaller(message.apk) }
+            }
+
+            is UpdateMessage.NotDownloaded -> {
+                val text =
+                    if (message.deviceFull) {
+                        resources.getString(R.string.error_full_title)
+                    } else {
+                        resources.getString(R.string.update_not_downloaded, message.update.version)
+                    }
+                messages.offer(text, R.string.action_retry) { updates.install(message.update) }
+            }
+
+            UpdateMessage.NotAroma -> {
+                messages.show(R.string.update_not_aroma)
             }
         }
     }
 }
-
-/** False if no installer is available; Android itself confirms the install. */
-private fun openInstaller(context: Context, apk: File): Boolean =
-    try {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-        )
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
-    }

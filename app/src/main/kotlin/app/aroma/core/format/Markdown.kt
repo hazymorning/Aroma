@@ -1,5 +1,7 @@
 package app.aroma.core.format
 
+import app.aroma.core.format.StyledText.Span
+
 data class StyledText(val text: String, val spans: List<Span>) {
     sealed interface Span {
         val start: Int
@@ -15,99 +17,54 @@ data class StyledText(val text: String, val spans: List<Span>) {
 
 /** The Markdown subset recipes use (emphasis, links, headings, bullets); anything else shows as written. */
 object Markdown {
-    private val Heading = Regex("""^\s{0,3}#{1,6}\s+""")
-    private val Bullet = Regex("""^(\s*)[-*+]\s+""")
-    private val BareUrl = Regex("""https?://[^\s)\]]+""")
+    fun parse(markdown: String): StyledText = MarkdownReader().read(markdown)
+}
 
-    fun parse(markdown: String): StyledText {
-        val out = StringBuilder()
-        val spans = mutableListOf<StyledText.Span>()
-        markdown.replace("\r\n", "\n").split('\n').forEachIndexed { index, rawLine ->
-            if (index > 0) out.append('\n')
-            var line = rawLine
-            val isHeading = Heading.containsMatchIn(line)
-            if (isHeading) line = line.replace(Heading, "")
-            Bullet.find(line)?.let { match -> line = match.groupValues[1] + "• " + line.substring(match.range.last + 1) }
-            val lineStart = out.length
-            parseInline(line, out, spans)
-            if (isHeading && out.length > lineStart) spans += StyledText.Span.Bold(lineStart, out.length)
+private class MarkdownReader {
+    private val text = StringBuilder()
+    private val spans = mutableListOf<Span>()
+
+    fun read(markdown: String): StyledText {
+        markdown.lines().forEachIndexed { index, line ->
+            if (index > 0) text.append('\n')
+            val content = line.replace(Heading, "")
+            add(content.replace(Bullet, "$1• "), style = if (content == line) null else Span::Bold)
         }
-        return StyledText(out.toString(), spans.sortedBy { it.start })
+        return StyledText(text.toString(), spans.sortedBy { it.start })
     }
 
-    private fun parseInline(line: String, out: StringBuilder, spans: MutableList<StyledText.Span>) {
-        var i = 0
-        while (i < line.length) {
+    private fun add(line: String, style: ((Int, Int) -> Span)?) {
+        val start = text.length
+        var read = 0
+        Inline.findAll(line).forEach { match ->
+            text.append(line, read, match.range.first)
+            read = match.range.last + 1
+            val (_, bold, _, italic, name, address) = match.destructured
             when {
-                line.startsWith("**", i) || line.startsWith("__", i) -> {
-                    val marker = line.substring(i, i + 2)
-                    val close = line.indexOf(marker, i + 2)
-                    if (close > i + 2) {
-                        val start = out.length
-                        out.append(line, i + 2, close)
-                        spans += StyledText.Span.Bold(start, out.length)
-                        i = close + 2
-                        continue
-                    }
-                }
-
-                (line[i] == '*' || line[i] == '_') && isEmphasisStart(line, i) -> {
-                    val marker = line[i]
-                    val close = findEmphasisEnd(line, i + 1, marker)
-                    if (close > i + 1) {
-                        val start = out.length
-                        out.append(line, i + 1, close)
-                        spans += StyledText.Span.Italic(start, out.length)
-                        i = close + 1
-                        continue
-                    }
-                }
-
-                line[i] == '[' -> {
-                    val closeText = line.indexOf("](", i)
-                    val closeUrl = if (closeText > 0) line.indexOf(')', closeText) else -1
-                    if (closeText > i && closeUrl > closeText) {
-                        val start = out.length
-                        out.append(line, i + 1, closeText)
-                        val target = line.substring(closeText + 2, closeUrl).trim()
-                        // Recipe text is untrusted, so only web links open, never file:, intent: or other schemes.
-                        if (target.startsWith("https://", ignoreCase = true) || target.startsWith("http://", ignoreCase = true)) {
-                            spans += StyledText.Span.Link(start, out.length, target)
-                        }
-                        i = closeUrl + 1
-                        continue
-                    }
-                }
-
-                line.startsWith("http://", i) || line.startsWith("https://", i) -> {
-                    val url = BareUrl.matchAt(line, i)?.value
-                    if (url != null) {
-                        val start = out.length
-                        out.append(url)
-                        spans += StyledText.Span.Link(start, out.length, url)
-                        i += url.length
-                        continue
-                    }
-                }
+                bold.isNotEmpty() -> add(bold, Span::Bold)
+                italic.isNotEmpty() -> add(italic, Span::Italic)
+                match.value.startsWith('[') -> addLink(name, address)
+                else -> addLink(match.value, match.value)
             }
-            out.append(line[i])
-            i++
         }
+        text.append(line, read, line.length)
+        if (style != null && text.length > start) spans += style(start, text.length)
     }
 
-    private fun isEmphasisStart(line: String, index: Int): Boolean {
-        val before = line.getOrNull(index - 1)
-        val after = line.getOrNull(index + 1)
-        return (before == null || !before.isLetterOrDigit()) && after != null && !after.isWhitespace()
+    /** Recipes come from strangers too, so only links to web pages open, never one to a file or another app. */
+    private fun addLink(name: String, address: String) {
+        val start = text.length
+        text.append(name)
+        address.webLinkOrNull()?.let { spans += Span.Link(start, text.length, it) }
     }
 
-    private fun findEmphasisEnd(line: String, from: Int, marker: Char): Int {
-        var j = line.indexOf(marker, from)
-        while (j > 0) {
-            val after = line.getOrNull(j + 1)
-            if (!line[j - 1].isWhitespace() && (after == null || !after.isLetterOrDigit())) return j
-            j = line.indexOf(marker, j + 1)
-        }
-        return -1
+    private companion object {
+        val Heading = Regex("""^\s{0,3}#{1,6}\s+""")
+        val Bullet = Regex("""^(\s*)[-*+]\s+""")
+
+        const val BOLD = """(\*\*|__)(?!\1)(.+?)\1"""
+        const val ITALIC = """(?<![\p{L}\p{Nd}])([*_])(?!\3|[\s\p{Z}])([^*_]*(?:[*_][^*_]*){0,99}?)(?<![\s\p{Z}])\3(?![\p{L}\p{Nd}])"""
+        const val NAMED_LINK = """\[([^\[\]]*(?:\[[^\[\]]*][^\[\]]*){0,99})]\(([^()]*(?:\([^()]*\)[^()]*){0,99})\)"""
+        val Inline = Regex("$BOLD|$ITALIC|$NAMED_LINK|$WEB_ADDRESS", RegexOption.IGNORE_CASE)
     }
 }

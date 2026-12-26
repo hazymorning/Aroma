@@ -10,15 +10,14 @@ import kotlin.math.roundToInt
  * and so do steps that already give both systems, like "180 °C / 350 °F".
  */
 object StepMeasures {
-    private const val NUMBER = """\d+\s+\d+/\d+|\d+/\d+|(?:\d+\s*)?[½¼¾⅓⅔⅛⅜⅝⅞]|\d+(?:[.,]\d+)?"""
-    private const val DEGREES = """\d{1,3}(?:[.,]\d)?"""
+    private const val DEGREES = """$DIGIT{1,3}(?:[.,]$DIGIT)?"""
     private const val CM_PER_INCH = 2.54
 
     /** Ovens start here; below, meat and sugar need single degrees. */
     private const val OVEN_CELSIUS = 120
     private const val OVEN_FAHRENHEIT = 250
 
-    /** Groups: low, optional high, what precedes the scale ("°", "degrees ", "Grad "), and the scale. */
+    /** "350 °F", "180-200 Grad" or "350 to 375 degrees F". */
     private val Temperature =
         Regex(
             """(?<![\d.,])($DEGREES)(?:\s*(?:-|–|to|bis)\s*($DEGREES))?\s*([°º˚]\s*|(?:degrees?|grad)\s+)?""" +
@@ -26,17 +25,16 @@ object StepMeasures {
             RegexOption.IGNORE_CASE,
         )
 
-    /** One to three numbers ("9 x 13", "2-3") and a metric unit, which is empty for inches. */
+    /** One to three numbers: "9 inch", "9-by-13-inch", "2-3 cm". */
     private val Length =
         Regex(
-            """(?<![\d.,/])((?:$NUMBER)(?:\s*(?:-\s*by|x|×|by|-|–|to|bis)\s*(?:$NUMBER)){0,2})""" +
-                """(?:\s*-?\s*(?:inch(?:es)?|zoll)|-in\.|″|\s*-?\s*(cm|mm))(?!\p{L})""",
+            """(?<![\d.,/])($AMOUNT(?:\s*(?:(?:-\s*)?by\s*-?|x|×|-|–|to|bis)\s*$AMOUNT){0,2})""" +
+                """(?:\s*(?:-\s*)?(?:inch(?:es)?|zoll)|-in\.|″|\s*(?:-\s*)?(cm|mm))(?!\p{L})""",
             RegexOption.IGNORE_CASE,
         )
-    private val Number = Regex(NUMBER)
+    private val Number = Regex(AMOUNT)
     private val Link = Regex("""https?://\S+""")
 
-    /** A temperature or length written in [system], with its conversion. */
     private class Mention(val range: IntRange, val system: MeasureSystem, val converted: String)
 
     fun convert(text: String, system: MeasureSystem, locale: Locale): String {
@@ -136,6 +134,5 @@ object StepMeasures {
         return listOf(0.0, 0.125, 0.25, 0.5, 0.75, 1.0).map { whole + it }.filter { it > 0 }.minBy { abs(it - inches) }
     }
 
-    private fun shown(value: Double, fraction: Boolean, locale: Locale) =
-        Quantities.display(value, fraction, locale)?.toPlainText().orEmpty()
+    private fun shown(value: Double, fraction: Boolean, locale: Locale) = Quantities.display(value, fraction, locale).orEmpty()
 }

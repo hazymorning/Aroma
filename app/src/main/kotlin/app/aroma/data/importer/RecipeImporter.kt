@@ -1,15 +1,23 @@
 package app.aroma.data.importer
 
+import app.aroma.core.format.SharedLink
+import app.aroma.core.format.onOneLine
+import app.aroma.core.format.onTidyLines
+import app.aroma.core.format.webLinkOrNull
 import app.aroma.core.format.withoutPictographs
+import app.aroma.core.model.Organizer
 import app.aroma.core.model.Organizers
+import app.aroma.core.model.Photo
 import app.aroma.core.model.Recipe
 import app.aroma.data.AromaError
 import app.aroma.data.AromaError.ImportFailed.Reason
 import app.aroma.data.ai.AiRequest
 import app.aroma.data.ai.RecipeAi
+import app.aroma.data.attempt
 import app.aroma.data.photo.PhotoStore
 import app.aroma.data.repository.OrganizerRepository
 import app.aroma.data.repository.RecipeRepository
+import app.aroma.data.sync.ImportStep
 import app.aroma.data.sync.ServerImports
 import app.aroma.data.sync.ServerSource
 import kotlinx.coroutines.Dispatchers
@@ -31,12 +39,12 @@ class RecipeImporter(
     private val aiAtServer: suspend () -> Boolean,
     private val untitled: () -> String,
 ) {
-    /** Idempotent per [id]: a rerun after the process was killed returns the recipe already saved. */
+    /** Asked again for the same [id], after Android ended the app, it returns the recipe already saved. */
     suspend fun import(id: String, request: ImportRequest, onStep: (ImportStep) -> Unit): Recipe {
         recipes.get(id)?.let { return it }
-        val wanted = request.useAi || request.photos.isNotEmpty() || request.translateTo != null
-        if (wanted && aiAtServer()) return atServer(id, request, withAi = true, onStep)
-        val reader = if (wanted) ai()?.let { AiReader(it, request.translateTo, organizers.organizers().first()) } else null
+        val wantsAi = request.useAi || request.photos.isNotEmpty() || request.translateTo != null
+        if (wantsAi && aiAtServer()) return atServer(id, request, withAi = true, onStep)
+        val reader = if (wantsAi) ai()?.let { AiReader(it, request.translateTo, organizers.organizers().first()) } else null
         val found =
             try {
                 find(request, reader, onStep)
@@ -44,32 +52,27 @@ class RecipeImporter(
                 if (!serverReads(request, failure)) throw failure
                 return readAtServer(id, request, failure, onStep)
             }
-        // A recipe parsed without the AI still needs a separate translation pass.
+        if (found.recipe.isTooLong) throw AromaError.ImportFailed(Reason.NoRecipe)
         val recipe =
-            if (reader != null && request.translateTo != null && !found.byAi) {
+            if (reader == null || request.translateTo == null || found.byAi) {
+                found.recipe
+            } else {
                 onStep(ImportStep.Translating)
                 reader.read(AiRequest(recipe = found.recipe)) ?: found.recipe
-            } else {
-                found.recipe
             }
-        val photo =
-            found.photoUrl?.let { url ->
-                onStep(ImportStep.AddingPhoto)
-                // A failed photo download does not fail the import.
-                pages.photo(url)?.let { photos.save(it) }
-            }
+        val photo = found.photoUrl?.let { photo(it, onStep) }
         onStep(ImportStep.Saving)
         recipes.add(tidy(recipe, request.url).copy(photo = photo), id = id)
         return recipes.get(id) ?: throw AromaError.NotFound()
     }
 
-    private suspend fun find(request: ImportRequest, reader: AiReader?, onStep: (ImportStep) -> Unit): Found {
+    private suspend fun find(request: ImportRequest, reader: AiReader?, onStep: (ImportStep) -> Unit): FoundRecipe {
         if (request.photos.isNotEmpty()) {
             reader ?: throw AromaError.AiFailed(AromaError.AiFailed.Reason.Off)
             onStep(ImportStep.ReadingPhotos)
-            val pictures = withContext(Dispatchers.IO) { request.photos.mapNotNull { runCatching { it.readBytes() }.getOrNull() } }
+            val pictures = request.photos.readPictures()
             val recipe = reader.read(AiRequest(text = request.text, photos = pictures, source = request.url.ifBlank { null }))
-            return Found(recipe ?: throw AromaError.ImportFailed(Reason.NoRecipeInPhotos), byAi = true)
+            return FoundRecipe(recipe ?: throw AromaError.ImportFailed(Reason.NoRecipeInPhotos), byAi = true)
         }
         // The AI reads the source only if asked; a request to translate alone does not imply it.
         val reading = reader?.takeIf { request.useAi }
@@ -83,27 +86,31 @@ class RecipeImporter(
         onStep(ImportStep.LoadingPage)
         val page = pages.page(request.url) ?: throw AromaError.ImportFailed(Reason.PageUnreachable)
         onStep(ImportStep.ReadingRecipe)
-        if (reading == null) {
-            val described = withContext(Dispatchers.Default) { WebRecipes.find(page) } ?: throw AromaError.ImportFailed(Reason.NoRecipe)
-            return Found(described.recipe, described.photoUrl)
-        }
-        // Give the AI the page text plus any schema.org recipe found on it.
-        val (described, text) = withContext(Dispatchers.Default) { WebRecipes.findWithText(page) }
-        val read = reading.read(AiRequest(text = text, recipe = described?.recipe, source = page.address))
-        return when {
-            read != null -> Found(read.copy(sourceUrl = described?.recipe?.sourceUrl ?: page.address), described?.photoUrl, byAi = true)
-            described != null -> Found(described.recipe, described.photoUrl)
-            else -> throw AromaError.ImportFailed(Reason.NoRecipe)
-        }
+        return fromPage(page, reading) ?: throw AromaError.ImportFailed(Reason.NoRecipe)
     }
 
-    /** Uses the AI when given, falling back to the plain-text parser. */
-    private suspend fun fromText(text: String, source: String, reader: AiReader?, onStep: (ImportStep) -> Unit): Found {
+    /** A text that the AI finds no recipe in is read line by line, as without AI. */
+    private suspend fun fromText(text: String, source: String, reader: AiReader?, onStep: (ImportStep) -> Unit): FoundRecipe {
         if (reader != null) {
             onStep(ImportStep.ReadingRecipe)
-            reader.read(AiRequest(text = text, source = source.ifBlank { null }))?.let { return Found(it, byAi = true) }
+            reader.read(AiRequest(text = text, source = source.ifBlank { null }))?.let { return FoundRecipe(it, byAi = true) }
         }
-        return Found(recipeFromText(text, untitled()))
+        return FoundRecipe(recipeFromText(text, untitled()))
+    }
+
+    /** The AI gets the page's text and the recipe that the page describes. */
+    private suspend fun fromPage(page: WebPage, reader: AiReader?): FoundRecipe? {
+        if (reader == null) return withContext(Dispatchers.Default) { WebRecipes.find(page) }
+        val (described, text) = withContext(Dispatchers.Default) { WebRecipes.findWithText(page) }
+        val recipe = described?.recipe?.takeUnless { it.isTooLong }
+        val read = reader.read(AiRequest(text = text, recipe = recipe, source = page.address)) ?: return described
+        return FoundRecipe(read, described?.photoUrl, byAi = true)
+    }
+
+    /** A photo that can't be loaded or saved does not stop the import. */
+    private suspend fun photo(url: String, onStep: (ImportStep) -> Unit): Photo? {
+        onStep(ImportStep.AddingPhoto)
+        return pages.photo(url)?.let { attempt { photos.save(it) }.getOrNull() }
     }
 
     /**
@@ -115,7 +122,7 @@ class RecipeImporter(
         val post =
             if (withAi && request.text.isBlank() && link != null && SocialPosts.isPost(link)) {
                 onStep(ImportStep.ReadingPost)
-                posts.read(link)?.takeIf { it.caption.isNotBlank() }
+                posts.read(link)
             } else {
                 null
             }
@@ -128,17 +135,13 @@ class RecipeImporter(
                 translateTo = request.translateTo,
             )
         val made = server.import(id, source, onStep)
-        val photo =
-            post?.image?.takeIf { made.photo == null }?.let { url ->
-                onStep(ImportStep.AddingPhoto)
-                pages.photo(url)?.let { photos.save(it) }
-            }
-        val tidied = tidy(made, request.url).let { if (photo != null) it.copy(photo = photo) else it }
+        val photo = made.photo ?: post?.image?.let { photo(it, onStep) }
+        val tidied = tidy(made, request.url).copy(photo = photo)
         if (tidied != made) recipes.update(tidied)
         return recipes.get(made.id) ?: throw AromaError.NotFound()
     }
 
-    /** Retries at the server; errors there other than an import failure report the phone's [failure]. */
+    /** Where the server fails for a reason of its own, the cook learns why the phone could not read the link. */
     private suspend fun readAtServer(
         id: String,
         request: ImportRequest,
@@ -155,25 +158,31 @@ class RecipeImporter(
     private suspend fun serverReads(request: ImportRequest, failure: AromaError.ImportFailed): Boolean =
         request.serverMayRead &&
             failure.reason in ServerReads &&
+            request.url.isNotBlank() &&
             request.text.isBlank() &&
             request.photos.isEmpty() &&
-            WebLink.matches(request.url.trim()) &&
             server.reading.first().links
-
-    /** [byAi] means the AI already translated it where asked. */
-    private data class Found(val recipe: Recipe, val photoUrl: String? = null, val byAi: Boolean = false)
 }
 
-/** Adds the target language and the known categories and tags to every AI request. */
+/**
+ * Names the wanted language and the user's categories and tags in every request to the AI.
+ * The answer has neither link nor nutrition, and times only in minutes, so what it lacks stays as the source has it.
+ */
 internal class AiReader(private val ai: RecipeAi, private val language: String?, private val known: Organizers) {
-    suspend fun read(request: AiRequest): Recipe? =
-        ai.read(
-            request.copy(
-                language = language,
-                categories = known.categories.map { it.name },
-                tags = known.tags.map { it.name },
-            ),
+    suspend fun read(request: AiRequest): Recipe? {
+        val complete = request.copy(language = language, categories = known.categories.names(), tags = known.tags.names())
+        val answer = ai.read(complete) ?: return null
+        val source = request.recipe
+        return answer.copy(
+            sourceUrl = source?.sourceUrl ?: request.source,
+            prepTime = answer.prepTime ?: source?.prepTime,
+            cookTime = answer.cookTime ?: source?.cookTime,
+            totalTime = answer.totalTime ?: source?.totalTime,
+            nutrition = source?.nutrition.orEmpty(),
         )
+    }
+
+    private fun List<Organizer>.names() = map { it.name }
 }
 
 /** Strips emoji, which hide amounts from scaling, and stray whitespace; [source] fills a missing link. */
@@ -181,44 +190,38 @@ internal fun tidy(recipe: Recipe, source: String): Recipe =
     recipe.copy(
         name = oneLine(recipe.name),
         description = paragraphs(recipe.description),
-        yieldText = recipe.yieldText?.let(::oneLine)?.ifEmpty { null },
-        sourceUrl = recipe.sourceUrl ?: source.trim().takeIf { it.startsWith("http://") || it.startsWith("https://") },
+        yieldText = recipe.yieldText?.let(::oneLineOrNull),
+        sourceUrl = (recipe.sourceUrl ?: source.webLinkOrNull())?.let(SharedLink::clean),
         ingredients =
             recipe.ingredients
-                .map { it.copy(section = it.section?.let(::oneLine)?.ifEmpty { null }, note = oneLine(it.note)) }
+                .map { it.copy(section = it.section?.let(::oneLineOrNull), note = oneLine(it.note)) }
                 .filter { it.isParsed || it.note.isNotEmpty() },
         steps =
             recipe.steps
-                .map { it.copy(title = it.title?.let(::oneLine)?.ifEmpty { null }, text = paragraphs(it.text)) }
+                .map { it.copy(title = it.title?.let(::oneLineOrNull), text = paragraphs(it.text)) }
                 .filter { it.text.isNotEmpty() },
         notes =
             recipe.notes
                 .map { it.copy(title = oneLine(it.title), text = paragraphs(it.text)) }
                 .filter { it.title.isNotEmpty() || it.text.isNotEmpty() },
-        categories = recipe.categories.map { it.copy(name = oneLine(it.name)) }.filter { it.name.isNotEmpty() },
-        tags = recipe.tags.map { it.copy(name = oneLine(it.name)) }.filter { it.name.isNotEmpty() },
-        tools = recipe.tools.map { it.copy(name = oneLine(it.name)) }.filter { it.name.isNotEmpty() },
+        categories = tidy(recipe.categories),
+        tags = tidy(recipe.tags),
+        tools = tidy(recipe.tools),
     )
 
-/** Single line without emoji, whitespace collapsed. */
-internal fun oneLine(text: String): String = text.withoutPictographs().replace(Spaces, " ").trim()
+private fun tidy(organizers: List<Organizer>): List<Organizer> =
+    organizers.map { it.copy(name = oneLine(it.name)) }.filter { it.name.isNotEmpty() }
 
-/** Strips emoji, trims each line and keeps at most one blank line in a row. */
-internal fun paragraphs(text: String): String =
-    text
-        .withoutPictographs()
-        .replace("\r\n", "\n")
-        .lines()
-        .map { it.replace(LineSpaces, " ").trim() }
-        .joinToString("\n")
-        .replace(EmptyLines, "\n\n")
-        .trim()
+private fun oneLine(text: String): String = text.withoutPictographs().onOneLine()
+
+private fun oneLineOrNull(text: String): String? = oneLine(text).ifEmpty { null }
+
+private fun paragraphs(text: String): String = text.withoutPictographs().onTidyLines()
+
+private val Recipe.isTooLong: Boolean get() = toString().length > MAX_RECIPE
+
+/** Far more letters than any recipe has. A page that claims a longer one has none, and the AI never gets it, as the cook pays for that. */
+internal const val MAX_RECIPE = 100_000
 
 /** Failures the server may succeed on. */
 private val ServerReads = setOf(Reason.NoRecipe, Reason.PageUnreachable, Reason.PostUnreadable)
-
-private val WebLink = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
-
-private val Spaces = Regex("""\s+""")
-private val LineSpaces = Regex("""[^\S\n]+""")
-private val EmptyLines = Regex("""\n{3,}""")

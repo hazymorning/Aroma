@@ -1,9 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-    The shopping widget in the picker before Android 15: its two by two layout with a sample list, one
-    item already in the basket. Launchers inflate it as RemoteViews, with the platform's views and fonts,
-    so tints are android:tint and the serif is the system's.
--->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@android:id/background"
@@ -38,25 +33,17 @@
                 android:text="@string/widget_preview_basket" />
         </LinearLayout>
 
-        <!-- The bare glyph in line with the content's edge, its target running on to the widget's. -->
-        <FrameLayout
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:paddingEnd="16dp"
-            tools:ignore="RtlSymmetry">
-
-            <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:layout_gravity="end|center_vertical"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_add"
-                android:tint="@color/widget_on_surface"
-                tools:ignore="UseAppTint" />
-        </FrameLayout>
+        <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="16dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_add"
+            android:tint="@color/widget_on_surface"
+            tools:ignore="UseAppTint" />
     </LinearLayout>
 
-    <!-- A fifth of the list in the basket: sage on the pressed track. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="3dp"

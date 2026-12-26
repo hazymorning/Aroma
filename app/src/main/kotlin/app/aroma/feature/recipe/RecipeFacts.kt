@@ -1,40 +1,44 @@
 package app.aroma.feature.recipe
 
+import app.aroma.core.format.GlyphValues
+import app.aroma.core.format.LeadingQuantityParser
 import app.aroma.core.format.NARROW_NO_BREAK_SPACE
 import app.aroma.core.format.Quantities
-import app.aroma.core.format.YieldText
+import app.aroma.core.format.SERVINGS
 import app.aroma.core.model.Recipe
 import java.util.Locale
 
 /**
  * If the yield text restates the servings ("1 Blech", as Mealie 2 stores it), the stepper counts in its unit.
- * Otherwise the stepper counts servings and a distinct yield ("ca. 24 Stück") is shown scaled.
+ * Otherwise the stepper counts servings and a distinct yield ("ca. 24 Stück") is shown scaled. The size of a tin stays.
  */
 internal class RecipeYield(servings: Double, text: String?) {
-    private val yield = YieldText.parse(text)
+    private val written = text.orEmpty().trim()
 
-    private val countsServings =
-        servings > 0 && yield != null && yield.quantity == servings && yield.upTo == null && yield.prefix.isEmpty()
+    /** What stands before the count, such as "ca." or "Serves". */
+    private val prefix = written.takeWhile { !it.isDigit() && it !in GlyphValues }
+    private val count = LeadingQuantityParser.read(written.removePrefix(prefix))?.takeIf { it.value > 0 }
+    private val inFractions = written.any { it in "/⁄" || it in GlyphValues }
+    private val countsServings = servings > 0 && prefix.isEmpty() && count?.value == servings && count.upTo == null
 
-    /** Unit the stepper counts in, or null when it counts servings. */
-    val stepperUnit: String? = yield?.unit?.takeIf { countsServings && it.isNotEmpty() && !it.isServings() }
+    val stepperUnit: String? = count?.rest?.takeIf { countsServings && it.isNotEmpty() && !ServingsOnly.matches(it) }
 
-    /** The distinct yield scaled, e.g. "ca. 48 Stück"; null if there is none or the stepper counts it. */
     fun line(scale: Double, locale: Locale): String? {
-        val counted = yield?.takeUnless { countsServings } ?: return null
-        val quantity = counted.quantity ?: return null
-        val count = listOfNotNull(quantity, counted.upTo).joinToString("–") { number(it * scale, locale) }
-        val amount = if (counted.unit.isEmpty()) count else count + NARROW_NO_BREAK_SPACE + counted.unit
-        return if (counted.prefix.isEmpty()) amount else "${counted.prefix} $amount"
+        if (count == null || countsServings) return null
+        if (Size.matchesAt(count.rest, 0) || (count.value > MOST_PIECES && Across.matchesAt(count.rest, 0))) return written
+        val amount =
+            listOfNotNull(count.value, count.upTo).joinToString("–") { Quantities.display(it * scale, inFractions, locale).orEmpty() }
+        return "$prefix$amount$NARROW_NO_BREAK_SPACE${count.rest}".trim()
     }
 
-    private fun number(value: Double, locale: Locale): String =
-        Quantities.display(value, preferFraction = false, locale = locale)?.toPlainText() ?: value.toString()
-
-    private fun String.isServings(): Boolean = lowercase(Locale.ROOT).trimEnd('.') in ServingWords
-
     private companion object {
-        val ServingWords = setOf("portion", "portionen", "serving", "servings", "person", "personen", "persons", "people", "pers")
+        /** Chefkoch writes "4 Portion(en)". */
+        val ServingsOnly = Regex("""(?:$SERVINGS)(?:\(\p{L}+\))?\.?""", RegexOption.IGNORE_CASE)
+        val Size = Regex("""-?(?:cm|mm|inch(?:es)?|zoll)\b|["″]""", RegexOption.IGNORE_CASE)
+
+        /** The rest of "30 x 40 cm" or "9x13 pan", but not of "12 x 50 g". Few are pieces, as in "2 x 20 cm". */
+        val Across = Regex("""[x×] ?[\d.,]++(?! ?(?:k?g|m?l|oz|lbs?)\b)""", RegexOption.IGNORE_CASE)
+        const val MOST_PIECES = 5
     }
 }
 

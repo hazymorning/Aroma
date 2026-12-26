@@ -1,19 +1,18 @@
 package app.aroma.feature.recipe
 
-import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.aroma.core.format.MeasureSystem
 import app.aroma.core.format.Pantry
-import app.aroma.core.model.Filing
+import app.aroma.core.format.StepReader
+import app.aroma.core.model.CookbookChoice
 import app.aroma.core.model.FilingChoice
-import app.aroma.core.model.MealType
+import app.aroma.core.model.Meal
 import app.aroma.core.model.Organizers
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.ShoppingListInfo
 import app.aroma.data.AromaError
 import app.aroma.data.ai.AiSettings
-import app.aroma.data.attempt
+import app.aroma.data.importer.Rework
 import app.aroma.data.repository.CookbookRepository
 import app.aroma.data.repository.MealPlanRepository
 import app.aroma.data.repository.OrganizerRepository
@@ -22,63 +21,55 @@ import app.aroma.data.repository.ShoppingRepository
 import app.aroma.data.settings.HomeKind
 import app.aroma.data.settings.SettingsRepository
 import app.aroma.data.settings.has
-import app.aroma.data.toAromaError
 import app.aroma.feature.editor.RecipeReworks
 import app.aroma.feature.editor.ReworkJob
 import app.aroma.feature.editor.ReworkOutcome
 import app.aroma.feature.editor.ReworkRequest
+import app.aroma.ui.AromaViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 import java.util.Locale
 
-/** One-off feedback shown as a snackbar. */
 sealed interface RecipeEvent {
     data class AddedToList(val listName: String) : RecipeEvent
 
-    data class Planned(val date: LocalDate) : RecipeEvent
+    /** The ingredients are offered if the settings say so and there is something to buy. */
+    data class Planned(val day: LocalDate, val offersIngredients: Boolean) : RecipeEvent
 
     data object Deleted : RecipeEvent
 
-    /** [recipe] was unsaved; the snackbar offers to save it again. */
-    data class Unsaved(val recipe: Recipe) : RecipeEvent
+    data class Unsaved(val recipeId: String) : RecipeEvent
 
-    data class Failed(val error: AromaError) : RecipeEvent
-
-    /** The rating was cleared; [stars] allows restoring it. */
     data class Unrated(val stars: Int) : RecipeEvent
 
-    /** [before] allows undo, when still known. */
-    data class Reworked(val before: Recipe?) : RecipeEvent
-
-    data class ReworkFailed(val error: AromaError) : RecipeEvent
+    data class Reworked(val outcome: ReworkOutcome) : RecipeEvent
 }
 
-/**
- * Observes the stored recipe, so changes from anywhere show up.
- * A long press can switch the recipe in place ([show]), so the shown id is kept in saved state.
- */
+data class ShoppingLists(val all: List<ShoppingListInfo>, val lastUsed: String?)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecipeViewModel(
     recipeId: String,
+    locale: Locale,
     private val recipes: RecipeRepository,
     private val organizerRepository: OrganizerRepository,
     private val cookbookRepository: CookbookRepository,
@@ -87,134 +78,103 @@ class RecipeViewModel(
     private val settings: SettingsRepository,
     private val reworks: RecipeReworks,
     private val ai: AiSettings,
-    private val saved: SavedStateHandle,
-) : ViewModel() {
-    private val shown = saved.getStateFlow(RECIPE, recipeId)
+) : AromaViewModel<RecipeEvent>() {
+    private val language = MutableStateFlow(locale)
+    private val mutableState = MutableStateFlow(RecipeUiState(recipeId))
+    private val shown = mutableState.map { it.id }.distinctUntilChanged()
+    private val stepReader = StepReader()
 
-    private val mutableState = MutableStateFlow(RecipeUiState())
-    val state: StateFlow<RecipeUiState> = mutableState.asStateFlow()
-
-    private val outbox = Channel<RecipeEvent>(Channel.BUFFERED)
-    val events: Flow<RecipeEvent> = outbox.receiveAsFlow()
-
-    /** Collected only while the page is visible, which tells the rework whether to notify. */
-    val rework: StateFlow<ReworkJob?> =
-        shown
-            .flatMapLatest(reworks::job)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
-
-    /** Null while loading. */
-    val shoppingLists: StateFlow<List<ShoppingListInfo>?> = shopping.lists().stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
-
-    /** The list used last, offered first. */
-    val preferredListId: StateFlow<String?> =
-        settings.settings.map { it.lastShoppingList }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
-
-    /** Whether planning goes on to offer the ingredients for shopping. */
-    val offersShopping: StateFlow<Boolean> =
-        settings.settings.map { it.offerShopping }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
-
-    /** Indexes of staples and ingredients marked at hand today; null until recipe and settings load. */
-    val atHand: StateFlow<Set<Int>?> =
-        combine(mutableState.map { it.recipe }.distinctUntilChanged(), settings.settings) { recipe, app ->
-            val have = app.pantryOn(LocalDate.now())
-            recipe?.ingredients?.indices?.filterTo(mutableSetOf()) { Pantry.atHand(recipe.ingredients[it], have, app.staples) }
-        }.flowOn(Dispatchers.Default)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
-
-    val organizers: StateFlow<Organizers?> =
-        organizerRepository.organizers().stateIn(
-            viewModelScope,
-            SharingStarted.WhileSubscribed(),
-            null,
+    val state: StateFlow<RecipeUiState> =
+        mutableState.fedBy(
+            page(),
+            combine(shown, ai.state) { _, now ->
+                mutableState.update { it.copy(aiAvailable = now.ready, sendsTo = now.setup.takeIf { !now.disclosed }) }
+            },
         )
 
-    /** Null until loaded. */
-    val cookbooks: StateFlow<List<CookbookChoice>?> =
+    /** A rework that ends while nobody watches it sends a notification, so the page stops watching as soon as it is left. */
+    val rework: StateFlow<ReworkJob?> = shown.flatMapLatest(reworks::job).stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
+
+    val shoppingLists: StateFlow<ShoppingLists?> =
+        combine(shopping.lists(), settings.settings) { lists, app -> ShoppingLists(lists, app.lastShoppingList) }.whileShown(null)
+
+    val organizers: StateFlow<Organizers?> = organizerRepository.organizers().whileShown(null)
+
+    val cookbooksByRecipe: StateFlow<Map<String, List<CookbookChoice>>> =
+        shown
+            .flatMapLatest { id ->
+                combine(
+                    cookbookRepository.cookbooks(),
+                    mutableState.mapNotNull { state -> state.recipe.takeIf { state.id == id } }.distinctUntilChanged(),
+                    organizerRepository.organizers(),
+                    cookbookRepository.holding(id),
+                    settings.settings.map { it.home }.distinctUntilChanged(),
+                ) { books, recipe, organizers, holding, home ->
+                    val choices =
+                        books.map { book ->
+                            val onHome = home.has(HomeKind.Cookbook, book.id)
+                            CookbookChoice.of(book, recipe.organizers, organizers, listed = book.id in holding, onHome = onHome)
+                        }
+                    mapOf(id to choices)
+                }
+            }.whileShown(emptyMap())
+
+    private val filing = Mutex()
+    private val running = mutableMapOf<QuickAction, Job?>()
+    private var confirming: Job? = null
+
+    private fun page(): Flow<Unit> =
         combine(
-            cookbookRepository.cookbooks(),
-            mutableState.map { it.recipe }.distinctUntilChanged(),
-            organizers,
-            shown.flatMapLatest { cookbookRepository.holding(it) },
-            settings.settings.map { it.home }.distinctUntilChanged(),
-        ) { books, recipe, organizers, holding, home ->
-            if (recipe == null) return@combine null
-            val filing = Filing(recipe.categories, recipe.tags)
-            books.map { book ->
-                CookbookChoice.of(book, filing, organizers, held = book.id in holding).copy(onHome = home.has(HomeKind.Cookbook, book.id))
+            shown.flatMapLatest { id -> recipes.recipe(id).map { id to it } },
+            settings.settings,
+            mutableState.map { it.scale }.distinctUntilChanged(),
+            language,
+            days(),
+        ) { (id, recipe), app, scale, language, today ->
+            val amountsAt = scale.takeIf { app.amountsInSteps }
+            val steps = recipe?.let { stepReader.read(it, app.measureSystem, language, amountsAt) }.orEmpty()
+            val pantry = app.pantrySince(today)
+            val ingredients = recipe?.ingredients.orEmpty()
+            val atHand = ingredients.indices.filter { Pantry.atHand(ingredients[it], pantry, app.staples) }.toSet()
+            mutableState.update { state ->
+                if (state.id != id) return@update state
+                state.copy(
+                    recipe = recipe,
+                    steps = steps,
+                    atHand = atHand,
+                    today = today,
+                    measures = app.measureSystem,
+                    ingredientsInSteps = app.ingredientsInSteps,
+                    translate = app.translateImports,
+                    error = if (recipe == null) AromaError.NotFound() else null,
+                )
             }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
+        }.flowOn(Dispatchers.Default)
 
-    private var filingJob: Job? = null
-
-    init {
-        viewModelScope.launch {
-            shown.flatMapLatest { id -> recipes.recipe(id).map { id to it } }.collect { (id, recipe) ->
-                mutableState.update { state ->
-                    // Switching recipes resets page state except the measure setting.
-                    val page = if (state.recipe != null && state.recipe.id != id) RecipeUiState(measures = state.measures) else state
-                    page.copy(
-                        recipe = recipe,
-                        isLoading = false,
-                        error = if (recipe == null) AromaError.NotFound() else null,
-                    )
-                }
-            }
-        }
-        viewModelScope.launch {
-            settings.settings.collect { prefs ->
-                mutableState.update {
-                    it.copy(
-                        measures = prefs.measureSystem,
-                        ingredientsInSteps = prefs.ingredientsInSteps,
-                        amountsInSteps = prefs.amountsInSteps,
-                        translate = prefs.translateImports,
-                    )
-                }
-            }
-        }
-        viewModelScope.launch {
-            ai.state.collect { now ->
-                mutableState.update { it.copy(aiAvailable = now.ready, sendsTo = now.setup.takeIf { !now.disclosed }) }
-            }
-        }
+    fun show(recipeId: String, locale: Locale) {
+        language.value = locale
+        if (mutableState.value.id == recipeId) return
+        mutableState.value = RecipeUiState(recipeId)
+        running.clear()
     }
 
-    /** [translate] targets the app language and is remembered; the sheet has already disclosed the AI. */
-    fun rework(translate: Boolean) {
-        val recipe = state.value.recipe ?: return
-        reworks.start(ReworkRequest(recipe.id, recipe.name, translateTo = Locale.getDefault().toLanguageTag().takeIf { translate }))
-        viewModelScope.launch {
-            state.value.sendsTo?.let { ai.disclose(it) }
-            settings.setTranslateImports(translate)
+    fun rework(translate: Boolean) =
+        changeRecipe { recipe ->
+            reworks.start(ReworkRequest(recipe.id, recipe.name, language.value.toLanguageTag().takeIf { translate }))
+            mutableState.value.sendsTo?.let { ai.disclose(it) }
+            settings.change { it.copy(translateImports = translate) }
         }
-    }
 
     fun onReworkShown(outcome: ReworkOutcome) {
-        reworks.shown(shown.value)
-        when (outcome) {
-            is ReworkOutcome.Reworked -> outbox.trySend(RecipeEvent.Reworked(outcome.before))
-            is ReworkOutcome.Failed -> outbox.trySend(RecipeEvent.ReworkFailed(outcome.error))
-        }
+        reworks.shown(mutableState.value.id)
+        send(RecipeEvent.Reworked(outcome))
     }
 
-    /** Restores the pre-rework recipe in a single change. */
-    fun undoRework(before: Recipe) =
-        viewModelScope.launch {
-            attempt { reworks.undo(before) }.onFailure { outbox.send(RecipeEvent.Failed(it.toAromaError())) }
-        }
-
-    /** Switches the page to [recipeId], as the long-press menu does for each pressed recipe. */
-    fun show(recipeId: String) {
-        saved[RECIPE] = recipeId
-    }
+    fun undoRework(rework: Rework) = change { reworks.undo(rework) }
 
     fun setScale(scale: Double) = mutableState.update { it.copy(scale = scale) }
 
-    /** Changes the global measure setting, not just this page. */
-    fun setMeasures(system: MeasureSystem) {
-        viewModelScope.launch { settings.setMeasureSystem(system) }
-    }
+    fun setMeasures(system: MeasureSystem) = change { settings.change { it.copy(measureSystem = system) } }
 
     fun toggleIngredient(index: Int) =
         mutableState.update {
@@ -223,89 +183,74 @@ class RecipeViewModel(
         }
 
     fun toggleFavorite() =
-        act { recipe ->
+        changeRecipe { recipe ->
             recipes.setFavorite(recipe.id, !recipe.isFavorite)
-            if (recipe.isFavorite) outbox.send(RecipeEvent.Unsaved(recipe))
+            if (recipe.isFavorite) send(RecipeEvent.Unsaved(recipe.id))
         }
 
-    /** Undoes an unsave; takes [recipe] because the page may show another recipe by now. */
-    fun resave(recipe: Recipe) {
-        viewModelScope.launch {
-            attempt { recipes.setFavorite(recipe.id, true) }.onFailure { outbox.send(RecipeEvent.Failed(it.toAromaError())) }
-        }
-    }
+    fun saveAgain(recipeId: String) = change { recipes.setFavorite(recipeId, true) }
 
-    /** [stars] of 0 clears the rating and offers an undo. */
     fun rate(stars: Int) =
-        act { recipe ->
+        changeRecipe { recipe ->
             recipes.rate(recipe.id, stars)
-            if (stars == 0) recipe.rating?.let { outbox.send(RecipeEvent.Unrated(it.toInt())) }
+            if (stars == 0) recipe.rating?.let { send(RecipeEvent.Unrated(it.toInt())) }
         }
 
-    /** Adds ingredients by recipe index at the page's scale; a null [list] means a new list. */
-    fun addToList(list: ShoppingListInfo?, ingredientIndexes: Set<Int>) =
-        act { recipe ->
+    fun addToList(list: ShoppingListInfo?, ingredients: Set<Int>) =
+        once(QuickAction.Shop) { recipe ->
             val target = list ?: shopping.listToFill(null)
-            shopping.addRecipe(target.id, recipe, state.value.scale, ingredientIndexes)
-            settings.setLastShoppingList(target.id)
-            outbox.send(RecipeEvent.AddedToList(target.name))
-            confirm(QuickAction.Shop)
+            shopping.addRecipe(target.id, recipe, mutableState.value.scale, ingredients)
+            settings.change { it.copy(lastShoppingList = target.id) }
+            send(RecipeEvent.AddedToList(target.name))
         }
 
-    fun plan(date: LocalDate, type: MealType) =
-        act { recipe ->
-            mealPlans.add(date, type, recipe.id)
-            outbox.send(RecipeEvent.Planned(date))
-            confirm(QuickAction.Plan)
+    fun plan(day: LocalDate, meal: Meal) =
+        once(QuickAction.Plan) { recipe ->
+            mealPlans.add(day, meal, recipe.id)
+            send(RecipeEvent.Planned(day, settings.offersToBuy(recipe)))
         }
 
-    /** Toggles membership by refiling the recipe; read-only cookbooks are ignored. */
-    fun toggleCookbook(choice: CookbookChoice) {
-        choice.change?.let(::file)
-    }
-
-    /** Creates a cookbook backed by a tag of the same name, then files the recipe there. */
     fun addToNewCookbook(name: String) =
-        act { recipe ->
-            val book = cookbookRepository.get(cookbookRepository.create(name, "", FilingChoice())) ?: return@act
+        changeRecipe { recipe ->
+            val book = cookbookRepository.get(cookbookRepository.create(name, "", FilingChoice())) ?: return@changeRecipe
             val known = organizerRepository.organizers().first()
-            CookbookChoice.of(book, Filing(recipe.categories, recipe.tags), known, held = false).change?.let(::file)
+            CookbookChoice.of(book, recipe.organizers, known).change?.let(::file)
         }
 
-    /** Updates the page at once; saves run in order, each after the previous finishes. */
-    fun file(filing: Filing) {
-        val recipe = state.value.recipe ?: return
-        mutableState.update { it.copy(recipe = recipe.copy(categories = filing.categories, tags = filing.tags)) }
-        val before = filingJob
-        filingJob =
-            viewModelScope.launch {
-                before?.join()
-                attempt { recipes.file(recipe.id, filing) }.onFailure { outbox.send(RecipeEvent.Failed(it.toAromaError())) }
+    /** The choice shows at once. Choices made in a row are saved one after another, so the last one counts. */
+    fun file(organizers: Organizers) =
+        changeRecipe { recipe ->
+            val filed = recipe.copy(categories = organizers.categories, tags = organizers.tags)
+            mutableState.update { it.copy(recipe = filed) }
+            filing.withLock { recipes.file(recipe.id, organizers) }
+        }
+
+    fun delete() =
+        changeRecipe { recipe ->
+            recipes.delete(recipe.id)
+            send(RecipeEvent.Deleted)
+        }
+
+    /** A second tap while the first is still being saved does nothing. */
+    private fun once(action: QuickAction, block: suspend (Recipe) -> Unit) {
+        if (running[action]?.isActive == true) return
+        running[action] =
+            changeRecipe { recipe ->
+                block(recipe)
+                confirming?.cancel()
+                confirming = viewModelScope.launch { confirm(action) }
             }
     }
 
-    /** Shows a check on the action's button for a moment. */
     private suspend fun confirm(action: QuickAction) {
         mutableState.update { it.copy(confirmed = action) }
         delay(CONFIRM_MILLIS)
-        mutableState.update { if (it.confirmed == action) it.copy(confirmed = null) else it }
+        mutableState.update { it.copy(confirmed = null) }
     }
 
-    fun delete() =
-        act { recipe ->
-            recipes.delete(recipe.id)
-            outbox.send(RecipeEvent.Deleted)
-        }
-
-    private fun act(block: suspend (Recipe) -> Unit) {
-        val recipe = state.value.recipe ?: return
-        viewModelScope.launch {
-            attempt { block(recipe) }.onFailure { outbox.send(RecipeEvent.Failed(it.toAromaError())) }
-        }
-    }
+    private fun changeRecipe(block: suspend (Recipe) -> Unit): Job? = mutableState.value.recipe?.let { recipe -> change { block(recipe) } }
 
     private companion object {
         const val CONFIRM_MILLIS = 1500L
-        const val RECIPE = "recipeId"
     }
 }

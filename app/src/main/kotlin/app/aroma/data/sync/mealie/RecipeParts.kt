@@ -1,337 +1,266 @@
 package app.aroma.data.sync.mealie
 
 import app.aroma.core.format.IngredientLines
+import app.aroma.core.format.pairedWith
+import app.aroma.core.format.plain
 import app.aroma.core.model.Ingredient
 import app.aroma.core.model.NutritionKind
 import app.aroma.core.model.Organizer
 import app.aroma.core.model.Recipe
+import app.aroma.core.model.RecipeNote
 import app.aroma.core.model.RecipeTime
-import app.aroma.data.local.nameKey
+import app.aroma.core.model.Step
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
-import java.util.Locale
 import java.util.UUID
 
-/*
- * Per-part recipe comparison, so changes to different parts on each side both survive a merge. Parts compare
- * by content, never by ids or storage format, so a recipe sent to Mealie and read back compares equal.
+/**
+ * A change to one part never touches the others, so what each side changed elsewhere survives. Ingredients and steps are
+ * one part, the [Method], because steps say which ingredients they use.
  */
-
-/** Merge units; ingredients and steps form one part ([Method]) because steps reference ingredients. */
 internal enum class RecipePart { Name, Description, Times, Yield, Categories, Tags, Tools, Source, Method, Notes, Nutrition }
 
-/**
- * Optional fields the server stores, detected from a recipe's JSON. Fields it lacks are left out of comparisons,
- * as they would never round-trip.
- */
-internal data class ServerKeeps(val servings: Boolean, val stepTimes: Boolean) {
+/** What only newer versions of Mealie store. Where one can't, the phone's value is no difference. */
+internal class StoredFields(val servings: Boolean, val stepTimes: Boolean) {
     companion object {
-        fun of(json: JsonObject) =
-            ServerKeeps(
-                servings = "recipeServings" in json,
-                stepTimes = json["recipeInstructions"].objects().any { "durationSeconds" in it },
+        fun of(recipe: JsonObject) =
+            StoredFields(
+                servings = "recipeServings" in recipe,
+                stepTimes = recipe["recipeInstructions"].objects().any { "durationSeconds" in it },
             )
     }
 }
 
-/** Comparable value of [part]; organizers compare by [organizerKey], so a rename is no change. */
-internal fun Recipe.said(part: RecipePart, keeps: ServerKeeps, organizerKey: (Organizer) -> String): Any? =
-    when (part) {
-        RecipePart.Name -> {
-            name.trim()
-        }
-
-        RecipePart.Description -> {
-            description.trim()
-        }
-
-        RecipePart.Times -> {
-            listOf(prepTime.said(), cookTime.said(), totalTime.said())
-        }
-
-        RecipePart.Yield -> {
-            if (keeps.servings) servings to yieldText?.trim()?.takeIf { it.isNotEmpty() } else yieldLine()
-        }
-
-        RecipePart.Categories -> {
-            categories.mapTo(mutableSetOf(), organizerKey)
-        }
-
-        RecipePart.Tags -> {
-            tags.mapTo(mutableSetOf(), organizerKey)
-        }
-
-        RecipePart.Tools -> {
-            tools.mapTo(mutableSetOf(), organizerKey)
-        }
-
-        RecipePart.Source -> {
-            sourceUrl?.trim()?.takeIf { it.isNotEmpty() }
-        }
-
-        RecipePart.Method -> {
-            method(keeps)
-        }
-
-        RecipePart.Notes -> {
-            notes.map { it.title.trim() to it.text.trim() }.filter { (title, text) ->
-                title.isNotEmpty() ||
-                    text.isNotEmpty()
-            }
-        }
-
-        RecipePart.Nutrition -> {
-            nutrition.filter { it.value.isNotBlank() }.associate { it.kind to it.value.trim() }
-        }
-    }
-
-/** Whether [part] is empty, as in a recipe just created in Mealie. */
-internal fun Recipe.saysNothing(part: RecipePart): Boolean =
-    when (part) {
-        RecipePart.Name -> name.isBlank()
-        RecipePart.Description -> description.isBlank()
-        RecipePart.Times -> listOf(prepTime, cookTime, totalTime).all { it == null || it.isEmpty }
-        RecipePart.Yield -> servings <= 0.0 && yieldText.isNullOrBlank()
-        RecipePart.Categories -> categories.isEmpty()
-        RecipePart.Tags -> tags.isEmpty()
-        RecipePart.Tools -> tools.isEmpty()
-        RecipePart.Source -> sourceUrl.isNullOrBlank()
-        RecipePart.Method -> ingredients.isEmpty() && steps.isEmpty()
-        RecipePart.Notes -> notes.all { it.title.isBlank() && it.text.isBlank() }
-        RecipePart.Nutrition -> nutrition.all { it.value.isBlank() }
-    }
-
-/** Copies [part] from [from]. */
-internal fun Recipe.with(part: RecipePart, from: Recipe): Recipe =
-    when (part) {
-        RecipePart.Name -> copy(name = from.name)
-        RecipePart.Description -> copy(description = from.description)
-        RecipePart.Times -> copy(prepTime = from.prepTime, cookTime = from.cookTime, totalTime = from.totalTime)
-        RecipePart.Yield -> copy(servings = from.servings, yieldText = from.yieldText)
-        RecipePart.Categories -> copy(categories = from.categories)
-        RecipePart.Tags -> copy(tags = from.tags)
-        RecipePart.Tools -> copy(tools = from.tools)
-        RecipePart.Source -> copy(sourceUrl = from.sourceUrl)
-        RecipePart.Method -> copy(ingredients = keptLines(from.ingredients), steps = from.steps)
-        RecipePart.Notes -> copy(notes = from.notes)
-        RecipePart.Nutrition -> copy(nutrition = from.nutrition)
-    }
-
 /**
- * Mealie's [taken] lines, replacing each that reads like a local line with that line under Mealie's id. Mealie
- * stores sent lines as text, so this keeps the local amount, unit and food; Mealie's steps reference its ids.
+ * The parts in which two recipes read differently. A category goes by the id Mealie gave it, so a new name is no
+ * difference, nor is a category only the phone has.
  */
-private fun Recipe.keptLines(taken: List<Ingredient>): List<Ingredient> {
-    val own = ingredients.groupBy { it.said() }.mapValues { it.value.toMutableList() }
-    return taken.map { line -> own[line.said()]?.removeFirstOrNull()?.copy(id = line.id) ?: line }
-}
+internal fun differing(one: Recipe, other: Recipe, stored: StoredFields, mealieId: (Organizer) -> String?): List<RecipePart> =
+    RecipePart.entries.filter { one.content(it, stored, mealieId) != other.content(it, stored, mealieId) }
 
-/** An ingredient line as compared. */
-internal data class SaidLine(val section: String?, val text: String)
+private fun Recipe.content(part: RecipePart, stored: StoredFields, mealieId: (Organizer) -> String?): Any? =
+    when (part) {
+        RecipePart.Name -> name.trim()
+        RecipePart.Description -> description.trim()
+        RecipePart.Times -> listOf(prepTime, cookTime, totalTime).map { it?.content() }
+        RecipePart.Yield -> if (stored.servings) servings to yieldText.trimmedOrNull() else yieldLine()
+        RecipePart.Categories -> categories.mapNotNullTo(mutableSetOf(), mealieId)
+        RecipePart.Tags -> tags.mapNotNullTo(mutableSetOf(), mealieId)
+        RecipePart.Tools -> tools.mapNotNullTo(mutableSetOf(), mealieId)
+        RecipePart.Source -> sourceUrl.trimmedOrNull()
+        RecipePart.Method -> ingredients.map { it.content() } to stepContents(stored)
+        RecipePart.Notes -> writtenNotes()
+        RecipePart.Nutrition -> writtenNutrition()
+    }
 
-internal fun Ingredient.said() = SaidLine(section?.trim()?.takeIf { it.isNotEmpty() }, IngredientLines.line(this, Locale.ROOT).trim())
+private fun RecipeTime.content(): String? = minutes?.takeIf { it > 0 }?.let { "$it min" } ?: text.trimmedOrNull()
 
-/** A step as compared; ingredients by position, since ids differ between the sides. */
-private data class SaidStep(
+private fun Recipe.yieldLine(): String? = yieldText.trimmedOrNull() ?: servings.takeIf { it > 0 }?.plain()
+
+private data class LineContent(val section: String?, val text: String)
+
+private fun Ingredient.content() = LineContent(section.trimmedOrNull(), IngredientLines.line(this).trim())
+
+private data class StepContent(
     val title: String?,
     val text: String,
-    val uses: List<Int>,
+    val ingredients: Set<Int>,
     val seconds: Int?,
 )
 
-private fun Recipe.method(keeps: ServerKeeps): Pair<List<SaidLine>, List<SaidStep>> {
+private fun Recipe.stepContents(stored: StoredFields): List<StepContent> {
     val places = ingredients.withIndex().associate { (index, line) -> line.id to index }
-    val steps =
-        steps.map { step ->
-            SaidStep(
-                title = step.title?.trim()?.takeIf { it.isNotEmpty() },
-                text = step.text.trim(),
-                uses =
-                    step.ingredientIds
-                        .mapNotNull { places[it] }
-                        .distinct()
-                        .sorted(),
-                seconds = step.durationSeconds?.takeIf { keeps.stepTimes && it > 0 },
-            )
-        }
-    return ingredients.map { it.said() } to steps
+    return steps.map { step ->
+        StepContent(
+            title = step.title.trimmedOrNull(),
+            text = step.text.trim(),
+            ingredients = step.ingredientIds.mapNotNull(places::get).toSet(),
+            seconds = step.durationSeconds?.takeIf { stored.stepTimes && it > 0 },
+        )
+    }
 }
 
-private fun RecipeTime?.said(): String? {
-    if (this == null || isEmpty) return null
-    minutes?.takeIf { it > 0 }?.let { return "$it min" }
-    return text?.trim()
+private fun Recipe.writtenNotes(): List<RecipeNote> =
+    notes.map { RecipeNote(it.title.trim(), it.text.trim()) }.filter { it != RecipeNote() }
+
+private fun Recipe.writtenNutrition(): Map<NutritionKind, String> =
+    nutrition.filter { it.value.isNotBlank() }.associate { it.kind to it.value.trim() }
+
+/** Takes one [part] over from [other]. Categories only the phone has stay. */
+internal fun Recipe.with(part: RecipePart, other: Recipe, mealieId: (Organizer) -> String?): Recipe {
+    fun List<Organizer>.onlyHere() = filter { mealieId(it) == null }
+    return when (part) {
+        RecipePart.Name -> copy(name = other.name)
+        RecipePart.Description -> copy(description = other.description)
+        RecipePart.Times -> copy(prepTime = other.prepTime, cookTime = other.cookTime, totalTime = other.totalTime)
+        RecipePart.Yield -> copy(servings = other.servings, yieldText = other.yieldText)
+        RecipePart.Categories -> copy(categories = other.categories + categories.onlyHere())
+        RecipePart.Tags -> copy(tags = other.tags + tags.onlyHere())
+        RecipePart.Tools -> copy(tools = other.tools + tools.onlyHere())
+        RecipePart.Source -> copy(sourceUrl = other.sourceUrl)
+        RecipePart.Method -> copy(ingredients = keptLines(other.ingredients), steps = other.steps)
+        RecipePart.Notes -> copy(notes = other.notes)
+        RecipePart.Nutrition -> copy(nutrition = other.nutrition)
+    }
 }
-
-/** The yield as one text, for servers without a servings field. */
-private fun Recipe.yieldLine(): String? = yieldText?.trim()?.takeIf { it.isNotEmpty() } ?: servings.takeIf { it > 0 }?.let(::number)
-
-/** Whole numbers without a decimal point. */
-internal fun number(value: Double): String = if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
 
 /**
- * Builds a patch of [parts] onto Mealie's [base]. Lines that match [base] go back as Mealie has them;
- * others go as text, since Mealie accepts foods and units only by its own ids.
+ * Mealie's lines. One that reads like a line of the phone stays the phone's, as Mealie only got it as text and no longer
+ * knows amount, unit and food apart.
+ */
+private fun Recipe.keptLines(theirs: List<Ingredient>): List<Ingredient> =
+    theirs.pairedWith(ingredients) { it.content() }.map { (line, own) -> own?.copy(id = line.id) ?: line }
+
+/** Mealie's recipe with the lines of [here] where it still has the [agreed] ones, as Aroma 1.6 sent some amounts rounded. */
+internal fun Recipe.withLinesOf(here: Recipe, agreed: Recipe): Recipe {
+    if (here.ingredients.size != agreed.ingredients.size) return this
+    val own = agreed.ingredients.zip(here.ingredients).toMap()
+    val lines = ingredients.pairedWith(agreed.ingredients) { it.content() }
+    return copy(ingredients = lines.map { (line, same) -> own[same]?.copy(id = line.id) ?: line })
+}
+
+/**
+ * What is sent of [recipe]. An ingredient that still reads as in [base] goes back the way Mealie has it now, in [server].
+ * Others go as text, since Mealie takes units and foods only by its own ids.
  */
 internal class RecipePatch(
-    private val keeps: ServerKeeps,
-    private val durationText: (Int) -> String,
-    /** Mealie's JSON for a local organizer; null if Mealie doesn't have it yet. */
-    private val organizer: (RecipePart, Organizer) -> JsonObject?,
+    private val recipe: Recipe,
+    private val base: JsonObject,
+    private val server: JsonObject,
+    private val organizers: OrganizerLinks,
+    private val words: SyncWords,
 ) {
-    fun build(recipe: Recipe, base: JsonObject, parts: Set<RecipePart>): JsonObject =
+    fun of(parts: Collection<RecipePart>): JsonObject =
         buildJsonObject {
             for (part in parts) {
                 when (part) {
                     RecipePart.Name -> put("name", recipe.name.trim())
                     RecipePart.Description -> put("description", recipe.description.trim())
-                    RecipePart.Times -> times(recipe)
-                    RecipePart.Yield -> yield(recipe)
-                    RecipePart.Categories -> put("recipeCategory", organizers(RecipePart.Categories, recipe.categories))
-                    RecipePart.Tags -> put("tags", organizers(RecipePart.Tags, recipe.tags))
-                    RecipePart.Tools -> put("tools", organizers(RecipePart.Tools, recipe.tools))
-                    RecipePart.Source -> put("orgURL", recipe.sourceUrl?.trim()?.let(::JsonPrimitive) ?: JsonNull)
-                    RecipePart.Method -> method(recipe, base)
-                    RecipePart.Notes -> put("notes", notes(recipe))
-                    RecipePart.Nutrition -> put("nutrition", nutrition(recipe, base))
+                    RecipePart.Times -> times()
+                    RecipePart.Yield -> servings()
+                    RecipePart.Categories -> put("recipeCategory", filing(recipe.categories))
+                    RecipePart.Tags -> put("tags", filing(recipe.tags))
+                    RecipePart.Tools -> put("tools", filing(recipe.tools))
+                    RecipePart.Source -> put("orgURL", recipe.sourceUrl.trimmedOrNull())
+                    RecipePart.Method -> method()
+                    RecipePart.Notes -> put("notes", notes())
+                    RecipePart.Nutrition -> put("nutrition", nutrition())
                 }
             }
         }
 
-    private fun JsonObjectBuilder.times(recipe: Recipe) {
+    private fun JsonObjectBuilder.times() {
         for ((field, time) in listOf("prepTime" to recipe.prepTime, "performTime" to recipe.cookTime, "totalTime" to recipe.totalTime)) {
-            val minutes = time?.minutes?.takeIf { it > 0 }
-            val text = minutes?.let { durationText(it * SECONDS_PER_MINUTE) } ?: time?.text?.trim()?.takeIf { it.isNotEmpty() }
-            put(field, text?.let(::JsonPrimitive) ?: JsonNull)
-            put("${field}Seconds", minutes?.let { JsonPrimitive(it * SECONDS_PER_MINUTE) } ?: JsonNull)
+            val seconds = time?.minutes?.takeIf { it > 0 }?.let { it * SECONDS_PER_MINUTE }
+            put(field, seconds?.let(words::duration) ?: time?.text.trimmedOrNull())
+            put("${field}Seconds", seconds)
         }
     }
 
-    private fun JsonObjectBuilder.yield(recipe: Recipe) {
-        val text = recipe.yieldText?.trim()?.takeIf { it.isNotEmpty() }
-        if (keeps.servings) {
+    private fun JsonObjectBuilder.servings() {
+        if (StoredFields.of(server).servings) {
             put("recipeServings", recipe.servings.coerceAtLeast(0.0))
             put("recipeYieldQuantity", 0.0)
-            put("recipeYield", text.orEmpty())
+            put("recipeYield", recipe.yieldText.trimmedOrNull().orEmpty())
         } else {
             put("recipeYield", recipe.yieldLine().orEmpty())
         }
     }
 
-    private fun organizers(part: RecipePart, chosen: List<Organizer>): JsonArray =
-        buildJsonArray { chosen.mapNotNull { organizer(part, it) }.forEach { add(it) } }
+    private fun filing(chosen: List<Organizer>) = JsonArray(chosen.mapNotNull(organizers::json))
 
-    private fun JsonObjectBuilder.method(recipe: Recipe, base: JsonObject) {
+    private fun JsonObjectBuilder.method() {
         val unused =
-            base["recipeIngredient"]
-                .objects()
-                .groupBy { MealieJson.decodeFromJsonElement(IngredientDto.serializer(), it).toIngredient().said() }
-                .mapValues { it.value.toMutableList() }
+            base["recipeIngredient"].objects().groupByTo(mutableMapOf()) {
+                MealieJson.decodeFromJsonElement(IngredientDto.serializer(), it).toIngredient().content()
+            }
         val sent = mutableMapOf<String, String>()
         val lines =
             recipe.ingredients.map { ingredient ->
-                val kept = unused[ingredient.said()]?.removeFirstOrNull()
-                val reference = kept?.text("referenceId") ?: ingredient.id.takeIf(::isUuid4) ?: UUID.randomUUID().toString()
+                val kept = unused[ingredient.content()]?.removeFirstOrNull()?.let(::current)
+                val reference = kept?.text("referenceId") ?: UUID.randomUUID().toString()
                 sent[ingredient.id] = reference
                 kept ?: textLine(ingredient, reference)
             }
         put("recipeIngredient", JsonArray(lines))
-        val baseSteps = base["recipeInstructions"].objects()
-        val steps =
-            recipe.steps.map { step ->
-                val same =
-                    baseSteps.firstOrNull {
-                        it.text("text")?.trim() == step.text.trim() &&
-                            it.text("title").orEmpty() == step.title.orEmpty()
-                    }
-                buildJsonObject {
-                    put("id", UUID.randomUUID().toString())
-                    put("title", step.title.orEmpty())
-                    put("text", step.text)
-                    // Preserve step fields Aroma doesn't model, such as the summary.
-                    same?.get("summary")?.let { put("summary", it) }
-                    same?.get("noteReferences")?.let { put("noteReferences", it) }
-                    put(
-                        "ingredientReferences",
-                        buildJsonArray {
-                            step.ingredientIds.mapNotNull { sent[it] }.distinct().forEach {
-                                add(
-                                    buildJsonObject { put("referenceId", it) },
-                                )
-                            }
-                        },
-                    )
-                    put("durationSeconds", step.durationSeconds?.takeIf { it > 0 }?.let(::JsonPrimitive) ?: JsonNull)
-                }
-            }
-        put("recipeInstructions", JsonArray(steps))
+        put("recipeInstructions", JsonArray(recipe.steps.map { step(it, sent) }))
     }
 
-    /** A text-only line; its section is sent as the title. */
+    /**
+     * [line] as Mealie has it now, or null if something it names was deleted there. It then goes as text, which keeps the
+     * words. A line that another program made may have a new id each time, and goes as it was if Mealie still has all it names.
+     */
+    private fun current(line: JsonObject): JsonObject? {
+        val lines = server["recipeIngredient"].objects()
+        val there = lines.singleOrNull { it.text("referenceId") == line.text("referenceId") } ?: line
+        val known = lines.flatMap { it.namedById }.map { it.id }
+        return there.takeIf { now -> now.namedById.count { it.id in known } >= line.namedById.size }
+    }
+
     private fun textLine(ingredient: Ingredient, reference: String): JsonObject {
-        val text = IngredientLines.line(ingredient, Locale.ROOT).trim()
+        val (section, text) = ingredient.content()
         return buildJsonObject {
             put("referenceId", reference)
-            put(
-                "title",
-                ingredient.section
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
-                    ?.let(::JsonPrimitive) ?: JsonNull,
-            )
+            put("title", section)
             put("quantity", 0)
-            put("unit", JsonNull)
-            put("food", JsonNull)
             put("note", text)
-            put("display", text)
             put("originalText", text)
         }
     }
 
-    private fun notes(recipe: Recipe): JsonArray =
-        buildJsonArray {
-            recipe.notes.filter { it.title.isNotBlank() || it.text.isNotBlank() }.forEach { note ->
-                add(
-                    buildJsonObject {
-                        put("title", note.title.trim())
-                        put("text", note.text.trim())
-                    },
-                )
+    /** A step whose words did not change keeps what Mealie knows about it beyond them, such as its summary. */
+    private fun step(step: Step, references: Map<String, String>): JsonObject {
+        val same =
+            base["recipeInstructions"].objects().firstOrNull {
+                it.text("text")?.trim() == step.text.trim() && it.text("title").orEmpty() == step.title.orEmpty()
             }
+        val uses = step.ingredientIds.mapNotNull(references::get).distinct()
+        return buildJsonObject {
+            put("title", step.title.orEmpty())
+            put("text", step.text)
+            listOf("summary", "noteReferences").forEach { field -> same?.get(field)?.let { put(field, it) } }
+            put("ingredientReferences", JsonArray(uses.map { reference -> buildJsonObject { put("referenceId", reference) } }))
+            put("durationSeconds", step.durationSeconds?.takeIf { it > 0 })
         }
+    }
 
-    /** Sets the known nutrition fields and keeps Mealie's others. */
-    private fun nutrition(recipe: Recipe, base: JsonObject): JsonObject {
-        val values = recipe.nutrition.filter { it.value.isNotBlank() }.associate { it.kind to it.value.trim() }
-        val known = NutritionKind.entries.associate { kind -> kind.schemaName to (values[kind]?.let(::JsonPrimitive) ?: JsonNull) }
-        return JsonObject((base["nutrition"] as? JsonObject).orEmpty() + known)
+    /** A note whose words did not change keeps its id, by which Mealie's steps name it. */
+    private fun notes(): JsonArray {
+        val known = base["notes"].objects().associateBy { RecipeNote(it.text("title").orEmpty().trim(), it.text("text").orEmpty().trim()) }
+        return JsonArray(
+            recipe.writtenNotes().map { note ->
+                known[note] ?: buildJsonObject {
+                    put("title", note.title)
+                    put("text", note.text)
+                }
+            },
+        )
+    }
+
+    /** Mealie knows more nutrition facts than Aroma. Those stay as they are. */
+    private fun nutrition(): JsonObject {
+        val values = recipe.writtenNutrition()
+        return JsonObject(
+            (base["nutrition"] as? JsonObject).orEmpty() + NutritionKind.entries.associate { it.schemaName to JsonPrimitive(values[it]) },
+        )
     }
 }
 
-/** Mealie accepts only random (v4) UUIDs as reference ids. */
-internal fun isUuid4(id: String): Boolean =
-    runCatching {
-        UUID.fromString(id).version() == 4 &&
-            UUID.fromString(id).toString() == id.lowercase()
-    }.getOrDefault(false)
+/** What a line of Mealie's ingredients names by its id. */
+private val JsonObject.namedById: List<JsonObject>
+    get() = listOf("unit", "food", "referencedRecipe").mapNotNull { this[it] as? JsonObject }
 
 internal fun JsonElement?.objects(): List<JsonObject> = (this as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
 
-internal fun JsonObject.text(field: String): String? = (this[field] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull
+internal fun JsonObject.text(field: String): String? = (this[field] as? JsonPrimitive)?.contentOrNull
 
-/** Parses a stored base or payload. */
 internal fun String.json(): JsonObject = MealieJson.parseToJsonElement(this).jsonObject
 
-private fun JsonObject?.orEmpty(): JsonObject = this ?: JsonObject(emptyMap())
-
-/** Comparison key of a local organizer Mealie doesn't have yet. */
-internal fun newOrganizerKey(organizer: Organizer) = "new:" + nameKey(organizer.name)
+internal fun String?.trimmedOrNull(): String? = this?.trim()?.ifEmpty { null }

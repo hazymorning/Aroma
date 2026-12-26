@@ -27,7 +27,6 @@ abstract class CookbookDao {
     @Query("SELECT * FROM cookbook_recipe")
     abstract suspend fun members(): List<CookbookRecipeEntity>
 
-    /** Ids of the cookbooks whose member list holds [recipeId]. */
     @Query("SELECT cookbookId FROM cookbook_recipe WHERE recipeId = :recipeId")
     abstract suspend fun holding(recipeId: String): List<String>
 
@@ -37,7 +36,6 @@ abstract class CookbookDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     abstract suspend fun insertMembers(rows: List<CookbookRecipeEntity>)
 
-    /** Replaces the member list of cookbook [id]. */
     @Transaction
     open suspend fun setMembers(id: String, ids: Collection<String>) {
         clearMembers(id)

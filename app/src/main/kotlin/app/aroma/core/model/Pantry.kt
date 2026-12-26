@@ -1,6 +1,8 @@
 package app.aroma.core.model
 
-/** Assumed in every kitchen: never missing nor counted as the user's, so staple-only recipes never match. */
+import kotlinx.serialization.Serializable
+
+/** What the cook can mark as always at home: never missing, and never a reason to suggest a recipe. */
 enum class Staple {
     Salt,
     Pepper,
@@ -23,10 +25,9 @@ enum class Staple {
     }
 }
 
-/** How much of a recipe is at hand; [Almost] misses one or two things. */
+/** [Almost] misses one or two things. */
 enum class Fit { Ready, Almost, Partly }
 
-/** [uses] counts the lines the user's ingredients cover; [missing] is in the recipe's own words and order. */
 data class PantryMatch(val recipe: RecipeSummary, val uses: Int, val missing: List<String>) {
     val fit: Fit
         get() =
@@ -41,18 +42,20 @@ data class PantryMatch(val recipe: RecipeSummary, val uses: Int, val missing: Li
     }
 }
 
-/** A food the user can pick, named as recipes most often write it; [key] is the pantry's comparison key. */
+/** [name] is how the recipes most often write it. */
 data class PantryWord(val name: String, val recipes: Int, val key: String)
 
-/** A food a line asks for; [identity] is the part of [words] that tells it from other foods. */
+/** [identity] are the words that tell the food from others. */
+@Serializable
 data class PantryFood(
     val label: String,
     val words: List<String>,
     val identity: List<String>,
-    val staples: Set<Staple>,
+    val staples: Set<Staple> = emptySet(),
 )
 
-/** Any one of [options] satisfies the line; an [optional] need is never missing. */
-data class PantryNeed(val label: String, val options: List<PantryFood>, val optional: Boolean)
+/** One of the [options] is enough. An [optional] ingredient is never missing. */
+@Serializable
+data class PantryNeed(val label: String, val options: List<PantryFood>, val optional: Boolean = false)
 
 data class PantryRecipe(val summary: RecipeSummary, val needs: List<PantryNeed>)

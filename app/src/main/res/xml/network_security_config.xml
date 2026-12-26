@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config xmlns:tools="http://schemas.android.com/tools">
-    <!-- Self-hosted Mealie and local AI servers often run on plain http at home or behind their own
-         certificate authority, so both are allowed for them. -->
+    <!-- Mealie and AI servers at home often run on plain http or with a certificate of their own. -->
     <base-config
         cleartextTrafficPermitted="true"
         tools:ignore="InsecureBaseConfiguration,AcceptsUserCertificates">
@@ -10,8 +9,8 @@
             <certificates src="user" />
         </trust-anchors>
     </base-config>
-    <!-- The fixed services that receive API keys or deliver updates: encrypted only, and only with
-         certificates the system trusts, so a CA installed on the phone cannot read a key. -->
+    <!-- The services that receive a key or deliver updates: encrypted only, and only with certificates Android
+         itself trusts, so that one added to the phone cannot read a key. -->
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="false">api.anthropic.com</domain>
         <domain includeSubdomains="false">api.openai.com</domain>

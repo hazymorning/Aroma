@@ -19,8 +19,9 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.aroma.appContainer
 import app.aroma.core.model.enumOrNull
+import app.aroma.data.attempt
 import app.aroma.data.local.AromaDatabase
-import kotlinx.coroutines.CancellationException
+import app.aroma.data.onError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -30,7 +31,6 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.OutputStream
 import java.time.Clock
-import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
@@ -41,12 +41,9 @@ enum class BackupInterval(val days: Long) {
     Weekly(7),
 }
 
-/** Automatic backup settings; how the backups went is in the [BackupLog]. */
 data class AutoBackupState(val folder: String? = null, val folderName: String? = null, val interval: BackupInterval = BackupInterval.Off)
 
-/** A user-picked folder for automatic backups. */
 interface BackupFolder {
-    /** Display name; null if the folder is unreachable. */
     suspend fun name(): String?
 
     suspend fun files(): List<String>
@@ -57,8 +54,8 @@ interface BackupFolder {
 }
 
 /**
- * Periodic backups into a user-picked folder, keeping the newest [KEEP]. [Backups] notes each backup in the [log],
- * and a failed one is noted here. An empty database is skipped so it cannot rotate out backups that hold data.
+ * Keeps the newest [KEEP] backups in a folder of the user's choice. With no data there is none, or it would push out one
+ * that holds some.
  */
 class AutoBackups(
     private val context: Context,
@@ -84,11 +81,8 @@ class AutoBackups(
             )
         }
 
-    /** Takes a persistable grant on [folder] and releases the previous folder's grant. */
     suspend fun setFolder(folder: Uri) {
-        val resolver = context.contentResolver
-        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        resolver.takePersistableUriPermission(folder, flags)
+        context.contentResolver.takePersistableUriPermission(folder, ACCESS)
         val before = dataStore.data.first()[Keys.folder]
         val name = folderOf(folder.toString()).name()
         dataStore.edit {
@@ -96,9 +90,7 @@ class AutoBackups(
             if (name != null) it[Keys.folderName] = name else it.remove(Keys.folderName)
         }
         log.clearFailure()
-        before?.takeIf { it != folder.toString() }?.let { old ->
-            runCatching { resolver.releasePersistableUriPermission(old.toUri(), flags) }
-        }
+        before?.takeIf { it != folder.toString() }?.let(::release)
         schedule()
     }
 
@@ -107,7 +99,6 @@ class AutoBackups(
         schedule()
     }
 
-    /** Enqueues the periodic backup, or cancels it when no folder or interval is set. */
     suspend fun schedule() {
         val state = state.first()
         val work = WorkManager.getInstance(context)
@@ -127,68 +118,42 @@ class AutoBackups(
         work.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
 
-    /** Returns false if the backup failed; the failure is noted in the [log] for the settings to show. */
     suspend fun backUp(): Boolean {
         val folder = state.first().folder?.let(folderOf) ?: return true
-        val now = clock.millis()
-        try {
-            if (isEmpty()) return true
-            folder.write(PREFIX + Names.format(Instant.ofEpochMilli(now).atZone(clock.zone)) + SUFFIX) { backups.export(it) }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            // Storage providers fail in many ways: revoked access, an uninstalled provider app, a full disk.
-            log.failed(now)
-            return false
-        }
-        prune(folder)
-        return true
+        val now = clock.instant()
+        return attempt {
+            if (database.backup().isEmpty()) return true
+            folder.write(PREFIX + Names.format(now.atZone(clock.zone)) + SUFFIX) { backups.export(it) }
+        }.onSuccess { attempt { prune(folder) } }.onError { log.failed(now.toEpochMilli()) }.isSuccess
     }
 
-    /** Deletes automatic backups beyond the newest [KEEP]; manual backups and other files stay. */
-    private suspend fun prune(folder: BackupFolder) {
-        try {
-            folder
-                .files()
-                .filter { Made.matches(it) }
-                .sortedDescending()
-                .drop(KEEP)
-                .forEach { folder.delete(it) }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            // Best effort: the new backup is complete, and the next run deletes leftovers.
-        }
-    }
+    /** Backups made by hand and other files in the folder stay. What cannot be deleted goes with the next backup. */
+    private suspend fun prune(folder: BackupFolder) =
+        folder
+            .files()
+            .filter(Made::matches)
+            .sortedDescending()
+            .drop(KEEP)
+            .forEach { folder.delete(it) }
 
-    /** Clears the settings, releases the folder grant and stops backups; existing backup files stay. */
     suspend fun forget() {
         val folder = state.first().folder
         dataStore.edit { prefs -> listOf(Keys.folder, Keys.folderName, Keys.interval).forEach { prefs.remove(it) } }
         WorkManager.getInstance(context).cancelUniqueWork(WORK)
-        folder?.let { uri ->
-            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            runCatching { context.contentResolver.releasePersistableUriPermission(uri.toUri(), flags) }
-        }
+        folder?.let(::release)
     }
 
-    private suspend fun isEmpty(): Boolean =
-        withContext(Dispatchers.IO) {
-            val dao = database.backup()
-            dao.recipes().isEmpty() && dao.mealPlan().isEmpty() && dao.shoppingLists().isEmpty()
-        }
+    private fun release(folder: String) {
+        runCatching { context.contentResolver.releasePersistableUriPermission(folder.toUri(), ACCESS) }
+    }
 
     private companion object {
         const val WORK = "auto-backup"
         const val KEEP = 5
-        const val PREFIX = "aroma-backup-"
-        const val SUFFIX = ".zip"
-
-        /** Lexical order equals creation order, which [prune] relies on. */
+        const val ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         val Names: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm")
 
-        /** Automatic backup names; manual ones carry only the date, so pruning skips them. */
-        val Made = Regex("""aroma-backup-\d{4}-\d{2}-\d{2}-\d{4}\.zip""")
+        val Made = Regex(PREFIX + """\d{4}-\d{2}-\d{2}-\d{4}""" + Regex.escape(SUFFIX))
     }
 }
 
@@ -201,12 +166,11 @@ class AutoBackupWorker(context: Context, params: WorkerParameters) : CoroutineWo
         } else {
             BackupNotifications.failed(applicationContext)
         }
-        // A failure waits for the next period; an immediate retry would hit the same folder problem.
+        // If one fails, the next is soon enough: trying again at once would meet the same problem.
         return Result.success()
     }
 }
 
-/** [BackupFolder] on a Storage Access Framework tree URI. */
 private class DocumentFolder(private val resolver: ContentResolver, private val tree: Uri) : BackupFolder {
     private val document = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
 
@@ -228,7 +192,7 @@ private class DocumentFolder(private val resolver: ContentResolver, private val 
                 resolver.openOutputStream(file, "w")?.use { write(it) } ?: throw IOException("Cannot write $name")
             }
         } catch (error: Exception) {
-            // Remove the partial file, also on cancellation: a truncated backup is useless.
+            // A backup cut short is of no use.
             withContext(NonCancellable + Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(resolver, file) } }
             throw error
         }
@@ -239,7 +203,6 @@ private class DocumentFolder(private val resolver: ContentResolver, private val 
         withContext(Dispatchers.IO) { DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, id)) }
     }
 
-    /** Children as (document id, display name) pairs. */
     private suspend fun children(): List<Pair<String, String>> =
         withContext(Dispatchers.IO) {
             val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
@@ -253,5 +216,7 @@ private class DocumentFolder(private val resolver: ContentResolver, private val 
 
 const val BACKUP_TYPE = "application/zip"
 
-/** Default name for a manual backup; date-only, so pruning never matches it. */
-fun backupName(today: LocalDate): String = "aroma-backup-$today.zip"
+private const val PREFIX = "aroma-backup-"
+private const val SUFFIX = ".zip"
+
+fun backupName(today: LocalDate): String = PREFIX + today + SUFFIX

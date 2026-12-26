@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A soft fill inside a widget with the app's card corners: the next meal's wash, a photo's stand-in; tinted where it is used. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
     <solid android:color="@android:color/black" />
     <corners android:radius="16dp" />

@@ -10,33 +10,33 @@ import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import app.aroma.ui.DataScope
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
+import app.aroma.data.attempt
 import app.aroma.ui.navigation.AromaNavHost
-import app.aroma.ui.navigation.LaunchRequest
-import app.aroma.ui.navigation.Shortcut
 import app.aroma.ui.navigation.Tab
 import app.aroma.ui.theme.AromaActivityTheme
 import app.aroma.ui.theme.Motion
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
-    private val launch = MutableStateFlow<LaunchRequest?>(null)
+    private val launches = Channel<LaunchRequest>(Channel.BUFFERED)
+    private val openedFor = launches.receiveAsFlow()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         val container = appContainer
-        // The first page shows the data, so wait for the 1.1 migration and the settings.
         splash.setKeepOnScreenCondition { !container.isReady.value || container.appSettings.value == null }
-        // Fade into the first page without scaling the icon.
         splash.setOnExitAnimationListener { screen ->
             screen.view
                 .animate()
@@ -46,9 +46,8 @@ class MainActivity : AppCompatActivity() {
                 .withEndAction { screen.remove() }
                 .start()
         }
-        if (savedInstanceState == null) launch.value = LaunchRequest.from(intent)
-        // AppCompat has loaded the locale by now, including one chosen before Aroma kept its own copy.
-        lifecycleScope.launch { container.settings.keepLanguage() }
+        if (savedInstanceState == null) open(intent)
+        lifecycleScope.launch { attempt { container.settings.keepLanguage() } }
         lifecycleScope.launch { Shortcut.publish(this@MainActivity) }
         container.updates.checkAtStart {
             container.settings.settings
@@ -57,19 +56,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContent {
-            // On the main thread: these come from background work and bring up pages, which only it may build.
-            val main = Dispatchers.Main.immediate
-            val settings = container.appSettings.collectAsStateWithLifecycle(context = main).value ?: return@setContent
-            val ready by container.isReady.collectAsStateWithLifecycle(context = main)
-            val generation by container.dataGeneration.collectAsStateWithLifecycle(context = main)
-            val pendingLaunch by launch.collectAsStateWithLifecycle()
+            val settings = container.appSettings.collectAsStateWithLifecycle().value ?: return@setContent
+            val ready by container.isReady.collectAsStateWithLifecycle()
+            val generation by container.dataGeneration.collectAsStateWithLifecycle()
             AromaActivityTheme(settings) {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     if (ready) {
-                        // Recreate every page when all data is deleted so none of it stays on screen.
                         key(generation) {
-                            DataScope(generation) {
-                                AromaNavHost(launch = pendingLaunch, onLaunchConsume = { launch.value = null })
+                            CompositionLocalProvider(LocalViewModelStoreOwner provides rememberViewModelStoreOwner()) {
+                                AromaNavHost(openedFor)
                             }
                         }
                     }
@@ -78,10 +73,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Esc goes back, as in a desktop app: out of a mode, a page or what is open on it. Left to Android, it would
-     * turn into Back and close Aroma on its first page; taken here, it does nothing where there is no way back.
-     */
+    /** Esc closes what is open or goes back a page, but never closes Aroma. */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode != KeyEvent.KEYCODE_ESCAPE) return super.onKeyDown(keyCode, event)
         event.startTracking()
@@ -94,7 +86,6 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
-    /** Ctrl with F searches, with N adds a recipe, and with 1 to 4 opens a tab. */
     override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
         if (!event.isCtrlPressed) return super.onKeyShortcut(keyCode, event)
         val request =
@@ -104,11 +95,10 @@ class MainActivity : AppCompatActivity() {
                 in TAB_KEYS -> LaunchRequest.ShowTab(Tab.entries[TAB_KEYS.indexOf(keyCode)])
                 else -> return super.onKeyShortcut(keyCode, event)
             }
-        launch.value = request
+        launches.trySend(request)
         return true
     }
 
-    /** Lists the keys in Android's overview of shortcuts, with those of cook mode. */
     override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>, menu: Menu?, deviceId: Int) {
         super.onProvideKeyboardShortcuts(data, menu, deviceId)
         val ctrl = KeyEvent.META_CTRL_ON
@@ -134,11 +124,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        LaunchRequest.from(intent)?.let { launch.value = it }
+        open(intent)
+    }
+
+    private fun open(intent: Intent) {
+        LaunchRequest.from(intent)?.let(launches::trySend)
     }
 
     private companion object {
-        /** Ctrl with 1 to 4 opens the tabs in their order. */
         val TAB_KEYS = listOf(KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_3, KeyEvent.KEYCODE_4)
     }
 }

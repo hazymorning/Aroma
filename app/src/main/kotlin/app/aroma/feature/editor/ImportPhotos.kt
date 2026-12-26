@@ -1,6 +1,5 @@
 package app.aroma.feature.editor
 
-import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,13 +33,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.aroma.R
+import app.aroma.ui.components.DecorativeIcon
 import app.aroma.ui.components.Skeleton
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Glyph
@@ -52,17 +50,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** [take] is null on devices without a camera. */
+/** Nothing to [take] a photo with on a device without a camera. */
 internal class PhotoSources(val pick: () -> Unit, val take: (() -> Unit)?)
 
-/** Gallery and camera launchers that request at most [room] photos. */
 @Composable
-internal fun rememberPhotoSources(room: Int, onAdd: (List<Uri>) -> Unit): PhotoSources {
+internal fun rememberPhotoSources(room: Int, onOpenApp: (open: () -> Unit) -> Unit, onAdd: (List<Uri>) -> Unit): PhotoSources {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val openApp by rememberUpdatedState(onOpenApp)
     val add by rememberUpdatedState(onAdd)
     val pickOne = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> uri?.let { add(listOf(it)) } }
-    // PickMultipleVisualMedia needs a limit of at least 2, so the last free slot uses the single picker.
     val pickSome =
         rememberLauncherForActivityResult(remember(room) { PickMultipleVisualMedia(room.coerceAtLeast(2)) }) { uris ->
             if (uris.isNotEmpty()) add(uris)
@@ -79,7 +76,7 @@ internal fun rememberPhotoSources(room: Int, onAdd: (List<Uri>) -> Unit): PhotoS
         PhotoSources(
             pick = {
                 val request = PickVisualMediaRequest(PickVisualMedia.ImageOnly)
-                if (room > 1) pickSome.launch(request) else pickOne.launch(request)
+                openApp { if (room > 1) pickSome.launch(request) else pickOne.launch(request) }
             },
             take =
                 if (hasCamera) {
@@ -87,11 +84,7 @@ internal fun rememberPhotoSources(room: Int, onAdd: (List<Uri>) -> Unit): PhotoS
                         scope.launch {
                             val uri = withContext(Dispatchers.IO) { newCameraPhoto(context) }
                             taking = uri
-                            try {
-                                camera.launch(uri)
-                            } catch (_: ActivityNotFoundException) {
-                                taking = null
-                            }
+                            openApp { camera.launch(uri) }
                         }
                     }
                 } else {
@@ -110,7 +103,6 @@ internal fun PhotoStrip(
     modifier: Modifier = Modifier,
 ) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-        // On narrow screens the items shrink to share the row instead of overflowing it.
         photos.forEachIndexed { index, photo ->
             key(photo.id) {
                 PhotoThumbnail(photo, index + 1, editable, { onRemove(photo) }, Modifier.weight(1f, fill = false))
@@ -138,11 +130,7 @@ private fun PhotoThumbnail(
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier
-            .widthIn(max = PhotoSize)
-            .aspectRatio(1f),
-    ) {
+    Box(modifier.widthIn(max = PhotoTileSize).aspectRatio(1f)) {
         if (photo.file == null) {
             Skeleton(Modifier.matchParentSize(), shape = AromaTheme.shapes.thumbnail)
         } else {
@@ -160,16 +148,13 @@ private fun PhotoThumbnail(
                 RemovePhotoButton(
                     number,
                     onRemove,
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = RemoveReach, y = -RemoveReach),
+                    Modifier.align(Alignment.TopEnd).offset(x = RemoveReach, y = -RemoveReach),
                 )
             }
         }
     }
 }
 
-/** The touch target overhangs the photo's corner, well beyond the small visible disc. */
 @Composable
 private fun RemovePhotoButton(number: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val label = stringResource(R.string.add_photos_remove, number)
@@ -185,17 +170,10 @@ private fun RemovePhotoButton(number: Int, onClick: () -> Unit, modifier: Modifi
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier
-                .size(RemoveMark)
-                .background(AromaTheme.colors.bar, CircleShape),
+            Modifier.size(RemoveMark).background(AromaTheme.colors.bar, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                painterResource(R.drawable.ic_close),
-                contentDescription = null,
-                tint = AromaTheme.colors.ink,
-                modifier = Modifier.size(Glyph.meta),
-            )
+            DecorativeIcon(R.drawable.ic_close, AromaTheme.colors.ink, size = Glyph.meta)
         }
     }
 }
@@ -209,7 +187,7 @@ private fun AddPhotoTile(
 ) {
     Box(
         modifier
-            .widthIn(max = PhotoSize)
+            .widthIn(max = PhotoTileSize)
             .aspectRatio(1f)
             .clip(AromaTheme.shapes.thumbnail)
             .background(AromaTheme.tonalFill)
@@ -217,18 +195,10 @@ private fun AddPhotoTile(
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painterResource(icon),
-            contentDescription = null,
-            tint = AromaTheme.colors.inkSecondary,
-            modifier = Modifier.size(Glyph.nav),
-        )
+        DecorativeIcon(icon, AromaTheme.colors.inkSecondary, size = Glyph.nav)
     }
 }
 
-/** Largest thumbnail size, and the remove button's visible disc. */
-private val PhotoSize = 72.dp
+private val PhotoTileSize = 72.dp
 private val RemoveMark = 24.dp
-
-/** Lets the remove button's touch area overhang the corner while its disc sits [Space.s4] inside. */
 private val RemoveReach = (TouchTarget - RemoveMark) / 2 - Space.s4

@@ -1,15 +1,17 @@
 package app.aroma.widget
 
 import android.graphics.Bitmap
-import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.glance.GlanceModifier
+import androidx.glance.GlanceTheme
+import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
@@ -23,6 +25,7 @@ import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
+import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
@@ -36,47 +39,87 @@ import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.unit.ColorProvider
+import app.aroma.LaunchRequest
 import app.aroma.R
+import app.aroma.core.format.SEPARATOR
 import app.aroma.core.model.MealPlanEntry
-import app.aroma.ui.components.SEPARATOR
+import app.aroma.ui.components.glyph
 import app.aroma.ui.components.labelRes
 import app.aroma.ui.components.recipeTime
 import app.aroma.ui.components.todayMealLabel
 import app.aroma.ui.components.weekdayShort
-import app.aroma.ui.navigation.LaunchRequest
+import app.aroma.ui.theme.DarkColors
+import app.aroma.ui.theme.LightColors
 import java.time.LocalDate
 import kotlin.math.min
 
-/** The layout of [TodayLayout] for the widget's size. A meal opens its recipe; anything else opens the plan at its day. */
-@Composable
-internal fun TodayContent(state: TodayState) {
-    val layout = TodayLayout.at(LocalSize.current)
-    when (state) {
-        TodayState.Loading -> {
-            // A tile shows only a photo, so it loads on the photo placeholder instead of text lines.
-            if (layout == TodayLayout.Tile) WidgetSurface(color = WidgetColors.card) {} else WidgetSurface { LoadingOutline() }
-        }
+internal enum class TodayLayout {
+    /** One cell. */
+    Tile,
 
-        is TodayState.Ready -> {
-            when (layout) {
-                TodayLayout.Tile -> Tile(state)
-                TodayLayout.Line -> Line(state)
-                TodayLayout.Banner -> Banner(state)
-                TodayLayout.Cover -> Cover(state)
-                TodayLayout.Tonight -> Tonight(state)
-                TodayLayout.Week -> Week(state)
+    /** A row in landscape. */
+    Line,
+
+    /** A row of two or three cells. */
+    Banner,
+
+    /** Two rows of two or three cells. */
+    Cover,
+
+    /** Four cells wide. */
+    Tonight,
+
+    /** From three rows on. */
+    Week,
+    ;
+
+    companion object {
+        private val PortraitRow = 90.dp
+        private val CoverHeight = 170.dp
+
+        val WeekBelow = 180.dp
+        val LongRow = 440.dp
+
+        val smallestSizes: Set<DpSize> =
+            setOf(
+                DpSize(WidgetSizes.Smallest, WidgetSizes.Smallest),
+                DpSize(WidgetSizes.Wide, WidgetSizes.Smallest),
+                DpSize(WidgetSizes.Narrow, PortraitRow),
+                DpSize(WidgetSizes.Wide, PortraitRow),
+                DpSize(LongRow, PortraitRow),
+                DpSize(WidgetSizes.Narrow, CoverHeight),
+                DpSize(WidgetSizes.Wide, WeekBelow),
+                DpSize(WidgetSizes.Narrow, WidgetSizes.Tall),
+                DpSize(WidgetSizes.Wide, WidgetSizes.Tall),
+            )
+
+        fun at(size: DpSize): TodayLayout =
+            when {
+                size.width < WidgetSizes.Narrow -> Tile
+                size.height < PortraitRow -> if (size.width < WidgetSizes.Wide) Tile else Line
+                size.height >= WidgetSizes.Tall -> Week
+                size.width >= WidgetSizes.Wide -> Tonight
+                size.height >= CoverHeight -> Cover
+                else -> Banner
             }
-        }
     }
 }
 
-/**
- * What the widget leads with: the next meal, or its day when nothing is planned for it. [short] stands in for
- * [label] where that would be cut short, e.g. "Tomorrow" for "Tomorrow · Breakfast".
- */
+@Composable
+internal fun TodayContent(state: TodayState) {
+    when (TodayLayout.at(LocalSize.current)) {
+        TodayLayout.Tile -> Tile(state)
+        TodayLayout.Line -> Line(state)
+        TodayLayout.Banner -> Banner(state)
+        TodayLayout.Cover -> Cover(state)
+        TodayLayout.Tonight -> Tonight(state)
+        TodayLayout.Week -> Week(state)
+    }
+}
+
+/** What the widget leads with: the next meal, or the day itself when nothing is planned. */
 private class Lead(
-    val label: String,
-    val short: String,
+    val labels: List<String>,
     val name: String,
     val meal: MealPlanEntry?,
     val open: Action,
@@ -86,173 +129,136 @@ private class Lead(
 @ReadOnlyComposable
 private fun lead(plan: TodayPlan): Lead {
     val context = LocalContext.current
+    val day = context.getString(if (plan.showsToday) R.string.home_today else R.string.home_tomorrow)
+    val meal = plan.next ?: return Lead(listOf(day), context.getString(R.string.plan_nothing_planned), null, openPlan(plan.day.date))
+    val kind = context.getString(meal.meal.labelRes())
+    val labels =
+        if (plan.showsToday) {
+            listOf(context.resources.todayMealLabel(meal.meal), kind)
+        } else {
+            listOf(context.getString(R.string.widget_tomorrow_meal, kind), day)
+        }
+    return Lead(labels, meal.name, meal, open(meal))
+}
+
+@Composable
+private fun Tile(state: TodayState) {
+    val plan = state.plan
     val meal = plan.next
-    val today = plan.day.date == plan.today
-    val day = context.getString(if (today) R.string.widget_today else R.string.widget_tomorrow)
-    return when {
-        meal == null -> {
-            Lead(day, day, context.getString(R.string.widget_day_empty), meal = null, open = openPlan(plan.day.date))
-        }
-
-        today -> {
-            Lead(context.resources.todayMealLabel(meal.type), context.getString(meal.type.labelRes()), meal.name, meal, open(meal))
-        }
-
-        else -> {
-            Lead(
-                context.getString(R.string.widget_tomorrow_meal, context.getString(meal.type.labelRes())),
-                day,
-                meal.name,
-                meal,
-                open(meal),
-            )
-        }
+    if (meal == null) {
+        val title = if (plan.showsToday) R.string.widget_today_empty else R.string.widget_tomorrow_empty
+        WidgetMessage(R.drawable.ic_calendar_add, LocalContext.current.getString(title), openPlan(plan.day.date))
+        return
+    }
+    WidgetSurface(
+        GlanceModifier.clickable(open(meal)).semantics { contentDescription = meal.name },
+        color = if (state.nextPhoto != null) GlanceTheme.colors.background else GlanceTheme.colors.surfaceVariant,
+    ) {
+        val frame = GlanceModifier.fillMaxSize()
+        if (state.nextPhoto != null) Photo(state.nextPhoto, frame) else CentredGlyph(meal.glyph(), frame)
     }
 }
 
 @Composable
-private fun Tile(state: TodayState.Ready) {
-    val meal = state.plan.next
-    val photo = state.hero
-    when {
-        meal == null -> {
-            val today = state.plan.day.date == state.plan.today
-            WidgetMessage(
-                icon = R.drawable.ic_calendar_add,
-                title = LocalContext.current.getString(if (today) R.string.widget_today_empty else R.string.widget_tomorrow_empty),
-                onClick = openPlan(state.plan.day.date),
-            )
-        }
-
-        photo != null -> {
-            WidgetSurface(GlanceModifier.clickable(open(meal)).semantics { contentDescription = meal.name }) {
-                WidgetPhoto(photo, GlanceModifier.fillMaxSize())
-            }
-        }
-
-        else -> {
-            WidgetSurface(GlanceModifier.clickable(open(meal)).semantics { contentDescription = meal.name }, color = WidgetColors.card) {
-                Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    WidgetGlyph(meal.glyph, WidgetColors.onSurfaceVariant)
-                }
-            }
-        }
-    }
-}
-
-/** A landscape row: the name beside a thumbnail, under its label where the row is high enough. */
-@Composable
-private fun Line(state: TodayState.Ready) {
+private fun Line(state: TodayState) {
     val context = LocalContext.current
     val lead = lead(state.plan)
     val size = LocalSize.current
-    val side = min(ThumbnailSize, size.height - LineInset * 2)
-    val labelled = size.height >= context.spHeight(TEXT_LINE) + EyebrowGap + context.linesHeight(Serif.CardTitle)
+    val side = min(WidgetThumbnailSize, size.height - LineInset * 2)
     WidgetSurface(GlanceModifier.clickable(lead.open)) {
         Row(GlanceModifier.fillMaxSize().padding(horizontal = WidgetPadding), verticalAlignment = Alignment.CenterVertically) {
-            Thumbnail(lead.meal, state.thumbnails[lead.meal?.recipe?.id], side)
+            Thumbnail(state.thumbnails[lead.meal?.recipe?.photo], glyphOf(lead.meal), side)
             Spacer(GlanceModifier.width(RowGap))
-            Caption(lead, size.width - WidgetPadding * 2 - side - RowGap, Serif.CardTitle, lines = 1, labelled = labelled)
-        }
-    }
-}
-
-/**
- * The fade keeps the photo's top clear; the scrim below keeps the words legible on any photo, even a white plate.
- * The name takes a second line where one fits under the label.
- */
-@Composable
-private fun Banner(state: TodayState.Ready) {
-    val context = LocalContext.current
-    val lead = lead(state.plan)
-    val size = LocalSize.current
-    val photo = state.hero
-    val width = size.width - WidgetPadding * 2
-    val room = size.height - WidgetPadding * 2 - context.spHeight(TEXT_LINE) - EyebrowGap
-    val lines = (room / context.linesHeight(Serif.CardTitle)).toInt().coerceIn(1, 2)
-    WidgetSurface(GlanceModifier.clickable(lead.open)) {
-        if (photo != null) {
-            WidgetPhoto(photo, GlanceModifier.fillMaxSize())
-            Column(GlanceModifier.fillMaxSize()) {
-                // Takes what the words leave, so they keep their size however low the banner.
-                Box(GlanceModifier.fillMaxWidth().defaultWeight().background(ImageProvider(R.drawable.widget_scrim_fade))) {}
-                Caption(
-                    lead,
-                    width,
-                    Serif.CardTitle,
-                    lines,
-                    GlanceModifier
-                        .fillMaxWidth()
-                        .background(R.color.widget_scrim)
-                        .padding(start = WidgetPadding, end = WidgetPadding, bottom = WidgetPadding),
-                    onPhoto = true,
-                )
-            }
-        } else {
             Caption(
                 lead,
-                width,
+                size.width - WidgetPadding * 2 - side - RowGap,
                 Serif.CardTitle,
-                lines,
-                GlanceModifier.fillMaxSize().padding(horizontal = WidgetPadding),
-                verticalAlignment = Alignment.CenterVertically,
+                lines = 1,
+                labelled = size.height >= context.spToDp(META_LINE_HEIGHT) + LabelGap + context.linesHeight(Serif.CardTitle),
             )
         }
     }
 }
 
-/** Home's Today box in small: the photo, then the name under its label. */
 @Composable
-private fun Cover(state: TodayState.Ready) {
+private fun Banner(state: TodayState) {
+    val context = LocalContext.current
+    val lead = lead(state.plan)
+    val size = LocalSize.current
+    val width = size.width - WidgetPadding * 2
+    val room = size.height - WidgetPadding * 2 - context.spToDp(META_LINE_HEIGHT) - LabelGap
+    val lines = (room / context.linesHeight(Serif.CardTitle)).toInt().coerceIn(1, 2)
+    WidgetSurface(GlanceModifier.clickable(lead.open)) {
+        if (state.nextPhoto != null) {
+            Photo(state.nextPhoto, GlanceModifier.fillMaxSize())
+            Column(GlanceModifier.fillMaxSize()) {
+                Spacer(GlanceModifier.fillMaxWidth().defaultWeight().background(ImageProvider(R.drawable.widget_scrim_fade)))
+                Box(
+                    GlanceModifier
+                        .fillMaxWidth()
+                        .background(PhotoShade)
+                        .padding(start = WidgetPadding, end = WidgetPadding, bottom = WidgetPadding),
+                ) {
+                    Caption(lead, width, Serif.CardTitle, lines, onPhoto = true)
+                }
+            }
+        } else {
+            Box(GlanceModifier.fillMaxSize().padding(horizontal = WidgetPadding), contentAlignment = Alignment.CenterStart) {
+                Caption(lead, width, Serif.CardTitle, lines)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Cover(state: TodayState) {
     val lead = lead(state.plan)
     val width = LocalSize.current.width - WidgetPadding * 2
     WidgetSurface(GlanceModifier.clickable(lead.open)) {
         Column(GlanceModifier.fillMaxSize()) {
-            Picture(lead, state.hero, GlanceModifier.fillMaxWidth().defaultWeight())
-            Caption(
-                lead,
-                width,
-                if (width >= SectionWidth) Serif.Section else Serif.CardTitle,
-                lines = 2,
-                GlanceModifier.fillMaxWidth().padding(WidgetPadding),
-            )
+            val frame = GlanceModifier.fillMaxWidth().defaultWeight()
+            if (state.nextPhoto != null) {
+                Photo(state.nextPhoto, frame)
+            } else {
+                CentredGlyph(glyphOf(lead.meal), frame.background(GlanceTheme.colors.surfaceVariant))
+            }
+            Box(GlanceModifier.fillMaxWidth().padding(WidgetPadding)) {
+                Caption(lead, width, if (width >= SectionWidth) Serif.Section else Serif.CardTitle, lines = 2)
+            }
         }
     }
 }
 
-/**
- * The photo beside the name, and the coming days as in Home's week where there is room: below it, or beside it in
- * a long landscape row.
- */
 @Composable
-private fun Tonight(state: TodayState.Ready) {
+private fun Tonight(state: TodayState) {
     val context = LocalContext.current
     val lead = lead(state.plan)
     val size = LocalSize.current
     val inner = size.width - WidgetPadding * 2
     val beside = size.width >= TodayLayout.LongRow
     val below = !beside && size.height >= TodayLayout.WeekBelow
-    val strip = context.spHeight(META_LINE) + DayCircle + PlannedDot + StripGaps
+    val strip = context.spToDp(META_LINE_HEIGHT) + DayCircle + PlannedDot + StripGap * 2
     val top = size.height - WidgetPadding * 2 - if (below) strip + StripSpace else 0.dp
     val side = min(top, inner * PHOTO_SHARE)
     val stripWidth = if (beside) inner * STRIP_SHARE else 0.dp
     val words = inner - side - CaptionGap - if (beside) stripWidth + CaptionGap else 0.dp
-    val labelled = context.spHeight(TEXT_LINE) + EyebrowGap
-    val (serif, lines) = nameFit(words, top - labelled)
-    // The time, as in Home's Today box, where the name leaves a line for it.
-    val named = labelled + context.linesHeight(serif, context.serifLines(lead.name, serif, words, lines))
-    val time =
-        lead.meal
-            ?.recipe
-            ?.let { context.resources.recipeTime(it) }
-            ?.takeIf { top - named >= MetaGap + context.spHeight(META_LINE) }
+    val label = context.spToDp(META_LINE_HEIGHT) + LabelGap
+    val (serif, lines) = nameFit(words, top - label)
+    val named = label + context.linesHeight(serif, context.serifLines(lead.name, serif, words, lines))
+    val timed = top - named >= MetaGap + context.spToDp(META_LINE_HEIGHT)
+    val recipe = lead.meal?.recipe
     WidgetSurface {
         Column(GlanceModifier.fillMaxSize().padding(WidgetPadding)) {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Row(GlanceModifier.defaultWeight().clickable(lead.open)) {
-                    Picture(lead, state.hero, GlanceModifier.size(side), rounded = true)
+                    val frame = GlanceModifier.size(side)
+                    if (state.nextPhoto != null) {
+                        Photo(state.nextPhoto, frame.cornerRadius(16.dp))
+                    } else {
+                        CentredGlyph(glyphOf(lead.meal), frame.fill(GlanceTheme.colors.surfaceVariant, R.drawable.widget_card))
+                    }
                     Spacer(GlanceModifier.width(CaptionGap))
-                    Caption(lead, words, serif, lines, time = time)
+                    Caption(lead, words, serif, lines, time = if (timed) recipe?.let(context.resources::recipeTime) else null)
                 }
                 if (beside) {
                     Spacer(GlanceModifier.width(CaptionGap))
@@ -267,7 +273,6 @@ private fun Tonight(state: TodayState.Ready) {
     }
 }
 
-/** Set as large as Home's Today box sets it where two lines of that fit, else as card titles; up to three lines. */
 @Composable
 @ReadOnlyComposable
 private fun nameFit(width: Dp, room: Dp): Pair<Serif, Int> {
@@ -280,72 +285,63 @@ private fun nameFit(width: Dp, room: Dp): Pair<Serif, Int> {
     }
 }
 
-/** The shown day and the six after it, a dot under each with something planned, as Home's week. */
 @Composable
 private fun WeekStrip(plan: TodayPlan, modifier: GlanceModifier = GlanceModifier) {
     Row(modifier) {
-        plan.days.forEach { day -> StripDay(day, shown = day == plan.day, GlanceModifier.defaultWeight()) }
+        plan.days.forEach { StripDay(it, shown = it == plan.day, GlanceModifier.defaultWeight()) }
     }
 }
 
 @Composable
 private fun StripDay(day: PlanDay, shown: Boolean, modifier: GlanceModifier = GlanceModifier) {
     val context = LocalContext.current
-    val name = weekdayShort(day.date, context.resources.configuration.locales[0])
+    val colors = GlanceTheme.colors
+    val weekday = weekdayShort(day.date, context.locale)
     val planned = day.meals.isNotEmpty()
     val described =
-        context.getString(
-            if (planned) R.string.home_week_day_planned else R.string.home_week_day_free,
-            name,
-            day.date.dayOfMonth,
-        )
+        context.getString(if (planned) R.string.home_week_day_planned else R.string.home_week_day_free, weekday, day.date.dayOfMonth)
     Column(
         modifier.clickable(openPlan(day.date)).semantics { contentDescription = described },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(name, style = WidgetType.meta, maxLines = 1)
-        Spacer(GlanceModifier.height(StripGaps / 2))
-        val circle = if (shown) GlanceModifier.fill(WidgetColors.cta, R.drawable.widget_circle) else GlanceModifier
-        Box(GlanceModifier.size(DayCircle).then(circle), contentAlignment = Alignment.Center) {
+        Text(weekday, style = WidgetType.meta, maxLines = 1)
+        Spacer(GlanceModifier.height(StripGap))
+        val circle = GlanceModifier.size(DayCircle)
+        Box(
+            if (shown) circle.fill(colors.inverseSurface, R.drawable.widget_circle) else circle,
+            contentAlignment = Alignment.Center,
+        ) {
             SerifText(
                 day.date.dayOfMonth.toString(),
                 Serif.Figure,
                 DayCircle,
-                color = if (shown) WidgetColors.onCta else WidgetColors.onSurface,
-                inked = true,
+                color = if (shown) colors.inverseOnSurface else colors.onSurface,
+                tight = true,
             )
         }
-        Spacer(GlanceModifier.height(StripGaps / 2))
-        val dot = if (planned) GlanceModifier.fill(WidgetColors.primary, R.drawable.widget_circle) else GlanceModifier
-        Box(GlanceModifier.size(PlannedDot).then(dot)) {}
+        Spacer(GlanceModifier.height(StripGap))
+        val dot = GlanceModifier.size(PlannedDot)
+        Spacer(if (planned) dot.fill(colors.primary, R.drawable.widget_circle) else dot)
     }
 }
 
-/** The coming days as the plan lists them: a date beside each day's dishes, or a way to plan one. */
 @Composable
-private fun Week(state: TodayState.Ready) {
+private fun Week(state: TodayState) {
     val context = LocalContext.current
     val plan = state.plan
-    val wide = LocalSize.current.width >= WidgetSizes.Wide
     val planned = plan.days.count { it.meals.isNotEmpty() }
     WidgetSurface {
         Column(GlanceModifier.fillMaxSize()) {
             WidgetHeader(
-                title = context.getString(R.string.widget_meal_plan),
+                title = context.getString(R.string.nav_meal_plan),
+                subtitles = listOf(context.resources.getQuantityString(R.plurals.home_week_planned, planned, planned, plan.days.size)),
                 onClick = openPlan(plan.day.date),
                 modifier = GlanceModifier.padding(top = WidgetHeaderTop),
-                subtitles = listOf(context.resources.getQuantityString(R.plurals.home_week_planned, planned, planned, plan.days.size)),
             )
             LazyColumn(GlanceModifier.defaultWeight().padding(horizontal = WidgetPadding)) {
                 plan.days.forEachIndexed { index, day ->
-                    if (index > 0) item { Spacer(GlanceModifier.height(DaySpace)) }
-                    if (day.meals.isEmpty()) {
-                        item { OpenDay(plan, day, wide) }
-                    } else {
-                        items(day.meals) { meal ->
-                            if (wide) PlanRow(plan, day, meal, state.thumbnails[meal.recipe?.id]) else NarrowPlanRow(plan, day, meal)
-                        }
-                    }
+                    if (index > 0) item { Spacer(GlanceModifier.height(RowSpace)) }
+                    items(day.meals.ifEmpty { listOf(null) }) { DayRow(state, day, it) }
                 }
                 item { Spacer(GlanceModifier.height(WidgetPadding)) }
             }
@@ -353,148 +349,104 @@ private fun Week(state: TodayState.Ready) {
     }
 }
 
-/** As a row of the plan: the date by the day's first dish, then the dish's photo, name and meta. */
+/** A day without a dish offers to plan one. */
 @Composable
-private fun PlanRow(plan: TodayPlan, day: PlanDay, meal: MealPlanEntry, photo: Bitmap?) {
-    val width = LocalSize.current.width - WidgetPadding * 2 - DateWidth - ThumbnailSize - RowGap * 2
-    Row(GlanceModifier.fillMaxWidth().clickable(open(meal)).padding(vertical = RowSpace / 2)) {
-        DateColumn(plan, day.date, shown = meal == day.meals.first())
-        Spacer(GlanceModifier.width(RowGap))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Thumbnail(meal, photo, ThumbnailSize)
-            Spacer(GlanceModifier.width(RowGap))
-            Column {
-                SerifText(meal.name, Serif.CardTitle, width, maxLines = 2)
-                MealMeta(plan, meal, width)
-            }
-        }
-    }
-}
-
-/** Two cells wide leaves no room for photos, and the name takes the date's place under a line naming the day. */
-@Composable
-private fun NarrowPlanRow(plan: TodayPlan, day: PlanDay, meal: MealPlanEntry) {
-    Column(GlanceModifier.fillMaxWidth().clickable(open(meal)).padding(vertical = RowSpace / 2)) {
-        val width = LocalSize.current.width - WidgetPadding * 2
-        if (meal == day.meals.first()) DayLine(plan, day.date)
-        SerifText(meal.name, Serif.CardTitle, width, maxLines = 2)
-        MealMeta(plan, meal, width)
-    }
-}
-
-/** A day with nothing planned offers to plan a dish, in sage as the plan does. */
-@Composable
-private fun OpenDay(plan: TodayPlan, day: PlanDay, wide: Boolean) {
+private fun DayRow(state: TodayState, day: PlanDay, meal: MealPlanEntry?) {
     val context = LocalContext.current
-    val action = context.getString(R.string.plan_dish)
-    if (wide) {
-        Row(GlanceModifier.fillMaxWidth().clickable(openPlan(day.date)).padding(vertical = RowSpace / 2)) {
-            DateColumn(plan, day.date, shown = true)
+    val colors = GlanceTheme.colors
+    val size = LocalSize.current
+    val wide = size.width >= WidgetSizes.Wide
+    val dated = meal == day.meals.firstOrNull()
+    val inner = size.width - WidgetPadding * 2
+    val width = if (wide) inner - DateWidth - WidgetThumbnailSize - RowGap * 2 else inner
+    val onClick = if (meal != null) open(meal) else openPlan(day.date)
+    Row(GlanceModifier.fillMaxWidth().clickable(onClick).padding(vertical = RowSpace / 2)) {
+        if (wide) {
+            Column(GlanceModifier.width(DateWidth)) { if (dated) DateBeside(state.plan, day.date) }
             Spacer(GlanceModifier.width(RowGap))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    GlanceModifier.size(ThumbnailSize).fill(WidgetColors.card, R.drawable.widget_thumbnail),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    WidgetGlyph(R.drawable.ic_add, WidgetColors.primary, size = SmallGlyph)
-                }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (wide) {
+                val glyph = if (meal != null) colors.onSurfaceVariant else colors.primary
+                Thumbnail(state.thumbnails[meal?.recipe?.photo], meal?.glyph() ?: R.drawable.ic_add, WidgetThumbnailSize, glyph)
                 Spacer(GlanceModifier.width(RowGap))
-                Text(action, style = WidgetType.label.copy(color = WidgetColors.primary), maxLines = 1)
+            }
+            Column {
+                if (!wide && dated) DateAbove(state.plan, day.date)
+                if (meal != null) {
+                    SerifText(meal.name, Serif.CardTitle, width, maxLines = 2)
+                    MealMeta(state.plan, meal, width)
+                } else {
+                    Text(context.getString(R.string.plan_dish), style = WidgetType.label.copy(color = colors.primary), maxLines = 1)
+                }
             }
         }
-    } else {
-        Column(GlanceModifier.fillMaxWidth().clickable(openPlan(day.date)).padding(vertical = RowSpace / 2)) {
-            DayLine(plan, day.date)
-            Text(action, style = WidgetType.label.copy(color = WidgetColors.primary), maxLines = 1)
-        }
     }
 }
 
-/** "Today" or the weekday over the day's number, as beside the plan: today in sage, the days after it quieter. */
 @Composable
-private fun DateColumn(plan: TodayPlan, date: LocalDate, shown: Boolean) {
-    val today = date == plan.today
-    Column(GlanceModifier.width(DateWidth)) {
-        if (shown) {
-            Text(
-                dayName(date, plan.today),
-                style = if (today) WidgetType.meta.copy(color = WidgetColors.primary, fontWeight = FontWeight.Medium) else WidgetType.meta,
-                maxLines = 1,
-            )
-            SerifText(
-                date.dayOfMonth.toString(),
-                Serif.Numeral,
-                DateWidth,
-                color = if (today) WidgetColors.onSurface else WidgetColors.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-/** E.g. "Today 23" or "Tue 24", over a narrow week's dishes; today in sage. */
-@Composable
-private fun DayLine(plan: TodayPlan, date: LocalDate) {
+private fun DateAbove(plan: TodayPlan, date: LocalDate) {
     Text(
-        "${dayName(date, plan.today)} ${date.dayOfMonth}",
-        style = WidgetType.label.copy(color = if (date == plan.today) WidgetColors.primary else WidgetColors.onSurfaceVariant),
+        "${dayName(plan, date)} ${date.dayOfMonth}",
+        style = if (date == plan.today) WidgetType.label.copy(color = GlanceTheme.colors.primary) else WidgetType.label,
         maxLines = 1,
         modifier = GlanceModifier.padding(bottom = 2.dp),
     )
 }
 
-/**
- * "Dinner · 35 min", or a note's words when it has a title. The next meal says when it is, as the other layouts
- * label it, e.g. "Tonight · 35 min", in sage. Where the row is too narrow, the label shortens, then the detail goes.
- */
+@Composable
+private fun DateBeside(plan: TodayPlan, date: LocalDate) {
+    val colors = GlanceTheme.colors
+    val today = date == plan.today
+    Text(
+        dayName(plan, date),
+        style = if (today) WidgetType.meta.copy(color = colors.primary, fontWeight = FontWeight.Medium) else WidgetType.meta,
+        maxLines = 1,
+    )
+    SerifText(
+        date.dayOfMonth.toString(),
+        Serif.Numeral,
+        DateWidth,
+        color = if (today) colors.onSurface else colors.onSurfaceVariant,
+    )
+}
+
+/** "Dinner · 35 min"; the next meal says when it is instead, as in "Tonight · 35 min". */
 @Composable
 private fun MealMeta(plan: TodayPlan, meal: MealPlanEntry, width: Dp) {
     val context = LocalContext.current
     val next = meal == plan.next
-    val style = if (next) WidgetType.meta.copy(color = WidgetColors.primary) else WidgetType.meta
     val recipe = meal.recipe
     val detail =
-        (if (recipe != null) context.resources.recipeTime(recipe) else meal.note.takeIf { meal.title.isNotBlank() })
-            ?.takeIf { it.isNotBlank() }
-    val kinds = if (next) lead(plan).let { listOf(it.label, it.short) } else listOf(context.getString(meal.type.labelRes()))
-    val lines = kinds.map { listOfNotNull(it, detail).joinToString(SEPARATOR) } + kinds.last()
-    Text(lines.firstOrNull { context.fitsLine(it, style, width) } ?: lines.last(), style = style, maxLines = 1)
+        if (recipe != null) context.resources.recipeTime(recipe) else meal.note.takeIf { it.isNotBlank() && meal.title.isNotBlank() }
+    val labels = if (next) lead(plan).labels else listOf(context.getString(meal.meal.labelRes()))
+    FittingText(
+        labels.map { listOfNotNull(it, detail).joinToString(SEPARATOR) } + labels.last(),
+        if (next) WidgetType.meta.copy(color = GlanceTheme.colors.primary) else WidgetType.meta,
+        width,
+    )
 }
 
-/**
- * The lead's name under its label, unless [labelled] is false where the height has no room for both, and over its
- * [time] where given.
- */
 @Composable
 private fun Caption(
     lead: Lead,
     width: Dp,
     serif: Serif,
     lines: Int,
-    modifier: GlanceModifier = GlanceModifier,
-    onPhoto: Boolean = false,
     labelled: Boolean = true,
     time: String? = null,
-    verticalAlignment: Alignment.Vertical = Alignment.Top,
+    onPhoto: Boolean = false,
 ) {
-    val context = LocalContext.current
-    Column(modifier, verticalAlignment = verticalAlignment) {
+    Column {
         if (labelled) {
-            val label = if (context.fitsLine(lead.label, WidgetType.meta, width)) lead.label else lead.short
-            val color = if (onPhoto) photoColor(R.color.widget_on_photo_variant) else WidgetColors.onSurfaceVariant
-            Text(label, style = WidgetType.meta.copy(color = color), maxLines = 1)
-            Spacer(GlanceModifier.height(EyebrowGap))
+            FittingText(lead.labels, if (onPhoto) WidgetType.meta.copy(color = LabelOnPhoto) else WidgetType.meta, width)
+            Spacer(GlanceModifier.height(LabelGap))
         }
-        SerifText(
-            lead.name,
-            serif,
-            width,
-            color = if (onPhoto) photoColor(R.color.widget_on_photo) else WidgetColors.onSurface,
-            maxLines = lines,
-        )
+        SerifText(lead.name, serif, width, color = if (onPhoto) NameOnPhoto else GlanceTheme.colors.onSurface, maxLines = lines)
         if (time != null) {
             Spacer(GlanceModifier.height(MetaGap))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                WidgetGlyph(R.drawable.ic_clock, WidgetColors.onSurfaceVariant, size = MetaGlyph)
+                WidgetGlyph(R.drawable.ic_clock, size = 16.dp)
                 Spacer(GlanceModifier.width(4.dp))
                 Text(time, style = WidgetType.meta, maxLines = 1)
             }
@@ -502,119 +454,67 @@ private fun Caption(
     }
 }
 
-/** Same in light and dark, as the photo behind does not change with the theme. */
 @Composable
-@ReadOnlyComposable
-private fun photoColor(
-    @ColorRes id: Int,
-): ColorProvider = ColorProvider(Color(LocalContext.current.getColor(id)))
+private fun Photo(bitmap: Bitmap, modifier: GlanceModifier = GlanceModifier) {
+    Image(ImageProvider(bitmap), contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
+}
 
-/**
- * The lead's photo, else a stand-in as the app's cards show one: the meal's glyph, or the plan's when nothing is
- * planned. [rounded] gives it the cards' corners; otherwise it runs to the widget's edges.
- */
 @Composable
-private fun Picture(lead: Lead, photo: Bitmap?, modifier: GlanceModifier = GlanceModifier, rounded: Boolean = false) {
+private fun Thumbnail(
+    photo: Bitmap?,
+    @DrawableRes glyph: Int,
+    side: Dp,
+    color: ColorProvider = GlanceTheme.colors.onSurfaceVariant,
+) {
+    val frame = GlanceModifier.size(side)
     if (photo != null) {
-        WidgetPhoto(photo, if (rounded) modifier.cornerRadius(CardCorner) else modifier)
+        Photo(photo, frame.cornerRadius(12.dp))
     } else {
-        Box(
-            if (rounded) modifier.fill(WidgetColors.card) else modifier.background(WidgetColors.card),
-            contentAlignment = Alignment.Center,
-        ) {
-            WidgetGlyph(lead.meal?.glyph ?: R.drawable.ic_calendar_add, WidgetColors.onSurfaceVariant)
-        }
+        CentredGlyph(glyph, frame.fill(GlanceTheme.colors.surfaceVariant, R.drawable.widget_thumbnail), color, size = 20.dp)
     }
 }
 
-/** [meal]'s photo, or its glyph on the photo's stand-in; with no meal, the plan's glyph. */
-@Composable
-private fun Thumbnail(meal: MealPlanEntry?, photo: Bitmap?, side: Dp) {
-    if (photo != null) {
-        WidgetPhoto(photo, GlanceModifier.size(side).cornerRadius(ThumbnailCorner))
-    } else {
-        Box(GlanceModifier.size(side).fill(WidgetColors.card, R.drawable.widget_thumbnail), contentAlignment = Alignment.Center) {
-            WidgetGlyph(meal?.glyph ?: R.drawable.ic_calendar_add, WidgetColors.onSurfaceVariant, size = SmallGlyph)
-        }
-    }
-}
+@DrawableRes
+private fun glyphOf(meal: MealPlanEntry?): Int = meal?.glyph() ?: R.drawable.ic_calendar_add
 
-/** A meal with a recipe opens the recipe; a note opens the plan at its day. */
 @Composable
 @ReadOnlyComposable
 private fun open(meal: MealPlanEntry): Action {
-    val context = LocalContext.current
     val recipe = meal.recipe ?: return openPlan(meal.date)
-    return actionStartActivity(LaunchRequest.Recipe(recipe.id).intent(context))
+    return actionStartActivity(LaunchRequest.Recipe(recipe.id).intent(LocalContext.current))
 }
 
 @Composable
 @ReadOnlyComposable
 private fun openPlan(day: LocalDate): Action = actionStartActivity(LaunchRequest.MealPlan(day).intent(LocalContext.current))
 
-/** "Today", then the short weekday, as beside the plan. */
 @Composable
 @ReadOnlyComposable
-private fun dayName(date: LocalDate, today: LocalDate): String {
+private fun dayName(plan: TodayPlan, date: LocalDate): String {
     val context = LocalContext.current
-    return if (date == today) context.getString(R.string.widget_today) else weekdayShort(date, context.resources.configuration.locales[0])
+    return if (date == plan.today) context.getString(R.string.home_today) else weekdayShort(date, context.locale)
 }
 
-private val MealPlanEntry.name: String get() = recipe?.name ?: title.ifBlank { note }
+private val PhotoShade = Color(0x99000000)
+private val NameOnPhoto = ColorProvider(LightColors.background)
+private val LabelOnPhoto = ColorProvider(DarkColors.ink)
 
-@get:DrawableRes
-private val MealPlanEntry.glyph: Int get() = if (recipe != null) R.drawable.ic_plate else R.drawable.ic_notes
+internal val WidgetThumbnailSize = 48.dp
 
-/** Photos the widget shows beside a name, as in the plan. */
-internal val ThumbnailSize = 48.dp
-
-/** Between a label and the name under it. */
-private val EyebrowGap = 4.dp
-
-/** A weekday's or a time's line at 13 sp. */
-private const val META_LINE = 18f
-
-/** Between a name and its time. */
-private val MetaGap = 6.dp
-
-private val MetaGlyph = 16.dp
-
-/** Between a photo and its words. */
-private val CaptionGap = 16.dp
-
-/** Between a thumbnail and its words, and between a date and its row. */
-private val RowGap = 12.dp
-
-/** Between rows of the week. */
-private val RowSpace = 12.dp
-
-/** Added between the week's days, so they stand twice as far apart as its rows, as on the plan. */
-private val DaySpace = RowSpace
-
-/** Room above and below a landscape row's thumbnail. */
-private val LineInset = 8.dp
-
-/** Names get Home's large serif from this width of words, where its two lines hold most names. */
-private val SectionWidth = 150.dp
-
+private const val META_LINE_HEIGHT = 18f
 private const val NAME_LINES = 3
-
-/** Of the width inside the padding, the photo beside the name takes at most this share. */
 private const val PHOTO_SHARE = 0.4f
-
-/** Of the width inside the padding, a strip beside the name takes this share. */
 private const val STRIP_SHARE = 0.42f
 
-/** Between the photo and the week under it. */
+private val SectionWidth = 150.dp
+private val LabelGap = 4.dp
+private val MetaGap = 6.dp
+private val CaptionGap = 16.dp
+private val RowGap = 12.dp
+private val RowSpace = 12.dp
+private val LineInset = 8.dp
 private val StripSpace = 12.dp
-
+private val StripGap = 4.dp
 private val DayCircle = 32.dp
 private val PlannedDot = 4.dp
-
-/** Above and below a day's circle. */
-private val StripGaps = 8.dp
-
-/** Wide enough for "Today" and two digits beside the plan's rows. */
 private val DateWidth = 44.dp
-
-private val SmallGlyph = 20.dp

@@ -12,14 +12,13 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import android.text.style.LineHeightSpan
-import android.util.TypedValue
 import androidx.annotation.FontRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
 import androidx.glance.ColorFilter
+import androidx.glance.GlanceTheme
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
@@ -31,71 +30,42 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** The app's serif roles (Type.kt) that the widgets use, in sp. */
 internal enum class Serif(
     @param:FontRes val font: Int,
     val size: Float,
     val lineHeight: Float,
     val tabular: Boolean = false,
 ) {
-    /**
-     * The lead meal where it has the room, as in Home's Today box, and a list's or the plan's name, as atop shopping
-     * mode.
-     */
     Section(R.font.newsreader_subhead, 22f, 28f),
-
-    /** Recipe names in rows, and messages. */
     CardTitle(R.font.newsreader_text, 17f, 22f),
-
-    /** Dates in a row of days, as in Home's week. */
     Figure(R.font.newsreader_text, 17f, 22f, tabular = true),
-
-    /** Day numbers beside the plan, and counts. */
     Numeral(R.font.newsreader_display, 28f, 32f, tabular = true),
 }
 
-/**
- * [text] set in [serif] within [width], at most [maxLines] lines and ended with an ellipsis beyond. Launchers
- * inflate widgets where an app's fonts cannot load, so the words come as an image, tinted like text and as wide
- * as their longest line; screen readers read [text]. [inked] bounds the image by the glyphs themselves rather
- * than the line, so a figure centres in a circle by its looks.
- */
 @Composable
 internal fun SerifText(
     text: String,
     serif: Serif,
     width: Dp,
-    color: ColorProvider = WidgetColors.onSurface,
+    color: ColorProvider = GlanceTheme.colors.onSurface,
     maxLines: Int = 1,
     centred: Boolean = false,
-    inked: Boolean = false,
+    tight: Boolean = false,
 ) {
     val context = LocalContext.current
     val words =
-        remember(context, text, serif, width, maxLines, centred, inked) {
-            Setting(context, serif, width, maxLines, centred).draw(text, inked)
+        remember(context, text, serif, width, maxLines, centred, tight) {
+            Typesetter(context, serif, width, maxLines, centred).draw(text, tight)
         }
     Image(ImageProvider(words), contentDescription = text, colorFilter = ColorFilter.tint(color))
 }
 
-/** How many lines [text] takes in [serif] within [width], at most [maxLines]. */
 internal fun Context.serifLines(text: String, serif: Serif, width: Dp, maxLines: Int): Int =
-    Setting(this, serif, width, maxLines, centred = false).layout(text).lineCount
+    Typesetter(this, serif, width, maxLines, centred = false).layout(text).lineCount
 
-/** Height of [lines] lines of [serif] at the reader's text size, for working out how many lines fit. */
-internal fun Context.linesHeight(serif: Serif, lines: Int = 1): Dp = spHeight(serif.lineHeight) * lines
+internal fun Context.linesHeight(serif: Serif, lines: Int = 1): Dp = spToDp(serif.lineHeight) * lines
 
-/** [sp] in dp at the reader's text size, which grows sizes less the larger they are from Android 14. */
-internal fun Context.spHeight(sp: Float): Dp {
-    val metrics = resources.displayMetrics
-    return (TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, metrics) / metrics.density).dp
-}
-
-/**
- * Lines balanced and hyphenated in the app's language, as Type.kt sets titles, each at the role's height with
- * its glyphs centred as in the app.
- */
-private class Setting(
+private class Typesetter(
     context: Context,
     serif: Serif,
     width: Dp,
@@ -104,16 +74,16 @@ private class Setting(
 ) {
     private val metrics = context.resources.displayMetrics
     private val room = (width.value * metrics.density).toInt().coerceAtLeast(1)
-    private val lineHeight = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, serif.lineHeight, metrics).roundToInt()
+    private val lineHeight = context.spToPx(serif.lineHeight).roundToInt()
     private val paint =
         TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = ResourcesCompat.getFont(context, serif.font)
-            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, serif.size, metrics)
-            textLocale = context.resources.configuration.locales[0]
+            textSize = context.spToPx(serif.size)
+            textLocale = context.locale
             if (serif.tabular) fontFeatureSettings = TABULAR
         }
 
-    @Suppress("WrongConstant") // Layout's strategy is LineBreaker's under its older name; lint asks for the one from Android 10.
+    @Suppress("WrongConstant")
     fun layout(text: String): Layout {
         val spanned = SpannableString(text).apply { setSpan(CentredLine(lineHeight), 0, length, Spanned.SPAN_INCLUSIVE_INCLUSIVE) }
         return StaticLayout.Builder
@@ -127,10 +97,9 @@ private class Setting(
             .build()
     }
 
-    /** An alpha mask of [text] for the widget to tint. */
-    fun draw(text: String, inked: Boolean): Bitmap {
+    fun draw(text: String, tight: Boolean): Bitmap {
         val layout = layout(text)
-        val bounds = if (inked) ink(text, layout) else lines(text, layout)
+        val bounds = if (tight) boundsOfGlyphs(text, layout) else boundsOfLines(text, layout)
         val bitmap = Bitmap.createBitmap(metrics, bounds.width().coerceAtLeast(1), bounds.height().coerceAtLeast(1), Bitmap.Config.ALPHA_8)
         Canvas(bitmap).apply {
             translate(-bounds.left.toFloat(), -bounds.top.toFloat())
@@ -139,43 +108,30 @@ private class Setting(
         return bitmap
     }
 
-    /**
-     * From the start of the widest line to its end, and from the top of the first line to the foot of the last;
-     * an accent rising above the first line or a tail below the last widens the bounds rather than being cut off.
-     */
-    private fun lines(text: String, layout: Layout): Rect {
-        val last = layout.lineCount - 1
-        var left = room.toFloat()
-        var right = 0f
-        for (line in 0..last) {
-            left = min(left, layout.getLineLeft(line))
-            right = max(right, layout.getLineRight(line))
-        }
-        if (layout.getEllipsisCount(last) > 0) {
-            left = 0f
-            right = room.toFloat()
-        }
-        // Room for a glyph reaching past its advance, such as the hook of a final "f".
-        val overhang = ceil(paint.textSize * OVERHANG).toInt()
+    private fun boundsOfLines(text: String, layout: Layout): Rect {
+        val lines = 0 until layout.lineCount
+        val last = lines.last
+        val cutShort = layout.getEllipsisCount(last) > 0
+        val left = if (cutShort) 0 else lines.minOf(layout::getLineLeft).toInt()
+        val right = if (cutShort) room else ceil(lines.maxOf(layout::getLineRight)).toInt()
+        val overhang = ceil(paint.textSize * GLYPH_OVERHANG).toInt()
         val ink = Rect()
         paint.getTextBounds(text, layout.getLineStart(0), layout.getLineEnd(0), ink)
         val top = min(0, layout.getLineBaseline(0) + ink.top)
         paint.getTextBounds(text, layout.getLineStart(last), layout.getLineEnd(last), ink)
         val bottom = max(layout.height, layout.getLineBaseline(last) + ink.bottom)
-        return Rect((left.toInt() - overhang).coerceAtLeast(0), top, min(ceil(right).toInt() + overhang, room), bottom)
+        return Rect(max(left - overhang, 0), top, min(right + overhang, room), bottom)
     }
 
-    /** The glyphs of a single line, with a pixel to spare for their soft edge. */
-    private fun ink(text: String, layout: Layout): Rect {
+    private fun boundsOfGlyphs(text: String, layout: Layout): Rect {
         val ink = Rect()
         paint.getTextBounds(text, 0, layout.getLineEnd(0), ink)
-        val start = layout.getLineLeft(0).toInt()
-        val baseline = layout.getLineBaseline(0)
-        return Rect(start + ink.left - 1, baseline + ink.top - 1, start + ink.right + 1, baseline + ink.bottom + 1)
+        ink.offset(layout.getLineLeft(0).toInt(), layout.getLineBaseline(0))
+        ink.inset(-1, -1)
+        return ink
     }
 }
 
-/** Gives every line [height], its glyphs centred within, as Type.kt's line height style does. */
 private class CentredLine(private val height: Int) : LineHeightSpan {
     override fun chooseHeight(
         text: CharSequence,
@@ -193,5 +149,4 @@ private class CentredLine(private val height: Int) : LineHeightSpan {
     }
 }
 
-/** Of the text size; a serif's widest overhang stays well within. */
-private const val OVERHANG = 0.08f
+private const val GLYPH_OVERHANG = 0.08f

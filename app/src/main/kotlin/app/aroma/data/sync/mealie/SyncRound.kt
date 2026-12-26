@@ -1,32 +1,19 @@
 package app.aroma.data.sync.mealie
 
 import androidx.room.withTransaction
-import app.aroma.core.model.Organizer
-import app.aroma.core.model.OrganizerKind
 import app.aroma.data.local.AromaDatabase
-import app.aroma.data.local.OrganizerType
-import app.aroma.data.local.nameKey
+import app.aroma.data.local.MealieKind
+import app.aroma.data.local.MealieLink
 import app.aroma.data.photo.PhotoStore
 import app.aroma.data.repository.RecipeRepository
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import retrofit2.HttpException
 import java.time.Clock
-import java.time.LocalDate
 
-/** Localized text the sync writes to Mealie and to local data. */
-interface SyncWords {
-    /** Formats a duration like "1 Std. 20 Min.". */
-    fun duration(seconds: Int): String
-
-    /** Timeline subject such as "Mara made this". */
-    fun madeThis(user: String): String
-
-    /** Name of a conflict copy of [name], dated [day]. */
-    fun otherVersion(name: String, day: LocalDate): String
-}
-
-/** State of one sync run. A [full] run lists all recipes, which is required to treat a missing one as deleted. */
+/** One run of the sync. Unless it is [full], it looks only at the recipes that changed in Mealie and misses deleted ones. */
 internal class SyncRound(
     val api: MealieApi,
     val session: Session,
@@ -36,96 +23,110 @@ internal class SyncRound(
     val words: SyncWords,
     val clock: Clock,
     val full: Boolean,
+    /** For something that can't be synced, for instance a change this account may not make in Mealie. */
+    val noteRefusal: suspend () -> Unit,
 ) {
     val links = database.mealie()
-    val rows = database.recipes()
+    val recipeDao = database.recipes()
 
-    /** Set by [OrganizerSync], which runs first. */
-    var organizers: OrganizerLinks = OrganizerLinks(emptyMap(), emptyMap())
+    private var mayOrganize = true
 
     fun now(): Long = clock.millis()
 
     suspend fun <T> transaction(block: suspend () -> T): T = database.withTransaction { block() }
+
+    /** Syncs one item. If Mealie refuses it, the others go on and the settings say so; then this is false. */
+    suspend fun item(block: suspend () -> Unit): Boolean {
+        val accepted = unlessRefused(block) != null
+        if (!accepted) noteRefusal()
+        return accepted
+    }
+
+    /** Adds a category, tag, tool or label in Mealie. Without the right to, Mealie is not asked again for each of the others. */
+    suspend fun organize(create: suspend () -> JsonObject?): JsonObject? =
+        unlessRefused {
+            try {
+                if (mayOrganize) create() else null
+            } catch (error: HttpException) {
+                mayOrganize = error.code() != FORBIDDEN
+                throw error
+            }
+        }
+
+    /** From [version] on, both sides have the same. */
+    suspend fun agree(kind: MealieKind, localId: String, theirs: JsonObject, version: Long) {
+        val link = MealieLink(kind, localId, theirs.id, version, theirs.toString())
+        if (link != links.link(kind, localId)) links.upsertLink(link)
+    }
 }
 
-/** Two-way mapping between local and Mealie organizers. */
-internal class OrganizerLinks(
-    /** By local id. */
-    private val mealie: Map<String, OrganizerDto>,
-    /** By kind and Mealie id. */
-    private val local: Map<Pair<MealieKind, String>, Organizer>,
+/**
+ * Brings everything of one [kind] together. What Mealie no longer lists goes first, which frees its name for another;
+ * then come Mealie's items and last those only the phone has. What the phone deleted is deleted in Mealie, and comes
+ * back to the phone if Mealie refuses.
+ */
+internal suspend fun <Row : Any> SyncRound.pass(
+    kind: MealieKind,
+    listed: List<JsonObject>,
+    rows: suspend () -> List<Row>,
+    row: suspend (String) -> Row?,
+    id: (Row) -> String,
+    adopt: suspend (JsonObject) -> Unit,
+    merge: suspend (MealieLink, Row, JsonObject) -> Unit,
+    create: suspend (Row) -> Unit,
+    removeOnPhone: suspend (MealieLink, Row) -> Unit,
+    deleteInMealie: suspend (String) -> Unit,
+    restore: suspend (JsonObject) -> Unit = adopt,
+    isInReach: (Row) -> Boolean = { true },
+    changedAt: (Row) -> Long = { 0 },
 ) {
-    /** Comparison key: Mealie's id, or the name while Mealie doesn't have it. */
-    fun key(organizer: Organizer): String = mealie[organizer.id]?.id ?: newOrganizerKey(organizer)
-
-    /** The organizer as a Mealie recipe references it; null if Mealie doesn't have it. */
-    fun json(organizer: Organizer): JsonObject? =
-        mealie[organizer.id]?.let { MealieJson.encodeToJsonElement(OrganizerDto.serializer(), it).jsonObject }
-
-    /** The local organizer; an unknown one is created by name when the recipe is saved. */
-    fun local(kind: MealieKind, organizer: OrganizerDto): Organizer = local[kind to organizer.id] ?: Organizer.new(organizer.name)
-
-    fun mealieId(id: String): String? = mealie[id]?.id
-
-    /** Local id of the organizer a cookbook filter names by [key] ("id", "slug" or name). */
-    fun find(kind: MealieKind, key: String, value: String): String? =
-        local.entries
-            .firstOrNull { (named, organizer) ->
-                named.first == kind &&
-                    when (key) {
-                        "id" -> named.second == value
-                        "slug" -> mealie[organizer.id]?.slug == value
-                        else -> nameKey(organizer.name) == nameKey(value)
-                    }
-            }?.value
-            ?.id
-
-    companion object {
-        suspend fun read(round: SyncRound): OrganizerLinks {
-            val mealie = mutableMapOf<String, OrganizerDto>()
-            val local = mutableMapOf<Pair<MealieKind, String>, Organizer>()
-            val dao = round.database.organizers()
-            for (kind in MealieOrganizerKinds) {
-                val entities = dao.all(kind.organizerType()).associateBy { it.id }
-                for (link in round.links.links(kind)) {
-                    val entity = entities[link.localId] ?: continue
-                    val dto =
-                        link.base?.let { MealieJson.decodeFromString(OrganizerDto.serializer(), it) }
-                            ?: OrganizerDto(link.mealieId, entity.name)
-                    mealie[entity.id] = dto
-                    local[kind to link.mealieId] = Organizer(entity.id, entity.name)
-                }
-            }
-            return OrganizerLinks(mealie, local)
+    val ids = listed.mapTo(mutableSetOf()) { it.id }
+    for (link in links.links(kind).filter { it.mealieId !in ids }) {
+        transaction {
+            val here = row(link.localId)
+            if (here != null && !isInReach(here)) return@transaction
+            if (here != null) removeOnPhone(link, here)
+            links.deleteLink(kind, link.localId)
         }
     }
+    // First what the phone deleted, then the rest in the order it was changed there: one may have taken the name another gave up.
+    val onPhone = rows().associateBy(id)
+    val changes = links.links(kind).associate { link -> link.mealieId to onPhone[link.localId]?.let(changedAt) }
+    for (theirs in listed.sortedBy { changes[it.id] }) {
+        item {
+            val link = links.linkOf(kind, theirs.id)
+            val here = link?.let { row(it.localId) }
+            when {
+                link == null -> {
+                    adopt(theirs)
+                }
+
+                here != null -> {
+                    merge(link, here, theirs)
+                }
+
+                else -> {
+                    // Mealie has just listed it. If it can't find it now, it belongs to another household.
+                    val deleted = item { deleteInMealie(theirs.id) }
+                    links.deleteLink(kind, link.localId)
+                    if (!deleted) restore(theirs)
+                }
+            }
+        }
+    }
+    val linked = links.links(kind).mapTo(mutableSetOf()) { it.localId }
+    for (here in rows().filter { id(it) !in linked }) item { create(here) }
 }
 
-/** Organizer kinds in sync order. */
-internal val MealieOrganizerKinds = listOf(MealieKind.Category, MealieKind.Tag, MealieKind.Tool)
-
-internal fun MealieKind.organizerType(): OrganizerType =
-    when (this) {
-        MealieKind.Category -> OrganizerType.Category
-        MealieKind.Tag -> OrganizerType.Tag
-        else -> OrganizerType.Tool
+internal fun <T> pages(load: suspend (Int) -> PageDto<T>): Flow<List<T>> =
+    flow {
+        var page = 1
+        do {
+            val found = load(page)
+            emit(found.items)
+        } while (page++ < found.totalPages)
     }
 
-internal fun OrganizerKind.mealieKind(): MealieKind =
-    when (this) {
-        OrganizerKind.Category -> MealieKind.Category
-        OrganizerKind.Tag -> MealieKind.Tag
-    }
-
-/** API path segment of this kind. */
-internal fun MealieKind.path(): String =
-    when (this) {
-        MealieKind.Category -> "categories"
-        MealieKind.Tag -> "tags"
-        else -> "tools"
-    }
-
-/** Runs [block], returning null on 404. */
 internal suspend fun <T> orMissing(block: suspend () -> T): T? =
     try {
         block()
@@ -133,46 +134,70 @@ internal suspend fun <T> orMissing(block: suspend () -> T): T? =
         if (error.code() == NOT_FOUND) null else throw error
     }
 
-/**
- * Whether a retry would be refused again: invalid data, another household's recipe, or, in Mealie 2.0,
- * a recipe renamed by a PATCH, which then fails with 500 NoResultFound.
- */
-internal fun refusedForGood(error: Throwable): Boolean {
-    if (error !is HttpException) return false
-    return when (error.code()) {
-        BAD_REQUEST, FORBIDDEN, CONFLICT, UNPROCESSABLE -> {
-            true
-        }
+/** A recipe has more text than the phone's database can hold. */
+internal class TooLong : Exception()
 
-        SERVER_ERROR -> {
-            error
-                .response()
-                ?.errorBody()
-                ?.string()
-                ?.contains("NoResultFound") == true
-        }
-
-        else -> {
-            false
-        }
+internal suspend fun <T> unlessRefused(block: suspend () -> T): T? =
+    try {
+        block()
+    } catch (_: TooLong) {
+        null
+    } catch (error: HttpException) {
+        if (error.isRefusal) null else throw error
     }
-}
 
-private const val BAD_REQUEST = 400
-private const val FORBIDDEN = 403
+/**
+ * Something Mealie does not accept, does not have or this account may not do. Signed out, too slow and too many requests
+ * are none, as they concern every item. Mealie 2.0 fails like this at a recipe that another app renamed or made without
+ * all that belongs to it, and when it deletes the favorite of another account.
+ */
+private val HttpException.isRefusal: Boolean
+    get() =
+        when (code()) {
+            UNAUTHORIZED, REQUEST_TIMEOUT, TOO_MANY_REQUESTS -> false
+            in CLIENT_ERRORS -> true
+            SERVER_ERROR -> reason().let { reason -> ErrorsOfOneItem.any { it in reason } }
+            else -> false
+        }
+
+private val ErrorsOfOneItem = listOf("NoResultFound", "StaleDataError", "ValidationError")
+
+private fun HttpException.reason(): String = response()?.errorBody()?.string().orEmpty()
+
+/**
+ * What the phone is about to send is noted beside what both sides agreed on. If the connection breaks before Mealie
+ * answers, the next run knows it for the phone's own.
+ */
+internal fun JsonObject.sending(fields: JsonObject): JsonObject = JsonObject(this + (SENT to fields))
+
+internal val JsonObject.sent: JsonObject? get() = this[SENT] as? JsonObject
+
+internal fun JsonObject.withoutSent(): JsonObject = JsonObject(this - SENT)
+
+/** What both sides agreed on, with what the phone sent since then as far as [theirs] has it. */
+internal fun JsonObject.withSentIn(theirs: JsonObject): JsonObject =
+    JsonObject(withoutSent() + sent.orEmpty().filter { (field, value) -> theirs[field] == value })
+
+private const val SENT = "sentByAroma"
+
+internal val JsonObject.id: String get() = text("id").orEmpty()
+
+internal val JsonObject.name: String get() = text("name").orEmpty().trim()
+
+internal fun JsonObject.withName(name: String): JsonObject = JsonObject(this + ("name" to JsonPrimitive(name)))
+
+internal const val UNAUTHORIZED = 401
+internal const val FORBIDDEN = 403
 internal const val NOT_FOUND = 404
-private const val CONFLICT = 409
-private const val UNPROCESSABLE = 422
+internal const val METHOD_NOT_ALLOWED = 405
+private const val REQUEST_TIMEOUT = 408
+private const val TOO_MANY_REQUESTS = 429
 internal const val SERVER_ERROR = 500
+private val CLIENT_ERRORS = 400..499
 
-/** A link's local version that matches no real one, so the item counts as changed locally. */
-internal const val NOT_AGREED = -1L
-
-/** Length of the date part, "2026-11-24". */
 internal const val DATE_LENGTH = 10
 
 internal const val SECONDS_PER_MINUTE = 60
 
-/** Mealie's photo in full size and scaled down. */
 internal const val ORIGINAL_PHOTO = "original.webp"
 internal const val SMALL_PHOTO = "min-original.webp"

@@ -3,10 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Whether the phone has a network, to show what is stored at once without one and refresh once one joins. -->
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- An import keeps running, with a notification, after the user leaves its screen. -->
+    <!-- Imports of links, texts and photos and reworks by the AI go on, with a notification, when the cook leaves their page. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
@@ -17,13 +15,12 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
-        android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:networkSecurityConfig="@xml/network_security_config"
-        android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.Aroma"
+        tools:ignore="DataExtractionRules"
         tools:targetApi="33">
 
         <!-- Turning, resizing or attaching a keyboard only lays the pages out again, so open sheets and typed text stay. -->
@@ -38,7 +35,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Links and recipe texts shared from other apps, and photos of a recipe for Mealie's AI. -->
+            <!-- Links and recipe texts shared from other apps, and photos of a recipe for the AI. -->
             <intent-filter android:label="@string/share_import_label">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -56,11 +53,11 @@
             android:name=".timer.TimerAlarmReceiver"
             android:exported="false" />
 
-        <!-- The home screen widgets; Today also follows the clock, as its next meal depends on the time. -->
+        <!-- Which meal is next depends on the time, so the Today widget also follows the clock. -->
         <receiver
             android:name=".widget.TodayWidgetReceiver"
-            android:exported="true"
-            android:label="@string/widget_today_name">
+            android:exported="false"
+            android:label="@string/home_today">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="android.intent.action.LOCALE_CHANGED" />
@@ -74,8 +71,8 @@
 
         <receiver
             android:name=".widget.ShoppingWidgetReceiver"
-            android:exported="true"
-            android:label="@string/widget_shopping_name">
+            android:exported="false"
+            android:label="@string/home_shopping_list">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="android.intent.action.LOCALE_CHANGED" />
@@ -85,7 +82,6 @@
                 android:resource="@xml/widget_shopping_info" />
         </receiver>
 
-        <!-- Which list a shopping widget shows; the launcher opens it, apart from the app's own task. -->
         <activity
             android:name=".widget.ShoppingWidgetConfigActivity"
             android:excludeFromRecents="true"
@@ -97,23 +93,21 @@
             </intent-filter>
         </activity>
 
-        <!-- A downloaded update, which Android's installer may read while it installs, and the file the camera
-             app saves a photo for an import into: not exported, each reached only through the uri Aroma grants. -->
+        <!-- Other apps reach two kinds of files, one at a time: Android's installer reads a downloaded update,
+             and the camera app writes the photo for an import. -->
         <provider
             android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.updates"
+            android:authorities="${applicationId}.files"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/updates" />
+                android:resource="@xml/files" />
         </provider>
 
-        <!-- WorkManager's service for imports; Android 14 wants to know what it does. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
-            android:foregroundServiceType="dataSync"
-            tools:node="merge" />
+            android:foregroundServiceType="dataSync" />
 
         <service
             android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"

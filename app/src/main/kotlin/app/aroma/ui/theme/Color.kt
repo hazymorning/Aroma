@@ -6,44 +6,25 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
-/**
- * Two-colour palette: paper and ink, plus sage for amounts, links, progress and selection.
- * Any other colour comes from photos; red is reserved for errors.
- */
 @Immutable
 data class AromaColors(
-    /** The page, behind the status bar too. */
     val background: Color,
-    /** Boxes and tonal fills on the page. */
     val surface: Color,
-    /** Tonal fills inside a box. */
     val surfaceInBox: Color,
-    /** Pressed fills, skeletons, empty progress segments and off switches. */
     val surfacePressed: Color,
-    /** Floating surfaces: bars, the collapsed header, sheets, dialogs and menus. */
     val bar: Color,
-    /** Text, the primary button, icons in icon buttons. */
     val ink: Color,
-    /** Secondary lines, meta and row icons. */
     val inkSecondary: Color,
-    /** Past or disabled content, never anything important. */
     val inkTertiary: Color,
-    /** Amounts, text actions, italic accents, progress, the bookmark ribbon. */
     val accent: Color,
-    /** Selection fills such as the nav pill; content on it uses ink, never secondary ink. */
     val accentSoft: Color,
-    /** Text and icons on [ink] and on [accent]. */
     val onInk: Color,
-    /** The only divider: between rows of a grouped list in a box, inset to their text. */
     val separator: Color,
     val shadow: Color,
-    /** The shade at the top of a photo. */
     val scrim: Color,
-    /** Errors and permanent deletion. */
     val error: Color,
     val isDark: Boolean,
 ) {
-    /** Control fill on bars and sheets; dark bars are a step lighter, so they take the in-box fill. */
     val surfaceOnBar: Color get() = if (isDark) surfaceInBox else surface
 }
 
@@ -59,7 +40,6 @@ val LightColors =
         bar = Color(0xFFFBF9F7),
         ink = LightInk,
         inkSecondary = Color(0xFF6B675F),
-        // Dark enough for 3:1 contrast of open check rings and off switches.
         inkTertiary = Color(0xFF837E76),
         accent = Color(0xFF536258),
         accentSoft = Color(0xFFD6E1D7),
@@ -80,7 +60,6 @@ val DarkColors =
         bar = Color(0xFF221F1B),
         ink = DarkInk,
         inkSecondary = Color(0xFFA8A298),
-        // Light enough for 3:1 contrast of an off switch on its track.
         inkTertiary = Color(0xFF837D76),
         accent = Color(0xFFBACBBE),
         accentSoft = Color(0xFF3A4A3F),
@@ -92,79 +71,27 @@ val DarkColors =
         isDark = true,
     )
 
-/** "Colours from your wallpaper" replaces only the accents; paper and ink stay. */
-fun AromaColors.withWallpaperAccent(scheme: ColorScheme): AromaColors =
-    copy(accent = scheme.primary, accentSoft = scheme.secondaryContainer)
-
-/** Maps every Material role, so borrowed Material components never fall back to default tints. */
-internal fun AromaColors.toMaterial(): ColorScheme {
-    val scheme = if (isDark) darkColorScheme() else lightColorScheme()
-    return scheme.copy(
+internal fun AromaColors.toMaterial(): ColorScheme =
+    (if (isDark) darkColorScheme() else lightColorScheme()).copy(
         primary = accent,
-        onPrimary = onInk,
-        primaryContainer = accentSoft,
-        onPrimaryContainer = ink,
-        inversePrimary = accentSoft,
-        secondary = inkSecondary,
-        onSecondary = onInk,
-        secondaryContainer = accentSoft,
-        onSecondaryContainer = ink,
-        tertiary = accent,
-        onTertiary = onInk,
-        tertiaryContainer = accentSoft,
-        onTertiaryContainer = ink,
         background = background,
         onBackground = ink,
         surface = background,
         onSurface = ink,
-        surfaceVariant = surface,
         onSurfaceVariant = inkSecondary,
-        surfaceTint = Color.Transparent,
-        inverseSurface = ink,
-        inverseOnSurface = onInk,
         error = error,
-        onError = onInk,
-        errorContainer = surface,
-        onErrorContainer = error,
-        outline = inkTertiary,
-        outlineVariant = separator,
-        scrim = scrim,
-        surfaceBright = background,
-        surfaceDim = surfacePressed,
-        surfaceContainerLowest = background,
-        surfaceContainerLow = background,
-        surfaceContainer = surface,
-        surfaceContainerHigh = bar,
-        surfaceContainerHighest = surfacePressed,
     )
+
+@Immutable
+data class EmblemColors(val ornament: Color, val line: Color, val steam: List<Color>) {
+    val disc = listOf(Color(0xFF7B8F81), Color(0xFF5E7064))
 }
 
-/**
- * The settings emblem's tones, kept whatever the accent: its leaves in one quiet tone, and the mark in sage,
- * light at the upper left and shaded at the lower right.
- */
-@Immutable
-data class EmblemColors(
-    val ornament: Color,
-    val line: Color,
-    val disc: List<Color>,
-    /** Shows through the mark's steam; empty where the page itself should. */
-    val steam: List<Color>,
-)
-
-val LightEmblem =
-    EmblemColors(
-        ornament = Color(0xFFE6E1D8),
-        line = Color(0xFFD6CEC1),
-        disc = listOf(Color(0xFF7B8F81), Color(0xFF5E7064)),
-        steam = emptyList(),
-    )
+val LightEmblem = EmblemColors(ornament = Color(0xFFE6E1D8), line = Color(0xFFD6CEC1), steam = emptyList())
 
 val DarkEmblem =
     EmblemColors(
-        // Fine shapes fade on a dark page, so the leaves stand out from it a little more than on paper.
         ornament = Color(0xFF3F3B36),
         line = Color(0xFF534D45),
-        disc = listOf(Color(0xFF7B8F81), Color(0xFF5E7064)),
         steam = listOf(Color(0xFFE6DFD1), Color(0xFFD6CDBC)),
     )

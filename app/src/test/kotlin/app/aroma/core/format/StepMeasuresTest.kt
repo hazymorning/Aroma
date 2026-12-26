@@ -5,9 +5,9 @@ import org.junit.Test
 import java.util.Locale
 
 class StepMeasuresTest {
-    private fun metric(text: String, locale: Locale = Locale.US) = StepMeasures.convert(text, MeasureSystem.Metric, locale)
+    private fun metric(text: String) = StepMeasures.convert(text, MeasureSystem.Metric, Locale.US)
 
-    private fun us(text: String, locale: Locale = Locale.GERMANY) = StepMeasures.convert(text, MeasureSystem.US, locale)
+    private fun us(text: String) = StepMeasures.convert(text, MeasureSystem.US, Locale.GERMANY)
 
     @Test
     fun `oven temperatures round to 5 °C`() =
@@ -24,6 +24,9 @@ class StepMeasuresTest {
             "Heat the oil to 350–375 °F." to "Heat the oil to 175–190 °C.",
             "Heat the oil to 350 to 375°F." to "Heat the oil to 175–190 °C.",
         ).forEach { (written, converted) -> assertEquals(converted, metric(written)) }
+
+    @Test
+    fun `every side of a pan is converted`() = assertEquals("Grease a 23-by-33 cm pan.", metric("Grease a 9-by-13-inch pan."))
 
     @Test
     fun `oven temperatures round to 25 °F`() =
