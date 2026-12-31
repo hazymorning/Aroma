@@ -16,8 +16,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import app.aroma.R
 import app.aroma.feature.editor.AddRecipeActions
 import app.aroma.feature.editor.AddRecipeScreen
 import app.aroma.feature.editor.AddRecipeViewModel
@@ -28,6 +30,7 @@ import app.aroma.feature.editor.ImportOutcome
 import app.aroma.feature.editor.WatchClipboard
 import app.aroma.feature.editor.copiedText
 import app.aroma.ui.aromaViewModel
+import app.aroma.ui.components.AromaAlertDialog
 import app.aroma.ui.theme.currentLocale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -71,12 +74,23 @@ internal fun AddRecipeDestination(route: AddRecipeRoute, nav: NavController, sna
                 onBack = { nav.popBackStack() },
                 onInputChange = vm::onInputChange,
                 onPaste = { scope.launch { clipboard.copiedText(context)?.let(vm::paste) } },
+                onImportCopied = {
+                    scope.launch {
+                        clipboard.copiedText(context)?.let(vm::paste)
+                        vm.import()
+                    }
+                },
                 onOpenApp = messages::opening,
                 onAddPhotos = vm::addPhotos,
                 onRemovePhoto = vm::removePhoto,
                 onUseAiChange = vm::setUseAi,
                 onTranslateChange = vm::setTranslate,
                 onImport = vm::import,
+                onImportWithAi = {
+                    vm.setUseAi(true)
+                    vm.import()
+                },
+                onOpenPage = context::openWebPage,
                 onCancelImport = vm::cancelImport,
                 onAiDisclosed = vm::onAiDisclosed,
                 onAiDeclined = vm::onAiDeclined,
@@ -99,11 +113,13 @@ internal fun EditorDestination(route: EditorRoute, nav: NavController, snackbar:
     EventEffect(vm.events) {
         if (nav.popBackStack<EditorRoute>(inclusive = true) && newName != null) nav.navigate(RecipeRoute(route.id))
     }
+    var leaving by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = state.isChanged) { leaving = true }
     EditorScreen(
         state = state,
         actions =
             EditorActions(
-                onBack = { nav.popBackStack() },
+                onBack = { if (state.isChanged) leaving = true else nav.popBackStack() },
                 onSave = vm::save,
                 onChange = vm::update,
                 onPickImage = {
@@ -112,4 +128,18 @@ internal fun EditorDestination(route: EditorRoute, nav: NavController, snackbar:
                 onRetry = vm::load,
             ),
     )
+    if (leaving) {
+        AromaAlertDialog(
+            onDismiss = { leaving = false },
+            title = stringResource(R.string.editor_leave_title),
+            text = stringResource(R.string.editor_leave_message),
+            confirmLabel = stringResource(R.string.editor_leave),
+            onConfirm = {
+                leaving = false
+                nav.popBackStack()
+            },
+            dismissLabel = stringResource(R.string.editor_stay),
+            destructive = true,
+        )
+    }
 }

@@ -1,6 +1,8 @@
 package app.aroma.feature.mealplan
 
 import android.text.format.DateFormat
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
@@ -11,19 +13,19 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,9 +40,13 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.core.format.SEPARATOR
@@ -48,21 +54,25 @@ import app.aroma.core.model.Meal
 import app.aroma.core.model.MealPlanEntry
 import app.aroma.ui.components.AromaAlertDialog
 import app.aroma.ui.components.FollowTabBar
+import app.aroma.ui.components.GlassPage
+import app.aroma.ui.components.HeadFade
+import app.aroma.ui.components.HeaderState
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.IconButtonPlace
 import app.aroma.ui.components.ItemActions
 import app.aroma.ui.components.LargeHeader
 import app.aroma.ui.components.LocalBottomBarInset
 import app.aroma.ui.components.PlanSheet
-import app.aroma.ui.components.SecondaryButton
-import app.aroma.ui.components.StatusBarEdge
 import app.aroma.ui.components.Subtitle
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.TextAction
+import app.aroma.ui.components.TopBar
+import app.aroma.ui.components.headOf
 import app.aroma.ui.components.mealLabel
 import app.aroma.ui.components.pageColumn
-import app.aroma.ui.components.pageTop
+import app.aroma.ui.components.rememberHeaderState
 import app.aroma.ui.components.scrolledBeneath
+import app.aroma.ui.components.topBarInset
 import app.aroma.ui.components.weekday
 import app.aroma.ui.components.writtenDate
 import app.aroma.ui.theme.AromaTheme
@@ -71,24 +81,29 @@ import app.aroma.ui.theme.HeaderGap
 import app.aroma.ui.theme.LocalWindowLayout
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMaxWidth
-import app.aroma.ui.theme.ReadingWidth
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.currentLocale
 import kotlinx.coroutines.launch
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.time.temporal.IsoFields
 import java.util.Locale
 import kotlin.math.abs
 
 data class MealPlanDay(val date: LocalDate, val entries: List<MealPlanEntry>)
 
-/** A week from Monday to Sunday. [weekItems] counts the ingredients of its recipes. */
+/**
+ * A week from Monday to Sunday. [toBuy] has the recipes that are still to come, each with the number of its ingredients,
+ * and [onLists] those whose ingredients are on a shopping list already, each with the id of that list.
+ */
 data class MealPlanUiState(
     val today: LocalDate,
     val weekStart: LocalDate,
     val days: List<MealPlanDay> = emptyList(),
-    val weekItems: Int? = null,
+    val toBuy: Map<String, Int> = emptyMap(),
+    val onLists: Map<String, String> = emptyMap(),
     /** A day tapped on Home, which the page brings into view. */
     val focus: LocalDate? = null,
     val pastOpen: Boolean = false,
@@ -99,11 +114,17 @@ data class MealPlanUiState(
 
     val showsToday: Boolean get() = today in weekStart..weekEnd
 
-    /** Each recipe once, however often it is planned. */
-    val weekRecipeIds: List<String> get() = days.flatMap { day -> day.entries.mapNotNull { it.recipe?.id } }.distinct()
+    /** From today on: nobody shops for what has been eaten. */
+    val cookingDays: List<MealPlanDay> get() = days.filter { day -> day.date >= today && day.entries.any { it.recipe != null } }
 
-    /** The first day to come with nothing planned; only its place says what it is for. */
-    val invitedDay: LocalDate? get() = days.firstOrNull { it.date >= today && it.entries.isEmpty() }?.date
+    /** Each recipe once, however often it is planned. */
+    val recipesAhead: List<String> get() = cookingDays.flatMap { day -> day.entries.mapNotNull { it.recipe?.id } }.distinct()
+
+    /** The recipes whose ingredients are not on a list yet. */
+    val missing: List<String> get() = recipesAhead.filter { it in toBuy && it !in onLists }
+
+    /** Nothing is planned, and there is still time to do so. */
+    val isFree: Boolean get() = !isLoading && weekEnd >= today && days.all { it.entries.isEmpty() }
 }
 
 data class MealPlanActions(
@@ -120,6 +141,7 @@ data class MealPlanActions(
     val onRemoveEntry: (MealPlanEntry) -> Unit = {},
     val onShopEntry: (MealPlanEntry) -> Unit = {},
     val onShopWeek: () -> Unit = {},
+    val onOpenList: () -> Unit = {},
 )
 
 private enum class EntrySheet { Actions, Move }
@@ -143,10 +165,11 @@ internal fun MealPlanScreen(state: MealPlanUiState, actions: MealPlanActions) {
             },
             onShopWeek = { shoppingWeek = true },
         )
+    val fromRight = LocalLayoutDirection.current == LayoutDirection.Rtl
     AnimatedContent(
         targetState = state,
         contentKey = { it.weekStart },
-        transitionSpec = { weekTurn(forward = targetState.weekStart > initialState.weekStart) },
+        transitionSpec = { weekTurn(toTheLeft = (targetState.weekStart > initialState.weekStart) != fromRight) },
         modifier = Modifier.fillMaxSize(),
         label = "week",
     ) { week ->
@@ -154,11 +177,11 @@ internal fun MealPlanScreen(state: MealPlanUiState, actions: MealPlanActions) {
     }
     val held = state.days.firstNotNullOfOrNull { day -> day.entries.find { it.id == heldId } }
     if (held != null) HeldEntry(held, sheet, anchor, state.today, pageActions, onClose = { sheet = null })
-    if (shoppingWeek) {
-        val recipes = state.weekRecipeIds.size
+    val recipes = state.missing.size
+    if (shoppingWeek && recipes > 0) {
         AromaAlertDialog(
             onDismiss = { shoppingWeek = false },
-            title = stringResource(R.string.plan_week_ingredients),
+            title = ingredientsTitle(state),
             text = pluralStringResource(R.plurals.plan_shop_week_message, recipes, recipes),
             confirmLabel = stringResource(R.string.action_add),
             onConfirm = {
@@ -169,8 +192,8 @@ internal fun MealPlanScreen(state: MealPlanUiState, actions: MealPlanActions) {
     }
 }
 
-private fun weekTurn(forward: Boolean): ContentTransform {
-    fun drift(width: Int) = if (forward) width / WEEK_DRIFT else -width / WEEK_DRIFT
+private fun weekTurn(toTheLeft: Boolean): ContentTransform {
+    fun drift(width: Int) = if (toTheLeft) width / WEEK_DRIFT else -width / WEEK_DRIFT
     val enter = slideInHorizontally(Motion.page()) { drift(it) } + fadeIn(Motion.page())
     val exit = slideOutHorizontally(Motion.page()) { -drift(it) } + fadeOut(Motion.edge())
     return enter togetherWith exit
@@ -192,12 +215,13 @@ private fun HeldEntry(
         open = sheet == EntrySheet.Actions,
         title = entry.name,
         anchor = anchor,
-        actions = entryActions(entry, actions),
+        actions = entryActions(entry, today, actions),
         onDismiss = onClose,
         meta = { Text(day + SEPARATOR + mealLabel(entry.meal), style = AromaTheme.type.bodySmall) },
     )
     if (sheet == EntrySheet.Move) {
         PlanSheet(
+            dish = entry.name,
             today = today,
             onPlan = { date, meal ->
                 onClose()
@@ -212,29 +236,48 @@ private fun HeldEntry(
 @Composable
 private fun WeekPage(state: MealPlanUiState, actions: MealPlanActions, inFront: Boolean) {
     val list = rememberLazyListState()
-    val wide = LocalWindowLayout.current.wide
-    val top = with(LocalDensity.current) { WindowInsets.pageTop.getTop(this) + Motion.ScrollEdge.roundToPx() }
+    val header = rememberHeaderState(list)
+    val window = LocalWindowLayout.current
+    val asked = remember { BringIntoViewRequester() }
+    val top = with(LocalDensity.current) { (topBarInset() + HeadFade).roundToPx() }
     FollowTabBar(list)
-    LaunchedEffect(state.focus, state.isLoading, wide) {
+    LaunchedEffect(state.focus, state.isLoading, window.twoPanes) {
         val day = state.focus
         if (day == null || state.isLoading || day !in state.weekStart..state.weekEnd) return@LaunchedEffect
         try {
-            if (!wide) list.showDay(day, state, actions, top)
+            when {
+                !window.twoPanes -> list.showDay(day, state, actions, top)
+                !window.wide -> asked.bringIntoView()
+            }
         } finally {
             actions.onFocusConsume()
         }
     }
-    Box(Modifier.fillMaxSize()) {
+    GlassPage(
+        bars = {
+            TopBar(weekName(state), header.collapsed, state = header, columnWidth = PageMaxWidth) {
+                Turn(R.drawable.ic_chevron_left, R.string.plan_previous_week, actions.onPreviousWeek)
+                Turn(R.drawable.ic_chevron_right, R.string.plan_next_week, actions.onNextWeek)
+            }
+        },
+        foot = LocalBottomBarInset.current,
+        head = { headOf(list.scrolledBeneath()) },
+    ) {
+        val width = LocalWindowInfo.current.containerDpSize.width
+        val stacked = standsAbove(minOf(width, PageMaxWidth) / if (window.twoPanes) 2 else 1)
         LazyColumn(
             state = list,
             contentPadding = PaddingValues(bottom = LocalBottomBarInset.current + EndSpace),
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxSize().turnsWeek(inFront, actions),
         ) {
-            item(key = "header") { Header(state, actions, Modifier.pageColumn(if (wide) PageMaxWidth else ReadingWidth)) }
-            if (wide) weekGrid(state, actions) else agenda(state, actions)
+            item(key = "header") { Header(state, actions, header, Modifier.pageColumn(PageMaxWidth)) }
+            when {
+                window.wide -> weekGrid(state, actions)
+                window.twoPanes -> weekInHalves(state, actions, stacked, asked)
+                else -> agenda(state, actions, stacked)
+            }
         }
-        StatusBarEdge(scrolled = list::scrolledBeneath)
     }
 }
 
@@ -253,15 +296,17 @@ private fun Modifier.turnsWeek(inFront: Boolean, actions: MealPlanActions): Modi
     val scope = rememberCoroutineScope()
     val pull = remember { Animatable(0f) }
     LaunchedEffect(inFront) { if (inFront) pull.animateTo(0f, Motion.LetGo) }
-    return pointerInput(turnAt) {
+    val fromRight = LocalLayoutDirection.current == LayoutDirection.Rtl
+    return pointerInput(turnAt, fromRight) {
         var dragged = 0f
         val springBack = { scope.launch { pull.animateTo(0f, Motion.LetGo) } }
         detectHorizontalDragGestures(
             onDragStart = { dragged = 0f },
             onDragEnd = {
+                val back = if (fromRight) -dragged else dragged
                 when {
-                    dragged > turnAt -> current.onPreviousWeek()
-                    dragged < -turnAt -> current.onNextWeek()
+                    back > turnAt -> current.onPreviousWeek()
+                    back < -turnAt -> current.onNextWeek()
                     else -> springBack()
                 }
             },
@@ -277,49 +322,72 @@ private fun Modifier.turnsWeek(inFront: Boolean, actions: MealPlanActions): Modi
 
 private val SwipeDistance = 64.dp
 
-/** Subtitle like "23.–29. November · KW 48", with a way back when another week is shown. */
 @Composable
-private fun Header(state: MealPlanUiState, actions: MealPlanActions, modifier: Modifier = Modifier) {
-    val locale = currentLocale()
-    val range = remember(state.weekStart, locale) { formatRange(state.weekStart, state.weekEnd, locale) }
-    // Counted as German calendars print the weeks, in every language.
-    val week = stringResource(R.string.plan_week_number, state.weekStart.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR))
+private fun Header(state: MealPlanUiState, actions: MealPlanActions, header: HeaderState, modifier: Modifier = Modifier) {
     LargeHeader(
-        title = stringResource(R.string.nav_meal_plan),
+        title = weekName(state),
+        state = header,
         modifier = modifier.padding(bottom = HeaderGap),
         subtitle = {
-            Column {
-                Subtitle(range + SEPARATOR + week)
-                if (!state.showsToday) TextAction(stringResource(R.string.plan_this_week), actions.onThisWeek)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                WeekDates(state, Modifier.weight(1f, fill = false))
+                if (!state.showsToday) {
+                    TextAction(stringResource(R.string.home_today), actions.onThisWeek, Modifier.padding(start = Space.s16), inline = true)
+                }
             }
         },
-    ) {
-        if (LocalWindowLayout.current.wide && state.weekRecipeIds.isNotEmpty()) {
-            SecondaryButton(stringResource(R.string.plan_week_ingredients), actions.onShopWeek, compact = true, icon = R.drawable.ic_basket)
-            Spacer(Modifier.width(Space.s16))
+    )
+}
+
+/** This week and its neighbours have a name. Any other goes by the number that German calendars print, in every language. */
+@Composable
+@ReadOnlyComposable
+private fun weekName(state: MealPlanUiState): String =
+    when (ChronoUnit.WEEKS.between(state.today.with(DayOfWeek.MONDAY), state.weekStart)) {
+        -1L -> stringResource(R.string.plan_last_week)
+        0L -> stringResource(R.string.home_this_week)
+        1L -> stringResource(R.string.plan_next_week)
+        else -> weekNumber(state)
+    }
+
+@Composable
+@ReadOnlyComposable
+private fun weekNumber(state: MealPlanUiState): String =
+    stringResource(R.string.plan_week_number, state.weekStart.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR))
+
+/** With the number of the week, unless that is the title. On a narrow line the month is shorter, or the number is left out. */
+@Composable
+private fun WeekDates(state: MealPlanUiState, modifier: Modifier = Modifier) {
+    val locale = currentLocale()
+    val number = weekNumber(state).takeUnless { it == weekName(state) }
+    val ways =
+        remember(state.weekStart, number, locale) {
+            val ranges = listOf("MMMM", "MMM").map { formatRange(state.weekStart, state.weekEnd, month = it, locale) }
+            (if (number == null) emptyList() else ranges.map { it + SEPARATOR + number }) + ranges
         }
-        IconButton(
-            R.drawable.ic_chevron_left,
-            stringResource(R.string.plan_previous_week),
-            actions.onPreviousWeek,
-            place = IconButtonPlace.Header,
-        )
-        IconButton(
-            R.drawable.ic_chevron_right,
-            stringResource(R.string.plan_next_week),
-            actions.onNextWeek,
-            place = IconButtonPlace.Header,
-        )
+    val style = AromaTheme.type.subtitle
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val room = constraints.maxWidth
+        val shown = remember(ways, style, measurer, room) { ways.firstOrNull { measurer.measure(it, style).size.width <= room } }
+        Subtitle(shown ?: ways.last())
     }
 }
 
-/** "23.–29. November" in German, "November 23–29" in American English; across months "30. Nov.–6. Dez.". */
-private fun formatRange(start: LocalDate, end: LocalDate, locale: Locale): String {
+@Composable
+private fun Turn(
+    @DrawableRes icon: Int,
+    @StringRes label: Int,
+    onClick: () -> Unit,
+) = IconButton(icon, stringResource(label), onClick, place = IconButtonPlace.Header)
+
+/** "23.–29. November" in German, "November 23–29" in American English; across months always "30. Nov.–6. Dez.". */
+private fun formatRange(start: LocalDate, end: LocalDate, month: String, locale: Locale): String {
     if (start.month != end.month) return "${writtenDate(start, "MMMd", locale)}–${writtenDate(end, "MMMd", locale)}"
-    val day = DateFormat.getBestDateTimePattern(locale, "MMMMd").substringBefore(' ')
+    val day = DateFormat.getBestDateTimePattern(locale, "${month}d").substringBefore(' ')
     return if (day.startsWith('d')) {
-        "${start.format(DateTimeFormatter.ofPattern(day))}–${writtenDate(end, "MMMMd", locale)}"
+        "${start.format(DateTimeFormatter.ofPattern(day))}–${writtenDate(end, "${month}d", locale)}"
     } else {
-        "${writtenDate(start, "MMMMd", locale)}–${end.dayOfMonth}"
+        "${writtenDate(start, "${month}d", locale)}–${end.dayOfMonth}"
     }
 }

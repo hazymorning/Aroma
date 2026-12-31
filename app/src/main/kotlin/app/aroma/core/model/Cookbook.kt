@@ -10,7 +10,11 @@ data class Cookbook(
     fun missing(known: Organizers): OrganizerKind? = (rule as? CookbookRule.Filed)?.missing(known)
 }
 
-data class CookbookCover(val cookbook: Cookbook, val recipeCount: Int, val photo: Photo?)
+/** The [photos] are those of its newest recipes that have one, as many as a card shows. */
+data class CookbookCover(val cookbook: Cookbook, val recipeCount: Int, val photos: List<Photo>)
+
+/** The same for everything that is saved. */
+data class SavedCover(val recipeCount: Int, val photos: List<Photo>)
 
 /** Without a [change], Aroma cannot file the recipe in or out. */
 data class CookbookChoice(

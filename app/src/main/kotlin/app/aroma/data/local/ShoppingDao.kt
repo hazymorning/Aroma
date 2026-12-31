@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
+import java.time.LocalDate
 import java.util.UUID
 
 data class ShoppingListRows(
@@ -12,9 +13,14 @@ data class ShoppingListRows(
     val items: List<ShoppingItemEntity>,
     val recipes: List<ItemRecipeEntity>,
     val aisles: List<AisleEntity>,
+    val photos: List<DishPhoto>,
 )
 
+data class DishPhoto(val recipeId: String, val photoId: String)
+
 data class OpenCount(val listId: String, val open: Int)
+
+data class RecipeOnList(val recipeId: String, val listId: String)
 
 @Dao
 abstract class ShoppingDao {
@@ -42,11 +48,36 @@ abstract class ShoppingDao {
     )
     abstract suspend fun aislesOf(listId: String): List<AisleEntity>
 
+    @Query(
+        """SELECT DISTINCT r.id AS recipeId, r.photoId FROM shopping_item_recipe ir JOIN shopping_item i ON i.id = ir.itemId
+        JOIN recipe r ON r.id = ir.recipeId WHERE i.listId = :listId AND r.photoId IS NOT NULL""",
+    )
+    protected abstract suspend fun photosOf(listId: String): List<DishPhoto>
+
     @Transaction
     open suspend fun rows(listId: String): ShoppingListRows? {
         val list = list(listId) ?: return null
-        return ShoppingListRows(list, items(listId), itemRecipes(listId), aislesOf(listId))
+        return ShoppingListRows(list, items(listId), itemRecipes(listId), aislesOf(listId), photosOf(listId))
     }
+
+    @Query(
+        """SELECT EXISTS(SELECT 1 FROM shopping_item_recipe r JOIN shopping_item i ON i.id = r.itemId
+        WHERE r.recipeId = :recipeId AND i.checked = 0)""",
+    )
+    abstract suspend fun isToBuy(recipeId: String): Boolean
+
+    /**
+     * Recipes with something on a list that was put there [openSince] then and is open, or was checked off [since] then. If the
+     * dish was planned between that day and [weekStart], it was bought for that. A list that still has something open comes last.
+     */
+    @Query(
+        """SELECT r.recipeId, i.listId FROM shopping_item_recipe r JOIN shopping_item i ON i.id = r.itemId
+        WHERE (i.checked = 0 AND i.updatedAt >= :openSince) OR (i.checked = 1 AND i.updatedAt >= :since AND NOT EXISTS(
+        SELECT 1 FROM meal_plan m WHERE m.recipeId = r.recipeId
+        AND m.day >= date(i.updatedAt / 1000, 'unixepoch', 'localtime') AND m.day < :weekStart))
+        GROUP BY r.recipeId, i.listId ORDER BY MIN(i.checked) DESC""",
+    )
+    abstract suspend fun recipesOnLists(since: Long, openSince: Long, weekStart: LocalDate): List<RecipeOnList>
 
     @Query("SELECT listId, COUNT(*) AS open FROM shopping_item WHERE checked = 0 GROUP BY listId")
     abstract suspend fun openCounts(): List<OpenCount>

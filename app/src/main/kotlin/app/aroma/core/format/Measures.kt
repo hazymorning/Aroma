@@ -64,15 +64,21 @@ internal object Measures {
 
     private val Spoons = words("tsp teaspoon teaspoons tbsp tbs tablespoon tablespoons tl teel teelöffel el essl esslöffel")
 
-    /** They count what is bought or cut, so there is nothing to convert. */
-    private val Counted =
+    /** One of a thing and many of it. */
+    private val Many: Map<String, String> =
         words(
             """
-            stück stk scheibe scheiben zehe zehen stange stangen zweig zweige würfel bund handvoll prise prisen msp cm
-            dose dosen glas gläser becher packung packungen pck päckchen
-            slice slices clove cloves sprig sprigs bunch handful pinch can cans package packet pkg
+            scheibe:scheiben zehe:zehen stange:stangen zweig:zweige prise:prisen dose:dosen glas:gläser packung:packungen
+            tasse:tassen flasche:flaschen knolle:knollen kopf:köpfe tüte:tüten netz:netze rolle:rollen tafel:tafeln tube:tubes
+            kugel:kugeln slice:slices clove:cloves sprig:sprigs bunch:bunches pinch:pinches can:cans package:packages
+            packet:packets cup:cups bottle:bottles bag:bags jar:jars head:heads bar:bars tin:tins stick:sticks
             """,
-        )
+        ).associate { it.substringBefore(':') to it.substringAfter(':') }
+    private val One = Many.entries.associate { (one, many) -> many to one } + ("tuben" to "tube")
+
+    /** They count what is bought or cut, so there is nothing to convert. */
+    private val Counted =
+        words("stück stk würfel bund handvoll msp cm becher beutel pck päckchen handful pkg") + (Many + One).keys
     private val AmountWithUnit = Regex("""\d(?:\s*-)?\s*(\p{L}+(?:\.?\s*oz)?)""")
 
     /** Prefers Mealie's standard fields, falling back to the unit's names for servers before 3.13. */
@@ -92,7 +98,18 @@ internal object Measures {
         return if (key in Sticks && food != CupWeight.Butter) null else Names[key]
     }
 
+    /** A weight, a volume or a spoon, unlike a can or a stick, which may be of any size. */
+    fun isMeasure(word: String): Boolean = key(word) in Spoons || named(word, null) != null
+
     fun isUnit(word: String): Boolean = key(word).let { it in Names || it in Spoons || it in Counted }
+
+    /** The form of a [unit] that goes with the number in front of it: "1½ Prisen", but "½ Prise". */
+    fun counted(unit: String, many: Boolean): String {
+        // English and German share this word, but not its plural.
+        if (many && unit == "Tube") return "Tuben"
+        val form = (if (many) Many else One)[unit.lowercase(Locale.ROOT)] ?: return unit
+        return if (unit.first().isUpperCase()) form.replaceFirstChar { it.titlecase(Locale.ROOT) } else form
+    }
 
     /** A unit may have two words, as in "fl oz milk". */
     fun leading(text: String): Pair<String, String>? =
@@ -106,8 +123,7 @@ internal object Measures {
      * Whether [text] has another measure, as in "1 cup (240 ml) milk" or "1 cup plus 2 tbsp flour".
      * Converting just the first one would then show the amount twice or only in part.
      */
-    fun mentioned(text: String): Boolean =
-        AmountWithUnit.findAll(text).map { it.groupValues[1] }.any { key(it) in Spoons || named(it, null) != null }
+    fun mentioned(text: String): Boolean = AmountWithUnit.findAll(text).any { isMeasure(it.groupValues[1]) }
 
     private fun key(name: String) = name.lowercase(Locale.ROOT).replace(".", "").onOneLine()
 

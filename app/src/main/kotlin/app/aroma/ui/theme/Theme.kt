@@ -39,9 +39,15 @@ import java.util.Locale
 
 @Immutable
 object AromaShapes {
-    val box = RoundedCornerShape(Radius.box)
-    val cardImage = RoundedCornerShape(Radius.cardImage)
+    val mini = RoundedCornerShape(Radius.mini)
+    val day = RoundedCornerShape(Radius.day)
+    val tile = RoundedCornerShape(Radius.tile)
+    val field = RoundedCornerShape(Radius.field)
     val thumbnail = RoundedCornerShape(Radius.thumbnail)
+    val photo = RoundedCornerShape(Radius.photo)
+    val card = RoundedCornerShape(Radius.card)
+    val menu = RoundedCornerShape(Radius.menu)
+    val large = RoundedCornerShape(Radius.large)
     val sheet = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet)
     val round = RoundedCornerShape(percent = 50)
 }
@@ -50,7 +56,8 @@ val LocalAromaColors = staticCompositionLocalOf { LightColors }
 private val LocalAromaTypography = staticCompositionLocalOf { AromaTypography(LightColors, LocaleList("de-DE")) }
 private val LocalAromaShadows = staticCompositionLocalOf { AromaShadows(dark = false) }
 
-val LocalTonalFill = staticCompositionLocalOf { Color.Unspecified }
+/** What something stands on, where that is not the page. */
+val LocalGround = staticCompositionLocalOf { Color.Unspecified }
 
 object AromaTheme {
     val colors: AromaColors
@@ -67,16 +74,16 @@ object AromaTheme {
         @Composable @ReadOnlyComposable
         get() = LocalAromaShadows.current
 
-    val tonalFill: Color
+    val ground: Color
         @Composable @ReadOnlyComposable
-        get() = LocalTonalFill.current.takeOrElse { colors.surface }
+        get() = LocalGround.current.takeOrElse { colors.background }
 }
 
 internal fun aromaColors(context: Context, dark: Boolean, dynamicColor: Boolean): AromaColors {
     val own = if (dark) DarkColors else LightColors
     if (!dynamicColor || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return own
     val wallpaper = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    return own.copy(accent = wallpaper.primary, accentSoft = wallpaper.secondaryContainer)
+    return own.from(wallpaper)
 }
 
 @Composable
@@ -105,6 +112,21 @@ fun AromaTheme(darkTheme: Boolean, dynamicColor: Boolean = false, content: @Comp
     }
 }
 
+/** The same page in other [colors]. */
+@Composable
+internal fun Tinted(colors: AromaColors, content: @Composable () -> Unit) {
+    val locale = currentLocale()
+    val type = remember(colors, locale) { AromaTypography(colors, textLocale(locale)) }
+    CompositionLocalProvider(
+        LocalAromaColors provides colors,
+        LocalAromaTypography provides type,
+        LocalGround provides Color.Unspecified,
+        LocalContentColor provides colors.ink,
+        LocalTextStyle provides type.body,
+        content = content,
+    )
+}
+
 @Composable
 internal fun ComponentActivity.AromaActivityTheme(settings: AppSettings, content: @Composable () -> Unit) {
     val dark =
@@ -122,20 +144,24 @@ internal fun ComponentActivity.AromaActivityTheme(settings: AppSettings, content
         look = wanted
         if (covered) fade.dissolve()
     }
+    val bars = remember { SystemBars(window) }
     val shownDark = look.dark
     DisposableEffect(shownDark) {
         val style = SystemBarStyle.auto(TRANSPARENT, TRANSPARENT) { shownDark }
         enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        bars.dark = shownDark
         onDispose { }
     }
     AromaTheme(darkTheme = look.dark, dynamicColor = look.wallpaper) {
-        Box(with(fade) { Modifier.fillMaxSize().overlay() }) { content() }
+        CompositionLocalProvider(LocalSystemBars provides bars) {
+            Box(with(fade) { Modifier.fillMaxSize().overlay() }) { content() }
+        }
     }
 }
 
 private data class Look(val dark: Boolean, val wallpaper: Boolean)
 
-private fun textLocale(locale: Locale): LocaleList =
+internal fun textLocale(locale: Locale): LocaleList =
     when (val tag = locale.toLanguageTag()) {
         "de" -> LocaleList("de-DE")
         "en" -> LocaleList("en-US")

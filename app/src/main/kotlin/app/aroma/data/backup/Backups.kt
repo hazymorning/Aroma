@@ -49,7 +49,6 @@ import kotlin.enums.enumEntries
 
 data class BackupPreview(
     val createdAt: Instant?,
-    val app: String,
     val recipes: Int,
     val cookbooks: Int,
     val meals: Int,
@@ -88,7 +87,6 @@ class Backups(
             val index = backup.index
             BackupPreview(
                 createdAt = millisOf(index.createdAt)?.let(Instant::ofEpochMilli),
-                app = index.app,
                 recipes = backup.recipes.size,
                 cookbooks = index.cookbooks.size,
                 meals = index.plan.size,

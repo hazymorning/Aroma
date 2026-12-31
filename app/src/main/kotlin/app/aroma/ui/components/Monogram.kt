@@ -1,11 +1,9 @@
 package app.aroma.ui.components
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -13,62 +11,54 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.PressTint
 import app.aroma.ui.theme.TouchTarget
-import app.aroma.ui.theme.capitalsAboveMiddle
 import app.aroma.ui.theme.currentLocale
+import app.aroma.ui.theme.layeredShadow
+import java.util.Locale
 
 @Composable
 @ReadOnlyComposable
-private fun initialOf(name: String?): String? =
-    name?.trim()?.takeIf { it.isNotEmpty() }?.let { it.substring(0, it.offsetByCodePoints(0, 1)).uppercase(currentLocale()) }
+internal fun initialOf(name: String?): String? = initialOf(name, currentLocale())
 
+internal fun initialOf(name: String?, locale: Locale): String? =
+    name?.trim()?.takeIf { it.isNotEmpty() }?.let { it.substring(0, it.offsetByCodePoints(0, 1)).uppercase(locale) }
+
+/** The first letter of a name in a circle, or a person while there is no name. */
 @Composable
-fun Monogram(name: String?, size: Dp, modifier: Modifier = Modifier, style: TextStyle = AromaTheme.type.monogram) {
-    val colors = AromaTheme.colors
+fun Monogram(
+    name: String?,
+    modifier: Modifier = Modifier,
+    style: TextStyle = AromaTheme.type.monogram,
+    color: Color = AromaTheme.colors.ink,
+) {
     val initial = initialOf(name)
-    Box(
-        modifier
-            .size(size)
-            .clip(CircleShape)
-            .border(1.dp, colors.ink.copy(alpha = if (colors.isDark) DARK_RING else LIGHT_RING), CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (initial != null) {
-            Text(
-                initial,
-                style = style,
-                color = colors.ink,
-                modifier = Modifier.offset(y = capitalsAboveMiddle(style)),
-            )
-        } else {
-            DecorativeIcon(R.drawable.ic_person, colors.inkSecondary)
-        }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        if (initial != null) Text(initial, style, color = color) else DecorativeIcon(R.drawable.ic_person, color)
     }
 }
 
 @Composable
-internal fun ProfileButton(name: String?, contentDescription: String, onClick: () -> Unit) {
+internal fun ProfileButton(name: String?, contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
     Box(
-        Modifier
+        modifier
             .size(TouchTarget)
+            .pressScale(interaction)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
-        Monogram(name, IconCircle, Modifier.indication(interaction, PressTint))
+        val colors = headGlass()
+        val button = Modifier.size(HeadButton).layeredShadow(AromaTheme.shadows.button, CircleShape).glass(CircleShape, colors)
+        Monogram(name, button.indication(interaction, PressTint).clearAndSetSemantics {}, color = colors.ink)
     }
 }
-
-private const val LIGHT_RING = 0.18f
-private const val DARK_RING = 0.24f

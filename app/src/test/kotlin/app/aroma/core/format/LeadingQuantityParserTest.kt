@@ -31,6 +31,9 @@ class LeadingQuantityParserTest {
             "2 – 3 EL Öl" to LeadingQuantity(2.0, 3.0, "EL Öl"),
             "2 bis 3 EL Öl" to LeadingQuantity(2.0, 3.0, "EL Öl"),
             "2 to 3 tbsp oil" to LeadingQuantity(2.0, 3.0, "tbsp oil"),
+            "1 and 1/2 cups flour" to LeadingQuantity(1.5, null, "cups flour"),
+            "1 oder 2 Knoblauchzehen" to LeadingQuantity(1.0, 2.0, "Knoblauchzehen"),
+            "2 Orangen" to LeadingQuantity(2.0, null, "Orangen"),
             // "bis" and "to" form a range only between two numbers.
             "4 Tomaten" to LeadingQuantity(4.0, null, "Tomaten"),
             "1 Biskuitboden" to LeadingQuantity(1.0, null, "Biskuitboden"),
@@ -48,6 +51,7 @@ class LeadingQuantityParserTest {
             "4",
             "1. Schritt",
             "6er-Pack Eier",
+            "1 or 2-inch piece of ginger",
             "𝟮𝟬𝟬 𝗴 Mehl",
         ).forEach { assertNull(it, LeadingQuantityParser.parse(it)) }
 }

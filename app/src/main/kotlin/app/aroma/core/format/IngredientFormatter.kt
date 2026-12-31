@@ -17,20 +17,45 @@ data class IngredientLine(
 ) {
     val hasMeasure: Boolean get() = measureText().isNotEmpty()
 
-    /** On screens a narrow no-break space keeps "250 g" on one line. */
-    fun measureText(separator: Char = ' '): String {
-        val measured = if (upTo == null) amount else "${amount ?: 0}–$upTo"
-        return listOfNotNull(measured?.replace(' ', separator), unit?.takeIf { it.isNotBlank() }).joinToString("$separator")
-    }
+    /** Apart from its amount, "1 can of tomatoes" reads "tomatoes". */
+    val name: String get() = if (hasMeasure) text.removePrefix("of ") else text
+
+    fun measureText(): String = listOfNotNull(measured, unit?.takeIf { it.isNotBlank() }).joinToString(" ")
+
+    /** As it is set on screen: "1½ TL" stays on one line, and "1 Dose" for twice as many people is "2 Dosen". */
+    val measure: String
+        get() =
+            if (figures == null || unit.isNullOrBlank()) {
+                figures ?: unit.orEmpty().trim()
+            } else {
+                UnitSpacing.join(figures, Measures.counted(unit, many = (upTo ?: amount).isMany()))
+            }
+
+    internal val isPlural: Boolean get() = amount.isMany()
+
+    private val measured: String? get() = if (upTo == null) amount else "${amount ?: 0}–$upTo"
+
+    /** Nothing parts the 1 from the ½. */
+    private val figures: String? = measured?.replace(" ", "")
 
     /** "500 g flour, sifted": the note after a comma. */
-    fun readable(separator: Char = ' '): String {
-        val named = listOf(measureText(separator), text).filter { it.isNotBlank() }.joinToString(" ")
+    fun readable(): String = readable(listOfNotNull(figures, unit?.takeIf { it.isNotBlank() }).joinToString(" "))
+
+    /** The same for the screen. */
+    fun shown(): String = readable(measure)
+
+    private fun readable(measure: String): String {
+        val named = listOf(measure, text).filter { it.isNotBlank() }.joinToString(" ")
         return if (note == null) named else "$named, $note"
     }
 
+    /** For a row that begins with the name, as in "Flour … 250 g". */
+    fun nameFirst(locale: Locale): IngredientLine = copy(text = name.replaceFirstChar { it.titlecase(locale) })
+
     fun toPlainText(): String = listOf(measureText(), text, note.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
 }
+
+private fun String?.isMany(): Boolean = (LeadingQuantityParser.amount(orEmpty()) ?: 0.0) > 1
 
 /** Headings among the ingredients, such as "Für die Soße:", and lines without words are nothing to buy. */
 val Ingredient.canBeBought: Boolean
@@ -106,9 +131,37 @@ object IngredientFormatter {
             amount = shown(conversion?.amount ?: value),
             upTo = (if (conversion == null) upTo else conversion.upTo)?.let(::shown),
             unit = conversion?.unit ?: unit,
-            text = rest,
+            text = if (scale == 1.0 || unit?.let(Measures::isMeasure) != true) rest else rest.withAsideScaled(scale, locale),
             note = null,
         )
+    }
+
+    /** The "(188 g)" after "1 ½ cups" is the same amount again, unlike the "(400 g)" after "1 can". */
+    private fun String.withAsideScaled(scale: Double, locale: Locale): String =
+        Aside.replace(this) { match ->
+            val (about, amount, space, unit) = match.destructured
+            // Only beside its unit is "1,000" a thousand.
+            val scaled = LeadingQuantityParser.parse("$amount $unit")?.takeIf { Measures.isUnit(unit) }?.let { it.value * scale }
+            val shown = scaled?.let { Quantities.display(it, preferFraction = false, locale) }
+            if (shown == null) match.value else "($about$shown$space${Measures.counted(unit, many = scaled > 1)})"
+        }
+
+    private val Aside = Regex("""\(((?:about|approx\.|ca\.|etwa)\s+)?($AMOUNT)(\s*)(\p{L}+\.?)\)""", RegexOption.IGNORE_CASE)
+
+    /** Where the amount and its unit stand in a line someone wrote, such as the first five characters of "250 g Mehl". */
+    fun amountIn(line: String): IntRange? {
+        val read = line.withoutPictographs().trim()
+        val leading = LeadingQuantityParser.parse(read) ?: return null
+        val name = splitUnit(leading.rest).second
+        val amount = read.removeSuffix(name).trimEnd()
+        val end =
+            line
+                .trimEnd()
+                .removeSuffix(name)
+                .trimEnd()
+                .length
+        val start = end - amount.length
+        return (start until end).takeIf { start >= 0 && line.startsWith(amount, start) }
     }
 
     private fun parsedConversion(

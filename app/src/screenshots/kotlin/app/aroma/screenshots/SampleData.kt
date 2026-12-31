@@ -24,6 +24,7 @@ import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeNote
 import app.aroma.core.model.RecipeSummary
 import app.aroma.core.model.RecipeTime
+import app.aroma.core.model.SavedCover
 import app.aroma.core.model.ShoppingItem
 import app.aroma.core.model.ShoppingList
 import app.aroma.core.model.Step
@@ -127,7 +128,11 @@ class SampleData(look: Look) {
         )
 
     val cookbookCovers =
-        cookbooks.mapIndexed { index, book -> CookbookCover(book, 12 - 3 * index, recipes[(index * 2 + 1) % recipes.size].photo) }
+        cookbooks.mapIndexed { index, book ->
+            CookbookCover(book, 12 - 3 * index, List(3) { recipes[(index * 2 + it + 1) % recipes.size] }.mapNotNull { it.photo })
+        }
+
+    val savedCover = SavedCover(4, recipes.take(3).mapNotNull { it.photo })
 
     val gram = unit(t("Gramm", "gram"), "g", fraction = false)
     val tablespoon = unit(t("Esslöffel", "tablespoon"), t("EL", "tbsp"), fraction = true)
@@ -318,6 +323,7 @@ class SampleData(look: Look) {
         checked = checked,
         aisle = aisle,
         recipeNames = listOfNotNull(recipe),
+        photo = recipes.firstOrNull { it.name == recipe }?.photo,
     )
 
     val shoppingList =

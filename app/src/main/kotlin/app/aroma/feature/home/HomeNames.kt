@@ -1,7 +1,6 @@
 package app.aroma.feature.home
 
 import android.content.res.Resources
-import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -35,8 +34,11 @@ data class HomeSources(
     fun has(block: HomeBlock): Boolean = !block.kind.sourced || name(block) != null
 }
 
-fun HomeBlock.titleIn(sources: HomeSources, resources: Resources): String =
-    title ?: sources.name(this) ?: resources.getString(kind.label().name)
+/** The days that a week lists can reach into the next one, so it isn't called "This week" then. */
+fun HomeBlock.titleIn(sources: HomeSources, resources: Resources): String {
+    val name = if (kind == HomeKind.Week && look == HomeLook.Days) R.string.home_look_days else kind.label().name
+    return title ?: sources.name(this) ?: resources.getString(name)
+}
 
 @Composable
 @ReadOnlyComposable
@@ -45,31 +47,30 @@ fun HomeBlock.shownTitle(sources: HomeSources = HomeSources()): String = titleIn
 internal class KindLabel(
     @param:StringRes val name: Int,
     @param:StringRes val about: Int,
-    @param:DrawableRes val icon: Int,
 )
 
 internal fun HomeKind.label(): KindLabel =
     when (this) {
-        HomeKind.Today -> KindLabel(R.string.home_today, R.string.home_about_today, R.drawable.ic_plate)
-        HomeKind.Week -> KindLabel(R.string.home_this_week, R.string.home_about_week, R.drawable.ic_plan)
-        HomeKind.Shopping -> KindLabel(R.string.home_shopping_list, R.string.home_about_shopping, R.drawable.ic_basket)
-        HomeKind.Pantry -> KindLabel(R.string.pantry_title, R.string.home_about_pantry, R.drawable.ic_pantry)
-        HomeKind.Rating -> KindLabel(R.string.home_kind_rating, R.string.home_about_rating, R.drawable.ic_star_half_filled)
-        HomeKind.Ideas -> KindLabel(R.string.home_ideas, R.string.home_about_ideas, R.drawable.ic_sparkle)
-        HomeKind.Quick -> KindLabel(R.string.home_quick, R.string.home_about_quick, R.drawable.ic_clock)
-        HomeKind.Newest -> KindLabel(R.string.home_newest, R.string.home_about_newest, R.drawable.ic_book_add)
-        HomeKind.Random -> KindLabel(R.string.home_kind_random, R.string.home_about_random, R.drawable.ic_refresh)
-        HomeKind.NotCooked -> KindLabel(R.string.home_kind_not_cooked, R.string.home_about_not_cooked, R.drawable.ic_utensils)
-        HomeKind.LongAgo -> KindLabel(R.string.recipes_long_ago, R.string.home_about_long_ago, R.drawable.ic_timer)
-        HomeKind.CookedLately -> KindLabel(R.string.home_kind_cooked_lately, R.string.home_about_cooked_lately, R.drawable.ic_cooking)
-        HomeKind.CookedOften -> KindLabel(R.string.home_kind_cooked_often, R.string.home_about_cooked_often, R.drawable.ic_flame)
-        HomeKind.TopRated -> KindLabel(R.string.home_kind_top_rated, R.string.home_about_top_rated, R.drawable.ic_star)
-        HomeKind.Pinned -> KindLabel(R.string.home_kind_pinned, R.string.home_about_pinned, R.drawable.ic_pin)
-        HomeKind.Saved -> KindLabel(R.string.recipes_saved_open, R.string.home_about_saved, R.drawable.ic_bookmark)
-        HomeKind.Cookbook -> KindLabel(R.string.collection_cookbook, R.string.home_about_cookbook, R.drawable.ic_book)
-        HomeKind.Category -> KindLabel(R.string.home_kind_category, R.string.home_about_category, R.drawable.ic_tag)
-        HomeKind.Tag -> KindLabel(R.string.home_kind_tag, R.string.home_about_tag, R.drawable.ic_tag)
-        HomeKind.Cookbooks -> KindLabel(R.string.recipes_cookbooks, R.string.home_about_cookbooks, R.drawable.ic_recipes)
+        HomeKind.Today -> KindLabel(R.string.home_today, R.string.home_about_today)
+        HomeKind.Week -> KindLabel(R.string.home_this_week, R.string.home_about_week)
+        HomeKind.Shopping -> KindLabel(R.string.home_shopping_list, R.string.home_about_shopping)
+        HomeKind.Pantry -> KindLabel(R.string.pantry_title, R.string.home_about_pantry)
+        HomeKind.Rating -> KindLabel(R.string.home_kind_rating, R.string.home_about_rating)
+        HomeKind.Ideas -> KindLabel(R.string.home_ideas, R.string.home_about_ideas)
+        HomeKind.Quick -> KindLabel(R.string.home_quick, R.string.home_about_quick)
+        HomeKind.Newest -> KindLabel(R.string.home_newest, R.string.home_about_newest)
+        HomeKind.Random -> KindLabel(R.string.home_kind_random, R.string.home_about_random)
+        HomeKind.NotCooked -> KindLabel(R.string.home_kind_not_cooked, R.string.home_about_not_cooked)
+        HomeKind.LongAgo -> KindLabel(R.string.recipes_long_ago, R.string.home_about_long_ago)
+        HomeKind.CookedLately -> KindLabel(R.string.home_kind_cooked_lately, R.string.home_about_cooked_lately)
+        HomeKind.CookedOften -> KindLabel(R.string.home_kind_cooked_often, R.string.home_about_cooked_often)
+        HomeKind.TopRated -> KindLabel(R.string.home_kind_top_rated, R.string.home_about_top_rated)
+        HomeKind.Pinned -> KindLabel(R.string.home_kind_pinned, R.string.home_about_pinned)
+        HomeKind.Saved -> KindLabel(R.string.recipes_saved_open, R.string.home_about_saved)
+        HomeKind.Cookbook -> KindLabel(R.string.collection_cookbook, R.string.home_about_cookbook)
+        HomeKind.Category -> KindLabel(R.string.home_kind_category, R.string.home_about_category)
+        HomeKind.Tag -> KindLabel(R.string.home_kind_tag, R.string.home_about_tag)
+        HomeKind.Cookbooks -> KindLabel(R.string.recipes_cookbooks, R.string.home_about_cookbooks)
     }
 
 /** A section that has only one look does not name it. */

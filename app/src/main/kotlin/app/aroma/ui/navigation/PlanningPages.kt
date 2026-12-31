@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import app.aroma.LaunchRequest
 import app.aroma.R
 import app.aroma.feature.mealplan.AddMealSheet
 import app.aroma.feature.mealplan.MealPlanActions
@@ -38,6 +39,10 @@ internal fun MealPlanDestination(nav: NavController, snackbar: SnackbarHostState
     val messages = rememberMessages(snackbar)
     val menu = rememberRecipeMenu(nav, messages)
     var addFor by rememberSaveable { mutableStateOf<LocalDate?>(null) }
+    LaunchedEffect(requests.addTo) {
+        addFor = requests.addTo ?: return@LaunchedEffect
+        requests.addTo = null
+    }
     EventEffect(vm.failures, messages::show)
     EventEffect(vm.events) { event ->
         when (event) {
@@ -77,6 +82,7 @@ internal fun MealPlanDestination(nav: NavController, snackbar: SnackbarHostState
                 onRemoveEntry = vm::remove,
                 onShopEntry = vm::shop,
                 onShopWeek = vm::shopWeek,
+                onOpenList = { requests.open(LaunchRequest.Shopping(week.recipesAhead.firstNotNullOfOrNull(week.onLists::get))) },
             ),
     )
     addFor?.let { date ->
@@ -91,8 +97,8 @@ internal fun MealPlanDestination(nav: NavController, snackbar: SnackbarHostState
             hasRecipes = hasRecipes,
             search = search,
             onSearch = vm::onSearchChange,
-            onAdd = { meal, recipe, title, note ->
-                vm.add(date, meal, recipe, title, note)
+            onAdd = { day, meal, recipe, title, note ->
+                vm.add(day, meal, recipe, title, note)
                 close()
             },
             onAddRecipe = {

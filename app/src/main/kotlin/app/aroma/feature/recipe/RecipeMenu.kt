@@ -3,7 +3,6 @@ package app.aroma.feature.recipe
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +17,7 @@ import app.aroma.ui.components.ItemAction
 import app.aroma.ui.components.ItemActions
 import app.aroma.ui.components.Planning
 import app.aroma.ui.components.RecipeMetaLine
+import app.aroma.ui.components.cookLabelRes
 import java.time.LocalDate
 
 enum class RecipeMenuSheet { Actions, Plan, Shop, Pins, Cookbooks, Organizers, Measures, Rating, Rework, Delete }
@@ -76,7 +76,7 @@ class RecipeMenuState(sheet: RecipeMenuSheet? = null, planning: Planning? = null
     }
 }
 
-/** What can be done with a held recipe card, the most used first. */
+/** What can be done with a held recipe card. What the recipe's own page offers too stands in the same order there. */
 @Composable
 internal fun RecipeActionsMenu(
     open: Boolean,
@@ -85,6 +85,7 @@ internal fun RecipeActionsMenu(
     isFavorite: Boolean,
     actions: RecipeActions,
     onDismiss: () -> Unit,
+    isCooking: Boolean = false,
 ) {
     ItemActions(
         open = open,
@@ -92,16 +93,17 @@ internal fun RecipeActionsMenu(
         anchor = anchor,
         actions =
             listOf(
-                ItemAction(R.drawable.ic_cooking, stringResource(R.string.recipe_start_cooking), onClick = actions.onStartCooking),
+                ItemAction(R.drawable.ic_cooking, stringResource(cookLabelRes(isCooking)), onClick = actions.onStartCooking),
                 actions.entry(R.drawable.ic_calendar_add, R.string.recipe_add_to_plan, RecipeMenuSheet.Plan),
                 actions.entry(R.drawable.ic_basket_add, R.string.recipe_add_to_list, RecipeMenuSheet.Shop),
-                actions.entry(R.drawable.ic_pin, R.string.recipe_pin, RecipeMenuSheet.Pins),
-                actions.entry(R.drawable.ic_book_add, R.string.recipe_add_to_cookbook, RecipeMenuSheet.Cookbooks),
                 ItemAction(
                     if (isFavorite) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark,
                     stringResource(if (isFavorite) R.string.action_unfavorite else R.string.action_favorite),
                     onClick = actions.onToggleFavorite,
                 ),
+                actions.entry(R.drawable.ic_book_add, R.string.recipe_add_to_cookbook, RecipeMenuSheet.Cookbooks, startsGroup = true),
+                actions.entry(R.drawable.ic_pin, R.string.recipe_pin, RecipeMenuSheet.Pins),
+                ItemAction(R.drawable.ic_edit, stringResource(R.string.action_edit), startsGroup = true, onClick = actions.onEdit),
                 ItemAction(R.drawable.ic_share, stringResource(R.string.action_share), onClick = actions.onShare),
             ),
         onDismiss = onDismiss,
@@ -110,10 +112,10 @@ internal fun RecipeActionsMenu(
 }
 
 @Composable
-@ReadOnlyComposable
 internal fun RecipeActions.entry(
     @DrawableRes icon: Int,
     @StringRes label: Int,
     sheet: RecipeMenuSheet,
     destructive: Boolean = false,
-): ItemAction = ItemAction(icon, stringResource(label), destructive) { onOpen(sheet) }
+    startsGroup: Boolean = destructive,
+): ItemAction = ItemAction(icon, stringResource(label), destructive, startsGroup) { onOpen(sheet) }

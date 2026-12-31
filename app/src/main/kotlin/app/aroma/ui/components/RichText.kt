@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import app.aroma.core.format.Markdown
+import app.aroma.core.format.NO_BREAK_SPACE
 import app.aroma.core.format.ShownStep
 import app.aroma.core.format.StepAmount
 import app.aroma.core.format.StyledText
@@ -34,27 +35,23 @@ fun rememberRichText(markdown: String): AnnotatedString {
     }
 }
 
-/**
- * The step with its amounts written in. A tap on an ingredient ticks it off, and with [onTimer] a tap on a duration starts
- * a timer.
- */
+/** The step for a NamingText, with its amounts written in and set in [amounts]. A tap on an ingredient ticks it off. */
 @Composable
 fun rememberStepText(
     step: ShownStep,
     checked: Set<Int>,
     onIngredient: (Int) -> Unit,
-    links: TextLinkStyles = underlinedLinks(),
-    onTimer: ((seconds: Int) -> Unit)? = null,
+    amounts: SpanStyle = SpanStyle(AromaTheme.colors.accent, fontWeight = FontWeight.SemiBold, fontFeatureSettings = TABULAR),
 ): AnnotatedString {
+    val links = underlinedLinks()
     val colors = AromaTheme.colors
     val haptics = LocalHapticFeedback.current
-    return remember(step, checked, onIngredient, links, onTimer, colors, haptics) {
-        val amount = SpanStyle(color = colors.accent, fontWeight = FontWeight.Medium, fontFeatureSettings = TABULAR)
+    return remember(step, checked, onIngredient, links, amounts, colors, haptics) {
         val pressed = SpanStyle(background = colors.ink.copy(alpha = PRESS))
-        stepText(step, amount, links, onTimer) { ingredient ->
+        stepText(step, amounts, links) { ingredient ->
             val ticked = ingredient in checked
-            val style = if (ticked) SpanStyle(color = colors.inkTertiary) else null
-            LinkAnnotation.Clickable(INGREDIENT_TAG, TextLinkStyles(style, pressedStyle = pressed)) {
+            val style = if (ticked) SpanStyle(color = colors.inkSecondary) else null
+            LinkAnnotation.Clickable("ingredient", TextLinkStyles(style, pressedStyle = pressed)) {
                 haptics.performHapticFeedback(if (ticked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
                 onIngredient(ingredient)
             }
@@ -65,14 +62,18 @@ fun rememberStepText(
 @Composable
 @ReadOnlyComposable
 private fun underlinedLinks() =
-    TextLinkStyles(SpanStyle(AromaTheme.colors.accent, fontWeight = FontWeight.Medium, textDecoration = TextDecoration.Underline))
+    TextLinkStyles(SpanStyle(AromaTheme.colors.accent, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline))
 
 private fun AnnotatedString.Builder.addSpan(span: StyledText.Span, start: Int, end: Int, links: TextLinkStyles) =
     when (span) {
-        is StyledText.Span.Bold -> addStyle(SpanStyle(fontWeight = FontWeight.Medium), start, end)
+        is StyledText.Span.Bold -> addStyle(SpanStyle(fontWeight = FontWeight.SemiBold), start, end)
         is StyledText.Span.Italic -> addStyle(SpanStyle(fontStyle = FontStyle.Italic), start, end)
         is StyledText.Span.Link -> addLink(LinkAnnotation.Url(span.url, links), start, end)
     }
+
+/** The space in "2 Zwiebeln". */
+private val NumberAndWord = Regex("""(?<=[\d½¼¾⅓⅔⅛]) (?=\p{L})""")
+private const val HARD_SPACE = "$NO_BREAK_SPACE"
 
 private data class Written(val amount: StepAmount, val start: Int, val end: Int)
 
@@ -80,11 +81,10 @@ private fun stepText(
     step: ShownStep,
     amountStyle: SpanStyle,
     links: TextLinkStyles,
-    onTimer: ((Int) -> Unit)?,
     ingredient: (Int) -> LinkAnnotation.Clickable,
 ): AnnotatedString =
     buildAnnotatedString {
-        val text = step.text.text
+        val text = step.text.text.replace(NumberAndWord, HARD_SPACE)
         val urls = step.text.spans.filterIsInstance<StyledText.Span.Link>()
         // A link keeps its words, so no amount goes into it.
         val amounts = step.amounts.filter { amount -> urls.none { amount.start > it.start && amount.start < it.end } }
@@ -94,8 +94,9 @@ private fun stepText(
             append(text.substring(position, amount.start))
             val start = length
             append(amount.before)
-            withStyle(amountStyle) { append(amount.line.measure) }
-            append(amount.then)
+            val measure = amount.line.measure
+            withStyle(amountStyle) { append(measure) }
+            append(if (measure.lastOrNull()?.isLetter() == false) amount.then.replaceFirst(" ", HARD_SPACE) else amount.then)
             written += Written(amount, start, length)
             position = amount.end
         }
@@ -114,24 +115,16 @@ private fun stepText(
 
         val taken = urls.mapTo(mutableListOf()) { moved(it.start) until moved(it.end, end = true) }
 
-        fun addTap(start: Int, end: Int, tap: LinkAnnotation.Clickable) {
+        fun addTap(start: Int, end: Int, named: Int) {
             if (start >= end || taken.any { start <= it.last && it.first < end }) return
             taken += start until end
-            addLink(tap, start, end)
-        }
-        if (onTimer != null) {
-            step.durations.forEach { duration ->
-                val tap = LinkAnnotation.Clickable(TIMER_TAG, links) { onTimer(duration.seconds) }
-                addTap(moved(duration.start), moved(duration.end, end = true), tap)
-            }
+            addLink(ingredient(named), start, end)
+            addStringAnnotation(NAMED, named.toString(), start, end)
         }
         step.mentions.forEach { mention ->
             val word = moved(mention.start)
             // The amount in front of a word belongs to it, as in "75 g Couscous", so a tap on either ticks the ingredient off.
             val before = written.firstOrNull { it.amount.ingredient == mention.ingredient && it.end == word }
-            addTap(before?.start ?: word, moved(mention.end, end = true), ingredient(mention.ingredient))
+            addTap(before?.start ?: word, moved(mention.end, end = true), mention.ingredient)
         }
     }
-
-private const val TIMER_TAG = "timer"
-const val INGREDIENT_TAG = "ingredient"

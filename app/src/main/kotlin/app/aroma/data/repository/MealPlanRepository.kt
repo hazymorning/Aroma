@@ -20,6 +20,9 @@ class MealPlanRepository(private val database: AromaDatabase, private val recipe
 
     fun range(start: LocalDate, days: Long): Flow<List<MealPlanEntry>> = database.observe(*TABLES) { read(start, days) }
 
+    /** The next day a recipe is planned for, [from] this one on. */
+    fun nextDay(recipeId: String, from: LocalDate): Flow<LocalDate?> = database.observe("meal_plan") { dao.nextDay(recipeId, from) }
+
     /** The dishes of a day stand in the order of its meals, and those of one meal in the order they were planned. */
     suspend fun read(start: LocalDate, days: Long): List<MealPlanEntry> {
         val rows = dao.range(start, start.plusDays(days - 1))

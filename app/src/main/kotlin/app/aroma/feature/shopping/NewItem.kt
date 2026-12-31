@@ -1,11 +1,12 @@
 package app.aroma.feature.shopping
 
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -14,58 +15,68 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.ui.components.AddField
-import app.aroma.ui.components.HeaderState
+import app.aroma.ui.components.BarGap
+import app.aroma.ui.components.LocalBottomBarInset
+import app.aroma.ui.components.PrimaryButton
+import app.aroma.ui.components.barLift
 import app.aroma.ui.components.requestWhenAttached
-import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.LocalWindowLayout
 import app.aroma.ui.theme.Space
 
-/** The field for a new item. Once used, it stays for the next one until "+" closes it. */
+/** What is being typed into the field for a new item. */
 @Stable
-internal class NewItemState(isOpen: MutableState<Boolean>, text: MutableState<String>) {
-    var isOpen by isOpen
+internal class NewItemState(text: MutableState<String>) {
     var text by text
     val focus = FocusRequester()
 
     var asked by mutableIntStateOf(0)
         private set
 
-    /** Opens the field with the keyboard up. Going back to the page never does. */
+    /** Opens the keyboard for the field. Going back to the page never does. */
     fun ask() {
-        isOpen = true
         asked++
-    }
-
-    fun toggle() {
-        if (isOpen && text.isEmpty()) isOpen = false else ask()
     }
 }
 
 @Composable
 internal fun rememberNewItemState(): NewItemState {
-    val isOpen = rememberSaveable { mutableStateOf(false) }
     val text = rememberSaveable { mutableStateOf("") }
-    return remember { NewItemState(isOpen, text) }
+    return remember { NewItemState(text) }
 }
 
 @Composable
-internal fun FocusNewItem(newItem: NewItemState, isLoading: Boolean, list: LazyListState, header: HeaderState) {
+internal fun FocusNewItem(newItem: NewItemState, isLoading: Boolean) {
     LaunchedEffect(newItem.asked, isLoading) {
-        if (newItem.asked == 0 || isLoading) return@LaunchedEffect
-        if (header.collapsed) list.scrollToItem(0)
-        newItem.focus.requestWhenAttached()
+        if (newItem.asked > 0 && !isLoading) newItem.focus.requestWhenAttached()
     }
 }
 
+/** From the lower edge of the window to the field, which stays above the tabs until the keyboard takes it along. */
 @Composable
-internal fun NewItemField(newItem: NewItemState, onAdd: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun newItemLift(): Dp {
+    val tabs = LocalBottomBarInset.current + BarGap
+    val rest = if (LocalWindowLayout.current.tabsAtSide) maxOf(tabs, barLift()) else tabs
+    val keyboard = WindowInsets.ime
+    val density = LocalDensity.current
+    val lift by remember(rest, keyboard, density) {
+        derivedStateOf { maxOf(Space.s8, rest - with(density) { keyboard.getBottom(this).toDp() }) }
+    }
+    return lift
+}
+
+/** The field for a new item floats above the tabs. While something is open, the way into the shop stands in it. */
+@Composable
+internal fun NewItemBar(newItem: NewItemState, onAdd: (String) -> Unit, onGoShopping: (() -> Unit)?, modifier: Modifier = Modifier) {
     AddField(
         value = newItem.text,
         onValueChange = { newItem.text = it },
-        placeholder = stringResource(R.string.shopping_add_hint),
+        placeholder = stringResource(R.string.shopping_field),
         onAdd = {
             if (newItem.text.isNotBlank()) {
                 onAdd(newItem.text)
@@ -74,9 +85,13 @@ internal fun NewItemField(newItem: NewItemState, onAdd: (String) -> Unit, modifi
         },
         addLabel = stringResource(R.string.action_add),
         focusRequester = newItem.focus,
-        modifier =
-            modifier
-                .onFocusChanged { if (it.hasFocus) newItem.isOpen = true }
-                .padding(start = PageMargin, end = PageMargin, top = Space.s16),
+        modifier = modifier,
+        glass = true,
+        trailing =
+            onGoShopping?.let { go ->
+                { PrimaryButton(stringResource(R.string.shopping_go), go, icon = R.drawable.ic_basket, compact = true) }
+            },
     )
 }
+
+internal val NewItemHeight = 58.dp

@@ -4,11 +4,17 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -23,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -33,7 +40,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import app.aroma.R
@@ -42,6 +51,7 @@ import app.aroma.core.format.Pantry
 import app.aroma.core.format.shownSteps
 import app.aroma.core.model.Cookbook
 import app.aroma.core.model.CookbookChoice
+import app.aroma.core.model.FoundLine
 import app.aroma.core.model.Meal
 import app.aroma.core.model.Organizer
 import app.aroma.core.model.OrganizerKind
@@ -53,6 +63,7 @@ import app.aroma.core.model.RecipeSummary
 import app.aroma.core.model.ShoppingList
 import app.aroma.core.model.ShoppingListInfo
 import app.aroma.core.model.Staple
+import app.aroma.core.model.Step
 import app.aroma.data.AromaError
 import app.aroma.data.ai.AiProvider
 import app.aroma.data.ai.AiSettingsState
@@ -75,10 +86,14 @@ import app.aroma.data.sync.ImportStep
 import app.aroma.data.sync.SyncAccount
 import app.aroma.data.sync.SyncStatus
 import app.aroma.data.update.UpdateState
+import app.aroma.feature.cook.AlarmHint
 import app.aroma.feature.cook.CookActions
 import app.aroma.feature.cook.CookScreen
 import app.aroma.feature.cook.CookTimerUi
 import app.aroma.feature.cook.CookUiState
+import app.aroma.feature.cook.CookingBar
+import app.aroma.feature.cook.CookingBarActions
+import app.aroma.feature.cook.CookingBarUi
 import app.aroma.feature.editor.AddRecipeActions
 import app.aroma.feature.editor.AddRecipeScreen
 import app.aroma.feature.editor.AddRecipeUiState
@@ -128,7 +143,6 @@ import app.aroma.feature.recipes.CollectionKind
 import app.aroma.feature.recipes.CollectionScreen
 import app.aroma.feature.recipes.CollectionUiState
 import app.aroma.feature.recipes.CollectionsPane
-import app.aroma.feature.recipes.CollectionsWidth
 import app.aroma.feature.recipes.CookbookEditorSheet
 import app.aroma.feature.recipes.CookbookEditorUiState
 import app.aroma.feature.recipes.CookbooksActions
@@ -158,6 +172,7 @@ import app.aroma.feature.settings.PrivacyScreen
 import app.aroma.feature.settings.ServiceAnswer
 import app.aroma.feature.settings.SettingsActions
 import app.aroma.feature.settings.SettingsScreen
+import app.aroma.feature.settings.SettingsTopic
 import app.aroma.feature.settings.SettingsUiState
 import app.aroma.feature.shopping.AislesSheet
 import app.aroma.feature.shopping.ItemSheet
@@ -165,21 +180,30 @@ import app.aroma.feature.shopping.ShoppingActions
 import app.aroma.feature.shopping.ShoppingModeScreen
 import app.aroma.feature.shopping.ShoppingScreen
 import app.aroma.feature.shopping.ShoppingUiState
+import app.aroma.feature.welcome.WelcomeScreen
 import app.aroma.onNodeWithWords
 import app.aroma.scrollToEnd
 import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.AromaSnackbarHost
+import app.aroma.ui.components.BarGap
+import app.aroma.ui.components.BelowGlass
+import app.aroma.ui.components.LocalBackdrop
+import app.aroma.ui.components.LocalBelowStatusBar
 import app.aroma.ui.components.LocalBottomBarInset
-import app.aroma.ui.components.LocalTabBarLift
 import app.aroma.ui.components.PlanSheet
 import app.aroma.ui.components.Planning
-import app.aroma.ui.components.TabBarLift
+import app.aroma.ui.components.SidePaneWidth
+import app.aroma.ui.components.barLift
+import app.aroma.ui.components.rememberBackdrop
 import app.aroma.ui.navigation.RailWidth
 import app.aroma.ui.navigation.Tab
 import app.aroma.ui.navigation.TabBar
-import app.aroma.ui.navigation.TabBarHeight
 import app.aroma.ui.navigation.TabRail
+import app.aroma.ui.navigation.barInset
+import app.aroma.ui.theme.BarMargin
+import app.aroma.ui.theme.DishAccent
 import app.aroma.ui.theme.LocalWindowLayout
+import app.aroma.ui.theme.Motion
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
@@ -235,6 +259,13 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
             composeRule.onNode(hasScrollToKeyAction() and holdsKey).performScrollToKey(key)
         }
 
+    /** Until the large title has gone and the page runs below the bar. */
+    private fun scrollOn(distance: Dp): () -> Unit =
+        {
+            val pixels = with(composeRule.density) { distance.toPx() }
+            composeRule.onAllNodes(hasScrollToKeyAction()).onFirst().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, pixels) }
+        }
+
     private fun at(day: LocalDate, hour: Int, minute: Int): Instant = day.atTime(hour, minute).atZone(ZoneId.systemDefault()).toInstant()
 
     private val homeFull
@@ -254,12 +285,15 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
             )
 
     @Composable
-    private fun HomePage(state: HomeUiState = homeFull, editing: Boolean = false) =
-        TabFrame(Tab.Home) { HomeScreen(state, HomeActions(), editing = editing) }
+    private fun HomePage(state: HomeUiState = homeFull, editing: Boolean = false, cooking: CookingBarUi? = null) =
+        TabFrame(Tab.Home, cooking) { HomeScreen(state.copy(cooking = cooking?.recipeId), HomeActions(), editing = editing) }
 
     @Test
     @InWindows
     fun home() = shoot("home") { HomePage() }
+
+    @Test
+    fun homeScrolled() = shoot("home_scrolled", scrollOn(560.dp)) { HomePage() }
 
     @Test
     fun homeNothingPlanned() =
@@ -284,6 +318,10 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
 
     @Test
     fun homeLongName() = shoot("home_long_name") { HomePage(homeFull.copy(greeting = Greeting.Afternoon, name = "Maximiliane")) }
+
+    @Test
+    @InWindows
+    fun welcome() = shoot("welcome") { WelcomeScreen(onBegin = {}, onRestore = {}) }
 
     private val homeFirst get() = HomeUiState(greeting = Greeting.Morning, date = sample.today, isLoading = false)
 
@@ -447,7 +485,7 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
             HomePage(homeOwn.copy(blocks = blocks))
         }
 
-    private val pantryWords
+    private val pantryFoods
         get() =
             listOf(
                 t("Zwiebeln", "Onions"),
@@ -462,6 +500,14 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
                 t("Sahne", "Cream"),
                 t("Mehl", "Flour"),
                 t("Knoblauch", "Garlic"),
+                "Butter",
+                t("Paprika", "Bell peppers"),
+                t("Möhren", "Carrots"),
+                t("Milch", "Milk"),
+                t("Zitronen", "Lemons"),
+                "Parmesan",
+                t("Spinat", "Spinach"),
+                t("Lachs", "Salmon"),
             )
 
     private val pantryHave get() = listOf("Zucchini", "Feta", t("Eier", "Eggs"))
@@ -476,12 +522,12 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
                 PantryMatch(
                     sample.recipes[1],
                     uses = 1,
-                    missing = listOf(t("Kokosmilch", "coconut milk"), t("rote Currypaste", "red curry paste"), "Limette"),
+                    missing = listOf(t("Kokosmilch", "coconut milk"), t("rote Currypaste", "red curry paste"), t("Limette", "lime")),
                 ),
                 PantryMatch(
                     sample.recipes[5],
                     uses = 1,
-                    missing = listOf(t("Hähnchen", "chicken"), "Mozzarella", t("rote Zwiebeln", "red onions")),
+                    missing = listOf(t("Hähnchen", "chicken"), t("Mozzarella", "mozzarella"), t("rote Zwiebeln", "red onions")),
                 ),
             )
 
@@ -491,9 +537,10 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
         get() =
             PantryUiState(
                 have = pantryHave,
-                words = offered(pantryWords, chosen = pantryHave),
+                foods = offered(pantryFoods, chosen = pantryHave),
                 meals = listOf(Meal.Breakfast, Meal.Dinner, Meal.Dessert),
                 matches = pantryMatches,
+                onList = setOf(sample.recipes[4].id),
                 read = 6,
                 total = 6,
                 isLoaded = true,
@@ -502,9 +549,30 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
     @Composable
     private fun PantryPage(state: PantryUiState = pantryFound) = PushedFrame(Tab.Home) { PantryScreen(state, PantryActions()) }
 
+    /** With foods chosen the page opens on the answer. */
+    private fun openPantryShelf() = composeRule.onNodeWithWords(t("Ändern", "Change")).performClick()
+
+    private fun openStaples() {
+        scrollTo("shelf").invoke()
+        composeRule.onNodeWithWords(t("Ändern", "Change")).performClick()
+    }
+
     @Test
     @InWindows
-    fun pantry() = shoot("pantry") { PantryPage(PantryUiState(words = offered(pantryWords), read = 6, total = 6, isLoaded = true)) }
+    fun pantry() = shoot("pantry") { PantryPage(PantryUiState(foods = offered(pantryFoods), read = 6, total = 6, isLoaded = true)) }
+
+    @Test
+    fun pantryChosen() = shoot("pantry_chosen", interact = ::openPantryShelf) { PantryPage() }
+
+    @Test
+    fun pantryTyping() =
+        shoot("pantry_typing") {
+            val foods = t("Zucchini, Zucker, Zuckerschoten", "Sugar, Sugar snap peas, Sun-dried tomatoes").split(", ")
+            PantryPage(pantryFound.copy(query = t("zuc", "su"), foods = offered(foods, chosen = pantryHave)))
+        }
+
+    @Test
+    fun pantryTypingUnknown() = shoot("pantry_typing_unknown") { PantryPage(pantryFound.copy(query = "Quinoa", foods = emptyList())) }
 
     @Test
     fun pantryGathering() =
@@ -518,14 +586,12 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
     fun pantryFoundWhole() = shootWhole("pantry_found") { PantryPage() }
 
     @Test
-    fun pantryDinner() = shoot("pantry_dinner") { PantryPage(pantryFound.copy(meal = Meal.Dinner)) }
+    fun pantryDinner() =
+        shoot("pantry_dinner") { PantryPage(pantryFound.copy(meal = Meal.Dinner, matches = pantryMatches.slice(listOf(1, 3, 5)))) }
 
     @Test
-    fun pantryTyping() =
-        shoot("pantry_typing") {
-            val words = offered(listOf(t("Zucker", "Sugar"), t("Zuckerschoten", "Sugar snap peas")))
-            PantryPage(pantryFound.copy(query = "zuc", words = words))
-        }
+    fun pantryMissing() =
+        shoot("pantry_missing") { PantryPage(pantryFound.copy(meals = listOf(Meal.Dinner), matches = pantryMatches.drop(2))) }
 
     @Test
     fun pantryReading() = shoot("pantry_reading") { PantryPage(pantryFound.copy(matches = pantryMatches.take(2), read = 120, total = 340)) }
@@ -534,45 +600,45 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
     fun pantryNothing() =
         shoot("pantry_nothing") {
             val have = listOf("Quinoa")
-            PantryPage(pantryFound.copy(have = have, words = offered(have + pantryWords, chosen = have), matches = emptyList()))
+            val foods = offered(have + pantryFoods, chosen = have)
+            PantryPage(pantryFound.copy(have = have, foods = foods, meals = emptyList(), matches = emptyList()))
         }
+
+    @Test
+    fun pantryNoRecipes() = shoot("pantry_no_recipes") { PantryPage(PantryUiState(isLoaded = true)) }
 
     @Test
     fun pantryStaples() =
-        shoot("pantry_staples", interact = { composeRule.onNodeWithWords(t("Ändern", "Change")).performClick() }) {
-            PantryPage(pantryFound.copy(staples = pantryFound.staples + Staple.Flour))
+        shoot("pantry_staples", interact = ::openStaples) {
+            val staples = Staple.DEFAULT + Staple.Flour
+            PantryPage(PantryUiState(foods = offered(pantryFoods), staples = staples, read = 6, total = 6, isLoaded = true))
+        }
+
+    private val pantryExtremes: PantryUiState
+        get() {
+            val foods =
+                listOf("Frühlingszwiebeln", "Rinderhackfleisch", "Crème fraîche", "Kichererbsen", "Passierte Tomaten", "Öl", "Ei")
+            val matches =
+                Extremes.recipes.mapIndexed { index, recipe ->
+                    val missing = listOf("Zitronenabrieb", "Baiserpulver", "Erdbeerkonfitüre", "Vanilleschote").take(index % 5)
+                    PantryMatch(recipe, uses = 1, missing = missing)
+                }
+            return PantryUiState(
+                have = foods.dropLast(1),
+                foods = offered(foods, chosen = foods.dropLast(1)),
+                meals = Meal.CHOICES,
+                matches = matches.sortedBy { it.missing.size },
+                read = 7,
+                total = 7,
+                isLoaded = true,
+            )
         }
 
     @Test
-    fun pantryExtreme() =
-        shootWhole("pantry_extreme") {
-            val words =
-                listOf(
-                    "Frühlingszwiebeln",
-                    "Rinderhackfleisch",
-                    "Crème fraîche",
-                    "Kichererbsen",
-                    "Kirschtomaten",
-                    "Mozzarella",
-                    "Ei",
-                )
-            val matches =
-                Extremes.recipes.mapIndexed { index, recipe ->
-                    PantryMatch(recipe, uses = 1, missing = listOf("Zitronenabrieb", "Baiserpulver", "Erdbeerkonfitüre").take(index % 4))
-                }
-            PantryScreen(
-                PantryUiState(
-                    have = words.take(3),
-                    words = offered(words, chosen = words.take(3)),
-                    meals = Meal.CHOICES,
-                    matches = matches,
-                    read = 7,
-                    total = 7,
-                    isLoaded = true,
-                ),
-                PantryActions(),
-            )
-        }
+    fun pantryExtreme() = shootWhole("pantry_extreme") { PantryPage(pantryExtremes) }
+
+    @Test
+    fun pantryExtremeShelf() = shoot("pantry_extreme_shelf", interact = ::openPantryShelf) { PantryPage(pantryExtremes) }
 
     @Composable
     private fun RecipePage(state: RecipeUiState = recipeState(sample.recipe)) =
@@ -586,13 +652,34 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
 
     private val pancakes get() = recipeState(sample.recipe, favorite = true).copy(checkedIngredients = setOf(1))
 
+    private val cookedOften
+        get() =
+            sample.recipe
+                .copy(
+                    lastCooked =
+                        sample.today
+                            .minusDays(19)
+                            .atTime(18, 30)
+                            .atZone(ZoneId.systemDefault())
+                            .toInstant(),
+                ).let {
+                    recipeState(it, rating = 5.0).copy(planned = sample.today.plusDays(2), toBuy = true, timesCooked = 4)
+                }
+
     @Test
     @InWindows
     fun recipe() = shoot("recipe") { RecipePage(pancakes) }
 
     @Test
     @InWindows
-    fun recipeScrolled() = shoot("recipe_scrolled", scrollTo("facts")) { RecipePage(pancakes) }
+    fun recipeScrolled() = shoot("recipe_scrolled", scrollTo("ingredients")) { RecipePage(pancakes) }
+
+    @Test
+    @InWindows
+    fun recipeEnd() = shoot("recipe_end", scrollTo("record")) { RecipePage(cookedOften) }
+
+    @Test
+    fun recipeRescaled() = shoot("recipe_rescaled") { RecipePage(cookedOften.copy(scale = 1.5)) }
 
     @Test
     fun recipeFull() = shootWhole("recipe_full") { RecipePage(recipeState(Extremes.full, favorite = true)) }
@@ -606,7 +693,8 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
 
     @Test
     @InWindows
-    fun recipeLoading() = shoot("recipe_loading") { RecipePage(RecipeUiState()) }
+    fun recipeLoading() =
+        shoot("recipe_loading", interact = { composeRule.mainClock.advanceTimeBy(Motion.LATE * 2) }) { RecipePage(RecipeUiState()) }
 
     @Test
     fun recipeStepsWithAmounts() {
@@ -617,7 +705,7 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
     @Test
     fun recipeInUsMeasures() {
         val converted = recipeState(sample.recipe).copy(measures = MeasureSystem.US, steps = stepsOf(sample.recipe, MeasureSystem.US))
-        shoot("recipe_us", scrollTo("facts")) { RecipePage(converted) }
+        shoot("recipe_us", scrollTo("ingredients")) { RecipePage(converted) }
     }
 
     @Test
@@ -627,7 +715,7 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
         val all = Organizers(recipe.categories + more, recipe.tags + organizer(t("Ofen", "Oven")))
         shoot("recipe_organizers") {
             RecipePage()
-            OrganizerSheet(Organizers(recipe.categories + all.categories[1], recipe.tags), all, onFile = {}, onDismiss = {})
+            OrganizerSheet(recipe.name, Organizers(recipe.categories + all.categories[1], recipe.tags), all, onFile = {}, onDismiss = {})
         }
     }
 
@@ -635,14 +723,15 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
     fun recipeRating() =
         shoot("recipe_rating") {
             RecipePage(recipeState(sample.recipe, rating = 4.0))
-            RatingSheet(rating = 4.0, onRate = {}, onDismiss = {})
+            DishAccent(sample.recipe.photo) { RatingSheet(sample.recipe.name, rating = 4.0, onRate = {}, onDismiss = {}) }
         }
 
     @Test
+    @InWindows
     fun recipeRework() =
         shoot("recipe_rework") {
             RecipePage(recipeState(sample.recipe).copy(aiAvailable = true))
-            ReworkSheet(translate = false, sendsTo = null, onRework = {}, onDismiss = {})
+            ReworkSheet(sample.recipe.name, translate = false, sendsTo = AiSetup(), onRework = {}, onDismiss = {})
         }
 
     @Test
@@ -663,7 +752,7 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
     fun recipePlan() =
         shoot("recipe_plan") {
             RecipePage()
-            PlanSheet(today = sample.today, onPlan = { _, _ -> }, onDismiss = {})
+            PlanSheet(sample.recipe.name, today = sample.today, onPlan = { _, _ -> }, onDismiss = {})
         }
 
     @Composable
@@ -673,11 +762,14 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
     private val weeklyShop get() = ShoppingListInfo("l1", t("Wocheneinkauf", "Weekly shop"))
 
     @Test
+    @InWindows
     fun recipeShop() =
         shoot("recipe_shop") {
             RecipePage()
-            AromaBottomSheet(onDismiss = {}, title = stringResource(R.string.recipe_add_to_list)) {
-                ToBuy(listOf(weeklyShop, ShoppingListInfo("l2", t("Drogerie", "Drugstore"))))
+            DishAccent(sample.recipe.photo) {
+                AromaBottomSheet(onDismiss = {}, title = sample.recipe.name, eyebrow = stringResource(R.string.recipe_add_to_list)) {
+                    ToBuy(listOf(weeklyShop, ShoppingListInfo("l2", t("Drogerie", "Drugstore"))))
+                }
             }
         }
 
@@ -687,13 +779,16 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
         val atHand = ingredients.indices.filter { Pantry.atHand(ingredients[it], emptyList(), Staple.DEFAULT) }.toSet()
         shoot("recipe_planned") {
             RecipePage()
-            PlanSheet(
-                today = sample.today,
-                onPlan = { _, _ -> },
-                onDismiss = {},
-                planning = Planning.Offering(sample.today.plusDays(2)),
-                offer = { ToBuy(listOf(weeklyShop), atHand) },
-            )
+            DishAccent(sample.recipe.photo) {
+                PlanSheet(
+                    dish = sample.recipe.name,
+                    today = sample.today,
+                    onPlan = { _, _ -> },
+                    onDismiss = {},
+                    planning = Planning.Offering(sample.today.plusDays(2)),
+                    offer = { ToBuy(listOf(weeklyShop), atHand) },
+                )
+            }
         }
     }
 
@@ -713,7 +808,8 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
         val lists = listOf(treats.copy(arranged = listOf(recipe) + treats.arranged), guests)
         shoot("recipe_pins") {
             RecipePage()
-            PinSheet(recipe, lists.map { PinnedList(it, it.arranged.size) }, onToggle = {}, onCreate = {}, onDismiss = {})
+            val pinned = lists.map { PinnedList(it, it.arranged.size) }
+            PinSheet(recipe, sample.recipe.name, pinned, onToggle = {}, onCreate = {}, onDismiss = {})
         }
     }
 
@@ -721,7 +817,7 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
     fun recipePinsFirst() =
         shoot("recipe_pins_first") {
             RecipePage()
-            PinSheet(sample.recipe.id, emptyList(), onToggle = {}, onCreate = {}, onDismiss = {})
+            PinSheet(sample.recipe.id, sample.recipe.name, emptyList(), onToggle = {}, onCreate = {}, onDismiss = {})
         }
 
     @Test
@@ -730,6 +826,7 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
         shoot("recipe_cookbooks") {
             RecipePage()
             CookbookSheet(
+                dish = sample.recipe.name,
                 choices = sample.cookbooks.map { CookbookChoice.of(it, sample.recipe.organizers, organizers) },
                 onFile = {},
                 onCreate = {},
@@ -760,6 +857,7 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
                 isLoading = false,
                 organizers = Organizers(sample.categories, sample.tags),
                 cookbooks = sample.cookbookCovers,
+                saved = sample.savedCover,
             )
 
     private val quickDinners
@@ -772,6 +870,9 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
     @InWindows
     fun recipes() = shoot("recipes") { RecipesPage() }
 
+    @Test
+    fun recipesScrolled() = shoot("recipes_scrolled", scrollOn(240.dp)) { RecipesPage() }
+
     private fun shootCollections(name: String, cookbook: Cookbook?) {
         assumeTrue(look.width >= WIDE)
         shoot(name) {
@@ -779,13 +880,14 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
                 Row(Modifier.fillMaxSize()) {
                     CollectionsPane(
                         cookbooks = sample.cookbookCovers,
+                        saved = sample.savedCover,
                         cookbook = cookbook?.id,
                         favoritesShown = false,
                         onShowAll = {},
                         onShowFavorites = {},
                         onShowCookbook = {},
                         onNewCookbook = {},
-                        modifier = Modifier.width(CollectionsWidth),
+                        modifier = Modifier.width(SidePaneWidth),
                     )
                     Box(Modifier.weight(1f)) {
                         if (cookbook == null) {
@@ -843,7 +945,25 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
     @InWindows
     fun recipesSearch() =
         shoot("recipes_search") {
-            RecipesPage(RecipesUiState(filter = RecipeFilter(query = "Blech"), recipes = Extremes.recipes.take(3), isLoading = false))
+            val found = Extremes.recipes.take(4)
+            val lines =
+                listOf(
+                    FoundLine("1 Blech Pizzateig aus dem Kühlregal", listOf(2..6)),
+                    FoundLine("… Gemüse auf dem Blech verteilen, mit Öl beträufeln und im heißen Ofen 25 Minuten rösten.", listOf(17..21)),
+                )
+            RecipesPage(
+                RecipesUiState(
+                    filter = RecipeFilter(query = "Blech"),
+                    recipes = found,
+                    foundBy =
+                        found
+                            .takeLast(2)
+                            .map { it.id }
+                            .zip(lines)
+                            .toMap(),
+                    isLoading = false,
+                ),
+            )
         }
 
     @Test
@@ -851,7 +971,10 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
     fun recipesFirst() = shoot("recipes_first") { RecipesPage(RecipesUiState(isLoading = false, isEmptyLibrary = true)) }
 
     @Test
-    fun recipesOne() = shoot("recipes_one") { RecipesPage(RecipesUiState(recipes = sample.recipes.take(1), isLoading = false)) }
+    fun recipesOne() =
+        shoot("recipes_one") {
+            RecipesPage(RecipesUiState(recipes = sample.recipes.take(1), isLoading = false, isSingleRecipe = true))
+        }
 
     @Test
     fun recipesEmpty() =
@@ -868,6 +991,9 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
     fun cookbook() = shoot("cookbook") { PushedFrame(Tab.Recipes) { CookbookPage() } }
 
     @Test
+    fun cookbookScrolled() = shoot("cookbook_scrolled", scrollOn(360.dp)) { PushedFrame(Tab.Recipes) { CookbookPage() } }
+
+    @Test
     fun cookbookOfDeletedTag() =
         shoot("cookbook_deleted_tag") {
             CookbookPage(CollectionUiState(emptyList(), sample.cookbooks.first(), missing = OrganizerKind.Tag))
@@ -875,10 +1001,13 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
 
     @Test
     @InWindows
-    fun cookbooks() = shoot("cookbooks") { PushedFrame(Tab.Recipes) { CookbooksScreen(sample.cookbookCovers, CookbooksActions()) } }
+    fun cookbooks() =
+        shoot("cookbooks") {
+            PushedFrame(Tab.Recipes) { CookbooksScreen(sample.cookbookCovers, sample.savedCover, CookbooksActions()) }
+        }
 
     @Test
-    fun cookbooksNone() = shoot("cookbooks_none") { CookbooksScreen(emptyList(), CookbooksActions()) }
+    fun cookbooksNone() = shoot("cookbooks_none") { CookbooksScreen(emptyList(), saved = null, CookbooksActions()) }
 
     @Composable
     private fun SavedPage(recipes: List<RecipeSummary>) =
@@ -888,7 +1017,7 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
                 t("Gemerkt", "Saved"),
                 "",
                 CollectionUiState(recipes),
-                CollectionActions(),
+                CollectionActions(onBrowse = {}),
                 onHome = true,
             )
         }
@@ -921,25 +1050,37 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
     @Composable
     private fun PlanPage(state: MealPlanUiState) = TabFrame(Tab.MealPlan) { MealPlanScreen(state, MealPlanActions()) }
 
-    @Test
-    @InWindows
-    fun mealPlan() = shoot("mealplan") { PlanPage(MealPlanUiState(today = sample.today, weekStart = sample.today, days = sample.week)) }
+    private val week get() = MealPlanUiState(today = sample.today, weekStart = sample.today, days = sample.week)
 
-    private val extremeWeek
-        get() = MealPlanUiState(today = Extremes.today, weekStart = Extremes.monday, days = Extremes.week, weekItems = 46)
+    private val extremeWeek get() = MealPlanUiState(today = Extremes.today, weekStart = Extremes.monday, days = Extremes.week)
 
-    @Test
-    fun mealPlanExtreme() = shootWhole("mealplan_extreme") { PlanPage(extremeWeek) }
+    /** Nine things to buy for each dish, and the first [onList] dishes are on the shopping list. */
+    private fun MealPlanUiState.toShop(onList: Int = 0) =
+        copy(toBuy = recipesAhead.associateWith { 9 }, onLists = recipesAhead.take(onList).associateWith { "list" })
 
     @Test
     @InWindows
-    fun mealPlanEmpty() = shoot("mealplan_empty") { PlanPage(extremeWeek.copy(days = Extremes.emptyWeek, weekItems = null)) }
+    fun mealPlan() = shoot("mealplan") { PlanPage(week.toShop()) }
+
+    @Test
+    fun mealPlanScrolled() = shoot("mealplan_scrolled", scrollOn(240.dp)) { PlanPage(week.toShop()) }
+
+    @Test
+    fun mealPlanOnList() = shootWhole("mealplan_on_list") { PlanPage(week.toShop(onList = week.recipesAhead.size)) }
+
+    @Test
+    fun mealPlanPartlyOnList() = shootWhole("mealplan_partly_on_list") { PlanPage(week.toShop(onList = 2)) }
+
+    @Test
+    fun mealPlanExtreme() = shootWhole("mealplan_extreme") { PlanPage(extremeWeek.toShop()) }
+
+    @Test
+    @InWindows
+    fun mealPlanEmpty() = shoot("mealplan_empty") { PlanPage(extremeWeek.copy(days = Extremes.emptyWeek)) }
 
     @Test
     fun mealPlanNextMonth() =
-        shoot("mealplan_next_month") {
-            PlanPage(extremeWeek.copy(weekStart = Extremes.nextMonday, days = Extremes.turnOfMonth, weekItems = null))
-        }
+        shoot("mealplan_next_month") { PlanPage(extremeWeek.copy(weekStart = Extremes.nextMonday, days = Extremes.turnOfMonth)) }
 
     @Composable
     private fun AddMeal(recipes: List<RecipeSummary>? = sample.recipes) =
@@ -949,7 +1090,7 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
             hasRecipes = recipes != null,
             search = PlanSearchState(results = recipes),
             onSearch = {},
-            onAdd = { _, _, _, _ -> },
+            onAdd = { _, _, _, _, _ -> },
             onAddRecipe = {},
             onDismiss = {},
         )
@@ -976,7 +1117,8 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
         )
 
     @Composable
-    private fun ShoppingPage(state: ShoppingUiState = shoppingState()) = TabFrame(Tab.Shopping) { ShoppingScreen(state, ShoppingActions()) }
+    private fun ShoppingPage(state: ShoppingUiState = shoppingState(), cooking: CookingBarUi? = null) =
+        TabFrame(Tab.Shopping, cooking) { ShoppingScreen(state, ShoppingActions()) }
 
     @Composable
     private fun ShoppingModePage(list: ShoppingList, tick: Set<String>) {
@@ -1003,6 +1145,9 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
         val list = sample.shoppingList.copy(items = items.map { if (it.id == ticked.id) ticked else it })
         shoot("shopping") { ShoppingPage(shoppingState(list).copy(movingSoon = mapOf(ticked.id to false))) }
     }
+
+    @Test
+    fun shoppingScrolled() = shoot("shopping_scrolled", scrollOn(240.dp)) { ShoppingPage() }
 
     @Test
     @InWindows
@@ -1050,7 +1195,7 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
         shoot(
             "shopping_drag",
             interact = {
-                val avocados = composeRule.onNodeWithWords(t("2 Avocados", "2 avocados"), substring = true)
+                val avocados = composeRule.onNodeWithWords("Avocados", substring = true)
                 avocados.performTouchInput { down(center) }
                 composeRule.mainClock.advanceTimeBy(HOLD_MILLIS)
                 avocados.performTouchInput { moveBy(Offset(0f, 80.dp.toPx())) }
@@ -1078,13 +1223,79 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
     private fun cookState(recipe: Recipe, amountsAt: Double? = null) =
         CookUiState(recipe = recipe, steps = stepsOf(recipe, amountsAt = amountsAt))
 
+    private fun timer(step: Int, left: Long, of: Int, id: Long = 1) =
+        CookTimerUi(
+            id,
+            step,
+            asked = of,
+            label = t("Schritt ${step + 1}", "Step ${step + 1}"),
+            remainingSeconds = left,
+            isRunning = left > 0,
+            totalSeconds = of.toLong(),
+        )
+
+    @Composable
+    private fun CurryStep(step: Int, vararg timers: CookTimerUi) {
+        val state = cookState(sample.curry, amountsAt = 1.0).copy(checkedIngredients = setOf(1, 6))
+        CookScreen(state, CookActions(), timers = { timers.toList() }, initialPage = step)
+    }
+
     @Test
     @InWindows
-    fun cook() =
-        shoot("cook") {
-            val timer = CookTimerUi(1, t("Schritt 2", "Step 2"), remainingSeconds = 432, isRunning = true, totalSeconds = 600)
-            val state = cookState(sample.curry, amountsAt = 1.0).copy(checkedIngredients = setOf(1, 6))
-            CookScreen(state, CookActions(), timers = { listOf(timer) }, initialPage = 1)
+    fun cook() = shoot("cook") { CurryStep(1) }
+
+    @Test
+    @InWindows
+    fun cookTimer() = shoot("cook_timer") { CurryStep(2, timer(step = 2, left = 432, of = 1200)) }
+
+    @Test
+    fun cookTimerElsewhere() =
+        shoot("cook_timer_elsewhere") { CurryStep(1, timer(step = 2, left = 432, of = 1200), timer(step = 0, left = 0, of = 300, id = 2)) }
+
+    @Test
+    fun cookTimerRung() = shoot("cook_timer_rung") { CurryStep(2, timer(step = 2, left = 0, of = 1200)) }
+
+    /** With so many words the page has no room for a dial. */
+    @Composable
+    private fun LongStep(vararg timers: CookTimerUi) {
+        val words =
+            t(
+                "Das Suppengemüse fein würfeln und in einem großen Topf anrösten, bis es Farbe hat. Das Tomatenmark kurz mitrösten, " +
+                    "mit dem Rotwein ablöschen und einkochen lassen. Das Fleisch hineingeben, so viel Brühe angießen, dass es zu zwei " +
+                    "Dritteln bedeckt ist, und alles zugedeckt bei kleiner Hitze 2 Stunden schmoren. Dabei ab und zu wenden.",
+                "Dice the vegetables finely and brown them in a large pot. Fry the tomato paste with them for a moment, pour in the " +
+                    "red wine and let it boil down. Add the meat and enough stock to cover two thirds of it, put the lid on and braise " +
+                    "it on a low heat for 2 hours. Turn it now and then.",
+            )
+        val roast =
+            sample.curry.copy(
+                name = t("Schmorbraten", "Pot roast"),
+                steps =
+                    listOf(Step(id = "long", text = words)) + sample.curry.steps,
+            )
+        CookScreen(cookState(roast), CookActions(), timers = { timers.toList() })
+    }
+
+    @Test
+    @InWindows
+    fun cookLongStep() = shoot("cook_long_step") { LongStep() }
+
+    @Test
+    @InWindows
+    fun cookLongStepTimer() = shoot("cook_long_step_timer") { LongStep(timer(step = 0, left = 5025, of = 7200)) }
+
+    @Test
+    fun cookTimerSilent() =
+        shoot("cook_timer_silent") {
+            val state = cookState(sample.curry, amountsAt = 1.0).copy(alarmHint = AlarmHint.Silent)
+            CookScreen(state, CookActions(), timers = { listOf(timer(step = 2, left = 432, of = 1200)) }, initialPage = 2)
+        }
+
+    @Test
+    fun cookTimersPaused() =
+        shoot("cook_timers_paused") {
+            val soup = timer(step = 2, left = 432, of = 1200)
+            CurryStep(2, soup, soup.copy(id = 2, isRunning = false), timer(step = 0, left = 0, of = 300, id = 3))
         }
 
     @Test
@@ -1110,6 +1321,58 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
         shoot("cook_done") {
             CookScreen(cookState(sample.recipe.copy(rating = 4.0)), CookActions(), initialPage = sample.recipe.steps.size)
         }
+
+    @Test
+    fun cookMarked() =
+        shoot("cook_marked") {
+            val state = cookState(sample.recipe.copy(rating = 4.0)).copy(cookedOn = sample.today, timesCooked = 3)
+            CookScreen(state, CookActions(), initialPage = sample.recipe.steps.size)
+        }
+
+    private fun cooking(timer: CookTimerUi? = null, step: Int = 3) =
+        sample.curry.let { CookingBarUi(it.id, it.name, it.photo, step, it.steps.size, timer) }
+
+    private fun lentils(left: Long) = timer(step = 1, left = left, of = 1200).copy(label = t("Linsen", "Lentils"))
+
+    private fun lentilsDone() = cooking(lentils(left = 0), step = 2)
+
+    @Test
+    @InWindows
+    fun homeCooking() = shoot("home_cooking") { HomePage(cooking = cooking()) }
+
+    @Test
+    fun homeCookingTimer() = shoot("home_cooking_timer") { HomePage(cooking = cooking(lentils(left = 432))) }
+
+    @Test
+    fun homeCookingTimerRung() = shoot("home_cooking_timer_rung") { HomePage(cooking = lentilsDone()) }
+
+    @Test
+    fun homeCookingLongName() =
+        shoot("home_cooking_long_name") {
+            val dish = Extremes.longTitle
+            val long = timer(step = 0, left = 5025, of = 7200).copy(isRunning = false)
+            HomePage(cooking = CookingBarUi(dish.id, dish.name, dish.photo, step = 11, steps = 12, timer = long))
+        }
+
+    @Test
+    fun homeCookingCompact() = shoot("home_cooking_compact") { HomePage(homeOwn, cooking = cooking(lentils(left = 65))) }
+
+    @Test
+    @InWindows
+    fun shoppingCooking() = shoot("shopping_cooking") { ShoppingPage(cooking = cooking(lentils(left = 432))) }
+
+    @Test
+    @InWindows
+    fun shoppingCookingTimerRung() {
+        val last = sample.shoppingList.items.last()
+        shoot("shopping_cooking_timer_rung", scrollTo(last.id)) { ShoppingPage(cooking = lentilsDone()) }
+    }
+
+    @Test
+    fun shoppingCookingNoTimer() = shoot("shopping_cooking_no_timer") { ShoppingPage(cooking = cooking()) }
+
+    @Test
+    fun recipeCooking() = shoot("recipe_cooking") { RecipePage(pancakes.copy(isCooking = true)) }
 
     private val mealieReading = ServerReading(address = MEALIE, links = true, ai = true, aiPhotos = true)
 
@@ -1138,11 +1401,27 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
             )
 
     @Composable
-    private fun SettingsPage(state: SettingsUiState = settingsState) = PushedFrame(Tab.Home) { SettingsScreen(state, SettingsActions()) }
+    private fun SettingsPage(state: SettingsUiState = settingsState, open: SettingsTopic = SettingsTopic.Backup) =
+        PushedFrame(Tab.Home) {
+            SettingsScreen(state, SettingsActions(), open) { topic ->
+                if (topic == SettingsTopic.Privacy) {
+                    PrivacyScreen(state, PrivacyActions(onBack = null))
+                } else {
+                    BackupScreen(BackupUiState(state.backup, autoBackup), BackupActions(onBack = null))
+                }
+            }
+        }
 
     @Test
     @InWindows
     fun settings() = shoot("settings") { SettingsPage() }
+
+    @Test
+    @InWindows
+    fun settingsPrivacy() {
+        assumeTrue(look.width >= TWO_PANES)
+        shoot("settings_privacy") { SettingsPage(open = SettingsTopic.Privacy) }
+    }
 
     @Test
     fun settingsFirst() = shoot("settings_first") { SettingsPage(SettingsUiState(dynamicColorAvailable = true, version = "1.2.0")) }
@@ -1265,7 +1544,6 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
             BackupPage(
                 BackupPreview(
                     createdAt = at(sample.today.minusDays(7), 3, 12),
-                    app = "1.2.0",
                     recipes = 48,
                     cookbooks = 3,
                     meals = 12,
@@ -1334,12 +1612,17 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
         shoot("add_importing_mealie") { AddPage(state) }
     }
 
+    private val addUnreadable
+        get() =
+            AromaError.ImportFailed(AromaError.ImportFailed.Reason.PostUnreadable).let {
+                addImporting(ImportStep.ReadingPost, outcome = ImportOutcome.Failed(it))
+            }
+
     @Test
-    fun addRecipeError() {
-        val unreadable = AromaError.ImportFailed(AromaError.ImportFailed.Reason.PostUnreadable)
-        val state = addImporting(ImportStep.ReadingPost, outcome = ImportOutcome.Failed(unreadable))
-        shoot("add_error") { AddPage(state.copy(copied = PasteOffer.Text)) }
-    }
+    fun addRecipeError() = shoot("add_error") { AddPage(addUnreadable) }
+
+    @Test
+    fun addRecipeErrorCopied() = shoot("add_error_copied") { AddPage(addUnreadable.copy(copied = PasteOffer.Text)) }
 
     private val editorState
         get() =
@@ -1373,40 +1656,47 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
         }
 
     @Composable
-    private fun TabFrame(tab: Tab, page: @Composable () -> Unit) {
+    private fun TabFrame(tab: Tab, cooking: CookingBarUi? = null, page: @Composable () -> Unit) {
         if (LocalWindowLayout.current.tabsAtSide) {
-            RailFrame(tab, page)
+            RailFrame(tab, cooking, page)
             return
         }
-        val lift = remember { TabBarLift() }
+        val backdrop = rememberBackdrop()
         Box(Modifier.fillMaxSize()) {
-            CompositionLocalProvider(
-                LocalBottomBarInset provides TabBarHeight + GESTURE_NAVIGATION,
-                LocalTabBarLift provides lift,
-                content = page,
-            )
-            TabBar(
-                selected = tab,
-                onSelect = {},
-                navigationInset = GESTURE_NAVIGATION,
-                raised = { lift.raised },
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
+            CompositionLocalProvider(LocalBottomBarInset provides barInset(cooking != null)) {
+                BelowGlass(backdrop, Modifier.fillMaxSize()) { page() }
+            }
+            CompositionLocalProvider(LocalBackdrop provides backdrop) {
+                Column(Modifier.align(Alignment.BottomCenter)) {
+                    if (cooking != null) {
+                        CookingBar(cooking, CookingBarActions(), Modifier.padding(start = BarMargin, end = BarMargin, bottom = BarGap))
+                    }
+                    TabBar(selected = tab, onSelect = {})
+                }
+            }
         }
     }
 
     @Composable
     private fun PushedFrame(tab: Tab, page: @Composable () -> Unit) {
-        if (LocalWindowLayout.current.tabsAtSide) RailFrame(tab, page) else page()
+        if (LocalWindowLayout.current.tabsAtSide) RailFrame(tab, page = page) else page()
     }
 
     @Composable
-    private fun RailFrame(tab: Tab, page: @Composable () -> Unit) {
+    private fun RailFrame(tab: Tab, cooking: CookingBarUi? = null, page: @Composable () -> Unit) {
+        val backdrop = rememberBackdrop()
+        val place = Modifier.padding(start = RailWidth).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
         Box(Modifier.fillMaxSize()) {
-            CompositionLocalProvider(LocalBottomBarInset provides GESTURE_NAVIGATION) {
-                Box(Modifier.padding(start = RailWidth)) { page() }
+            CompositionLocalProvider(LocalBottomBarInset provides barInset(cooking != null), LocalBelowStatusBar provides true) {
+                BelowGlass(backdrop, place.fillMaxSize()) { page() }
             }
             TabRail(selected = tab, onSelect = {})
+            if (cooking != null) {
+                CompositionLocalProvider(LocalBackdrop provides backdrop) {
+                    val above = Modifier.align(Alignment.BottomEnd).padding(start = BarMargin, end = BarMargin, bottom = barLift())
+                    CookingBar(cooking, CookingBarActions(), above)
+                }
+            }
         }
     }
 
@@ -1414,13 +1704,13 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
         private const val WHOLE_PAGE = 4200
 
         private const val WIDE = 1200
+        private const val TWO_PANES = 840
 
         private const val HOLD_MILLIS = 700L
 
         private const val SCROLLED_INTO_AISLE = 22
         private const val JPEG_QUALITY = 90
         private val SNACKBAR_LIFT = 96.dp
-        private val GESTURE_NAVIGATION = 24.dp
 
         private const val MEALIE = "http://192.168.178.20:9000"
         private const val MEALIE_VERSION = "3.32.0"

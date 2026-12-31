@@ -9,15 +9,14 @@ import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.getAppWidgetState
@@ -31,15 +30,15 @@ import app.aroma.core.model.ShoppingListInfo
 import app.aroma.data.attempt
 import app.aroma.data.onError
 import app.aroma.data.toFileError
-import app.aroma.ui.components.DecorativeIcon
+import app.aroma.ui.components.Card
 import app.aroma.ui.components.DetailPage
+import app.aroma.ui.components.SelectRow
 import app.aroma.ui.components.Separator
-import app.aroma.ui.components.SettingsRow
 import app.aroma.ui.components.Text
-import app.aroma.ui.components.TonalBox
 import app.aroma.ui.components.messageRes
 import app.aroma.ui.theme.AromaActivityTheme
 import app.aroma.ui.theme.AromaTheme
+import app.aroma.ui.theme.BarMargin
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.Space
 import kotlinx.coroutines.launch
@@ -101,31 +100,26 @@ private fun ListChoice(lists: List<ShoppingListInfo>, chosen: String?, onChoose:
             text = stringResource(R.string.widget_config_hint),
             style = AromaTheme.type.body,
             color = AromaTheme.colors.inkSecondary,
-            modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s8),
+            modifier = Modifier.padding(horizontal = PageMargin),
         )
-        TonalBox(
-            Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s24).selectableGroup(),
-            contentPadding = PaddingValues(),
+        Card(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = BarMargin)
+                .padding(top = Space.s24)
+                .selectableGroup(),
+            contentPadding = PaddingValues(vertical = Space.s4),
         ) {
-            Choice(
-                name = stringResource(R.string.widget_config_follow),
+            SelectRow(
+                label = stringResource(R.string.widget_config_follow),
                 selected = chosen == null,
-                onClick = { onChoose(null) },
-                hint = stringResource(R.string.widget_config_follow_hint),
+                onSelect = { onChoose(null) },
+                description = stringResource(R.string.widget_config_follow_hint),
             )
             lists.forEach { list ->
                 Separator()
-                Choice(list.name, selected = chosen == list.id, onClick = { onChoose(list.id) })
+                SelectRow(list.name, selected = chosen == list.id, onSelect = { onChoose(list.id) })
             }
         }
     }
 }
-
-@Composable
-private fun Choice(name: String, selected: Boolean, onClick: () -> Unit, hint: String? = null) =
-    SettingsRow(
-        title = name,
-        modifier = Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick),
-        description = hint,
-        trailing = if (selected) ({ DecorativeIcon(R.drawable.ic_check, AromaTheme.colors.accent) }) else null,
-    )

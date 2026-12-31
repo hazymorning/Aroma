@@ -14,6 +14,9 @@ abstract class MealPlanDao {
     @Query("SELECT * FROM meal_plan WHERE id = :id")
     abstract suspend fun get(id: String): MealPlanEntity?
 
+    @Query("SELECT MIN(day) FROM meal_plan WHERE recipeId = :recipeId AND day >= :from")
+    abstract suspend fun nextDay(recipeId: String, from: LocalDate): LocalDate?
+
     @Upsert
     abstract suspend fun upsert(entry: MealPlanEntity)
 

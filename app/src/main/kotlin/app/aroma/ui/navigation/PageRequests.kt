@@ -13,11 +13,19 @@ class PageRequests(private val nav: NavController, val home: HomeEditing) {
     var search by mutableStateOf(false)
     var allRecipes by mutableStateOf(false)
     var planDay by mutableStateOf<LocalDate?>(null)
+
+    /** The plan asks what there will be on this day. */
+    var addTo by mutableStateOf<LocalDate?>(null)
     var shopping by mutableStateOf<LaunchRequest.Shopping?>(null)
     var shared by mutableStateOf<LaunchRequest.Shared?>(null)
 
     /** Whether the plan shows the days of this week that are over, until another tab is opened. */
     var pastDaysOpen by mutableStateOf(false)
+
+    fun addToPlan(day: LocalDate) {
+        addTo = day
+        open(LaunchRequest.MealPlan(day))
+    }
 
     fun open(request: LaunchRequest) {
         when (request) {

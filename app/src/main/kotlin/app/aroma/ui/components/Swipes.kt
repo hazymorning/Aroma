@@ -54,6 +54,8 @@ internal fun SwipeToRemove(onRemove: () -> Unit, content: @Composable () -> Unit
         Box(
             Modifier
                 .matchParentSize()
+                // Behind a row that is held it would show in the round corners.
+                .graphicsLayer { alpha = if (state.offset < 0f) 1f else 0f }
                 .background(AromaTheme.colors.error.copy(alpha = 0.08f))
                 .padding(end = PageMargin),
             contentAlignment = Alignment.CenterEnd,

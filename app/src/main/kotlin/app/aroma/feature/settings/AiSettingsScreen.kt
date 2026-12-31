@@ -1,9 +1,7 @@
 package app.aroma.feature.settings
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,28 +25,29 @@ import app.aroma.data.ai.AiProvider
 import app.aroma.data.ai.AiSettingsState
 import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.ChoiceSheet
-import app.aroma.ui.components.DetailPage
+import app.aroma.ui.components.DeleteDialog
 import app.aroma.ui.components.Group
 import app.aroma.ui.components.LabeledSecureTextField
 import app.aroma.ui.components.LabeledTextField
 import app.aroma.ui.components.SelectRow
 import app.aroma.ui.components.Separator
 import app.aroma.ui.components.SettingsRow
-import app.aroma.ui.components.SheetAction
 import app.aroma.ui.components.SheetButton
+import app.aroma.ui.components.SheetEnd
 import app.aroma.ui.components.SheetFooter
 import app.aroma.ui.components.SheetGroups
 import app.aroma.ui.components.SmallNote
 import app.aroma.ui.components.SwitchRow
-import app.aroma.ui.components.TonalBox
 import app.aroma.ui.components.announcesChanges
+import app.aroma.ui.components.goneBelowHead
 import app.aroma.ui.components.messageRes
 import app.aroma.ui.components.rememberSearchResults
+import app.aroma.ui.components.scrolledBeneath
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.Space
 
 data class AiSettingsActions(
-    val onBack: () -> Unit = {},
+    val onBack: (() -> Unit)? = {},
     val onOnChange: (Boolean) -> Unit = {},
     val onChoose: (AiChoice) -> Unit = {},
     val onAddressChange: (String) -> Boolean = { true },
@@ -66,33 +65,41 @@ internal fun AiSettingsScreen(state: AiSettingsUiState, actions: AiSettingsActio
     val ai = state.ai
     val setup = ai.setup
     val inMealie = setup.provider == AiProvider.Mealie
-    DetailPage(title = stringResource(R.string.settings_ai), onBack = actions.onBack) {
-        Column(Modifier.padding(horizontal = PageMargin)) {
-            TonalBox(contentPadding = PaddingValues()) {
-                SwitchRow(title = stringResource(R.string.ai_use), checked = ai.on, onCheckedChange = actions.onOnChange)
-            }
-            Group(stringResource(R.string.ai_connection)) {
-                SettingsRow(
-                    title = stringResource(R.string.ai_service),
-                    value = state.choice.label(),
-                    onClick = { sheet = AiSheet.Service },
-                )
-                Separator()
-                if (inMealie) {
-                    SettingsRow(
-                        title = stringResource(R.string.ai_mealie),
-                        value = stringResource(state.mealieStatus()),
-                        description = (state.test as? ServiceAnswer.Failed)?.let { stringResource(it.error.messageRes()) },
-                        onClick = actions.onTest.takeIf { state.test != ServiceAnswer.Waiting && ai.server.address != null },
-                        chevron = false,
-                        modifier = Modifier.announcesChanges(),
-                    )
-                } else {
-                    OwnService(state, actions, onOpen = { sheet = it })
-                }
-            }
-            Note(stringResource(if (inMealie) R.string.ai_privacy_mealie else R.string.ai_privacy))
+    TopicPage(SettingsTopic.Ai, actions.onBack) {
+        Group(title = null, first = true) {
+            SwitchRow(
+                title = stringResource(R.string.ai_use),
+                description = stringResource(R.string.ai_use_hint),
+                checked = ai.on,
+                onCheckedChange = actions.onOnChange,
+            )
         }
+        Group(stringResource(R.string.ai_connection)) {
+            SettingsRow(
+                title = stringResource(R.string.ai_service),
+                value = state.choice.label(),
+                onClick = { sheet = AiSheet.Service },
+            )
+            Separator()
+            if (inMealie) {
+                SettingsRow(
+                    title = stringResource(R.string.ai_mealie),
+                    value = stringResource(state.mealieStatus()),
+                    description = (state.test as? ServiceAnswer.Failed)?.let { stringResource(it.error.messageRes()) },
+                    modifier = Modifier.announcesChanges(),
+                )
+                if (ai.server.address != null) {
+                    Separator()
+                    ConnectionTest(state, actions)
+                }
+            } else {
+                OwnService(state, actions, onOpen = { sheet = it })
+            }
+        }
+        SmallNote(
+            stringResource(if (inMealie) R.string.ai_privacy_mealie else R.string.ai_privacy),
+            Modifier.padding(top = Space.s12),
+        )
     }
     when (sheet) {
         AiSheet.Service -> {
@@ -132,7 +139,7 @@ private fun ColumnScope.OwnService(state: AiSettingsUiState, actions: AiSettings
     if (setup.provider == AiProvider.OpenAiCompatible) {
         SettingsRow(
             title = stringResource(R.string.ai_address),
-            value = setup.address.ifBlank { stringResource(R.string.ai_missing) },
+            value = if (setup.address.isBlank()) stringResource(R.string.ai_missing) else setup.address.asAddress(),
             description = stringResource(R.string.ai_address_in_clear).takeIf { setup.sendsKeyInTheClear },
             onClick = { onOpen(AiSheet.Address) },
         )
@@ -150,12 +157,17 @@ private fun ColumnScope.OwnService(state: AiSettingsUiState, actions: AiSettings
         onClick = { onOpen(AiSheet.Model) },
     )
     Separator()
+    ConnectionTest(state, actions, Modifier.announcesChanges(), said = state.test?.let { stringResource(it.result(setup.model)) })
+}
+
+@Composable
+private fun ConnectionTest(state: AiSettingsUiState, actions: AiSettingsActions, modifier: Modifier = Modifier, said: String? = null) {
     SettingsRow(
         title = stringResource(R.string.ai_test),
-        description = state.test?.let { stringResource(it.result(setup.model)) },
+        description = said,
         onClick = actions.onTest.takeIf { state.test != ServiceAnswer.Waiting },
-        chevron = false,
-        modifier = Modifier.announcesChanges(),
+        acts = true,
+        modifier = modifier,
     )
 }
 
@@ -188,7 +200,7 @@ private fun AiSettingsState.keyStatus(): Int =
         else -> R.string.ai_key_optional
     }
 
-/** As of the last time Mealie was asked. A tap on the row asks again. */
+/** As of the last time Mealie was asked. The row below asks again. */
 @StringRes
 private fun AiSettingsUiState.mealieStatus(): Int =
     when {
@@ -222,7 +234,12 @@ private fun AddressSheet(address: String, onSave: (String) -> Boolean, onDismiss
         }
         SheetGroups(
             button = {
-                SheetButton(stringResource(R.string.action_save), onClick = save, enabled = text.isNotBlank())
+                SheetButton(
+                    text = stringResource(R.string.action_save),
+                    onClick = save,
+                    enabled = text.isNotBlank(),
+                    missing = stringResource(R.string.server_address_missing),
+                )
             },
         ) {
             LabeledTextField(
@@ -250,6 +267,7 @@ private const val OLLAMA_AT_HOME = "http://192.168.1.20:11434/v1"
 @Composable
 private fun KeySheet(ai: AiSettingsState, onSave: (String) -> Unit, onDismiss: () -> Unit) {
     val key = remember { TextFieldState() }
+    var removing by rememberSaveable { mutableStateOf(false) }
     AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.ai_key)) { hideThen ->
         val save = {
             if (key.text.isNotBlank()) {
@@ -259,37 +277,43 @@ private fun KeySheet(ai: AiSettingsState, onSave: (String) -> Unit, onDismiss: (
         }
         SheetGroups(
             button = {
-                SheetButton(stringResource(R.string.action_save), onClick = save, enabled = key.text.isNotBlank())
+                SheetButton(
+                    text = stringResource(R.string.action_save),
+                    onClick = save,
+                    enabled = key.text.isNotBlank(),
+                    missing = stringResource(R.string.ai_key_missing),
+                )
             },
         ) {
-            Column {
-                LabeledSecureTextField(
-                    state = key,
-                    label = null,
-                    placeholder = stringResource(R.string.ai_key_label),
-                    supportingText =
-                        listOfNotNull(
-                            stringResource(R.string.ai_key_hint, ai.setup.host ?: ai.setup.address),
-                            stringResource(R.string.ai_key_replace_hint).takeIf { ai.hasKey },
-                            stringResource(R.string.ai_address_in_clear).takeIf { ai.setup.sendsKeyInTheClear },
-                        ).joinToString(" "),
-                    isError = ai.setup.sendsKeyInTheClear,
-                    onDone = save,
-                    modifier = Modifier.padding(horizontal = PageMargin),
-                )
-                if (ai.hasKey) {
-                    SheetAction(
-                        icon = R.drawable.ic_delete,
-                        label = stringResource(R.string.ai_key_remove),
-                        onClick = {
-                            onSave("")
-                            hideThen(onDismiss)
-                        },
-                        destructive = true,
-                        modifier = Modifier.padding(top = Space.s8),
-                    )
-                }
+            LabeledSecureTextField(
+                state = key,
+                label = null,
+                placeholder = stringResource(R.string.ai_key_label),
+                supportingText =
+                    listOfNotNull(
+                        stringResource(R.string.ai_key_hint, ai.setup.host ?: ai.setup.address),
+                        stringResource(R.string.ai_key_replace_hint).takeIf { ai.hasKey },
+                        stringResource(R.string.ai_address_in_clear).takeIf { ai.setup.sendsKeyInTheClear },
+                    ).joinToString(" "),
+                isError = ai.setup.sendsKeyInTheClear,
+                onDone = save,
+                modifier = Modifier.padding(horizontal = PageMargin),
+            )
+            if (ai.hasKey) {
+                SheetEnd(R.drawable.ic_delete, stringResource(R.string.ai_key_remove), destructive = true) { removing = true }
             }
+        }
+        if (removing) {
+            DeleteDialog(
+                title = stringResource(R.string.ai_key_remove_title),
+                text = stringResource(R.string.ai_key_remove_message),
+                onDelete = {
+                    onSave("")
+                    hideThen(onDismiss)
+                },
+                onDismiss = { removing = false },
+                confirmLabel = stringResource(R.string.action_remove),
+            )
         }
     }
 }
@@ -322,13 +346,19 @@ private fun ModelSheet(state: AiSettingsUiState, actions: AiSettingsActions, onD
             onSubmit = { if (text.isNotBlank()) choose(text) },
         )
         if (note != null) SmallNote(note, Modifier.padding(vertical = Space.s8))
-        LazyColumn(Modifier.weight(1f, fill = false).selectableGroup(), state = rememberSearchResults(text)) {
+        val list = rememberSearchResults(text)
+        LazyColumn(Modifier.weight(1f, fill = false).goneBelowHead(list::scrolledBeneath).selectableGroup(), state = list) {
             items(listed.filter { text == model || it.contains(text.trim(), ignoreCase = true) }, key = { it }) { name ->
                 SelectRow(name, selected = name == model, onSelect = { choose(name) })
             }
         }
-        SheetFooter {
-            SheetButton(stringResource(R.string.action_save), onClick = { choose(text) }, enabled = text.isNotBlank())
+        SheetFooter(more = list::canScrollForward) {
+            SheetButton(
+                text = stringResource(R.string.action_save),
+                onClick = { choose(text) },
+                enabled = text.isNotBlank(),
+                missing = stringResource(R.string.ai_model_missing),
+            )
         }
     }
 }

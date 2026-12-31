@@ -26,43 +26,46 @@ object Space {
 
 val PageMargin: Dp = Space.s24
 
-val BoxPadding: Dp = Space.s16
-val BoxGap: Dp = Space.s12
-
-val SectionGap: Dp = Space.s40
-
-val SectionTitleGap: Dp = Space.s12
-val HeaderTop: Dp = Space.s16
-val NavigationGap: Dp = Space.s16
+/** From the side of the window to what floats over a page. */
+val BarMargin: Dp = Space.s16
+val CardPadding: Dp = Space.s20
+val SectionGap: Dp = 36.dp
+val SectionTitleGap: Dp = 14.dp
+val HeaderTop: Dp = Space.s12
 
 val SubtitleGap: Dp = Space.s4
-val EyebrowGap: Dp = Space.s8
-val CardCaptionTop: Dp = Space.s16
-val HeaderGap: Dp = Space.s24
+val HeaderGap: Dp = Space.s20
 val EndSpace: Dp = Space.s64
 
-val GridColumnGap: Dp = Space.s16
-val GridRowGap: Dp = 28.dp
+val GridColumnGap: Dp = 14.dp
+val GridRowGap: Dp = Space.s24
 val ReadingWidth: Dp = 600.dp
-val PageMaxWidth: Dp = 1400.dp
+val PageMaxWidth: Dp = 1600.dp
 val TouchTarget: Dp = 48.dp
-val ThumbnailSize: Dp = 56.dp
+val ThumbnailSize: Dp = 76.dp
 
 object RowHeight {
-    val oneLine: Dp = 56.dp
+    val oneLine: Dp = 58.dp
 }
 
 object Glyph {
-    val meta: Dp = 16.dp
-    val control: Dp = 20.dp
+    val meta: Dp = 18.dp
+    val control: Dp = 22.dp
     val nav: Dp = 24.dp
 }
 
+/** The larger a surface, the rounder its corners. */
 object Radius {
-    val box: Dp = 20.dp
-    val cardImage: Dp = 14.dp
-    val thumbnail: Dp = 12.dp
-    val sheet: Dp = 28.dp
+    val mini: Dp = 9.dp
+    val day: Dp = 12.dp
+    val tile: Dp = 15.dp
+    val field: Dp = 18.dp
+    val thumbnail: Dp = 20.dp
+    val photo: Dp = 26.dp
+    val card: Dp = 28.dp
+    val menu: Dp = 24.dp
+    val large: Dp = 32.dp
+    val sheet: Dp = 36.dp
 }
 
 object Motion {
@@ -70,8 +73,11 @@ object Motion {
     const val STATE = 250
     const val PAGE = 220
     const val IMAGE = 200
+
+    /** What stands in for something that loads waits for so long. Mostly that is there sooner, and nothing has to stand in for it. */
+    const val LATE = 150L
     const val PULSE = 1200
-    const val PRESSED_SCALE = 0.98f
+    const val PRESSED_SCALE = 0.97f
 
     val Decelerate: Easing = CubicBezierEasing(0f, 0f, 0.2f, 1f)
     val LetGo: AnimationSpec<Float> = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
@@ -82,10 +88,9 @@ object Motion {
 
     fun <T> page() = tween<T>(PAGE, easing = Decelerate)
 
-    val ScrollEdge: Dp = Space.s16
+    val ScrollEdge: Dp = Space.s32
     val Drift: Dp = Space.s8
     val SheetBack: Dp = Space.s48
-    const val SKELETON_DELAY = 150
     const val STIFFNESS_EDGE = 1500f
     const val STIFFNESS_STATE = 550f
     const val STIFFNESS_SLOW = 300f

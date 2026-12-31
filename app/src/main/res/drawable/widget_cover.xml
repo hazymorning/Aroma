@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For the widget picker, where no photo can be shown. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient
+        android:angle="315"
+        android:endColor="#FF2B1A14"
+        android:startColor="#FF6B4330" />
+    <corners android:radius="16dp" />
+</shape>

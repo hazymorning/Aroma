@@ -3,8 +3,6 @@ package app.aroma.feature.settings
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -15,9 +13,11 @@ import app.aroma.data.settings.AppSettings
 import app.aroma.data.settings.IngredientsInSteps
 import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.ChoicePills
+import app.aroma.ui.components.Separator
 import app.aroma.ui.components.SwitchRow
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.labelRes
+import app.aroma.ui.components.scrollsInSheet
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.SectionTitleGap
@@ -26,7 +26,7 @@ import app.aroma.ui.theme.Space
 @Composable
 internal fun CookingSheet(settings: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit, onDismiss: () -> Unit) {
     AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.settings_cooking)) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = Space.s16)) {
+        Column(Modifier.scrollsInSheet().padding(bottom = Space.s16)) {
             SheetChoice(
                 title = stringResource(R.string.measures_title),
                 hint = stringResource(R.string.measures_hint),
@@ -47,20 +47,19 @@ internal fun CookingSheet(settings: AppSettings, onChange: ((AppSettings) -> App
                 description = stringResource(R.string.settings_amounts_in_steps_hint),
                 checked = settings.amountsInSteps,
                 onCheckedChange = { on -> onChange { it.copy(amountsInSteps = on) } },
-                onSheet = true,
-                modifier = Modifier.padding(top = Space.s8),
+                modifier = Modifier.padding(top = Space.s12),
             )
+            Separator()
             SwitchRow(
                 title = stringResource(R.string.settings_keep_screen_on),
                 checked = settings.keepScreenOn,
                 onCheckedChange = { on -> onChange { it.copy(keepScreenOn = on) } },
-                onSheet = true,
             )
+            Separator()
             SwitchRow(
                 title = stringResource(R.string.settings_next_step),
                 checked = settings.showNextStep,
                 onCheckedChange = { on -> onChange { it.copy(showNextStep = on) } },
-                onSheet = true,
             )
         }
     }

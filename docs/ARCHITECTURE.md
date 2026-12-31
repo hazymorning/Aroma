@@ -11,8 +11,8 @@ update check against GitHub releases. Mealie is a sync partner, never where the 
   Markdown and the pantry. No Android, storage or UI dependencies.
 - **`data`**: storage and I/O: the database (`local`), repositories (`repository`), photos
   (`photo`), imports (`importer`), the AI (`ai`), backups (`backup`), the Mealie sync (`sync`), the
-  reminder to rate a dish (`reminder`), the Keystore cipher (`secret`), settings (`settings`) and
-  the update check (`update`).
+  dish being cooked (`cooking`), the reminder to rate a dish (`reminder`), the Keystore cipher
+  (`secret`), settings (`settings`) and the update check (`update`).
 - **`feature`**: screens and their view models. **`ui`**: components, theme and navigation (see
   [DESIGN.md](DESIGN.md)). **`widget`**: home screen widgets. **`timer`**: cooking timers.
 - `AppContainer` creates the long-lived objects and hands them to screens and workers.
@@ -47,7 +47,8 @@ One Room database holds recipes, organizers (categories, tags, tools), cookbooks
 the meal plan, shopping lists with aisles, and the pantry. Schemas are exported to `app/schemas`.
 `Migrations.kt` migrates the 1.1 database, which mirrored Mealie, and `MealieLegacyImport` moves
 that mirror's recipes and lists into the local data on first start, keeping the Mealie connection.
-A full-text index keeps search fast for thousands of recipes.
+A full-text index keeps search fast for thousands of recipes, and the line that shows where a word
+was found comes from it too. Its amounts are written with a point in every language.
 
 Classes in `core/model` are stored as they are, in columns, in the settings and in backups. A field
 with a new name therefore needs a migration, and older backups must still be read. The pantry keeps
@@ -61,6 +62,9 @@ own backups. Writes happen off the main thread, and related writes share one tra
 upsert writes nothing, without an error, when a new row clashes with the unique name or Mealie id of
 another row, so the other row has to give way first. On a full phone SQLite ends a transaction by
 itself. Android then fails to end it a second time, and only that error arrives.
+
+The dish being cooked and the cooking timers are stored beside the settings, so both go on after
+Aroma was closed. Backups leave them out.
 
 The editor stores a new recipe only once it is saved. Of a recipe that exists it writes only what
 was changed in the form, because the sync, the menu or an AI rework may have changed the rest in the
@@ -208,8 +212,10 @@ tells the photos of a request apart by their file names.
   stays open to them, because the home screen starts it.
 - An item ticked off in a widget is saved by the app, since the widget's own work may end first.
 - `widget_colors.xml` repeats colours from `Color.kt`, because the launcher itself draws a widget's
-  preview and what stands there while it loads. Names in widgets are pictures of the text, since a
-  launcher has no access to the app's font.
+  preview and what stands there while it loads.
+- Words in widgets are pictures of the text, since a launcher has no access to the app's fonts. They
+  get their colour from the launcher, which can turn dark while Aroma isn't running. It takes only
+  so many pictures, so after 40 rows a shopping list goes on in the phone's own font.
 - The samples in the widget picker change only after an update of the app or a new look. Android
   accepts just a few a day.
 - What a page keeps in case Android closes Aroma in the background has to stay small. Text on the
@@ -219,6 +225,8 @@ tells the photos of a request apart by their file names.
   with the picker for a single photo.
 - Exact alarms can be allowed later, and Android 14 denies them at first. Running timers are then
   set again.
+- Timers go by the phone's uptime, so setting its clock moves none of them. The uptime begins anew
+  when the phone restarts. They are therefore stored by the time of day.
 - Android reports an answer that breaks off with the same kind of error as an untrusted certificate.
   Only a failed handshake counts as one.
 - Android draws windows and dialogs from XML, so `window_background` repeats the page's colour from

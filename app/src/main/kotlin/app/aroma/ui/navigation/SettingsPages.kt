@@ -1,10 +1,14 @@
 package app.aroma.ui.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -20,6 +24,7 @@ import app.aroma.feature.settings.BackupActions
 import app.aroma.feature.settings.BackupEvent
 import app.aroma.feature.settings.BackupScreen
 import app.aroma.feature.settings.BackupViewModel
+import app.aroma.feature.settings.LicensesScreen
 import app.aroma.feature.settings.MealieActions
 import app.aroma.feature.settings.MealieScreen
 import app.aroma.feature.settings.MealieViewModel
@@ -30,45 +35,79 @@ import app.aroma.feature.settings.PrivacyActions
 import app.aroma.feature.settings.PrivacyScreen
 import app.aroma.feature.settings.SettingsActions
 import app.aroma.feature.settings.SettingsScreen
+import app.aroma.feature.settings.SettingsTopic
 import app.aroma.feature.settings.SettingsViewModel
 import app.aroma.ui.aromaViewModel
 import app.aroma.ui.components.messageRes
+import app.aroma.ui.theme.LocalWindowLayout
 import java.time.LocalDate
 
-private fun AppContainer.settingsViewModel() = SettingsViewModel(settings, updates, aiSettings, backupLog, sync, recipes, ::deleteAllData)
+private fun AppContainer.settingsViewModel() =
+    SettingsViewModel(settings, updates, aiSettings, backupLog, sync, recipes, ::deleteAllData, appSettings.value)
 
 @Composable
 internal fun SettingsDestination(nav: NavController, snackbar: SnackbarHostState, requests: PageRequests) {
     val vm = aromaViewModel { settingsViewModel() }
     val state by vm.state.collectAsStateWithLifecycle()
     EventEffect(vm.failures, rememberMessages(snackbar)::show)
+    val twoPanes = LocalWindowLayout.current.twoPanes
+    var beside by rememberSaveable { mutableStateOf<SettingsTopic?>(null) }
+    // When the window gets narrower, the page chosen beside the list stays, with all that is typed there. Only the list goes.
+    val alone = beside != null && !twoPanes
+    val close = { beside = null }
+    BackHandler(enabled = alone, close)
     SettingsScreen(
         state = state,
         actions =
             SettingsActions(
                 onBack = { nav.popBackStack() },
+                onOpen = { if (twoPanes) beside = it else nav.navigate(it.route) },
                 onChange = vm::changeSettings,
                 onCustomizeHome = {
                     requests.home.start()
                     nav.popBackStack()
                 },
                 onLanguageChange = vm::setLanguage,
-                onOpenOrganizers = { nav.navigate(OrganizersRoute) },
-                onOpenAi = { nav.navigate(AiSettingsRoute) },
-                onOpenBackup = { nav.navigate(BackupRoute) },
-                onOpenMealie = { nav.navigate(MealieRoute) },
-                onOpenPrivacy = { nav.navigate(PrivacyRoute) },
                 onCheckForUpdates = vm::checkForUpdates,
                 onInstallUpdate = vm::installUpdate,
-                onOpenLicenses = { nav.navigate(LicensesRoute) },
                 onOpenUrl = LocalContext.current::openWebPage,
                 onDeleteAll = vm::deleteAllData,
             ),
-    )
+        open = beside ?: SettingsTopic.entries.first(),
+        alone = alone,
+    ) { topic -> PageBeside(topic, nav, snackbar, onBack = close.takeIf { alone }, onOpen = { beside = it }) }
 }
 
+/** While the list stays in view, a page needs no way back. */
 @Composable
-internal fun OrganizersDestination(nav: NavController, snackbar: SnackbarHostState) {
+private fun PageBeside(
+    topic: SettingsTopic,
+    nav: NavController,
+    snackbar: SnackbarHostState,
+    onBack: (() -> Unit)?,
+    onOpen: (SettingsTopic) -> Unit,
+) = when (topic) {
+    SettingsTopic.Backup -> BackupDestination(nav, snackbar, onBack, onStart = { onOpen(topic) })
+    SettingsTopic.Mealie -> MealieDestination(nav, snackbar, onBack)
+    SettingsTopic.Privacy -> PrivacyDestination(nav, snackbar, onBack, onOpen)
+    SettingsTopic.Organizers -> OrganizersDestination(nav, snackbar, onBack)
+    SettingsTopic.Ai -> AiSettingsDestination(nav, snackbar, onBack)
+    SettingsTopic.Licenses -> LicensesScreen(onBack)
+}
+
+private val SettingsTopic.route: Any
+    get() =
+        when (this) {
+            SettingsTopic.Backup -> BackupRoute
+            SettingsTopic.Mealie -> MealieRoute
+            SettingsTopic.Privacy -> PrivacyRoute
+            SettingsTopic.Organizers -> OrganizersRoute
+            SettingsTopic.Ai -> AiSettingsRoute
+            SettingsTopic.Licenses -> LicensesRoute
+        }
+
+@Composable
+internal fun OrganizersDestination(nav: NavController, snackbar: SnackbarHostState, onBack: (() -> Unit)? = { nav.popBackStack() }) {
     val vm = aromaViewModel { OrganizersViewModel(organizers) }
     val state by vm.state.collectAsStateWithLifecycle()
     EventEffect(vm.failures, rememberMessages(snackbar)::show)
@@ -76,7 +115,7 @@ internal fun OrganizersDestination(nav: NavController, snackbar: SnackbarHostSta
         state = state,
         actions =
             OrganizersActions(
-                onBack = { nav.popBackStack() },
+                onBack = onBack,
                 onCreate = vm::create,
                 onRename = vm::rename,
                 onDelete = vm::delete,
@@ -85,7 +124,7 @@ internal fun OrganizersDestination(nav: NavController, snackbar: SnackbarHostSta
 }
 
 @Composable
-internal fun AiSettingsDestination(nav: NavController, snackbar: SnackbarHostState) {
+internal fun AiSettingsDestination(nav: NavController, snackbar: SnackbarHostState, onBack: (() -> Unit)? = { nav.popBackStack() }) {
     val vm = aromaViewModel { AiSettingsViewModel(aiSettings, ai, serverImports) }
     val state by vm.state.collectAsStateWithLifecycle()
     EventEffect(vm.failures, rememberMessages(snackbar)::show)
@@ -93,7 +132,7 @@ internal fun AiSettingsDestination(nav: NavController, snackbar: SnackbarHostSta
         state = state,
         actions =
             AiSettingsActions(
-                onBack = { nav.popBackStack() },
+                onBack = onBack,
                 onOnChange = vm::setOn,
                 onChoose = vm::choose,
                 onAddressChange = vm::setAddress,
@@ -106,7 +145,7 @@ internal fun AiSettingsDestination(nav: NavController, snackbar: SnackbarHostSta
 }
 
 @Composable
-internal fun MealieDestination(nav: NavController, snackbar: SnackbarHostState) {
+internal fun MealieDestination(nav: NavController, snackbar: SnackbarHostState, onBack: (() -> Unit)? = { nav.popBackStack() }) {
     val vm = aromaViewModel { MealieViewModel(sync, serverImports, it) }
     val state by vm.state.collectAsStateWithLifecycle()
     EventEffect(vm.failures, rememberMessages(snackbar)::show)
@@ -114,7 +153,7 @@ internal fun MealieDestination(nav: NavController, snackbar: SnackbarHostState) 
         state = state,
         actions =
             MealieActions(
-                onBack = { nav.popBackStack() },
+                onBack = onBack,
                 onAddressChange = vm::setAddress,
                 onFind = vm::find,
                 onChangeServer = vm::changeServer,
@@ -130,8 +169,14 @@ internal fun MealieDestination(nav: NavController, snackbar: SnackbarHostState) 
     )
 }
 
+/** This page stands beside the list even if nobody has chosen it. Once something is done on it, [onStart] chooses it. */
 @Composable
-internal fun BackupDestination(nav: NavController, snackbar: SnackbarHostState) {
+internal fun BackupDestination(
+    nav: NavController,
+    snackbar: SnackbarHostState,
+    onBack: (() -> Unit)? = { nav.popBackStack() },
+    onStart: () -> Unit = {},
+) {
     val vm = aromaViewModel { BackupViewModel(backups, autoBackups, backupLog, documents) }
     val state by vm.state.collectAsStateWithLifecycle()
     val resources = LocalResources.current
@@ -155,12 +200,21 @@ internal fun BackupDestination(nav: NavController, snackbar: SnackbarHostState) 
         state = state,
         actions =
             BackupActions(
-                onBack = { nav.popBackStack() },
-                onExport = { messages.opening { save.launch(backupName(LocalDate.now())) } },
-                onPickBackup = { messages.opening { open.launch(TypesListedForZip) } },
+                onBack = onBack,
+                onExport = {
+                    onStart()
+                    messages.opening { save.launch(backupName(LocalDate.now())) }
+                },
+                onPickBackup = {
+                    onStart()
+                    messages.opening { open.launch(TypesListedForZip) }
+                },
                 onRestore = vm::restore,
                 onDismissPreview = vm::dismissPreview,
-                onPickFolder = { messages.opening { folder.launch(null) } },
+                onPickFolder = {
+                    onStart()
+                    messages.opening { folder.launch(null) }
+                },
                 onIntervalChange = vm::setInterval,
             ),
     )
@@ -169,7 +223,12 @@ internal fun BackupDestination(nav: NavController, snackbar: SnackbarHostState) 
 private val TypesListedForZip = arrayOf(BACKUP_TYPE, "application/x-zip-compressed", "application/octet-stream")
 
 @Composable
-internal fun PrivacyDestination(nav: NavController, snackbar: SnackbarHostState) {
+internal fun PrivacyDestination(
+    nav: NavController,
+    snackbar: SnackbarHostState,
+    onBack: (() -> Unit)? = { nav.popBackStack() },
+    onOpen: (SettingsTopic) -> Unit = { nav.navigate(it.route) },
+) {
     val vm = aromaViewModel { settingsViewModel() }
     val state by vm.state.collectAsStateWithLifecycle()
     EventEffect(vm.failures, rememberMessages(snackbar)::show)
@@ -177,10 +236,8 @@ internal fun PrivacyDestination(nav: NavController, snackbar: SnackbarHostState)
         state = state,
         actions =
             PrivacyActions(
-                onBack = { nav.popBackStack() },
-                onOpenAi = { nav.navigate(AiSettingsRoute) },
-                onOpenMealie = { nav.navigate(MealieRoute) },
-                onOpenBackup = { nav.navigate(BackupRoute) },
+                onBack = onBack,
+                onOpen = onOpen,
                 onCheckUpdatesAtStartChange = { check -> vm.changeSettings { it.copy(checkUpdatesAtStart = check) } },
             ),
     )

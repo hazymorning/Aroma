@@ -1,14 +1,11 @@
 package app.aroma.ui.components
 
 import android.content.res.Resources
-import androidx.annotation.DrawableRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -17,44 +14,56 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import app.aroma.R
+import app.aroma.core.format.UnitSpacing
 import app.aroma.core.format.totalTime
-import app.aroma.core.model.CookbookCover
+import app.aroma.core.model.FoundLine
 import app.aroma.core.model.Photo
 import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.RecipeSummary
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.CardCaptionTop
-import app.aroma.ui.theme.EyebrowGap
-import app.aroma.ui.theme.Glyph
-import app.aroma.ui.theme.PressTint
+import app.aroma.ui.theme.LocalWindowLayout
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.ThumbnailSize
+import app.aroma.ui.theme.currentLocale
+import java.text.DecimalFormatSymbols
 
-internal const val CARD_PHOTO = 4f / 5f
+/** The shape of a card's photo. In a low window it is wider than high, so that the name below it is in sight. */
+internal val cardPhoto: Float
+    @Composable @ReadOnlyComposable
+    get() = if (LocalWindowLayout.current.shortHeight) LOW_CARD_PHOTO else CARD_PHOTO
 
-internal const val MIN_TITLE_LINES = 2
-private const val MAX_TITLE_LINES = 3
+private const val CARD_PHOTO = 5f / 6f
+private const val LOW_CARD_PHOTO = 4f / 3f
 
+internal const val MIN_TITLE_LINES = 1
+private const val MAX_TITLE_LINES = 6
+
+/**
+ * The photo of a dish, and below it the name and how long it takes. Cards in one row keep room for the same [titleLines], and a
+ * name that needs more has smaller letters.
+ */
 @Composable
 fun RecipeCard(
     recipe: RecipeSummary,
@@ -62,120 +71,38 @@ fun RecipeCard(
     onLongClick: (IntRect?) -> Unit,
     modifier: Modifier = Modifier,
     saved: Boolean = false,
-    titleLines: Int = MIN_TITLE_LINES,
+    titleLines: Int? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val time = recipeTime(recipe) ?: recipe.categories.firstOrNull()?.name
+    val type = AromaTheme.type
+    val least = with(LocalDensity.current) { type.cardTitle.lineHeight.toDp() * (titleLines ?: 1) + type.meta.lineHeight.toDp() }
     Column(modifier.clickableWithMenu(interaction, onClick, onLongClick, scales = true)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(CARD_PHOTO)) {
-            RecipeImage(
-                image = recipe.photo,
+        Box(Modifier.fillMaxWidth().aspectRatio(cardPhoto)) {
+            DishImage(
+                photo = recipe.photo,
+                name = recipe.name,
                 size = PhotoSize.Small,
-                shape = AromaTheme.shapes.cardImage,
-                modifier = Modifier.matchParentSize().indication(interaction, PressTint),
+                shape = AromaTheme.shapes.photo,
+                modifier = Modifier.matchParentSize().pressTint(interaction, AromaTheme.shapes.photo),
             )
-            Ribbon(saved, Modifier.align(Alignment.TopEnd).padding(end = Space.s12))
+            SavedMark(saved, Modifier.align(Alignment.TopEnd).padding(Space.s12))
         }
-        CardCaption(recipe.name, titleLines) { RecipeMetaLine(recipe) }
-    }
-}
-
-@Composable
-private fun CardCaption(title: String, titleLines: Int = 1, color: Color = Color.Unspecified, meta: @Composable () -> Unit) {
-    val lineHeight = AromaTheme.type.meta.lineHeight
-    val metaLine = with(LocalDensity.current) { lineHeight.toDp() }
-    Column(Modifier.padding(top = CardCaptionTop)) {
-        Box(Modifier.heightIn(min = metaLine), contentAlignment = Alignment.CenterStart) { meta() }
-        Text(
-            text = title,
-            style = AromaTheme.type.cardTitle,
-            color = color,
-            minLines = titleLines,
-            maxLines = MAX_TITLE_LINES,
-            modifier = Modifier.padding(top = EyebrowGap),
-        )
-    }
-}
-
-@Composable
-fun SlotCard(title: String, meta: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val interaction = remember { MutableInteractionSource() }
-    Column(modifier.clickableWithMenu(interaction, onClick, onLongClick = null, scales = true)) {
-        PlusPlace(interaction, AromaTheme.shapes.cardImage, Modifier.fillMaxWidth().aspectRatio(CARD_PHOTO))
-        CardCaption(title) { Text(text = meta, style = AromaTheme.type.meta) }
-    }
-}
-
-@Composable
-fun PlusPlace(
-    interaction: InteractionSource,
-    shape: Shape,
-    modifier: Modifier = Modifier,
-    glyph: Dp = Glyph.nav,
-    tint: Color = AromaTheme.colors.accent,
-) {
-    Box(
-        modifier.clip(shape).background(AromaTheme.tonalFill).indication(interaction, PressTint),
-        contentAlignment = Alignment.Center,
-    ) {
-        DecorativeIcon(R.drawable.ic_add, tint, size = glyph)
-    }
-}
-
-@Composable
-fun CookbookCard(cover: CookbookCover, onClick: () -> Unit, titleLines: Int, modifier: Modifier = Modifier) {
-    val interaction = remember { MutableInteractionSource() }
-    val count = pluralStringResource(R.plurals.recipe_count, cover.recipeCount, cover.recipeCount)
-    Column(modifier.clickableWithMenu(interaction, onClick, onLongClick = null, scales = true)) {
-        RecipeImage(
-            image = cover.photo,
-            size = PhotoSize.Small,
-            shape = AromaTheme.shapes.cardImage,
-            fallbackIcon = R.drawable.ic_recipes,
-            modifier = Modifier.fillMaxWidth().aspectRatio(CARD_PHOTO).indication(interaction, PressTint),
-        )
-        CardCaption(cover.cookbook.name, titleLines) {
-            MetaLine(items = listOf(count), icon = R.drawable.ic_recipes)
+        Column(Modifier.padding(top = CaptionTop).heightIn(min = least)) {
+            if (titleLines == null) {
+                Text(recipe.name, type.cardTitle, maxLines = MAX_TITLE_LINES)
+            } else {
+                BoxWithConstraints {
+                    val style = wholeWordStyle(recipe.name, maxWidth, listOf(type.cardTitle, type.cardTitleSmall), titleLines)
+                    Text(recipe.name, style, maxLines = titleLines)
+                }
+            }
+            if (time != null) Text(time, type.meta, maxLines = 1)
         }
     }
 }
 
-@Composable
-fun MealCard(
-    title: String,
-    image: Photo?,
-    meta: List<String>,
-    onClick: () -> Unit,
-    onLongClick: (IntRect?) -> Unit,
-    dimmed: Boolean,
-    @DrawableRes fallbackIcon: Int,
-    modifier: Modifier = Modifier,
-) {
-    val colors = AromaTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    Column(modifier.clickableWithMenu(interaction, onClick, onLongClick, scales = true)) {
-        RecipeImage(
-            image = image,
-            size = PhotoSize.Small,
-            shape = AromaTheme.shapes.cardImage,
-            fallbackIcon = fallbackIcon,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(MEAL_PHOTO)
-                    .alpha(if (dimmed) DIMMED_PHOTO else 1f)
-                    .indication(interaction, PressTint),
-        )
-        CardCaption(title, color = if (dimmed) colors.inkTertiary else colors.ink) {
-            MetaLine(items = meta, color = if (dimmed) colors.inkTertiary else colors.inkSecondary, maxLines = ROW_META_LINES)
-        }
-    }
-}
-
-const val MEAL_PHOTO = 4f / 3f
-
-val CarouselCardWidth: Dp = 148.dp
-
-val CarouselPhotoMiddle: Dp = CarouselCardWidth / CARD_PHOTO / 2
+internal val CaptionTop = 11.dp
 
 @Composable
 fun rememberTitleLines(names: List<String>, width: Dp, least: Int = MIN_TITLE_LINES): Int {
@@ -195,16 +122,17 @@ fun rememberTitleLines(names: List<String>, width: Dp, least: Int = MIN_TITLE_LI
 @Composable
 fun RecipeRow(
     title: String,
-    image: Photo?,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     meta: List<String> = emptyList(),
-    @DrawableRes metaIcon: Int? = null,
     onLongClick: ((IntRect?) -> Unit)? = null,
+    foundBy: FoundLine? = null,
     dimmed: Boolean = false,
-    thumbnail: Dp = ThumbnailSize,
-    @DrawableRes fallbackIcon: Int = R.drawable.ic_plate,
+    pictureSize: Dp = ThumbnailSize,
+    titleLines: Int = 4,
+    metaLines: Int = ROW_META_LINES,
     trailing: (@Composable () -> Unit)? = null,
+    picture: @Composable (Modifier) -> Unit,
 ) {
     val colors = AromaTheme.colors
     val interaction = remember { MutableInteractionSource() }
@@ -214,39 +142,28 @@ fun RecipeRow(
         contents =
             listOf(
                 {
-                    RecipeImage(
-                        image = image,
-                        size = PhotoSize.Small,
-                        shape = AromaTheme.shapes.thumbnail,
-                        fallbackIcon = fallbackIcon,
-                        fallbackIconSize = Glyph.control,
-                        modifier =
-                            Modifier
-                                .size(thumbnail)
-                                .alpha(if (dimmed) DIMMED_PHOTO else 1f)
-                                .indication(interaction, PressTint),
-                    )
+                    val seen = Modifier.size(pictureSize).alpha(if (dimmed) DIMMED_PHOTO else 1f)
+                    picture(seen.pressTint(interaction, AromaTheme.shapes.thumbnail))
                 },
                 {
                     Column {
                         Text(
                             text = title,
                             style = AromaTheme.type.cardTitle,
-                            color = if (dimmed) colors.inkTertiary else colors.ink,
-                            maxLines = 2,
+                            color = if (dimmed) colors.inkSecondary else colors.ink,
+                            maxLines = titleLines,
                         )
-                        MetaLine(
-                            items = meta,
-                            icon = metaIcon,
-                            color = if (dimmed) colors.inkTertiary else colors.inkSecondary,
-                            maxLines = ROW_META_LINES,
-                            modifier = Modifier.padding(top = Space.s4),
-                        )
+                        val below = Modifier.padding(top = 2.dp)
+                        if (foundBy != null) {
+                            Text(quoted(foundBy), AromaTheme.type.meta, below, maxLines = metaLines)
+                        } else {
+                            MetaLine(items = meta, maxLines = metaLines, modifier = below)
+                        }
                     }
                 },
                 { trailing?.invoke() },
             ),
-        modifier = modifier.fillMaxWidth().heightIn(min = thumbnail).then(tap),
+        modifier = modifier.fillMaxWidth().heightIn(min = pictureSize).then(tap),
     ) { (photo, words, action), constraints ->
         val gap = Space.s16.roundToPx()
         val picture = photo.first().measure(Constraints())
@@ -262,51 +179,63 @@ fun RecipeRow(
         layout(width, height) {
             val x = picture.width + gap
             if (below) {
-                picture.place(0, 0)
-                text.place(x, 0)
-                end.place(x, text.height)
+                picture.placeRelative(0, 0)
+                text.placeRelative(x, 0)
+                end.placeRelative(x, text.height)
             } else {
-                picture.place(0, (height - picture.height) / 2)
-                text.place(x, (height - text.height) / 2)
-                end?.place(width - end.width, (height - end.height) / 2)
+                // Beside many lines the picture stands on the first of them, so that pictures below each other keep their step.
+                picture.placeRelative(0, minOf((height - picture.height) / 2, PictureTop.roundToPx()))
+                text.placeRelative(x, (height - text.height) / 2)
+                end?.placeRelative(width - end.width, (height - end.height) / 2)
             }
         }
     }
 }
 
 @Composable
-fun RecipeRow(
-    recipe: RecipeSummary,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    onLongClick: ((IntRect?) -> Unit)? = null,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    val (meta, icon) = recipeMeta(recipe)
-    RecipeRow(
-        title = recipe.name,
-        image = recipe.photo,
-        onClick = onClick,
-        meta = meta,
-        metaIcon = icon,
-        onLongClick = onLongClick,
-        modifier = modifier,
-        trailing = trailing,
-    )
-}
+fun DishThumbnail(photo: Photo?, name: String, modifier: Modifier = Modifier, shape: Shape = AromaTheme.shapes.thumbnail) =
+    DishImage(photo, name, PhotoSize.Small, modifier, shape)
 
 @Composable
-fun RecipeMetaLine(recipe: RecipeSummary, modifier: Modifier = Modifier) {
-    val (meta, icon) = recipeMeta(recipe)
-    MetaLine(items = meta, icon = icon, modifier = modifier)
+fun RecipeRow(
+    recipe: RecipeSummary,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    onLongClick: ((IntRect?) -> Unit)? = null,
+    foundBy: FoundLine? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) = RecipeRow(
+    title = recipe.name,
+    onClick = onClick,
+    meta = recipeMeta(recipe),
+    foundBy = foundBy,
+    onLongClick = onLongClick,
+    modifier = modifier,
+    trailing = trailing,
+) { DishThumbnail(recipe.photo, recipe.name, it) }
+
+/** The words that were searched for stand out from the rest of the line. */
+@Composable
+private fun quoted(line: FoundLine): AnnotatedString {
+    val word = SpanStyle(AromaTheme.colors.ink, fontWeight = FontWeight.SemiBold)
+    val comma = DecimalFormatSymbols.getInstance(currentLocale()).decimalSeparator
+    return remember(line, word, comma) {
+        buildAnnotatedString {
+            append(UnitSpacing.apply(AmountInFront.replace(line.text) { it.value.replace('.', comma) }))
+            line.words.forEach { addStyle(word, it.first, it.last + 1) }
+        }
+    }
 }
+
+/** What is searched has its amounts with a point in every language: "1.2 kg". */
+private val AmountInFront = Regex("""^(?:\d+–)?\d+\.\d+(?:–\d+(?:\.\d+)?)?(?=\s)""")
+
+@Composable
+fun RecipeMetaLine(recipe: RecipeSummary, modifier: Modifier = Modifier) = MetaLine(recipeMeta(recipe), modifier)
 
 /** The first category stands in for a time that is not known. */
 @Composable
-private fun recipeMeta(recipe: RecipeSummary): Pair<List<String>, Int?> {
-    val time = recipeTime(recipe)
-    return listOfNotNull(time ?: recipe.categories.firstOrNull()?.name) to if (time != null) R.drawable.ic_clock else null
-}
+private fun recipeMeta(recipe: RecipeSummary): List<String> = listOfNotNull(recipeTime(recipe) ?: recipe.categories.firstOrNull()?.name)
 
 @Composable
 fun recipeTime(recipe: RecipeSummary): String? {
@@ -321,11 +250,12 @@ fun Resources.recipeTime(recipe: RecipeSummary): String? =
         ?: recipeTimeText(recipe.prepTime)
 
 @Composable
-private fun Modifier.clickableWithMenu(
+internal fun Modifier.clickableWithMenu(
     interaction: MutableInteractionSource,
     onClick: () -> Unit,
     onLongClick: ((IntRect?) -> Unit)?,
     scales: Boolean,
+    onClickLabel: String? = null,
 ): Modifier {
     val anchor = rememberMenuAnchor()
     return menuAnchor(anchor)
@@ -335,22 +265,24 @@ private fun Modifier.clickableWithMenu(
             interactionSource = interaction,
             indication = null,
             role = Role.Button,
+            onClickLabel = onClickLabel,
             onLongClickLabel = onLongClick?.let { stringResource(R.string.action_more) },
             onLongClick = onLongClick?.let { open -> { open(anchor.bounds()) } },
             onClick = onClick,
         )
 }
 
-private const val DIMMED_PHOTO = 0.6f
+internal const val DIMMED_PHOTO = 0.6f
 
 private const val ROW_META_LINES = 2
 
 private val NameColumn = 136.dp
+private val PictureTop = 4.dp
 
 @Composable
-fun SkeletonRow(modifier: Modifier = Modifier, thumbnail: Dp = ThumbnailSize) {
+fun SkeletonRow(modifier: Modifier = Modifier, size: Dp = ThumbnailSize) {
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s16), verticalAlignment = Alignment.CenterVertically) {
-        Skeleton(Modifier.size(thumbnail), shape = AromaTheme.shapes.thumbnail)
+        Skeleton(Modifier.size(size), shape = AromaTheme.shapes.thumbnail)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
             SkeletonLine(Modifier.fillMaxWidth(0.7f))
             SkeletonLine(Modifier.fillMaxWidth(0.4f))

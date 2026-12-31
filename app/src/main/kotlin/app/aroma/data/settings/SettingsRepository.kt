@@ -89,6 +89,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val pantry = stringPreferencesKey("pantry")
         val pantryDay = stringPreferencesKey("pantry_day")
         val language = stringPreferencesKey("language")
+        val begun = booleanPreferencesKey("begun")
     }
 
     val settings: Flow<AppSettings> = dataStore.data.map(::read)
@@ -176,6 +177,13 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             val home = app.home.filterNot { it.kind.sourced }.map { it.copy(source = null, arranged = emptyList()) }
             app.copy(name = null, lastShoppingList = null, pantry = emptyList(), pantryDay = null, home = home)
         }
+
+    /** Whether the welcome was left once, or never needed. */
+    suspend fun hasBegun(): Boolean = dataStore.data.first()[Keys.begun] == true
+
+    suspend fun begin() {
+        dataStore.edit { it[Keys.begun] = true }
+    }
 
     val language: Flow<AppLanguage> =
         dataStore.data.map { prefs ->

@@ -9,6 +9,10 @@ import androidx.compose.foundation.interaction.HoverInteraction
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatableNode
@@ -19,16 +23,24 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-val PressTint: IndicationNodeFactory = Tint(onInk = false)
-val PressTintOnInk: IndicationNodeFactory = Tint(onInk = true)
-val PointerTint: IndicationNodeFactory = Tint(onInk = false, presses = false)
+val PressTint: IndicationNodeFactory = Tint(onButton = false)
+val PressTintOnButton: IndicationNodeFactory = Tint(onButton = true)
+val PointerTint: IndicationNodeFactory = Tint(onButton = false, presses = false)
 
-private data class Tint(private val onInk: Boolean, private val presses: Boolean = true) : IndicationNodeFactory {
-    override fun create(interactionSource: InteractionSource): DelegatableNode = TintNode(interactionSource, onInk, presses)
+/** Only the tint has the [shape]. What it lies on is not cut by it. */
+fun pressTintIn(shape: Shape): IndicationNodeFactory = Tint(onButton = false, shape = shape)
+
+private data class Tint(private val onButton: Boolean, private val presses: Boolean = true, private val shape: Shape = RectangleShape) :
+    IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = TintNode(interactionSource, onButton, presses, shape)
 }
 
-private class TintNode(private val interactionSource: InteractionSource, private val onInk: Boolean, private val presses: Boolean) :
-    Modifier.Node(),
+private class TintNode(
+    private val interactionSource: InteractionSource,
+    private val onButton: Boolean,
+    private val presses: Boolean,
+    private val shape: Shape,
+) : Modifier.Node(),
     DrawModifierNode,
     CompositionLocalConsumerModifierNode {
     private var pressed = Animatable(0f)
@@ -59,17 +71,21 @@ private class TintNode(private val interactionSource: InteractionSource, private
         drawContent()
         val colors = currentValueOf(LocalAromaColors)
         val ink = maxOf(pressed.value * PRESS, hovered.value * HOVER)
-        if (ink > 0f) drawRect((if (onInk) colors.onInk else colors.ink).copy(alpha = ink * if (onInk) ON_INK else 1f))
+        if (ink > 0f) tint((if (onButton) colors.onButton else colors.ink).copy(alpha = ink * if (onButton) ON_BUTTON else 1f))
         val focus = focused.value
-        if (focus > 0f) drawRect(if (onInk) colors.onInk.copy(alpha = FOCUS_ON_INK * focus) else colors.accent.copy(alpha = FOCUS * focus))
+        if (focus > 0f) {
+            tint(if (onButton) colors.onButton.copy(alpha = FOCUS_ON_BUTTON * focus) else colors.ink.copy(alpha = FOCUS * focus))
+        }
     }
+
+    private fun ContentDrawScope.tint(color: Color) = drawOutline(shape.createOutline(size, layoutDirection, this), color)
 }
 
 internal const val PRESS = 0.06f
 private const val HOVER = 0.04f
-private const val ON_INK = 2f
+private const val ON_BUTTON = 2f
 private const val FOCUS = 0.16f
-private const val FOCUS_ON_INK = 0.24f
+private const val FOCUS_ON_BUTTON = 0.24f
 
 internal suspend fun Animatable<Float, AnimationVector1D>.followPresses(interactionSource: InteractionSource, rest: Float, pressed: Float) =
     coroutineScope {

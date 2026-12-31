@@ -8,10 +8,15 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Snackbar
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -25,12 +30,15 @@ import androidx.compose.ui.platform.AccessibilityManager
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.ReadingWidth
 import app.aroma.ui.theme.Space
 import app.aroma.ui.theme.layeredShadow
 import kotlinx.coroutines.delay
@@ -61,12 +69,9 @@ fun AromaSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
     }
 }
 
-private val ShadowFall = Space.s48
-
 @Composable
 private fun Message(data: SnackbarData) {
-    val colors = AromaTheme.colors
-    val shape = AromaTheme.shapes.box
+    val shape = AromaTheme.shapes.menu
     SwipeToDismissBox(
         state = rememberSwipeToDismissBoxState(),
         backgroundContent = {},
@@ -80,14 +85,41 @@ private fun Message(data: SnackbarData) {
                 }
             },
     ) {
-        Snackbar(
-            snackbarData = data,
-            shape = shape,
-            containerColor = colors.ink,
-            contentColor = colors.onInk,
-            actionColor = colors.accentSoft,
-            modifier = Modifier.layeredShadow(AromaTheme.shadows.menu, shape),
-        )
+        // Where large letters leave the message no room, the action goes below it.
+        FlowRow(
+            Modifier
+                .widthIn(max = ReadingWidth)
+                .fillMaxWidth()
+                .layeredShadow(AromaTheme.shadows.menu, shape)
+                .glass(shape)
+                .padding(start = Space.s20, end = Space.s12),
+            horizontalArrangement = Arrangement.End,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            val action = data.visuals.actionLabel
+            Text(
+                text = data.visuals.message,
+                style = AromaTheme.type.label,
+                modifier = Modifier.weight(1f).padding(top = MessagePadding, bottom = MessagePadding, end = Space.s12),
+            )
+            if (action != null) Action(action, onClick = { data.performAction() })
+        }
+    }
+}
+
+private val MessagePadding = 18.dp
+
+@Composable
+private fun Action(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .height(PillHeight)
+            .surface(AromaTheme.shapes.round, AromaTheme.colors.raised)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = Space.s16),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = AromaTheme.type.buttonSmall, maxLines = 1)
     }
 }
 

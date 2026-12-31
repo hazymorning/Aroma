@@ -1,21 +1,16 @@
 package app.aroma.feature.shopping
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -26,8 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import app.aroma.R
-import app.aroma.core.format.SEPARATOR
 import app.aroma.core.model.Aisle
 import app.aroma.core.model.ShoppingGroups
 import app.aroma.core.model.ShoppingItem
@@ -40,22 +35,25 @@ import app.aroma.ui.components.ChoiceSheet
 import app.aroma.ui.components.Edit
 import app.aroma.ui.components.EditDialog
 import app.aroma.ui.components.FollowTabBar
+import app.aroma.ui.components.GlassPage
+import app.aroma.ui.components.HeadCircleIn
 import app.aroma.ui.components.HeaderState
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.IconButtonPlace
 import app.aroma.ui.components.ItemAction
 import app.aroma.ui.components.LargeHeader
-import app.aroma.ui.components.LocalBottomBarInset
 import app.aroma.ui.components.PaneAddRow
 import app.aroma.ui.components.PaneRow
-import app.aroma.ui.components.Panes
 import app.aroma.ui.components.SidePane
+import app.aroma.ui.components.SidePaneWidth
 import app.aroma.ui.components.Subtitle
+import app.aroma.ui.components.TitleChoice
 import app.aroma.ui.components.TopBar
 import app.aroma.ui.components.animateRow
-import app.aroma.ui.components.pageColumn
+import app.aroma.ui.components.headOf
 import app.aroma.ui.components.rememberHeaderState
 import app.aroma.ui.components.scrolledBeneath
+import app.aroma.ui.theme.BarMargin
 import app.aroma.ui.theme.HeaderGap
 import app.aroma.ui.theme.LocalWindowLayout
 import app.aroma.ui.theme.Space
@@ -95,6 +93,9 @@ data class ShoppingActions(
     val onAddFromPlan: () -> Unit = {},
 )
 
+/** So wide are the rows of the list at most. */
+internal val ListWidth = 720.dp
+
 private enum class ShoppingDialog(val edit: Edit.Kind? = null) {
     Create(Edit.Kind.Create),
     Rename(Edit.Kind.Rename),
@@ -115,37 +116,47 @@ internal fun ShoppingScreen(
     val list = key(state.list?.id) { rememberLazyListState() }
     FollowTabBar(list)
     val header = rememberHeaderState(list)
-    FocusNewItem(newItem, state.isLoading, list, header)
+    FocusNewItem(newItem, state.isLoading)
     val besideLists = LocalWindowLayout.current.listBesideDetail
-    val title = state.list?.name?.takeIf { besideLists } ?: stringResource(R.string.nav_shopping)
-    val headActions: @Composable () -> Unit = {
-        HeadActions(
-            state = state,
-            actions = actions,
-            onAdd = { if (header.collapsed) newItem.ask() else newItem.toggle() },
-            openDialog = { dialog = it },
-        )
-    }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val panes = if (besideLists) Panes.of(maxWidth) else null
-        Row(Modifier.fillMaxSize().wrapContentWidth()) {
-            if (panes != null) {
-                ListsPane(state, actions.onSelectList, onCreate = { dialog = ShoppingDialog.Create }, Modifier.width(panes.start))
-            }
-            Box(if (panes != null) Modifier.width(panes.end).fillMaxHeight() else Modifier.fillMaxSize()) {
-                ItemList(state, actions, list, newItem, onEdit = { editing = it.id }) { Header(title, state, header, headActions) }
-                TopBar(title = title, collapsed = header.collapsed, scrolled = list::scrolledBeneath, actions = headActions)
+    val title = state.list?.name ?: stringResource(R.string.nav_shopping)
+    val switchList = TitleChoice(stringResource(R.string.shopping_switch_list)) { dialog = ShoppingDialog.Lists }
+    val menu: @Composable () -> Unit = { ListMenu(state, actions, openDialog = { dialog = it }) }
+    Row(Modifier.fillMaxSize()) {
+        if (besideLists) {
+            ListsPane(state, actions.onSelectList, onCreate = { dialog = ShoppingDialog.Create }, Modifier.width(SidePaneWidth))
+        }
+        val lift = newItemLift()
+        GlassPage(
+            bars = {
+                TopBar(title, header.collapsed, state = header, columnWidth = ListWidth, columnAlignment = Alignment.Start) { menu() }
                 AromaSnackbarHost(
                     snackbar,
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .imePadding()
-                        .padding(bottom = if (WindowInsets.isImeVisible) Space.s16 else LocalBottomBarInset.current + Space.s8),
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = lift + NewItemHeight + Space.s8),
                 )
+                // Without a list, the first item starts one.
+                if (!state.isLoading) {
+                    NewItemBar(
+                        newItem = newItem,
+                        onAdd = actions.onAddItem,
+                        onGoShopping = actions.onGoShopping.takeIf { state.groups.open > 0 },
+                        modifier =
+                            Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(start = BarMargin, end = BarMargin, bottom = lift)
+                                .widthIn(max = ListWidth - BarMargin * 2),
+                    )
+                }
+            },
+            modifier = Modifier.weight(1f).imePadding(),
+            foot = lift + NewItemHeight,
+            head = { headOf(list.scrolledBeneath()) },
+        ) {
+            ItemList(state, actions, list, foot = lift + NewItemHeight, onEdit = { editing = it.id }) {
+                Header(title, state, header, switchList.takeIf { !besideLists && state.lists.size > 1 })
             }
         }
     }
-    ShoppingDialogs(dialog, state, actions, onDismiss = { dialog = null })
+    ShoppingDialogs(dialog, state, actions, onCreate = { dialog = ShoppingDialog.Create }, onDismiss = { dialog = null })
     state.list?.items?.firstOrNull { it.id == editing }?.let { item ->
         ItemSheet(
             item = item,
@@ -157,7 +168,13 @@ internal fun ShoppingScreen(
 }
 
 @Composable
-private fun ShoppingDialogs(dialog: ShoppingDialog?, state: ShoppingUiState, actions: ShoppingActions, onDismiss: () -> Unit) {
+private fun ShoppingDialogs(
+    dialog: ShoppingDialog?,
+    state: ShoppingUiState,
+    actions: ShoppingActions,
+    onCreate: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     dialog?.edit?.let { kind ->
         val name = state.list?.name.orEmpty()
         EditDialog(
@@ -182,48 +199,42 @@ private fun ShoppingDialogs(dialog: ShoppingDialog?, state: ShoppingUiState, act
             optionLabel = { it.name },
             onSelect = { actions.onSelectList(it.id) },
             onDismiss = onDismiss,
+            newLabel = stringResource(R.string.shopping_create_list),
+            onNew = onCreate,
         )
     }
 }
 
 @Composable
-private fun Header(title: String, state: ShoppingUiState, header: HeaderState, actions: @Composable () -> Unit) {
-    val besideLists = LocalWindowLayout.current.listBesideDetail
+private fun Header(title: String, state: ShoppingUiState, header: HeaderState, choice: TitleChoice?) {
     val open = state.groups.open
-    val name = state.list?.name?.takeIf { !besideLists && state.lists.size > 1 }
     val count = if (open > 0) pluralStringResource(R.plurals.shopping_open, open, open) else null
-    val subtitle = listOfNotNull(name, count).joinToString(SEPARATOR).takeIf { it.isNotEmpty() }
     LargeHeader(
         title = title,
-        modifier = Modifier.pageColumn(),
+        modifier = Modifier.widthIn(max = ListWidth),
         state = header,
-        subtitle = subtitle?.let { { Subtitle(it) } },
-        actions = actions,
+        subtitle = count?.let { { Subtitle(it) } },
+        choice = choice,
     )
 }
 
-/** Shopping mode is there while something is open, and "+" while the list has items: an empty one keeps its field open. */
 @Composable
-private fun HeadActions(state: ShoppingUiState, actions: ShoppingActions, onAdd: () -> Unit, openDialog: (ShoppingDialog) -> Unit) {
+private fun ListMenu(state: ShoppingUiState, actions: ShoppingActions, openDialog: (ShoppingDialog) -> Unit) {
     val list = state.list ?: return
-    Row {
-        if (state.groups.open > 0) {
-            IconButton(R.drawable.ic_cart, stringResource(R.string.shopping_mode_on), actions.onGoShopping, place = IconButtonPlace.Header)
-        }
-        if (list.items.isNotEmpty()) {
-            IconButton(R.drawable.ic_add, stringResource(R.string.shopping_add_hint), onAdd, place = IconButtonPlace.Header)
-        }
-        Box {
-            var menuOpen by remember { mutableStateOf(false) }
-            IconButton(R.drawable.ic_more_horiz, stringResource(R.string.action_more), { menuOpen = true }, place = IconButtonPlace.Header)
-            AromaDropdownMenu(menuOpen, onDismiss = { menuOpen = false }, listActions(list, state, actions, openDialog))
-        }
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(R.drawable.ic_more_horiz, stringResource(R.string.action_more), { open = true }, place = IconButtonPlace.Header)
+        AromaDropdownMenu(
+            open,
+            onDismiss = { open = false },
+            listActions(list, state, actions, openDialog),
+            signIn = HeadCircleIn,
+        )
     }
 }
 
-/** Choices that would change nothing are left out. On a wide window, lists are switched and started beside this one. */
+/** Choices that would change nothing are left out. With several lists, a new one is started where they are switched. */
 @Composable
-@ReadOnlyComposable
 private fun listActions(
     list: ShoppingList,
     state: ShoppingUiState,
@@ -240,22 +251,19 @@ private fun listActions(
         }
         if (groups.checked.isNotEmpty()) {
             add(ItemAction(R.drawable.ic_put_back, stringResource(R.string.shopping_put_back_all), onClick = actions.onPutAllBack))
-            add(ItemAction(R.drawable.ic_delete, stringResource(R.string.shopping_clear_done), onClick = actions.onClearChecked))
+            add(ItemAction(R.drawable.ic_clear_done, stringResource(R.string.shopping_clear_done), onClick = actions.onClearChecked))
         }
         add(ItemAction(R.drawable.ic_reorder, stringResource(R.string.shopping_order_aisles)) { openDialog(ShoppingDialog.Aisles) })
         if (groups.open > 0) {
             val share = { actions.onShare(shareText(list.name, groups.sections, other, locale)) }
             add(ItemAction(R.drawable.ic_share, stringResource(R.string.shopping_share), onClick = share))
         }
-        if (!besideLists && state.lists.size > 1) {
-            add(ItemAction(R.drawable.ic_basket, stringResource(R.string.shopping_switch_list)) { openDialog(ShoppingDialog.Lists) })
-        }
-        if (!besideLists) {
+        if (!besideLists && state.lists.size == 1) {
             add(ItemAction(R.drawable.ic_add, stringResource(R.string.shopping_create_list)) { openDialog(ShoppingDialog.Create) })
         }
         add(ItemAction(R.drawable.ic_edit, stringResource(R.string.shopping_rename_list)) { openDialog(ShoppingDialog.Rename) })
         val delete = { openDialog(ShoppingDialog.Delete) }
-        add(ItemAction(R.drawable.ic_delete, stringResource(R.string.shopping_delete_list), destructive = true, delete))
+        add(ItemAction(R.drawable.ic_delete, stringResource(R.string.shopping_delete_list), destructive = true, onClick = delete))
     }
 }
 

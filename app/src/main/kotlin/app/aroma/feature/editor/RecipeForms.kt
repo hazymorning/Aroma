@@ -21,9 +21,35 @@ import kotlinx.serialization.Serializable
 import java.util.Locale
 import java.util.UUID
 
-/** [storedId] is the ingredient or step that the row was when the editor opened. */
+/** [storedId] is the ingredient or step that the row was when the editor opened. A [heading] stands over the ingredients of a part. */
 @Serializable
-data class EditorRow(val text: String, val storedId: String? = null, val id: String = UUID.randomUUID().toString())
+data class EditorRow(
+    val text: String,
+    val storedId: String? = null,
+    val id: String = UUID.randomUUID().toString(),
+    val heading: Boolean = false,
+) {
+    /**
+     * With a new [line]. A # typed before the words makes them a heading, and without it they are an ingredient again. A line
+     * that came with a # of its own stays an ingredient.
+     */
+    fun corrected(line: String): EditorRow {
+        val read = of(line)
+        return when {
+            heading && !text.startsWith('#') -> copy(text = read.text)
+            text.all { it == '#' || it == ' ' } -> copy(text = read.text, heading = heading || read.heading)
+            else -> copy(text = line, heading = read.heading && (heading || !text.startsWith('#')))
+        }
+    }
+
+    companion object {
+        /** A line that begins with # is a heading as soon as a word follows. */
+        fun of(line: String): EditorRow {
+            val title = line.trim().trimStart('#').trim()
+            return if (IngredientLines.isHeading(line) && title.isNotEmpty()) EditorRow(title, heading = true) else EditorRow(line)
+        }
+    }
+}
 
 @Serializable
 data class EditorForm(
@@ -61,7 +87,7 @@ fun Recipe.toForm(locale: Locale): EditorForm =
         ingredients =
             ingredients
                 .flatMap { ingredient ->
-                    val title = ingredient.section?.let { EditorRow(IngredientLines.SECTION_PREFIX + it) }
+                    val title = ingredient.section?.let { EditorRow(it, heading = true) }
                     listOfNotNull(title, EditorRow(ingredient.written(locale), ingredient.id))
                 }.ifEmpty { listOf(EditorRow("")) },
         steps = steps.map { EditorRow(it.text, it.id) }.ifEmpty { listOf(EditorRow("")) },
@@ -96,15 +122,24 @@ fun Recipe.edited(opened: EditorForm, form: EditorForm, locale: Locale): Recipe 
     )
 }
 
-/** Empty rows mean nothing. */
-private fun List<EditorRow>.filled(): List<EditorRow> = map { it.copy(text = it.text.trim()) }.filter { it.text.isNotEmpty() }
+/** What saving would keep of it. A row that was added and left empty is no change. */
+internal fun EditorForm.written(): EditorForm = copy(ingredients = ingredients.filled(), steps = steps.filled())
+
+/** Empty rows mean nothing, and neither does one with only a #. */
+private fun List<EditorRow>.filled(): List<EditorRow> = map { it.copy(text = it.text.trim()) }.filter { row -> row.text.any { it != '#' } }
 
 /** A changed line stays the ingredient of its step. */
 private fun List<EditorRow>.ingredients(stored: List<Ingredient>, opened: List<EditorRow>, locale: Locale): List<Ingredient> =
-    filterNot { IngredientLines.isHeading(it.text) }
+    filterNot { it.heading }
         .merged(stored, opened, Ingredient::id, { it.written(locale) }) { row, before ->
             Ingredient(id = before?.id ?: row.id, note = row.text)
-        }.zip(IngredientLines.read(map { it.text })) { ingredient, line -> ingredient.copy(section = line.section) }
+        }.zip(sections()) { ingredient, section -> ingredient.copy(section = section) }
+
+/** For every ingredient the heading right above it. The ones that follow belong to the same part and carry none. */
+private fun List<EditorRow>.sections(): List<String?> =
+    indices.filterNot { this[it].heading }.map { row ->
+        getOrNull(row - 1)?.takeIf { it.heading }?.let { it.text.trimStart('#').trim() }
+    }
 
 /** A changed step keeps its title and its ingredients, but not the time that came with it, which may no longer fit. */
 private fun List<EditorRow>.steps(stored: List<Step>, opened: List<EditorRow>): List<Step> =

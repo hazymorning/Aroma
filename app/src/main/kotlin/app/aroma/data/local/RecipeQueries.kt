@@ -92,13 +92,13 @@ internal object RecipeQueries {
         return SimpleSQLiteQuery(sql, args.toTypedArray())
     }
 
-    private fun words(search: String): List<String> =
-        search
-            .lowercase()
-            .split(NonWord)
-            .filter { it.isNotEmpty() }
+    fun words(search: String): List<String> =
+        Word
+            .findAll(search.lowercase())
+            .map { it.value }
             .distinct()
             .take(MAX_WORDS)
+            .toList()
 
     private fun condition(condition: FilingCondition, args: MutableList<Any>): String {
         val ids = condition.organizerIds
@@ -124,7 +124,7 @@ internal object RecipeQueries {
 
     /** A whole text pasted into a search is too much for the database. */
     private const val MAX_WORDS = 20
-    private val NonWord = Regex("""[^\p{L}\p{N}]+""")
+    val Word = Regex("""[\p{L}\p{N}]+""")
 
     private const val TIMES_COOKED = "(SELECT COUNT(*) FROM cooked c WHERE c.recipeId = r.id)"
 }

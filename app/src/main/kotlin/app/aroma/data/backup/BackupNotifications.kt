@@ -9,6 +9,7 @@ import app.aroma.LaunchRequest
 import app.aroma.R
 import app.aroma.createChannel
 import app.aroma.data.settings.inAppLanguage
+import app.aroma.notification
 import app.aroma.post
 
 object BackupNotifications {
@@ -28,9 +29,8 @@ object BackupNotifications {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         val notification =
-            NotificationCompat
-                .Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_recipes)
+            context
+                .notification(CHANNEL)
                 .setContentTitle(localized.getString(R.string.backup_failed_title))
                 .setContentText(localized.getString(R.string.backup_failed_message))
                 .setStyle(NotificationCompat.BigTextStyle().bigText(localized.getString(R.string.backup_failed_message)))

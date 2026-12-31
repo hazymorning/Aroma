@@ -2,9 +2,9 @@ package app.aroma.feature.recipe
 
 import app.aroma.core.format.GlyphValues
 import app.aroma.core.format.LeadingQuantityParser
-import app.aroma.core.format.NARROW_NO_BREAK_SPACE
 import app.aroma.core.format.Quantities
 import app.aroma.core.format.SERVINGS
+import app.aroma.core.format.UnitSpacing
 import app.aroma.core.model.Recipe
 import java.util.Locale
 
@@ -28,7 +28,7 @@ internal class RecipeYield(servings: Double, text: String?) {
         if (Size.matchesAt(count.rest, 0) || (count.value > MOST_PIECES && Across.matchesAt(count.rest, 0))) return written
         val amount =
             listOfNotNull(count.value, count.upTo).joinToString("–") { Quantities.display(it * scale, inFractions, locale).orEmpty() }
-        return "$prefix$amount$NARROW_NO_BREAK_SPACE${count.rest}".trim()
+        return "$prefix${UnitSpacing.join(amount.replace(" ", ""), count.rest)}".trim()
     }
 
     private companion object {

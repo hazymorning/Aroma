@@ -65,7 +65,9 @@ class MealPlanViewModel(
                 val meals = entries.groupBy { it.date }
                 val days = DayOfWeek.entries.map { week.weekStart.with(it) }.map { MealPlanDay(it, meals[it].orEmpty()) }
                 val planned = week.copy(days = days)
-                recipes.ingredientCount(planned.weekRecipeIds).map { planned.copy(weekItems = it) }
+                combine(recipes.ingredientCounts(planned.recipesAhead), shopping.recipesOnLists(week.weekStart)) { counts, onLists ->
+                    planned.copy(toBuy = counts, onLists = onLists)
+                }
             }.onStart { if (state.value.weekStart != week.weekStart) emit(week) }
 
     fun previousWeek() = turnWeek(-1)
@@ -113,10 +115,10 @@ class MealPlanViewModel(
 
     fun shopWeek() =
         change {
-            val planned = state.value.weekRecipeIds
-            if (planned.isEmpty()) return@change
+            val missing = state.value.missing
+            if (missing.isEmpty()) return@change
             val list = lastUsedList()
-            val added = planned.mapNotNull { recipes.get(it) }
+            val added = missing.mapNotNull { recipes.get(it) }
             shopping.addRecipes(list.id, added)
             send(MealPlanEvent.WeekAddedToList(added.size, list.name))
         }

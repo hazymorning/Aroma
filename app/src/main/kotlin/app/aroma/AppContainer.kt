@@ -11,6 +11,7 @@ import app.aroma.data.backup.AutoBackups
 import app.aroma.data.backup.BackupLog
 import app.aroma.data.backup.Backups
 import app.aroma.data.backup.Documents
+import app.aroma.data.cooking.CurrentCooking
 import app.aroma.data.importer.RecipeImporter
 import app.aroma.data.importer.RecipeReworker
 import app.aroma.data.importer.SocialPosts
@@ -18,6 +19,7 @@ import app.aroma.data.importer.WebPages
 import app.aroma.data.importer.browserUserAgent
 import app.aroma.data.local.AromaDatabase
 import app.aroma.data.photo.PhotoStore
+import app.aroma.data.photo.PhotosAhead
 import app.aroma.data.reminder.RatingReminder
 import app.aroma.data.repository.CookbookRepository
 import app.aroma.data.repository.MealPlanRepository
@@ -100,7 +102,9 @@ class AppContainer(
             clock = clock,
         )
     val pantry = PantryRepository(database, recipes)
-    val timers = CookingTimers(appContext, scope)
+    val photosAhead = PhotosAhead(appContext, photos, recipes, cookbooks, mealPlans, shopping, settings, clock)
+    val timers = CookingTimers(appContext, dataStore, clock, scope)
+    val cooking = CurrentCooking(dataStore, recipes, clock, scope, timers::lastRingsIn)
     val updates = Updates(web, BuildConfig.VERSION_NAME, appContext.cacheDir.resolve("update"), scope, appContext::isAroma)
 
     private val browserUserAgent by lazy { browserUserAgent(appContext) }
@@ -161,21 +165,39 @@ class AppContainer(
 
     private val mutableIsReady = MutableStateFlow(false)
 
-    /** Once the data of Aroma 1.1 is taken over, if there was any, and it is known whether Mealie is connected. */
+    /** Once the data of Aroma 1.1 is taken over, if there was any, and it is known what is cooked and whether Mealie is connected. */
     val isReady: StateFlow<Boolean> = mutableIsReady.asStateFlow()
+
+    private val mutableWelcomes = MutableStateFlow<Boolean?>(null)
+
+    /** Whether the welcome shows, which it does once and only before the first recipe. */
+    val welcomes: StateFlow<Boolean?> = mutableWelcomes.asStateFlow()
+
+    fun begin() {
+        mutableWelcomes.value = false
+        scope.launch { attempt { settings.begin() } }
+    }
 
     init {
         scope.launch {
             // If the data of Aroma 1.1 cannot be taken over, Aroma opens all the same and tries again at the next start.
             attempt { bringOverLegacy() }
+            attempt { cooking.load() }
+            attempt { timers.load(cooking.current.value?.recipeId) }
             attempt { mealieConnection.restore() }
             attempt { mealieImports.start() }
+            attempt { if (isKnown() || recipes.count().first() > 0) begin() else mutableWelcomes.compareAndSet(null, true) }
             mutableIsReady.value = true
             mealieSync.start()
             attempt { if (legacy.copyPhotos()) Widgets.updateAll(appContext) }
             attempt { photos.keepOnly(recipes.photoIds()) }
         }
     }
+
+    /** Whoever updates Aroma knows it already, also without a recipe. */
+    private suspend fun isKnown(): Boolean =
+        settings.hasBegun() ||
+            appContext.packageManager.getPackageInfo(appContext.packageName, 0).run { lastUpdateTime > firstInstallTime }
 
     suspend fun ready() {
         isReady.first { it }
@@ -208,6 +230,7 @@ class AppContainer(
                         { if (mealieConnection.session.value != null) mealieSync.disconnect(AfterDisconnect.RemoveData) },
                         { imports.cancelAll() },
                         { reworks.forgetAll() },
+                        { cooking.forget() },
                         { timers.dismissAll() },
                         { database.clearAllTables() },
                         // More may have come from Mealie until it was disconnected.

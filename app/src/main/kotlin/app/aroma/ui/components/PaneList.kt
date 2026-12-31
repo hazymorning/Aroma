@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -29,25 +28,26 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.BoxPadding
 import app.aroma.ui.theme.EndSpace
+import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.PageMargin
-import app.aroma.ui.theme.Radius
 import app.aroma.ui.theme.RowHeight
 import app.aroma.ui.theme.Space
 
+internal val SidePaneWidth: Dp = 320.dp
+
+/** What the page beside it can show. */
 @Composable
-internal fun SidePane(modifier: Modifier = Modifier, top: Dp = 0.dp, rows: LazyListScope.() -> Unit) {
+internal fun SidePane(modifier: Modifier = Modifier, rows: LazyListScope.() -> Unit) {
     val list = rememberLazyListState()
     Box(modifier.fillMaxHeight()) {
         LazyColumn(
             state = list,
-            contentPadding = PaddingValues(top = top, bottom = LocalBottomBarInset.current + EndSpace),
+            contentPadding = PaddingValues(bottom = LocalBottomBarInset.current + EndSpace),
             modifier = Modifier.fillMaxSize().selectableGroup(),
             content = rows,
         )
-        StatusBarEdge(scrolled = list::scrolledBeneath)
     }
 }
 
@@ -62,16 +62,17 @@ fun PaneRow(
 ) {
     val colors = AromaTheme.colors
     val ground by animateColorAsState(
-        if (selected) colors.accentSoft else colors.accentSoft.copy(alpha = 0f),
+        if (selected) colors.surface else colors.surface.copy(alpha = 0f),
         Motion.state(),
         label = "paneRow",
     )
     Row(
         modifier
+            .clearOfBars(head = 0.dp)
             .paneRow()
             .background(ground)
             .selectable(selected = selected, onClick = onClick)
-            .padding(horizontal = BoxPadding, vertical = Space.s8),
+            .padding(horizontal = Space.s12, vertical = Space.s8),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
@@ -86,21 +87,26 @@ fun PaneRow(
     }
 }
 
+/** Below rows with pictures the sign has their [signWidth], so that the words stand below the names. */
 @Composable
-internal fun PaneAddRow(label: String, onClick: () -> Unit) {
-    val accent = AromaTheme.colors.accent
+internal fun PaneAddRow(label: String, onClick: () -> Unit, signWidth: Dp = Glyph.control) {
+    val ink = AromaTheme.colors.ink
     Row(
-        Modifier.paneRow().clickable(role = Role.Button, onClick = onClick).padding(horizontal = BoxPadding),
+        Modifier
+            .clearOfBars(head = 0.dp)
+            .paneRow()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = Space.s12),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DecorativeIcon(R.drawable.ic_add, accent)
+        Box(Modifier.width(signWidth)) { DecorativeIcon(R.drawable.ic_add, ink, Modifier.onStartMargin(R.drawable.ic_add)) }
         Spacer(Modifier.width(Space.s12))
-        Text(label, style = AromaTheme.type.label, color = accent)
+        Text(label, style = AromaTheme.type.button, color = ink)
     }
 }
 
 private fun Modifier.paneRow(): Modifier =
-    padding(horizontal = PageMargin)
+    padding(horizontal = PageMargin - Space.s12)
         .fillMaxWidth()
         .heightIn(min = RowHeight.oneLine)
-        .clip(RoundedCornerShape(Radius.box))
+        .clip(AromaTheme.shapes.field)

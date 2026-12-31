@@ -25,22 +25,7 @@ enum class Staple {
     }
 }
 
-/** [Almost] misses one or two things. */
-enum class Fit { Ready, Almost, Partly }
-
-data class PantryMatch(val recipe: RecipeSummary, val uses: Int, val missing: List<String>) {
-    val fit: Fit
-        get() =
-            when (missing.size) {
-                0 -> Fit.Ready
-                in 1..ALMOST -> Fit.Almost
-                else -> Fit.Partly
-            }
-
-    private companion object {
-        const val ALMOST = 2
-    }
-}
+data class PantryMatch(val recipe: RecipeSummary, val uses: Int, val missing: List<String>)
 
 /** [name] is how the recipes most often write it. */
 data class PantryWord(val name: String, val recipes: Int, val key: String)

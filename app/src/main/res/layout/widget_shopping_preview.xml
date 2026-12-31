@@ -1,68 +1,57 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Shown on narrow home screens too, so the name has a row of its own. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_paper"
-    android:orientation="vertical"
-    android:paddingTop="8dp">
+    android:orientation="vertical">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:baselineAligned="false"
         android:gravity="center_vertical"
-        android:minHeight="48dp"
         android:orientation="horizontal"
-        android:paddingStart="16dp"
-        tools:ignore="RtlSymmetry">
+        android:paddingStart="14dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="14dp">
 
-        <LinearLayout
+        <TextView
+            style="@style/WidgetPreviewMeta"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="20dp"
+            android:layout_marginEnd="4dp"
             android:layout_weight="1"
-            android:orientation="vertical">
+            android:autoSizeMaxTextSize="14sp"
+            android:autoSizeMinTextSize="10sp"
+            android:autoSizeTextType="uniform"
+            android:text="@string/widget_preview_open" />
 
-            <TextView
-                style="@style/WidgetPreviewTitle"
-                android:text="@string/widget_preview_list" />
+        <FrameLayout
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/widget_circle"
+            android:backgroundTint="@color/widget_button">
 
-            <TextView
-                style="@style/WidgetPreviewSubtitle"
-                android:text="@string/widget_preview_basket" />
-        </LinearLayout>
-
-        <ImageView
-            android:layout_width="24dp"
-            android:layout_height="24dp"
-            android:layout_marginStart="8dp"
-            android:layout_marginEnd="16dp"
-            android:contentDescription="@null"
-            android:src="@drawable/ic_add"
-            android:tint="@color/widget_on_surface"
-            tools:ignore="UseAppTint" />
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_add"
+                android:tint="@color/widget_on_button"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
     </LinearLayout>
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="3dp"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="8dp"
-        android:background="@drawable/widget_line"
-        android:backgroundTint="@color/widget_pressed"
-        android:orientation="horizontal"
-        android:weightSum="5">
-
-        <ImageView
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="@drawable/widget_line"
-            android:backgroundTint="@color/widget_primary"
-            android:contentDescription="@null" />
-    </LinearLayout>
+    <TextView
+        style="@style/WidgetPreviewName"
+        android:paddingHorizontal="14dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="5dp"
+        android:text="@string/widget_preview_list" />
 
     <TextView
         style="@style/WidgetPreviewItem"
@@ -75,4 +64,8 @@
     <TextView
         style="@style/WidgetPreviewItem"
         android:text="@string/widget_preview_butter" />
+
+    <TextView
+        style="@style/WidgetPreviewItem"
+        android:text="@string/widget_preview_flour" />
 </LinearLayout>

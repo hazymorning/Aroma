@@ -10,6 +10,7 @@ import app.aroma.widget.Widgets
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.memory.MemoryCache
 
 val Context.appContainer: AppContainer get() = (applicationContext as AromaApplication).container
 
@@ -25,7 +26,7 @@ open class AromaApplication :
         super.onCreate()
         container = createContainer()
         container.settings.restoreLanguage()
-        TimerNotifications.createChannel(this)
+        TimerNotifications.createChannels(this)
         ImportNotifications.createChannel(this)
         BackupNotifications.createChannel(this)
         Widgets.follow(this)
@@ -37,6 +38,12 @@ open class AromaApplication :
             .components {
                 add(PhotoFetcher.Factory(container.photos))
                 add(PhotoFetcher.Key)
-            }.diskCache(null)
+            }.memoryCache { MemoryCache.Builder().maxSizePercent(context, PHOTOS_IN_MEMORY).build() }
+            .diskCache(null)
             .build()
+
+    private companion object {
+        /** Room for all the photos of the tabs, so that going back and forth reads none of them again. */
+        const val PHOTOS_IN_MEMORY = 0.3
+    }
 }

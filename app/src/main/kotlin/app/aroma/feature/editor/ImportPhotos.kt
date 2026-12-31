@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.ui.components.DecorativeIcon
 import app.aroma.ui.components.Skeleton
+import app.aroma.ui.components.surface
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.Space
@@ -95,20 +96,14 @@ internal fun rememberPhotoSources(room: Int, onOpenApp: (open: () -> Unit) -> Un
 }
 
 @Composable
-internal fun PhotoStrip(
-    photos: List<ImportPhoto>,
-    editable: Boolean,
-    sources: PhotoSources,
-    onRemove: (ImportPhoto) -> Unit,
-    modifier: Modifier = Modifier,
-) {
+internal fun PhotoStrip(photos: List<ImportPhoto>, sources: PhotoSources, onRemove: (ImportPhoto) -> Unit, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         photos.forEachIndexed { index, photo ->
             key(photo.id) {
-                PhotoThumbnail(photo, index + 1, editable, { onRemove(photo) }, Modifier.weight(1f, fill = false))
+                PhotoThumbnail(photo, index + 1, { onRemove(photo) }, Modifier.weight(1f, fill = false))
             }
         }
-        if (editable && photos.size < MAX_IMPORT_PHOTOS) {
+        if (photos.size < MAX_IMPORT_PHOTOS) {
             AddPhotoTile(
                 R.drawable.ic_add_photo_alternate,
                 stringResource(R.string.add_photos_choose),
@@ -123,34 +118,19 @@ internal fun PhotoStrip(
 }
 
 @Composable
-private fun PhotoThumbnail(
-    photo: ImportPhoto,
-    number: Int,
-    removable: Boolean,
-    onRemove: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun PhotoThumbnail(photo: ImportPhoto, number: Int, onRemove: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = AromaTheme.shapes.thumbnail
     Box(modifier.widthIn(max = PhotoTileSize).aspectRatio(1f)) {
         if (photo.file == null) {
-            Skeleton(Modifier.matchParentSize(), shape = AromaTheme.shapes.thumbnail)
+            Skeleton(Modifier.matchParentSize(), shape)
         } else {
             AsyncImage(
                 model = photo.file,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier =
-                    Modifier
-                        .matchParentSize()
-                        .clip(AromaTheme.shapes.thumbnail)
-                        .background(AromaTheme.colors.surfacePressed),
+                modifier = Modifier.matchParentSize().clip(shape).background(AromaTheme.colors.raised),
             )
-            if (removable) {
-                RemovePhotoButton(
-                    number,
-                    onRemove,
-                    Modifier.align(Alignment.TopEnd).offset(x = RemoveReach, y = -RemoveReach),
-                )
-            }
+            RemovePhotoButton(number, onRemove, Modifier.align(Alignment.TopEnd).offset(x = RemoveReach, y = -RemoveReach))
         }
     }
 }
@@ -169,10 +149,7 @@ private fun RemovePhotoButton(number: Int, onClick: () -> Unit, modifier: Modifi
             ).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier.size(RemoveMark).background(AromaTheme.colors.bar, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
+        Box(Modifier.size(RemoveMark).background(AromaTheme.colors.sheet, CircleShape), contentAlignment = Alignment.Center) {
             DecorativeIcon(R.drawable.ic_close, AromaTheme.colors.ink, size = Glyph.meta)
         }
     }
@@ -189,13 +166,12 @@ private fun AddPhotoTile(
         modifier
             .widthIn(max = PhotoTileSize)
             .aspectRatio(1f)
-            .clip(AromaTheme.shapes.thumbnail)
-            .background(AromaTheme.tonalFill)
+            .surface(AromaTheme.shapes.thumbnail, AromaTheme.colors.raised)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        DecorativeIcon(icon, AromaTheme.colors.inkSecondary, size = Glyph.nav)
+        DecorativeIcon(icon, AromaTheme.colors.ink, size = Glyph.nav)
     }
 }
 

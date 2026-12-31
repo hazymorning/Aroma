@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,11 +30,13 @@ class CollectionChoice(
     val onToggle: (() -> Unit)?,
 )
 
+/** As long as there is nothing to choose, [first] says what the first one would be good for. */
 @Composable
 internal fun CollectionsSheet(
     title: String,
+    dish: String,
     choices: List<CollectionChoice>?,
-    emptyText: String,
+    first: String,
     newLabel: String,
     confirmLabel: String,
     onCreate: (String) -> Unit,
@@ -41,26 +44,22 @@ internal fun CollectionsSheet(
     hint: String? = null,
 ) {
     var naming by rememberSaveable { mutableStateOf(false) }
+    val about = if (choices?.isEmpty() == true) first else hint
     AromaBottomSheet(
         onDismiss = onDismiss,
-        title = title,
-        meta = hint?.let { { Text(it, style = AromaTheme.type.bodySmall) } },
+        title = dish,
+        eyebrow = title,
+        meta = about?.let { { Text(it, style = AromaTheme.type.bodySmall) } },
     ) {
-        when {
-            choices == null -> {
-                Loading()
-            }
-
-            choices.isEmpty() -> {
-                EmptyState(emptyText, actionLabel = newLabel, onAction = { naming = true }, modifier = Modifier.padding(bottom = Space.s16))
-            }
-
-            else -> {
-                LazyColumn(contentPadding = PaddingValues(bottom = Space.s16)) {
-                    items(choices, key = { it.id }) { CheckRow(it.name, it.holdsRecipe, it.onToggle, description = it.description) }
-                    item(key = "new") {
-                        AddRow(newLabel, onClick = { naming = true }, onSheet = true)
-                    }
+        if (choices == null) {
+            Loading()
+        } else {
+            val list = rememberLazyListState()
+            LazyColumn(Modifier.goneBelowHead(list::scrolledBeneath), list, PaddingValues(bottom = Space.s16)) {
+                item(key = "new") { AddRow(newLabel, onClick = { naming = true }) }
+                items(choices, key = { it.id }) { choice ->
+                    Separator()
+                    CheckRow(choice.name, choice.holdsRecipe, choice.onToggle, description = choice.description)
                 }
             }
         }

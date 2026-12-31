@@ -54,7 +54,7 @@ class AppTourTest {
                 totalTime = "20 min",
                 categories = listOf("Abendessen"),
                 ingredients = listOf("200 g rote Linsen"),
-                steps = listOf("Die Linsen weich kochen."),
+                steps = listOf("Die Linsen weich kochen.", "Mit Essig abschmecken."),
             )
         repeat(40) { screen.addRecipe("Rezept $it", totalTime = if (it % 2 == 0) "25 min" else "1 h") }
         runBlocking { screen.container.cookbooks.create("Suppen", "", FilingChoice(categoryIds = soup.categories.map { it.id })) }
@@ -62,8 +62,10 @@ class AppTourTest {
         screen.addList("Wocheneinkauf", "Milch", "Eier")
 
         ActivityScenario.launch(MainActivity::class.java).use { activity ->
+            tap("Get started")
             tap("Recipes")
-            shows("Suppen")
+            scrollTo(hasContentDescription("Suppen, 1 recipe") or hasWords("Suppen"))
+            scrollTo(hasContentDescription("Filter"))
             tap(hasContentDescription("Filter"))
             tap("Quick")
             pressBack()
@@ -80,8 +82,15 @@ class AppTourTest {
             pressBack()
             gone("New list")
             tap("Start cooking")
-            tap(hasContentDescription("Leave cooking mode"))
+            tap("Next")
+            tap(hasContentDescription("Leave cook mode"))
+            shows("Keep cooking")
             tap(hasContentDescription("Back"))
+            tap(hasContentDescription("Stop cooking"))
+            tap("Undo")
+            tap("Step 2 of 2")
+            shows("Mit Essig abschmecken.")
+            tap(hasContentDescription("Leave cook mode"))
 
             tap(hasContentDescription("Settings"))
             tap(hasWords("Customize Home") and hasClickAction())
@@ -107,6 +116,7 @@ class AppTourTest {
             tap("Delete all data")
             tap(hasWords("Delete") and hasAnyAncestor(isDialog()))
             shows("Your first recipe")
+            gone("Step 2 of 2")
         }
     }
 
@@ -125,7 +135,13 @@ class AppTourTest {
 
     private fun gone(text: String) = compose.waitUntilDoesNotExist(hasWords(text), WAIT_MILLIS)
 
-    private fun scrollTo(text: String) = compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasWords(text))
+    private fun scrollTo(text: String) = scrollTo(hasWords(text))
+
+    private fun scrollTo(matcher: SemanticsMatcher) =
+        compose.waitUntil(WAIT_MILLIS) {
+            compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() ||
+                runCatching { compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(matcher) }.isSuccess
+        }
 
     private fun pressBack() =
         compose.runOnIdle {

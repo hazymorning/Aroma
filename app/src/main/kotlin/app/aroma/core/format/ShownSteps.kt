@@ -1,5 +1,6 @@
 package app.aroma.core.format
 
+import app.aroma.core.model.Ingredient
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.Step
 import java.util.Locale
@@ -11,7 +12,43 @@ class ShownStep(
     val mentions: List<StepMention>,
     val amounts: List<StepAmount>,
     val durations: List<DetectedDuration>,
-)
+) {
+    /**
+     * The one food that the sentence of the [duration] cooks, as the step writes it: the "Nudeln" of "Die Nudeln 10 Minuten
+     * kochen". Null if it names several, or if it goes on to something else before the time.
+     */
+    fun foodFor(duration: DetectedDuration): String? {
+        val words = text.text
+        val from = SentenceStart.findAll(words).lastOrNull { it.range.last < duration.start }?.let { it.range.last + 1 } ?: 0
+        // "20 Minuten den Reis quellen lassen", but not the sugar of "45 Minuten backen und mit Puderzucker bestäuben".
+        val next = Article.matchAt(words, duration.end)?.let { gap -> mentions.find { it.start == gap.range.last + 1 } }
+        val named = mentions.filter { it.start >= from && it.end <= duration.start }.ifEmpty { listOfNotNull(next) }
+        val first = named.distinctBy { it.ingredient }.singleOrNull() ?: return null
+        // "Sweet potatoes" are two words in a row.
+        val end =
+            mentions
+                .filter { it.ingredient == first.ingredient && it.start > first.start }
+                .fold(first.end) { end, word -> if (words.substring(end, word.start).isBlank()) word.end else end }
+        val isAside =
+            With.containsMatchIn(words.substring(from, first.start)) ||
+                NextThing.containsMatchIn(words.substring(end, maxOf(end, duration.start)))
+        return words.substring(first.start, end).takeUnless { isAside }
+    }
+
+    private companion object {
+        /** "ca. 10 Minuten" goes on, as no capital follows the full stop. */
+        val SentenceStart = Regex("""[.!?;]\s+(?=\p{Lu})|\n+""")
+
+        val Article = Regex("""\s+(?:(?:der|die|das|den|the)\s+)?""", RegexOption.IGNORE_CASE)
+
+        /** The wine of "Mit Rotwein ablöschen und 2 Stunden schmoren" is not what cooks for two hours. */
+        val With = Regex("""(?<!\p{L})(?:mit|with)(?:\s+[^\s,]+){0,3}\s+$""", RegexOption.IGNORE_CASE)
+
+        /** Nor is the bacon of "Den Speck herausnehmen und die Soße 5 Minuten einkochen". */
+        val NextThing =
+            Regex("""(?:[,:]|\s(?:und|dann|and|then)\s).*(?<!\p{L})(?:der|die|das|den|alles|the)\s""", RegexOption.IGNORE_CASE)
+    }
+}
 
 /** A step word that names one ingredient, which a tap ticks off. */
 data class StepMention(val start: Int, val end: Int, val ingredient: Int)
@@ -41,16 +78,42 @@ fun Recipe.shownSteps(measures: MeasureSystem, locale: Locale, amountsAt: Double
         steps
             .map { step -> ingredients.indices.filter { ingredients[it].id in step.ingredientIds } }
             .takeIf { steps.any { it.ingredientIds.isNotEmpty() } }
+    val uses = linked ?: words.uses(groupOfEach(ingredients))
     val amounts = amountsAt?.let { stepAmounts(words, linked, locale) }
     return steps.mapIndexed { index, step ->
         ShownStep(
             step = step,
             text = texts[index],
-            uses = linked?.get(index) ?: words[index].uses(),
-            mentions = words[index].mentions(linked?.get(index).orEmpty()),
+            uses = uses[index],
+            mentions = words[index].mentions(uses[index]),
             amounts = amounts?.get(index).orEmpty(),
             durations = words[index].durations,
         )
+    }
+}
+
+/** The number of the part each ingredient stands in, such as "Für die Creme". */
+private fun groupOfEach(ingredients: List<Ingredient>): List<Int> =
+    ingredients.runningFold(0) { group, it -> if (it.section.isNullOrBlank()) group else group + 1 }.drop(1)
+
+/**
+ * The ingredients each step names. If one stands in several parts of the list, as butter does for the dough and for the
+ * cream, it is the one of the part the step takes most from, or else the one that no step took before.
+ */
+private fun List<StepWords>.uses(groups: List<Int>): List<List<Int>> {
+    val taken = mutableSetOf<Int>()
+    return map { step ->
+        val named = step.named.values.map { foods -> foods.map { it.food.index }.distinct() }
+        val shares = named.flatMap { foods -> foods.map(groups::get).distinct() }.groupingBy { it }.eachCount()
+        val largest = shares.values.maxOrNull()
+        named
+            .flatMap { foods ->
+                val near = foods.filter { shares[groups[it]] == largest }.ifEmpty { foods }
+                val left = near.filterNot(taken::contains)
+                if (near.distinctBy(groups::get).size > 1 && left.isNotEmpty()) left else near
+            }.distinct()
+            .sorted()
+            .also(taken::addAll)
     }
 }
 
@@ -87,20 +150,14 @@ internal class StepWords(val text: String, foods: ListedFoods) {
         return beside.any { (listed, said) -> listed != null && listed.stem == said?.stem && listed.key !in FoodWords.Joiners }
     }
 
-    fun uses(): List<Int> =
-        named.values
-            .flatMap { foods -> foods.map { it.food.index } }
-            .distinct()
-            .sorted()
-
     /**
-     * A word for several foods names the one that is [linked] to the step or the one it names in full: "Vanillezucker", and "Butter"
+     * A word for several foods names the one that the step [uses] or the one it names in full: "Vanillezucker", and "Butter"
      * rather than "Butter für die Form". Otherwise it names none, as a wrong tick is worse than none.
      */
-    fun mentions(linked: List<Int>): List<StepMention> =
+    fun mentions(uses: List<Int>): List<StepMention> =
         named.mapNotNull { (word, matches) ->
             val foods = matches.map { it.food }.distinct()
-            val likely = foods.filter { it.index in linked }.ifEmpty { foods }
+            val likely = foods.filter { it.index in uses }.ifEmpty { foods }
             val inFull = likely.filter { it.wholeName == word.stem }
             val food = likely.singleOrNull() ?: inFull.singleOrNull() ?: inFull.singleOrNull { !it.hasPurpose }
             food?.let { StepMention(word.start, word.end, it.index) }

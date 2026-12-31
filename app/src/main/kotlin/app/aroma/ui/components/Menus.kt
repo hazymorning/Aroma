@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -25,11 +26,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onPlaced
@@ -49,6 +53,7 @@ import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import app.aroma.ui.theme.AromaColors
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.LocalWindowLayout
 import app.aroma.ui.theme.Motion
@@ -97,11 +102,13 @@ private class RightClickNode(var onOpen: (IntRect) -> Unit) :
     override fun onCancelPointerInput() = Unit
 }
 
+/** A line sets it off from what stands above if it [startsGroup], as everything that deletes does. */
 @Immutable
 class ItemAction(
     @param:DrawableRes val icon: Int,
     val label: String,
     val destructive: Boolean = false,
+    val startsGroup: Boolean = destructive,
     val onClick: () -> Unit,
 )
 
@@ -117,8 +124,9 @@ internal fun ItemActions(
     if (LocalWindowLayout.current.anchoredMenus && anchor != null) {
         AromaDropdownMenu(open, onDismiss, actions, anchor = anchor)
     } else if (open) {
-        AromaBottomSheet(onDismiss, title, titleStyle = AromaTheme.type.cardTitle, meta = meta) { hideThen ->
-            Column(Modifier.padding(bottom = Space.s16)) {
+        val fillsWindow = LocalWindowLayout.current.shortHeight
+        AromaBottomSheet(onDismiss, title, AromaTheme.type.cardTitle, cross = fillsWindow, meta = meta) { hideThen ->
+            Column(Modifier.weight(1f, fill = false).scrollsInSheet().padding(bottom = Space.s16)) {
                 actions.forEach { action ->
                     val act = {
                         hideThen {
@@ -126,6 +134,7 @@ internal fun ItemActions(
                             action.onClick()
                         }
                     }
+                    if (action.startsGroup) Separator(Modifier.padding(vertical = Space.s4))
                     SheetAction(action.icon, action.label, act, destructive = action.destructive)
                 }
             }
@@ -133,17 +142,26 @@ internal fun ItemActions(
     }
 }
 
+/** Behind a sign the menu ends where the sign does, which stands [signIn] from the edges of what is tapped. */
 @Composable
-internal fun AromaDropdownMenu(expanded: Boolean, onDismiss: () -> Unit, actions: List<ItemAction>, anchor: IntRect? = null) {
+internal fun AromaDropdownMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    actions: List<ItemAction>,
+    anchor: IntRect? = null,
+    signIn: Dp? = null,
+) {
     val shown = remember { MutableTransitionState(false) }
     shown.targetState = expanded
     if (!shown.currentState && !shown.targetState) return
-    val shape = AromaTheme.shapes.box
+    val shape = AromaTheme.shapes.menu
     val density = LocalDensity.current
     val below = remember { mutableStateOf(true) }
     val position =
-        remember(density, anchor) {
-            MenuPosition(with(density) { ShadowRoom.roundToPx() }, with(density) { MenuMargin.roundToPx() }, anchor) { below.value = it }
+        remember(density, anchor, signIn) {
+            with(density) {
+                MenuPosition(ShadowRoom.roundToPx(), ShadowFall.roundToPx(), anchor, signIn?.roundToPx()) { below.value = it }
+            }
         }
     val drift = if (reducedMotion()) 0.dp else Motion.Drift
     Popup(popupPositionProvider = position, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
@@ -154,10 +172,13 @@ internal fun AromaDropdownMenu(expanded: Boolean, onDismiss: () -> Unit, actions
                 .graphicsLayer {
                     this.alpha = alpha.value
                     translationY = (1f - alpha.value) * drift.toPx() * if (below.value) -1f else 1f
-                }.padding(ShadowRoom)
+                }.onTap(onDismiss)
+                .padding(start = ShadowRoom, end = ShadowRoom, top = ShadowRoom, bottom = ShadowFall)
                 .layeredShadow(AromaTheme.shadows.menu, shape)
                 .clip(shape)
-                .background(AromaTheme.colors.bar)
+                .onTap {}
+                .background(AromaTheme.colors.menu)
+                .litEdge(shape, AromaTheme.colors.glassEdge, AromaTheme.colors.highlight)
                 .widthIn(min = MenuWidth)
                 .width(IntrinsicSize.Max)
                 .verticalScroll(rememberScrollState())
@@ -168,20 +189,24 @@ internal fun AromaDropdownMenu(expanded: Boolean, onDismiss: () -> Unit, actions
                     onDismiss()
                     action.onClick()
                 }
+                if (action.startsGroup) Separator(Modifier.padding(vertical = Space.s8), start = MenuMargin, end = MenuMargin)
                 ActionRow(
                     action.icon,
                     action.label,
                     act,
                     action.destructive,
                     TouchTarget,
-                    margin = Space.s16,
-                    gap = Space.s12,
-                    maxLines = 1,
+                    margin = MenuMargin,
+                    gap = 14.dp,
+                    maxLines = 2,
                 )
             }
         }
     }
 }
+
+/** The room for the shadow belongs to the menu's window, so a tap in it has to close the menu here. Between its rows it does nothing. */
+private fun Modifier.onTap(act: () -> Unit): Modifier = pointerInput(act) { detectTapGestures { act() } }
 
 @Composable
 internal fun ActionRow(
@@ -201,19 +226,21 @@ internal fun ActionRow(
             .fillMaxWidth()
             .heightIn(min = height)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = margin),
+            .padding(horizontal = margin, vertical = (height - LineRoom) / 2),
         horizontalArrangement = Arrangement.spacedBy(gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DecorativeIcon(icon, if (destructive) colors.error else colors.inkSecondary)
+        DecorativeIcon(icon, if (destructive) colors.error else colors.ink, Modifier.onStartMargin(icon))
         Text(label, AromaTheme.type.body, Modifier.weight(1f), if (destructive) colors.error else colors.ink, maxLines = maxLines)
     }
 }
 
+/** The menu keeps as far away from the edges of the window as its shadow needs, or the system would push it back in. */
 private class MenuPosition(
     private val room: Int,
-    private val margin: Int,
+    private val fall: Int,
     private val anchor: IntRect?,
+    private val signIn: Int?,
     private val onBelow: (Boolean) -> Unit,
 ) : PopupPositionProvider {
     override fun calculatePosition(
@@ -222,22 +249,30 @@ private class MenuPosition(
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize,
     ): IntOffset {
-        val item = anchor ?: anchorBounds
+        val item = (anchor ?: anchorBounds).let { it.copy(left = it.left + (signIn ?: 0), right = it.right - (signIn ?: 0)) }
         val width = popupContentSize.width - room * 2
-        val height = popupContentSize.height - room * 2
+        val height = popupContentSize.height - room - fall
         val ltr = layoutDirection == LayoutDirection.Ltr
         val fromStart = if (ltr) item.left else item.right - width
         val fromEnd = if (ltr) item.right - width else item.left
-        val fits = fromStart >= margin && fromStart + width <= windowSize.width - margin
-        val x = (if (fits) fromStart else fromEnd).coerceIn(margin, maxOf(margin, windowSize.width - margin - width))
-        val below = item.bottom + height <= windowSize.height - margin || item.top - height < margin
-        val y = if (below) item.bottom else item.top - height
+        val fits = signIn == null && fromStart >= room && fromStart + width <= windowSize.width - room
+        val x = (if (fits) fromStart else fromEnd).coerceIn(room, maxOf(room, windowSize.width - room - width))
+        val below = item.bottom + height <= windowSize.height - fall || item.top - height < room
+        val y = (if (below) item.bottom else item.top - height).coerceIn(room, maxOf(room, windowSize.height - fall - height))
         onBelow(below)
         return IntOffset(x - room, y - room)
     }
 }
 
+/** What the shadow of a menu takes beside it and below it. */
 internal val ShadowRoom = Space.s24
+internal val ShadowFall = Space.s40
 
-private val MenuWidth = 200.dp
-private val MenuMargin = Space.s8
+private val MenuWidth = 220.dp
+private val MenuMargin = 18.dp
+
+/** Over a dark page a menu has to be lighter than a sheet, since it can lie on one. */
+private val AromaColors.menu: Color get() = if (isDark) lerp(sheet, Color.White, 0.05f) else sheet
+
+/** What one line of an entry takes at most, in large letters too. A second one makes the entry higher. */
+private val LineRoom = 32.dp

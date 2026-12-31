@@ -29,6 +29,8 @@ data class PhotoRow(val photoId: String?)
 
 data class RecipeVersion(val id: String, val updatedAt: Long)
 
+data class IngredientCount(val recipeId: String, val count: Int)
+
 private const val MAX_IDS = 900
 
 @Dao
@@ -77,6 +79,11 @@ abstract class RecipeDao {
 
     suspend fun filings(ids: List<String>): List<FilingRow> = ids.chunked(MAX_IDS).flatMap { filingsIn(it) }
 
+    @Query("SELECT * FROM recipe_search WHERE recipeId IN (:ids)")
+    protected abstract suspend fun searchRowsIn(ids: List<String>): List<RecipeSearchEntity>
+
+    suspend fun searchRows(ids: List<String>): List<RecipeSearchEntity> = ids.chunked(MAX_IDS).flatMap { searchRowsIn(it) }
+
     @Query("SELECT * FROM recipe WHERE id IN (:ids)")
     protected abstract suspend fun recipesIn(ids: List<String>): List<RecipeEntity>
 
@@ -85,10 +92,10 @@ abstract class RecipeDao {
     @Query("SELECT COUNT(*) FROM recipe")
     abstract suspend fun count(): Int
 
-    @Query("SELECT COUNT(*) FROM ingredient WHERE recipeId IN (:ids)")
-    protected abstract suspend fun ingredientsIn(ids: List<String>): Int
+    @Query("SELECT recipeId, COUNT(*) AS count FROM ingredient WHERE recipeId IN (:ids) GROUP BY recipeId")
+    protected abstract suspend fun ingredientCountsIn(ids: List<String>): List<IngredientCount>
 
-    suspend fun ingredientCount(ids: Collection<String>): Int = ids.chunked(MAX_IDS).sumOf { ingredientsIn(it) }
+    suspend fun ingredientCounts(ids: Collection<String>): List<IngredientCount> = ids.chunked(MAX_IDS).flatMap { ingredientCountsIn(it) }
 
     @Query("SELECT id FROM recipe")
     abstract suspend fun ids(): List<String>
@@ -200,6 +207,9 @@ abstract class RecipeDao {
 
     @Query("SELECT * FROM cooked WHERE recipeId = :id ORDER BY cookedAt DESC")
     abstract suspend fun cooked(id: String): List<CookedEntity>
+
+    @Query("SELECT COUNT(*) FROM cooked WHERE recipeId = :id")
+    abstract suspend fun timesCooked(id: String): Int
 
     @Query("SELECT * FROM cooked ORDER BY cookedAt")
     abstract suspend fun allCooked(): List<CookedEntity>

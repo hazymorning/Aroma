@@ -1,6 +1,6 @@
 package app.aroma.feature.recipe
 
-import app.aroma.core.format.NARROW_NO_BREAK_SPACE
+import app.aroma.core.format.withPlainSpaces
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.util.Locale
@@ -13,7 +13,7 @@ class RecipeYieldTest {
             "12 to 14 cookies" to "24–28 cookies",
             "Serves 4 to 6" to "Serves 8–12",
             "1 1/2 loaves" to "3 loaves",
-            "¾ Blech" to "1 ½ Blech",
+            "¾ Blech" to "1½ Blech",
             "4 Portion(en)" to null,
             "ein Blech" to null,
             "Springform 26 cm" to "Springform 26 cm",
@@ -24,7 +24,7 @@ class RecipeYieldTest {
             "12 x 50 g Brötchen" to "24 x 50 g Brötchen",
         ).forEach { (written, doubled) ->
             val shown = RecipeYield(4.0, written).line(scale = 2.0, Locale.GERMANY)
-            assertEquals(written, doubled, shown?.replace(NARROW_NO_BREAK_SPACE, ' '))
+            assertEquals(written, doubled, shown?.withPlainSpaces())
         }
 
     @Test

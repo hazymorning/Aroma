@@ -23,12 +23,16 @@ class AromaShadows(dark: Boolean) {
 
     private fun layers(vararg layers: ShadowLayer) = layers.map { it.copy(opacity = it.opacity * density) }
 
-    val bottomBar = layers(ShadowLayer((-1).dp, 3.dp, 0.05f), ShadowLayer((-6).dp, 16.dp, 0.06f), ShadowLayer((-16).dp, 40.dp, 0.06f))
-    val topBar = layers(ShadowLayer(1.dp, 3.dp, 0.04f), ShadowLayer(6.dp, 16.dp, 0.05f))
+    /** Bars that float over a page. */
+    val bar = layers(ShadowLayer(2.dp, 6.dp, 0.04f), ShadowLayer(14.dp, 40.dp, 0.16f))
 
-    val sheet = layers(ShadowLayer((-2).dp, 8.dp, 0.06f), ShadowLayer((-12).dp, 40.dp, 0.10f))
-    val menu = layers(ShadowLayer(2.dp, 6.dp, 0.06f), ShadowLayer(12.dp, 32.dp, 0.10f))
-    val ribbon = layers(ShadowLayer(1.dp, 2.dp, 0.20f), ShadowLayer(2.dp, 8.dp, 0.16f))
+    /** Round buttons that float there. */
+    val button = layers(ShadowLayer(1.dp, 3.dp, 0.04f), ShadowLayer(4.dp, 14.dp, 0.07f))
+
+    /** Photos that lie over each other. */
+    val photo = layers(ShadowLayer(6.dp, 18.dp, 0.18f))
+    val sheet = layers(ShadowLayer((-2).dp, 8.dp, 0.06f), ShadowLayer((-12).dp, 40.dp, 0.12f))
+    val menu = layers(ShadowLayer(2.dp, 6.dp, 0.05f), ShadowLayer(10.dp, 26.dp, 0.15f))
 }
 
 fun List<ShadowLayer>.reach(): Dp = maxOf { it.blur + it.offsetY }

@@ -1,12 +1,14 @@
 package app.aroma.feature.home
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -15,46 +17,102 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.core.model.CookbookCover
 import app.aroma.core.model.CookbookRule
-import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.RecipeSummary
 import app.aroma.data.settings.HomeBlock
 import app.aroma.data.settings.HomeKind
 import app.aroma.data.settings.HomeLook
 import app.aroma.ui.components.CardCarousel
-import app.aroma.ui.components.CompactButtonReach
-import app.aroma.ui.components.CookbookCard
+import app.aroma.ui.components.CookbookRow
+import app.aroma.ui.components.DishFan
+import app.aroma.ui.components.EmptyPage
 import app.aroma.ui.components.EmptyState
+import app.aroma.ui.components.GRID_COLLAGE
+import app.aroma.ui.components.Group
+import app.aroma.ui.components.HeadPicture
 import app.aroma.ui.components.HeaderAction
-import app.aroma.ui.components.PrimaryButton
+import app.aroma.ui.components.HoldAction
+import app.aroma.ui.components.PictureHead
+import app.aroma.ui.components.ROW_COLLAGE
 import app.aroma.ui.components.RecipeCard
-import app.aroma.ui.components.RecipeImage
-import app.aroma.ui.components.RecipeMetaLine
 import app.aroma.ui.components.RecipeRow
 import app.aroma.ui.components.SectionTitle
+import app.aroma.ui.components.Separator
+import app.aroma.ui.components.SettingsRow
 import app.aroma.ui.components.Text
-import app.aroma.ui.components.TextAction
-import app.aroma.ui.components.TonalBox
+import app.aroma.ui.components.WaysToAdd
+import app.aroma.ui.components.besideSign
+import app.aroma.ui.components.clickableWithMenu
+import app.aroma.ui.components.cookbookPlaces
 import app.aroma.ui.components.deletedRes
+import app.aroma.ui.components.headHeight
 import app.aroma.ui.components.pageColumn
+import app.aroma.ui.components.pressTint
+import app.aroma.ui.components.recipeTime
 import app.aroma.ui.components.rememberTitleLines
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.CardCaptionTop
-import app.aroma.ui.theme.EyebrowGap
+import app.aroma.ui.theme.BarMargin
+import app.aroma.ui.theme.CardPadding
 import app.aroma.ui.theme.GridColumnGap
 import app.aroma.ui.theme.GridRowGap
 import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.SectionTitleGap
 import app.aroma.ui.theme.Space
+
+/** Two cards in a row are as high as the higher one. */
+@Composable
+internal fun HomeRowView(
+    row: HomeRow,
+    state: HomeUiState,
+    actions: HomeActions,
+    page: HomePage,
+    modifier: Modifier = Modifier,
+    held: (HomePart) -> Modifier = { Modifier },
+) {
+    val only = row.parts.singleOrNull()
+    if (only != null) {
+        HomePartView(only, state, actions, page, modifier.then(held(only)))
+        return
+    }
+    Row(
+        modifier.padding(horizontal = BarMargin).height(IntrinsicSize.Max),
+        horizontalArrangement = Arrangement.spacedBy(Space.s12),
+    ) {
+        row.parts.forEach { part ->
+            if (part is BlockPart) TileView(part, state, actions, beside = true, Modifier.weight(1f).fillMaxHeight().then(held(part)))
+        }
+    }
+}
+
+@Composable
+private fun TileView(
+    part: BlockPart,
+    state: HomeUiState,
+    actions: HomeActions,
+    beside: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val title = part.block.shownTitle(state.sources)
+    val held = customize(part.block, actions)
+    if (part.block.kind == HomeKind.Pantry) {
+        val photos = remember(state) { state.tilePhotos() }
+        PantryTile(title, state.pantry, photos, beside, actions.onOpenPantry, held, modifier)
+    } else {
+        val list = state.listIdOf(part.block) ?: return
+        ShoppingTile(title, state.openItems[list] ?: 0, state.items[list].orEmpty(), { actions.onOpenShopping(list) }, held, modifier)
+    }
+}
 
 @Composable
 internal fun HomePartView(
@@ -65,7 +123,7 @@ internal fun HomePartView(
     modifier: Modifier = Modifier,
 ) {
     when (part) {
-        FirstRecipePart -> FirstRecipe(actions, modifier.padding(horizontal = PageMargin))
+        FirstRecipePart -> FirstRecipe(actions, page, modifier)
         is BlockPart -> BlockView(part, state, actions, page, modifier)
     }
 }
@@ -80,17 +138,64 @@ private fun BlockView(
 ) {
     val block = part.block
     val title = block.shownTitle(state.sources)
-    val boxed = modifier.padding(horizontal = PageMargin)
     when (block.kind) {
-        HomeKind.Today -> TodayBox(part, state, actions, boxed)
-        HomeKind.Week if block.look == HomeLook.Days -> DaysBox(state, title, actions.onOpenPlan, boxed)
-        HomeKind.Week -> WeekBox(state, title, actions.onOpenPlan, boxed)
-        HomeKind.Shopping -> ShoppingBox(block, title, state, actions, boxed)
-        HomeKind.Pantry -> PantryBox(title, state.pantry, actions.onOpenPantry, boxed)
-        HomeKind.Rating -> state.toRate?.let { RatePromptSlot(it, actions, boxed) }
-        HomeKind.Cookbooks -> Cookbooks(block, title, state.covers, actions, page, modifier)
-        else -> Recipes(part, title, state, actions, page, modifier)
+        HomeKind.Today -> {
+            TodaySection(part, state, actions, modifier)
+        }
+
+        HomeKind.Week if block.look == HomeLook.Days -> {
+            NextDays(state, title, actions.onOpenPlan, modifier, customize(block, actions))
+        }
+
+        HomeKind.Week -> {
+            WeekStrip(state, title, actions.onOpenPlan, actions.onAddToPlan, modifier, customize(block, actions))
+        }
+
+        HomeKind.Shopping if block.look == HomeLook.Items -> {
+            ShoppingList(block, title, state, actions, modifier)
+        }
+
+        HomeKind.Shopping, HomeKind.Pantry -> {
+            TileView(
+                part,
+                state,
+                actions,
+                beside = false,
+                modifier.padding(horizontal = BarMargin).fillMaxWidth(),
+            )
+        }
+
+        HomeKind.Rating -> {
+            state.toRate?.let { RatePromptSlot(it, actions, modifier) }
+        }
+
+        HomeKind.Cookbooks -> {
+            Cookbooks(block, title, state.covers, actions, page, modifier)
+        }
+
+        else -> {
+            Recipes(part, title, state, actions, page, modifier)
+        }
     }
+}
+
+@Composable
+private fun ShoppingList(
+    block: HomeBlock,
+    title: String,
+    state: HomeUiState,
+    actions: HomeActions,
+    modifier: Modifier = Modifier,
+) {
+    val list = state.listIdOf(block) ?: return
+    ShoppingRows(
+        title = title,
+        items = state.items[list].orEmpty(),
+        onOpen = { actions.onOpenShopping(list) },
+        onToggle = { actions.onToggleItem(list, it) },
+        modifier = modifier,
+        held = customize(block, actions),
+    )
 }
 
 @Composable
@@ -117,19 +222,21 @@ private fun Recipes(
                 null
             }
         }
-    Titled(title, page, action, modifier) {
+    // What a section without recipes says has room of its own above it.
+    Titled(title, page, action, modifier, if (recipes.isEmpty()) 0.dp else SectionTitleGap, customize(block, actions)) {
         when {
             recipes.isEmpty() -> {
                 NothingChosen(block, state.sources, actions)
             }
 
             block.look == HomeLook.List -> {
-                Column(Modifier.padding(horizontal = PageMargin), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s16)) {
                     recipes.forEach { recipe ->
                         RecipeRow(
                             recipe = recipe,
                             onClick = { actions.onOpenRecipe(recipe.id) },
                             onLongClick = { actions.onRecipeMenu(recipe, it) },
+                            modifier = Modifier.padding(horizontal = PageMargin),
                         )
                     }
                 }
@@ -140,7 +247,7 @@ private fun Recipes(
             }
 
             else -> {
-                Cards(recipes, key = { it.id }, name = { it.name }, block.look, page) { recipe, titleLines, card ->
+                Cards(recipes, block.look, page) { recipe, titleLines, card ->
                     RecipeCard(
                         recipe = recipe,
                         onClick = { actions.onOpenRecipe(recipe.id) },
@@ -163,16 +270,31 @@ private fun Cookbooks(
     page: HomePage,
     modifier: Modifier = Modifier,
 ) {
-    Titled(title, page, showAll(actions.onOpenCookbooks), modifier) {
-        Cards(covers, key = { it.cookbook.id }, name = { it.cookbook.name }, block.look, page) { cover, titleLines, card ->
-            CookbookCard(cover, onClick = { actions.onOpenCookbook(cover.cookbook) }, modifier = card, titleLines = titleLines)
+    Titled(title, page, showAll(actions.onOpenCookbooks), modifier, held = customize(block, actions)) {
+        if (block.look == HomeLook.Row) {
+            CookbookRow(cookbookPlaces(covers, ROW_COLLAGE, actions.onOpenCookbook), inset = page.rowInset)
+        } else {
+            val columns = page.grid.cookbooks
+            Column(Modifier.fillMaxWidth().padding(horizontal = PageMargin), verticalArrangement = Arrangement.spacedBy(GridRowGap)) {
+                cookbookPlaces(covers.take(GRID_ROWS * columns), GRID_COLLAGE, actions.onOpenCookbook).chunked(columns).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(GridColumnGap)) {
+                        row.forEach { it.card(Modifier.weight(1f)) }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
 @ReadOnlyComposable
-private fun showAll(onClick: () -> Unit) = HeaderAction(R.drawable.ic_more_horiz, stringResource(R.string.action_show_all), onClick)
+private fun showAll(onClick: () -> Unit) = HeaderAction(R.drawable.ic_chevron_right, stringResource(R.string.action_show_all), onClick)
+
+@Composable
+@ReadOnlyComposable
+private fun customize(block: HomeBlock, actions: HomeActions) =
+    HoldAction(stringResource(R.string.home_customize)) { actions.onCustomize(block.id) }
 
 @Composable
 private fun Titled(
@@ -180,26 +302,26 @@ private fun Titled(
     page: HomePage,
     action: HeaderAction?,
     modifier: Modifier = Modifier,
+    gap: Dp = SectionTitleGap,
+    held: HoldAction? = null,
     content: @Composable () -> Unit,
 ) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        SectionTitle(title, Modifier.pageColumn(page.columnWidth), action)
+        SectionTitle(title, Modifier.pageColumn(page.columnWidth), action, gap, held)
         content()
     }
 }
 
 @Composable
-private fun <T> Cards(
-    items: List<T>,
-    key: (T) -> String,
-    name: (T) -> String,
+private fun Cards(
+    recipes: List<RecipeSummary>,
     look: HomeLook,
     page: HomePage,
-    card: @Composable (item: T, titleLines: Int, modifier: Modifier) -> Unit,
+    card: @Composable (recipe: RecipeSummary, titleLines: Int, modifier: Modifier) -> Unit,
 ) {
     if (look == HomeLook.Row) {
         val row = rememberLazyListState()
-        val first = items.firstOrNull()?.let(key)
+        val first = recipes.firstOrNull()?.id
         var shownFirst by rememberSaveable { mutableStateOf(first) }
         // Other recipes, such as new picks, are shown from the first one on; coming back to the row does not move it.
         LaunchedEffect(first) {
@@ -207,13 +329,13 @@ private fun <T> Cards(
             shownFirst = first
             row.animateScrollToItem(0)
         }
-        CardCarousel(items, key, name, inset = page.rowInset, state = row, card = card)
+        CardCarousel(recipes, { it.id }, { it.name }, inset = page.rowInset, state = row, card = card)
     } else {
         val grid = page.grid
-        val shown = items.take(GRID_ROWS * grid.columns)
-        val titleLines = rememberTitleLines(shown.map(name), grid.cardWidth)
+        val shown = recipes.take(GRID_ROWS * grid.columns)
         Column(Modifier.fillMaxWidth().padding(horizontal = PageMargin), verticalArrangement = Arrangement.spacedBy(GridRowGap)) {
             shown.chunked(grid.columns).forEach { row ->
+                val titleLines = rememberTitleLines(row.map { it.name }, grid.cardWidth)
                 Row(horizontalArrangement = Arrangement.spacedBy(GridColumnGap)) {
                     row.forEach { card(it, titleLines, Modifier.width(grid.cardWidth)) }
                 }
@@ -222,35 +344,39 @@ private fun <T> Cards(
     }
 }
 
+/** One dish on a large photo, with its name on it. */
 @Composable
 private fun LargeRecipe(recipe: RecipeSummary, actions: HomeActions) {
-    Column(
-        Modifier
-            .padding(horizontal = PageMargin)
-            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.home_open_recipe)) { actions.onOpenRecipe(recipe.id) },
+    val interaction = remember { MutableInteractionSource() }
+    val menu = { place: IntRect? -> actions.onRecipeMenu(recipe, place) }
+    PictureHead(
+        pictured = true,
+        height = headHeight(LARGE_SHARE).coerceIn(LeastLarge, MostLarge),
+        top = CardPadding,
+        bottom = CardPadding,
+        modifier =
+            Modifier
+                .padding(horizontal = BarMargin)
+                .clickableWithMenu(
+                    interaction = interaction,
+                    onClick = { actions.onOpenRecipe(recipe.id) },
+                    onLongClick = menu,
+                    scales = true,
+                    onClickLabel = stringResource(R.string.home_open_recipe),
+                ).pressTint(interaction, AromaTheme.shapes.large),
+        card = true,
+        picture = { HeadPicture(recipe.photo, recipe.name, pictured = true, Modifier.matchParentSize()) },
     ) {
-        RecipeImage(
-            image = recipe.photo,
-            size = PhotoSize.Small,
-            shape = AromaTheme.shapes.cardImage,
-            modifier = Modifier.fillMaxWidth().aspectRatio(LARGE_PHOTO),
-        )
-        Column(Modifier.padding(top = CardCaptionTop)) {
-            RecipeMetaLine(recipe, Modifier.padding(bottom = EyebrowGap))
-            Text(recipe.name, style = AromaTheme.type.feature)
-        }
-        if (recipe.description.isNotBlank()) {
-            Text(
-                text = recipe.description,
-                style = AromaTheme.type.bodySmall,
-                maxLines = 2,
-                modifier = Modifier.padding(top = Space.s4),
-            )
+        Column(Modifier.fillMaxWidth().padding(horizontal = CardPadding)) {
+            recipeTime(recipe)?.let { Text(it, AromaTheme.type.eyebrow) }
+            Text(recipe.name, AromaTheme.type.feature, Modifier.padding(top = 2.dp), color = AromaTheme.colors.ink)
         }
     }
 }
 
-private const val LARGE_PHOTO = 4f / 3f
+private const val LARGE_SHARE = 0.36f
+private val LeastLarge = 200.dp
+private val MostLarge = 380.dp
 
 /** Says how to fill a section that has no recipes yet; only Mealie's own rules fill some cookbooks. */
 @Composable
@@ -278,7 +404,7 @@ private fun NothingChosen(block: HomeBlock, sources: HomeSources, actions: HomeA
             EmptyState(
                 stringResource(missing.deletedRes()),
                 actionLabel = stringResource(R.string.home_to_cookbook),
-                onAction = { actions.onOpenCookbook(cookbook) },
+                onAction = { actions.onOpenCookbook(CookbookCover(cookbook, recipeCount = 0, photos = emptyList())) },
             )
         }
 
@@ -296,30 +422,24 @@ private fun NothingChosen(block: HomeBlock, sources: HomeSources, actions: HomeA
     }
 }
 
+/** Below it stands what someone does who has recipes already. */
 @Composable
-private fun FirstRecipe(actions: HomeActions, modifier: Modifier = Modifier) {
-    TonalBox(modifier) {
-        Text(stringResource(R.string.first_recipe_title), style = AromaTheme.type.section, modifier = Modifier.semantics { heading() })
-        Text(
-            stringResource(R.string.home_first_sources),
-            style = AromaTheme.type.bodySmall,
-            modifier = Modifier.padding(top = Space.s4),
+private fun FirstRecipe(actions: HomeActions, page: HomePage, modifier: Modifier = Modifier) {
+    Column(modifier.pageColumn(page.columnWidth), horizontalAlignment = Alignment.CenterHorizontally) {
+        EmptyPage(
+            title = stringResource(R.string.first_recipe_title),
+            text = stringResource(R.string.home_first_sources),
+            picture = { DishFan(signs = WaysToAdd) },
+            actionLabel = stringResource(R.string.recipes_add),
+            actionIcon = R.drawable.ic_add,
+            onAction = actions.onAddRecipe,
         )
-        PrimaryButton(
-            stringResource(R.string.recipes_add),
-            actions.onAddRecipe,
-            compact = true,
-            icon = R.drawable.ic_add,
-            modifier = Modifier.padding(top = Space.s16 - CompactButtonReach),
-        )
-        Text(
-            stringResource(R.string.home_first_returning),
-            style = AromaTheme.type.meta,
-            modifier = Modifier.padding(top = Space.s24 - CompactButtonReach),
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s16)) {
-            TextAction(stringResource(R.string.home_first_restore), actions.onRestoreBackup)
-            TextAction(stringResource(R.string.home_first_mealie), actions.onConnectMealie)
+        Column(Modifier.pageColumn().padding(top = Space.s40)) {
+            Group(stringResource(R.string.home_first_returning)) {
+                SettingsRow(stringResource(R.string.home_first_restore), icon = R.drawable.ic_archive, onClick = actions.onRestoreBackup)
+                Separator(start = besideSign)
+                SettingsRow(stringResource(R.string.home_first_mealie), icon = R.drawable.ic_sync, onClick = actions.onConnectMealie)
+            }
         }
     }
 }

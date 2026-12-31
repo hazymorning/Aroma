@@ -1,6 +1,5 @@
 package app.aroma.ui.components
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -8,13 +7,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -23,13 +19,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import app.aroma.core.model.RecipeSummary
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.CardCaptionTop
 import app.aroma.ui.theme.EndSpace
 import app.aroma.ui.theme.GridColumnGap
 import app.aroma.ui.theme.GridRowGap
@@ -39,11 +33,7 @@ import app.aroma.ui.theme.Space
 import kotlin.math.max
 
 @Composable
-internal fun CardPage(
-    list: LazyListState,
-    endSpace: Dp = EndSpace + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
-    content: LazyListScope.(columns: Int) -> Unit,
-) {
+internal fun CardPage(list: LazyListState, endSpace: Dp = EndSpace + navigationInset(), content: LazyListScope.(columns: Int) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = CardGrid(minOf(maxWidth, PageMaxWidth)).columns
         LazyColumn(
@@ -59,6 +49,8 @@ class CardGrid(width: Dp) {
     private val room = width - PageMargin * 2
     val columns: Int = max(2, ((room + GridColumnGap) / (GridCardMinWidth + GridColumnGap)).toInt())
     val cardWidth: Dp = (room - GridColumnGap * (columns - 1)) / columns
+
+    val cookbooks: Int = max(2, ((room + GridColumnGap) / (CookbookWidth + GridColumnGap)).toInt())
 }
 
 private val GridCardMinWidth = 160.dp
@@ -71,7 +63,8 @@ internal fun <T> LazyListScope.cardRows(items: List<T>, columns: Int, key: (T) -
                 .pageColumn(PageMaxWidth)
                 .padding(horizontal = PageMargin)
                 .padding(top = if (index == 0) 0.dp else GridRowGap)
-                .animateRow(this),
+                .animateRow(this)
+                .clearOfBars(),
             horizontalArrangement = Arrangement.spacedBy(GridColumnGap),
         ) {
             row.forEach { card(it) }
@@ -95,21 +88,6 @@ internal fun LazyListScope.recipeCards(
     )
 }
 
-internal fun LazyListScope.noCards(
-    @StringRes text: Int,
-    @StringRes action: Int,
-    onAction: (() -> Unit)?,
-) {
-    item(key = "noCards$text") {
-        EmptyState(
-            text = stringResource(text),
-            actionLabel = stringResource(action),
-            onAction = onAction,
-            modifier = Modifier.animateOpenRow(this).pageColumn(PageMaxWidth),
-        )
-    }
-}
-
 internal fun LazyListScope.recipeGridSkeletons(columns: Int) {
     items(SKELETON_ROWS, key = { "skeleton$it" }, contentType = { "skeleton" }) { index ->
         Row(
@@ -128,13 +106,13 @@ internal fun LazyListScope.recipeGridSkeletons(columns: Int) {
 @Composable
 private fun SkeletonCard(modifier: Modifier = Modifier) {
     Column(modifier) {
-        Skeleton(Modifier.fillMaxWidth().aspectRatio(CARD_PHOTO), shape = AromaTheme.shapes.cardImage)
-        SkeletonLine(Modifier.padding(top = CardCaptionTop).fillMaxWidth(META_SHARE))
-        SkeletonLine(Modifier.padding(top = Space.s12).fillMaxWidth(TITLE_SHARE))
+        Skeleton(Modifier.fillMaxWidth().aspectRatio(cardPhoto), shape = AromaTheme.shapes.photo)
+        SkeletonLine(Modifier.padding(top = CaptionTop + Space.s4).fillMaxWidth(TITLE_SHARE))
+        SkeletonLine(Modifier.padding(top = Space.s8).fillMaxWidth(SECOND_LINE_SHARE))
         Spacer(Modifier.height(Space.s4))
     }
 }
 
 private const val SKELETON_ROWS = 3
 private const val TITLE_SHARE = 0.8f
-private const val META_SHARE = 0.4f
+private const val SECOND_LINE_SHARE = 0.5f
