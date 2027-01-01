@@ -13,13 +13,13 @@ import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.nativeClipboardManager
+import app.aroma.core.format.findLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Clipboard text as known from its description alone; [at] is wall-clock time. */
 data class Copied(val isLink: Boolean, val at: Long)
 
-/** Rechecks the clipboard on window focus, since Android only exposes it to the focused app. */
 @Composable
 fun WatchClipboard(onChange: (Copied?) -> Unit) {
     val clipboard = LocalClipboard.current
@@ -31,7 +31,6 @@ fun WatchClipboard(onChange: (Copied?) -> Unit) {
     }
 }
 
-/** The clip's text, read when the user asks to paste. */
 suspend fun Clipboard.copiedText(context: Context): String? =
     withContext(Dispatchers.IO) {
         getClipEntry()
@@ -43,11 +42,11 @@ suspend fun Clipboard.copiedText(context: Context): String? =
     }
 
 /**
- * Uses only the description on Android 12+, which notifies the user of content reads but classifies links itself.
- * Sensitive clips such as passwords are skipped.
+ * What was copied is not read before the cook pastes it, as Android tells them whenever an app reads it. Only before
+ * Android 12 there is no other way to know a link. Passwords are never offered.
  */
 private suspend fun Clipboard.copied(context: Context): Copied? {
-    val description = nativeClipboard.primaryClipDescription ?: return null
+    val description = nativeClipboardManager.primaryClipDescription ?: return null
     if (!description.hasMimeType("text/*") || description.extras?.getBoolean(IS_SENSITIVE) == true) return null
     val isLink =
         when {
@@ -62,8 +61,6 @@ private suspend fun Clipboard.copied(context: Context): Copied? {
 private fun ClipDescription.isLink(): Boolean =
     classificationStatus == ClipDescription.CLASSIFICATION_COMPLETE && getConfidenceScore(TextClassifier.TYPE_URL) >= LINK_CONFIDENCE
 
-/** Minimum URL confidence: more likely than not. */
 private const val LINK_CONFIDENCE = 0.5f
 
-/** [ClipDescription.EXTRA_IS_SENSITIVE] is API 33+, but apps set this extra on every version. */
 private const val IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"

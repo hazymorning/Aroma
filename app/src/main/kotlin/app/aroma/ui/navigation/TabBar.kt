@@ -1,26 +1,22 @@
 package app.aroma.ui.navigation
 
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.indication
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -32,107 +28,59 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import app.aroma.ui.components.PointerTint
+import app.aroma.ui.components.DecorativeIcon
 import app.aroma.ui.components.Text
+import app.aroma.ui.components.barLift
+import app.aroma.ui.components.glass
 import app.aroma.ui.theme.AromaTheme
+import app.aroma.ui.theme.BarMargin
 import app.aroma.ui.theme.Glyph
 import app.aroma.ui.theme.Motion
-import app.aroma.ui.theme.ReadingWidth
-import app.aroma.ui.theme.Space
+import app.aroma.ui.theme.PointerTint
 import app.aroma.ui.theme.layeredShadow
 
-/** The selection pill behind the selected icon. */
-internal val PillWidth = 56.dp
-internal val PillHeight = 32.dp
+internal val TabBarHeight = 70.dp
+private val TabBarPadding = 6.dp
 
-/** A name's line at 100 % font size; at up to 130 % it grows into the space below. */
-private val LabelHeight = 16.dp
+/** So far a label stays away from the round ends of its tab. */
+private val LabelMargin = 6.dp
 
-/** A tab's pill, a gap and its name, as the bar and the rail stack them. */
-internal val TabFaceHeight = PillHeight + Space.s4 + LabelHeight
-
-private val TopSpace = Space.s16
-
-/** Under the label; the system navigation inset adds its own space below. */
-private val BottomSpace = Space.s12
-
-/** Excludes the system navigation inset, which the bar's background also covers. */
-internal val TabBarHeight = TopSpace + TabFaceHeight + BottomSpace
-
-/**
- * The background extends behind the system navigation, whose height is [navigationInset]. The shadow shows while
- * the page is [raised] above content beneath the bar. [onReselect] fires when the selected tab is tapped again.
- */
+/** Glass that floats over the page. A lighter pill lies under the tab that is open and slides to the next one. */
 @Composable
-internal fun TabBar(
-    selected: Tab,
-    onSelect: (Tab) -> Unit,
-    navigationInset: Dp,
-    raised: () -> Boolean,
-    modifier: Modifier = Modifier,
-    onReselect: (Tab) -> Unit = {},
-) {
-    val lifted = animateFloatAsState(if (raised()) 1f else 0f, Motion.edge(), label = "navShadow")
-    Box(
+internal fun TabBar(selected: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier, onReselect: (Tab) -> Unit = {}) {
+    val colors = AromaTheme.colors
+    val at by animateFloatAsState(selected.ordinal.toFloat(), spring(PILL_DAMPING, Motion.STIFFNESS_STATE), label = "tabPill")
+    Row(
         modifier
+            .padding(start = BarMargin, end = BarMargin, bottom = barLift())
+            .widthIn(max = WidestBar)
             .fillMaxWidth()
-            .layeredShadow(AromaTheme.shadows.bottomBar, alpha = { lifted.value })
-            .background(AromaTheme.colors.bar)
-            .padding(bottom = navigationInset),
-        contentAlignment = Alignment.TopCenter,
+            .height(TabBarHeight)
+            .layeredShadow(AromaTheme.shadows.bar, CircleShape)
+            .glass()
+            .padding(TabBarPadding)
+            .drawBehind {
+                val tab = size.width / Tab.entries.size
+                val start = if (layoutDirection == LayoutDirection.Rtl) size.width - tab * (at + 1) else tab * at
+                drawRoundRect(colors.raised, Offset(start, 0f), Size(tab, size.height), CornerRadius(size.height / 2))
+            }.selectableGroup(),
     ) {
-        Row(
-            Modifier
-                .widthIn(max = ReadingWidth)
-                .fillMaxWidth()
-                .height(TabBarHeight)
-                .tabPill(selected) { place ->
-                    Offset(size.width / Tab.entries.size * (place + 0.5f) - PillWidth.toPx() / 2, TopSpace.toPx())
-                }.selectableGroup(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            Tab.entries.forEach { tab ->
-                TabItem(
-                    tab = tab,
-                    selected = tab == selected,
-                    onSelect = onSelect,
-                    onReselect = onReselect,
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .padding(top = TopSpace),
-                )
-            }
+        Tab.entries.forEach { tab ->
+            TabItem(tab, tab == selected, onSelect, onReselect, Modifier.weight(1f).fillMaxHeight().clip(CircleShape))
         }
     }
 }
 
-/**
- * The pill behind the [selected] tab's icon, which glides from tab to tab. [at] gives its top left for a place in the
- * tabs' order, which falls between two tabs while it glides.
- */
-@Composable
-internal fun Modifier.tabPill(selected: Tab, at: DrawScope.(place: Float) -> Offset): Modifier {
-    val color = AromaTheme.colors.accentSoft
-    val place by animateFloatAsState(Tab.entries.indexOf(selected).toFloat(), Motion.state(), label = "tabPill")
-    return drawBehind {
-        val pill = Size(PillWidth.toPx(), PillHeight.toPx())
-        drawRoundRect(color, at(place), pill, CornerRadius(pill.height / 2))
-    }
-}
-
-/** One tab, its whole area a target: a tap on another tab moves there with a tick, a tap on the selected one [onReselect]s it. */
 @Composable
 internal fun TabItem(
     tab: Tab,
@@ -147,7 +95,7 @@ internal fun TabItem(
     val interaction = remember { MutableInteractionSource() }
     Column(
         modifier
-            .selectable(selected = selected, interactionSource = interaction, indication = null, role = Role.Tab) {
+            .selectable(selected = selected, interactionSource = interaction, indication = PointerTint, role = Role.Tab) {
                 if (selected) {
                     onReselect(tab)
                 } else {
@@ -156,37 +104,36 @@ internal fun TabItem(
                 }
             },
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        // A pointer or the keyboard's focus shows on the pill, where the chosen tab is marked.
-        Box(
-            Modifier
-                .size(PillWidth, PillHeight)
-                .clip(CircleShape)
-                .indication(interaction, PointerTint),
-            contentAlignment = Alignment.Center,
-        ) {
-            Crossfade(selected, animationSpec = Motion.state(), label = "navGlyph") { on ->
-                Icon(
-                    painterResource(if (on) tab.selectedIcon else tab.icon),
-                    contentDescription = null,
-                    tint = ink,
-                    modifier = Modifier.size(Glyph.nav),
+        DecorativeIcon(tab.icon, ink, size = Glyph.nav)
+        BoxWithConstraints(contentAlignment = Alignment.Center) {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, labelScale(maxWidth - LabelMargin * 2))) {
+                Text(
+                    text = stringResource(tab.label),
+                    style = if (selected) AromaTheme.type.navSelected else AromaTheme.type.nav,
+                    color = ink,
+                    softWrap = false,
+                    modifier = Modifier.wrapContentWidth(unbounded = true),
                 )
             }
-        }
-        Spacer(Modifier.height(Space.s4))
-        // Font scale capped at 130 %, so all four labels still fit the bar's width and the rail's.
-        val density = LocalDensity.current
-        CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(MAX_LABEL_SCALE))) {
-            Text(
-                text = stringResource(tab.label),
-                style = if (selected) AromaTheme.type.navSelected else AromaTheme.type.nav,
-                color = ink,
-                maxLines = 1,
-                softWrap = false,
-            )
         }
     }
 }
 
-private const val MAX_LABEL_SCALE = 1.3f
+/** All labels have one size, in which the longest has [room] below its sign. */
+@Composable
+private fun labelScale(room: Dp): Float {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val style = AromaTheme.type.navSelected
+    val labels = Tab.entries.map { stringResource(it.label) }
+    return remember(labels, style, density, room) {
+        val widest = labels.maxOf { measurer.measure(it, style, density = Density(density.density)).size.width }
+        minOf(density.fontScale, MAX_LABEL_SCALE, with(density) { room.toPx() } / widest)
+    }
+}
+
+private val WidestBar = 460.dp
+private const val PILL_DAMPING = 0.82f
+private const val MAX_LABEL_SCALE = 1.2f

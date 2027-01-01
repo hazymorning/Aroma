@@ -4,83 +4,63 @@ import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.pow
 import kotlin.math.roundToLong
 
-sealed interface DisplayQuantity {
-    data class Fraction(val whole: Long, val numerator: Int, val denominator: Int) : DisplayQuantity
-
-    data class Decimal(val text: String) : DisplayQuantity
-
-    /** Uses Unicode vulgar fractions, for places without rich text. */
-    fun toPlainText(): String =
-        when (this) {
-            is Decimal -> {
-                text
-            }
-
-            is Fraction -> {
-                val glyph = VulgarFractions[numerator to denominator] ?: "$numerator⁄$denominator"
-                if (whole > 0) "$whole $glyph" else glyph
-            }
-        }
-}
-
 object Quantities {
-    private val CommonFractions = listOf(1 to 8, 1 to 4, 1 to 3, 3 to 8, 1 to 2, 5 to 8, 2 to 3, 3 to 4, 7 to 8)
-    private val Halves = listOf(1 to 2)
+    private const val FRACTIONS = "⅛¼⅓⅜½⅝⅔¾⅞"
+    private const val HALF = "½"
     private const val TOLERANCE = 0.03
+    private const val TOLERANCE_AS_WRITTEN = 0.01
 
     /** From this amount on, fractions are only halves and decimals have one place. */
     internal const val HALVES_FROM = 10.0
+    private const val WHOLE_FROM = 100.0
 
     private const val SMALLEST = 0.01
 
-    /** Rounds large amounts since nobody measures "133 1/3 g"; tiny scaled amounts show as at least 0.01, never 0. */
-    fun display(value: Double, preferFraction: Boolean, locale: Locale): DisplayQuantity? {
+    /**
+     * An amount [asWritten] in the recipe keeps its value: 0.33 reads as ⅓, but 0.1 stays 0.1 instead of becoming ⅛. One that was
+     * worked out is rounded, since nobody measures "133 1/3 g". Tiny ones show as at least 0.01, never 0.
+     */
+    fun display(value: Double, preferFraction: Boolean, locale: Locale, asWritten: Boolean = false): String? {
         if (value <= 0.0 || value.isNaN() || value.isInfinite()) return null
-        if (value >= 100) return DisplayQuantity.Decimal(formatDecimal(value.roundToLong().toDouble(), 0, locale))
-        if (preferFraction) {
-            val candidates = if (value >= HALVES_FROM) Halves else CommonFractions
-            fractionOf(value, candidates)?.let { return it }
-            if (value >= HALVES_FROM) return DisplayQuantity.Decimal(formatDecimal(value.roundToLong().toDouble(), 0, locale))
+        if (preferFraction && value < WHOLE_FROM) {
+            val glyphs = if (value >= HALVES_FROM) HALF else FRACTIONS
+            fraction(value, glyphs, if (asWritten) TOLERANCE_AS_WRITTEN else TOLERANCE)?.let { return it }
         }
-        val decimals = if (value >= HALVES_FROM) 1 else 2
-        return DisplayQuantity.Decimal(formatDecimal(value.coerceAtLeast(SMALLEST), decimals, locale))
+        val places = if (value < HALVES_FROM) 3 else 2
+        return when {
+            asWritten && hasPlaces(value, places) -> decimal(value, places, locale)
+            value < HALVES_FROM -> decimal(value.coerceAtLeast(SMALLEST), 2, locale)
+            value >= WHOLE_FROM || preferFraction -> decimal(value.roundToLong().toDouble(), 0, locale)
+            else -> decimal(value, 1, locale)
+        }
     }
 
-    private fun fractionOf(value: Double, candidates: List<Pair<Int, Int>>): DisplayQuantity? {
+    /** People write few decimal places. What was worked out, such as a third of an amount, often has more. */
+    private fun hasPlaces(value: Double, most: Int): Boolean {
+        val moved = value * 10.0.pow(most)
+        return abs(moved - moved.roundToLong()) < 1e-6
+    }
+
+    private fun fraction(value: Double, glyphs: String, tolerance: Double): String? {
         val whole = floor(value).toLong()
         val rest = value - whole
-        if (rest < TOLERANCE) return if (whole > 0) DisplayQuantity.Decimal(whole.toString()) else null
-        if (rest > 1 - TOLERANCE) return DisplayQuantity.Decimal((whole + 1).toString())
-        val match = candidates.minByOrNull { (n, d) -> abs(rest - n.toDouble() / d) } ?: return null
-        if (abs(rest - match.first.toDouble() / match.second) > TOLERANCE) return null
-        return DisplayQuantity.Fraction(whole, match.first, match.second)
+        if (rest < tolerance) return if (whole > 0) whole.toString() else null
+        if (rest > 1 - tolerance) return (whole + 1).toString()
+        val glyph = glyphs.minBy { abs(rest - GlyphValues.getValue(it)) }
+        if (abs(rest - GlyphValues.getValue(glyph)) > tolerance) return null
+        return if (whole > 0) "$whole $glyph" else "$glyph"
     }
 
-    private fun formatDecimal(value: Double, maxDecimals: Int, locale: Locale): String {
-        val format =
-            NumberFormat.getNumberInstance(locale).apply {
-                maximumFractionDigits = maxDecimals
-                minimumFractionDigits = 0
-                isGroupingUsed = false
-            }
+    private fun decimal(value: Double, places: Int, locale: Locale): String {
+        val format = NumberFormat.getNumberInstance(locale)
+        format.maximumFractionDigits = places
+        format.isGroupingUsed = false
         return format.format(value)
     }
 }
-
-internal val VulgarFractions =
-    mapOf(
-        1 to 2 to "½",
-        1 to 3 to "⅓",
-        2 to 3 to "⅔",
-        1 to 4 to "¼",
-        3 to 4 to "¾",
-        1 to 8 to "⅛",
-        3 to 8 to "⅜",
-        5 to 8 to "⅝",
-        7 to 8 to "⅞",
-    )
 
 internal val GlyphValues: Map<Char, Double> =
     mapOf(

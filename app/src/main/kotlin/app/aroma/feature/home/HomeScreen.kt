@@ -1,162 +1,121 @@
 package app.aroma.feature.home
 
-import androidx.annotation.DrawableRes
+import androidx.annotation.ArrayRes
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.Hyphens
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.dp
 import app.aroma.R
+import app.aroma.core.model.Cookbook
+import app.aroma.core.model.CookbookCover
 import app.aroma.core.model.Meal
 import app.aroma.core.model.MealPlanEntry
-import app.aroma.core.model.MealType
 import app.aroma.core.model.Photo
-import app.aroma.core.model.PhotoSize
 import app.aroma.core.model.RecipeSummary
-import app.aroma.data.settings.HomeSection
-import app.aroma.ui.components.BoxHeader
-import app.aroma.ui.components.CarouselCardWidth
-import app.aroma.ui.components.CarouselPhotoMiddle
-import app.aroma.ui.components.CompactButtonReach
+import app.aroma.core.model.ShoppingItem
+import app.aroma.core.model.throughTheDay
+import app.aroma.data.settings.HomeBlock
+import app.aroma.data.settings.HomeKind
+import app.aroma.data.settings.HomeLayout
+import app.aroma.data.settings.HomeLook
+import app.aroma.ui.components.CardGrid
+import app.aroma.ui.components.FollowTabBar
+import app.aroma.ui.components.GlassPage
+import app.aroma.ui.components.HeaderState
 import app.aroma.ui.components.IconButton
 import app.aroma.ui.components.IconButtonPlace
-import app.aroma.ui.components.IconButtonReach
-import app.aroma.ui.components.IconCircleMark
 import app.aroma.ui.components.LargeHeader
 import app.aroma.ui.components.LocalBottomBarInset
-import app.aroma.ui.components.MetaLine
+import app.aroma.ui.components.LocalPageComes
 import app.aroma.ui.components.Panes
-import app.aroma.ui.components.PrimaryButton
+import app.aroma.ui.components.PhotoLeaves
 import app.aroma.ui.components.ProfileButton
-import app.aroma.ui.components.RaiseTabBarOver
-import app.aroma.ui.components.RatingStars
-import app.aroma.ui.components.RecipeCard
-import app.aroma.ui.components.RecipeImage
-import app.aroma.ui.components.RecipeMetaLine
-import app.aroma.ui.components.RecipeRow
-import app.aroma.ui.components.RollingText
-import app.aroma.ui.components.RoomCloses
-import app.aroma.ui.components.RoomOpens
-import app.aroma.ui.components.ScrollToTopFromTab
-import app.aroma.ui.components.SecondaryButton
-import app.aroma.ui.components.SectionTitle
-import app.aroma.ui.components.SideArrows
-import app.aroma.ui.components.Skeleton
-import app.aroma.ui.components.SkeletonLine
-import app.aroma.ui.components.StatusBarEdge
+import app.aroma.ui.components.SignsOverPhoto
 import app.aroma.ui.components.Subtitle
-import app.aroma.ui.components.Text
-import app.aroma.ui.components.TextAction
-import app.aroma.ui.components.TonalBox
+import app.aroma.ui.components.TopBar
 import app.aroma.ui.components.animateRow
-import app.aroma.ui.components.breakable
-import app.aroma.ui.components.currentLocale
-import app.aroma.ui.components.figuresCentred
-import app.aroma.ui.components.longestWord
-import app.aroma.ui.components.mealLabel
-import app.aroma.ui.components.mealTypeLabel
+import app.aroma.ui.components.atOnce
+import app.aroma.ui.components.bottomOf
+import app.aroma.ui.components.clearOfBars
+import app.aroma.ui.components.goneAbove
+import app.aroma.ui.components.headBelow
+import app.aroma.ui.components.headHeight
+import app.aroma.ui.components.headOf
+import app.aroma.ui.components.isAbove
+import app.aroma.ui.components.longDate
 import app.aroma.ui.components.pageColumn
-import app.aroma.ui.components.photoSize
-import app.aroma.ui.components.ratingTouchInset
-import app.aroma.ui.components.recipeTime
-import app.aroma.ui.components.rememberTitleLines
+import app.aroma.ui.components.pageTopInset
+import app.aroma.ui.components.rememberHeaderState
 import app.aroma.ui.components.scrolledBeneath
-import app.aroma.ui.components.skeletonRow
-import app.aroma.ui.components.spokenList
-import app.aroma.ui.components.todayMealLabel
-import app.aroma.ui.components.weekdayShort
+import app.aroma.ui.components.topBarInset
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.BoxGap
-import app.aroma.ui.theme.BoxPadding
-import app.aroma.ui.theme.CardCaptionTop
 import app.aroma.ui.theme.EndSpace
-import app.aroma.ui.theme.EyebrowGap
-import app.aroma.ui.theme.Glyph
-import app.aroma.ui.theme.GridColumnGap
 import app.aroma.ui.theme.HeaderGap
 import app.aroma.ui.theme.LocalWindowLayout
 import app.aroma.ui.theme.Motion
+import app.aroma.ui.theme.OnPhoto
 import app.aroma.ui.theme.PageMargin
-import app.aroma.ui.theme.ReadingWidth
+import app.aroma.ui.theme.PageMaxWidth
 import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.Space
-import app.aroma.ui.theme.ThumbnailSize
-import app.aroma.ui.theme.TouchTarget
-import app.aroma.ui.theme.tabular
+import app.aroma.ui.theme.currentLocale
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-import kotlin.math.roundToInt
 
 /** Time of day for the greeting; [asks] is the meal a greeting may ask about unless today's plan has it. */
-enum class Greeting(val asks: MealType?) {
-    Morning(MealType.Breakfast),
-    Midday(MealType.Lunch),
-    Afternoon(MealType.Dinner),
-    Evening(MealType.Dinner),
-    Night(null),
+enum class Greeting(
+    val asks: Meal?,
+    @param:ArrayRes val plain: Int,
+    @param:ArrayRes val asking: Int?,
+) {
+    Morning(Meal.Breakfast, R.array.greeting_morning, R.array.greeting_morning_ask),
+    Midday(Meal.Lunch, R.array.greeting_midday, R.array.greeting_midday_ask),
+    Afternoon(Meal.Dinner, R.array.greeting_afternoon, R.array.greeting_afternoon_ask),
+    Evening(Meal.Dinner, R.array.greeting_evening, R.array.greeting_evening_ask),
+    Night(null, R.array.greeting_night, null),
+    ;
+
+    companion object {
+        fun at(hour: Int): Greeting =
+            when (hour) {
+                in 5..10 -> Morning
+                in 11..13 -> Midday
+                in 14..16 -> Afternoon
+                in 17..21 -> Evening
+                else -> Night
+            }
+    }
 }
 
-/** A recently cooked recipe awaiting a rating; [stars] is set once tapped. */
 data class RateReminder(
     val recipeId: String,
     val name: String,
@@ -165,1031 +124,303 @@ data class RateReminder(
 )
 
 /**
- * [week] is today's Monday-to-Sunday plan, and [quick] recipes are ready in half an hour.
- * [suggestions] match [meal], or are any recipes when no organizer names it, and stay the same all day.
+ * [week] is the plan from this week's Monday for two weeks. [suggestions] match [meal], or are any recipes when no
+ * organizer names it, and stay the same all day.
  */
 data class HomeUiState(
-    val greeting: Greeting = Greeting.Afternoon,
-    /** Greeted by name; its initial marks the settings button. */
+    val greeting: Greeting,
+    val date: LocalDate,
+    /** Home greets with it, and its initial marks the settings button. */
     val name: String? = null,
-    val date: LocalDate = LocalDate.now(),
     val week: List<MealPlanEntry> = emptyList(),
     val meal: Meal = Meal.Dinner,
     val suggestions: List<RecipeSummary> = emptyList(),
     val suggestionsForMeal: Boolean = false,
-    val quick: List<RecipeSummary> = emptyList(),
-    val recent: List<RecipeSummary> = emptyList(),
-    /** Unchecked items on the current shopping list. */
-    val openItems: Int = 0,
-    /** Ingredients marked at hand today, for the what-can-I-cook box. */
+    val blocks: List<HomeBlock> = HomeLayout.DEFAULT,
+    val feeds: Map<String, List<RecipeSummary>> = emptyMap(),
+    /** How often another pick was asked for. */
+    val rolls: Map<String, Int> = emptyMap(),
+    val sources: HomeSources = HomeSources(),
+    val covers: List<CookbookCover> = emptyList(),
+    /** The list last used, for a shopping section that names none; the oldest while it is gone. */
+    val currentList: String? = null,
+    val openItems: Map<String, Int> = emptyMap(),
+    /** Of the lists that have a section. */
+    val items: Map<String, List<ShoppingItem>> = emptyMap(),
+    /** What is marked as at hand today. */
     val pantry: List<String> = emptyList(),
-    /** As chosen in the settings. */
-    val sections: Set<HomeSection> = HomeSection.SHOWN_BY_DEFAULT,
     val toRate: RateReminder? = null,
-    /** False shows the empty state that invites the first recipe. */
-    val hasRecipes: Boolean = true,
+    /** The id of the recipe that is being cooked. */
+    val cooking: String? = null,
+    val recipeCount: Int = 0,
     val isLoading: Boolean = true,
 ) {
     val weekStart: LocalDate get() = date.with(DayOfWeek.MONDAY)
 
-    /** Today's meals in day order. */
-    val todays: List<MealPlanEntry> get() = week.filter { it.date == date }.sortedBy { it.type.hour }
+    /** Assumed while loading, so Home never welcomes someone who has recipes. */
+    val hasRecipes: Boolean get() = isLoading || recipeCount > 0
+
+    val todays: List<MealPlanEntry> get() = week.filter { it.date == date }.throughTheDay()
 
     /** The greeting may ask about a meal only once the plan has loaded and lacks it, and there are recipes to answer with. */
     val mayAsk: Boolean
-        get() {
-            val meal = greeting.asks ?: return false
-            return hasRecipes && (!isLoading || week.isNotEmpty()) && todays.none { it.type == meal }
+        get() = !isLoading && hasRecipes && greeting.asks?.let { meal -> todays.none { it.meal == meal } } == true
+
+    val shown: List<HomeBlock> get() = blocks.filter(sources::has)
+}
+
+data class HomeActions(
+    val onSearch: () -> Unit = {},
+    val onOpenRecipe: (id: String) -> Unit = {},
+    val onCook: (id: String) -> Unit = {},
+    val onRecipeMenu: (RecipeSummary, IntRect?) -> Unit = { _, _ -> },
+    val onOpenSettings: () -> Unit = {},
+    val onShowAll: (HomeBlock, title: String) -> Unit = { _, _ -> },
+    val onOpenRecipes: () -> Unit = {},
+    val onOpenPlan: (LocalDate) -> Unit = {},
+    val onAddToPlan: (LocalDate) -> Unit = {},
+    val onPlanToday: (RecipeSummary) -> Unit = {},
+    val onOpenShopping: (listId: String) -> Unit = {},
+    val onToggleItem: (listId: String, ShoppingItem) -> Unit = { _, _ -> },
+    val onOpenPantry: () -> Unit = {},
+    val onAddRecipe: () -> Unit = {},
+    val onRestoreBackup: () -> Unit = {},
+    val onConnectMealie: () -> Unit = {},
+    val onRateCooked: (stars: Int) -> Unit = {},
+    val onDismissReminder: () -> Unit = {},
+    val onAnother: (sectionId: String) -> Unit = {},
+    val onOpenCookbook: (CookbookCover) -> Unit = {},
+    val onOpenCookbooks: () -> Unit = {},
+    val onAddRecipes: (Cookbook) -> Unit = {},
+    val onPickRecipes: (HomeBlock) -> Unit = {},
+    val onCustomize: (sectionId: String?) -> Unit = {},
+)
+
+@Composable
+internal fun HomeScreen(
+    state: HomeUiState,
+    actions: HomeActions,
+    editing: Boolean,
+    focus: String? = null,
+    editActions: HomeEditActions = HomeEditActions(),
+) {
+    val listState = rememberLazyListState()
+    Crossfade(editing && !state.isLoading, Modifier.fillMaxSize(), animationSpec = Motion.state(), label = "homeEditing") { edit ->
+        if (edit) HomeEditMode(state, editActions, focus) else HomeContent(state, actions, listState)
+    }
+}
+
+@Composable
+private fun HomeContent(state: HomeUiState, actions: HomeActions, listState: LazyListState) {
+    FollowTabBar(listState)
+    val haptics = LocalHapticFeedback.current
+    val customize = actions.onCustomize
+    val hold = { section: String? ->
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        customize(section)
+    }
+    val window = LocalWindowLayout.current
+    val header = rememberHeaderState(listState)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val columnWidth = minOf(maxWidth, PageMaxWidth)
+        val panes = if (window.twoPanes) Panes(columnWidth / 2, columnWidth / 2) else null
+        val page = HomePage(columnWidth, rowInset = (maxWidth - columnWidth) / 2 + PageMargin)
+        val parts = remember(state, page) { state.arrange(page.grid.columns) }
+        // On a phone the dish of today takes the top of the page, if today comes first on Home.
+        val atTop = if (window.tabsAtSide || window.shortHeight) null else parts.firstOrNull()?.let { it as? BlockPart }
+        val today = atTop?.takeIf { it.block.kind == HomeKind.Today }?.let { today(it, state, actions) }
+        val photos = today?.takeUnless { it.dishes.isEmpty() || (it.planned && atTop.block.look == HomeLook.Compact) }
+        val rows = remember(parts, photos != null) { rowsOf(if (photos != null) parts.drop(1) else parts) }
+        val bands = remember(rows, panes != null) { if (panes != null) bandsOf(rows) else rows.map(::listOf) }
+        val bar = topBarInset()
+        val leftPhoto = photos == null || listState.isAbove(bar + PhotoLeaves, HEADER_KEY)
+        val pictured = !leftPhoto && photos.dishes.pictured
+        SignsOverPhoto(shown = pictured)
+        GlassPage(
+            bars = { HomeBar(state, actions, header, titleShown = header.collapsed && leftPhoto, columnWidth) },
+            foot = LocalBottomBarInset.current,
+            head = { if (photos != null) headBelow(listState.bottomOf(HEADER_KEY), bar) else headOf(listState.scrolledBeneath()) },
+            overPhoto = pictured,
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = LocalBottomBarInset.current + EndSpace),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                item(key = HEADER_KEY) {
+                    val held = if (state.hasRecipes) Modifier.holdToCustomize(photos?.let { atTop.key }, hold) else Modifier
+                    val scrolled = { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else 0f }
+                    HomeHead(state, photos, header, columnWidth, scrolled, held)
+                }
+                bands.forEachIndexed { index, band ->
+                    val gap = if (index == 0 && photos == null) HeaderGap else SectionGap
+                    if (panes != null && band.size > 1) {
+                        item(key = "band-${band.first().key}", contentType = "band") {
+                            Band(band, panes, Modifier.animateRow(this).clearOfBars().padding(top = gap)) { row ->
+                                HomeRowView(row, state, actions, page) { Modifier.holdToCustomize(it, hold) }
+                            }
+                        }
+                    } else {
+                        val row = band.first()
+                        item(key = row.key, contentType = row.type) {
+                            val place = Modifier.animateRow(this).clearOfBars().padding(top = gap)
+                            HomeRowView(
+                                row = row,
+                                state = state,
+                                actions = actions,
+                                page = page,
+                                modifier = place.then(if (row.runsToEdges) Modifier.fillMaxWidth() else Modifier.pageColumn(columnWidth)),
+                            ) { Modifier.holdToCustomize(it, hold) }
+                        }
+                    }
+                }
+            }
         }
+    }
+}
+
+private const val HEADER_KEY = "header"
+
+/** Search comes with the second recipe. With one, the page of recipes has no field for it. */
+@Composable
+private fun HomeBar(
+    state: HomeUiState,
+    actions: HomeActions,
+    header: HeaderState,
+    titleShown: Boolean,
+    columnWidth: Dp,
+) {
+    TopBar(title = dateLine(state), titleShown = titleShown, state = header, columnWidth = columnWidth) {
+        if (state.isLoading || state.recipeCount > 1) {
+            IconButton(R.drawable.ic_search, stringResource(R.string.search_recipes_hint), actions.onSearch, place = IconButtonPlace.Header)
+        }
+        ProfileButton(state.name, stringResource(R.string.settings_title), actions.onOpenSettings)
+    }
+}
+
+@Composable
+private fun dateLine(state: HomeUiState): String {
+    val locale = currentLocale()
+    return remember(state.date, locale) { longDate(state.date, locale) }
+}
+
+/** The greeting, small on the photo of today's dish, and otherwise as large as the title of any page. */
+@Composable
+private fun HomeHead(
+    state: HomeUiState,
+    photos: Today?,
+    header: HeaderState,
+    columnWidth: Dp,
+    scrolled: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    val greeting: @Composable (TextStyle) -> Unit = { style ->
+        LargeHeader(
+            title = greeting(state),
+            modifier = Modifier.pageColumn(columnWidth),
+            state = header,
+            titleStyle = style,
+            evenly = true,
+            subtitle = { Subtitle(dateLine(state)) },
+        )
+    }
+    val window = LocalWindowLayout.current
+    val photosFirst = state.blocks.firstOrNull()?.kind == HomeKind.Today && !window.tabsAtSide && !window.shortHeight
+    if (photos == null && !(state.isLoading && photosFirst)) {
+        Box(modifier) { greeting(AromaTheme.type.display) }
+        return
+    }
+    var greetingEnd by remember { mutableIntStateOf(0) }
+    Box(modifier, contentAlignment = Alignment.TopCenter) {
+        val height = headHeight(HEAD_SHARE)
+        val pageComes = LocalPageComes.current
+        AnimatedContent(
+            targetState = photos,
+            contentKey = { it?.key },
+            transitionSpec = { if (pageComes) atOnce() else newDishes(overPhoto = targetState?.dishes?.pictured == true) },
+            label = "today",
+        ) { shown ->
+            if (shown == null) {
+                TodayLoading(height)
+            } else {
+                // The words of the dish stay below the greeting, however little room there is.
+                val top = with(LocalDensity.current) { greetingEnd.toDp() } + Space.s12
+                TodayPhotos(shown.dishes, shown.first, height, top = top, greetingEnd = { greetingEnd }, scrolled = scrolled)
+            }
+        }
+        val small = AromaTheme.type.section
+        Box(Modifier.onSizeChanged { greetingEnd = it.height }.goneAbove(pageTopInset() + Space.s16, Space.s16, scrolled)) {
+            if (photos?.dishes?.pictured == true) OnPhoto { greeting(small) } else greeting(small)
+        }
+    }
+}
+
+/** The part of a phone that the dish of today takes. */
+private const val HEAD_SHARE = 0.61f
+
+private fun Modifier.holdToCustomize(part: HomePart, onHold: (String?) -> Unit): Modifier =
+    if (part is BlockPart) holdToCustomize(part.key, onHold) else this
+
+private fun Modifier.holdToCustomize(section: String?, onHold: (String?) -> Unit): Modifier =
+    pointerInput(section, onHold) { detectTapGestures(onLongPress = { onHold(section) }) }
+
+internal data class HomePage(val columnWidth: Dp, val rowInset: Dp) {
+    val grid = CardGrid(columnWidth)
+}
+
+private val HomeRow.runsToEdges: Boolean
+    get() = parts.first().let { it is BlockPart && it.wide && it.block.look != HomeLook.Grid && it.block.kind != HomeKind.Today }
+
+private val HomeRow.type: String
+    get() = parts.first().let { if (it is BlockPart && parts.size == 1) "${it.block.kind}-${it.block.look}" else "tiles" }
+
+/** Every row goes to the column that is shorter so far. */
+@Composable
+private fun Band(rows: List<HomeRow>, panes: Panes, modifier: Modifier = Modifier, content: @Composable (HomeRow) -> Unit) {
+    Layout(
+        content = { rows.forEach { row -> Box { content(row) } } },
+        modifier = modifier.width(panes.total),
+    ) { sections, _ ->
+        val widths = listOf(panes.start.roundToPx(), panes.end.roundToPx())
+        val heights = IntArray(2)
+        val places =
+            sections.map { section ->
+                val column = if (heights[0] <= heights[1]) 0 else 1
+                val placeable = section.measure(Constraints.fixedWidth(widths[column]))
+                val y = if (heights[column] == 0) 0 else heights[column] + SectionGap.roundToPx()
+                heights[column] = y + placeable.height
+                Triple(placeable, widths[0] * column, y)
+            }
+        layout(widths.sum(), heights.max()) { places.forEach { (placeable, x, y) -> placeable.placeRelative(x, y) } }
+    }
+}
+
+/** Before the first recipe Home welcomes; its usual greetings would ask about meals it cannot help with yet. */
+@Composable
+@ReadOnlyComposable
+private fun greeting(state: HomeUiState): String {
+    if (!state.hasRecipes) return addressed(stringResource(R.string.home_welcome), state.name)
+    val asking =
+        state.greeting.asking
+            ?.let { stringArrayResource(it) }
+            .orEmpty()
+    return addressed(greetingOf(stringArrayResource(state.greeting.plain), asking, state.date, state.mayAsk), state.name)
 }
 
 /**
  * Picks by date, so the greeting changes daily but stays the same within a day.
  * A question the plan already answers falls back to a plain greeting.
  */
-internal fun greetingOf(plain: List<String>, asking: List<String>, date: LocalDate, mayAsk: Boolean): String {
-    val day = date.toEpochDay()
-    val pick = Math.floorMod(day, (plain.size + asking.size).toLong()).toInt()
-    return when {
-        pick < plain.size -> plain[pick]
-        mayAsk -> asking[pick - plain.size]
-        else -> plain[Math.floorMod(day, plain.size.toLong()).toInt()]
-    }
+private fun greetingOf(plain: Array<String>, asking: Array<out String>, date: LocalDate, mayAsk: Boolean): String {
+    val all = plain + asking
+    val pick = date.toEpochDay().mod(all.size)
+    return if (mayAsk || pick < plain.size) all[pick] else plain[date.toEpochDay().mod(plain.size)]
 }
 
 /** Puts [name] before the closing punctuation: "Was gibt's heute Abend, Lena?". */
-internal fun addressed(greeting: String, name: String?): String {
-    val who = name?.trim()?.takeIf { it.isNotEmpty() } ?: return greeting
-    val end = greeting.takeLastWhile { it in CLOSING }
-    return greeting.dropLast(end.length) + ", " + who + end
+private fun addressed(greeting: String, name: String?): String {
+    if (name == null) return greeting
+    val end = greeting.takeLastWhile { it in "?!.…" }
+    return "${greeting.removeSuffix(end)}, $name$end"
 }
-
-/** Closing punctuation that moves after the name. */
-private const val CLOSING = "?!.…"
-
-data class HomeActions(
-    val onSearch: () -> Unit = {},
-    val onOpenRecipe: (String) -> Unit = {},
-    val onCook: (String) -> Unit = {},
-    val onRecipeMenu: (RecipeSummary, IntRect?) -> Unit = { _, _ -> },
-    val onOpenSettings: () -> Unit = {},
-    /** Opens all recipes for a meal under the given title. */
-    val onShowMeal: (Meal, String) -> Unit = { _, _ -> },
-    val onShowAllRecipes: () -> Unit = {},
-    /** Opens the plan at a day, or at today when null. */
-    val onOpenPlan: (LocalDate?) -> Unit = {},
-    val onPlanToday: (RecipeSummary) -> Unit = {},
-    val onOpenShopping: () -> Unit = {},
-    /** Opens what-can-I-cook for the ingredients at hand. */
-    val onOpenPantry: () -> Unit = {},
-    val onAddRecipe: () -> Unit = {},
-    /** Before the first recipe: the ways to bring recipes back. */
-    val onRestoreBackup: () -> Unit = {},
-    val onConnectMealie: () -> Unit = {},
-    val onRateCooked: (Int) -> Unit = {},
-    val onDismissReminder: () -> Unit = {},
-)
-
-/** Order within the day, used to find today's next meal. */
-private val MealType.hour: Int
-    get() =
-        when (this) {
-            MealType.Breakfast -> 0
-            MealType.Lunch -> 1
-            MealType.Snack -> 2
-            MealType.Dinner, MealType.Side -> 3
-            MealType.Dessert, MealType.Drink -> 4
-        }
-
-/** Sections follow the settings, and no recipe appears twice on the page. */
-@Composable
-fun HomeScreen(state: HomeUiState, actions: HomeActions, modifier: Modifier = Modifier) {
-    val listState = rememberLazyListState()
-    ScrollToTopFromTab(listState)
-    RaiseTabBarOver(listState)
-    val inspiration = remember(state.week, state.date, state.suggestions, state.quick, state.recent, state.sections) { state.inspiration() }
-    val shown = HomeBoxes(state, inspiration)
-    // On a short window today's photo leaves room for its name and buttons.
-    val photoMax = LocalWindowInfo.current.containerDpSize.height * TODAY_PHOTO_MAX_SHARE
-    val twoColumns = LocalWindowLayout.current.twoPanes && (state.isLoading || (shown.start && shown.end))
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        // Two columns from 840 dp, as long as each has something to hold.
-        val columns = if (twoColumns) Panes.even(maxWidth) else null
-        val columnWidth = columns?.total ?: ReadingWidth
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = LocalBottomBarInset.current + EndSpace),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            item(key = "header") { HomeHeader(state, actions, Modifier.pageColumn(columnWidth)) }
-            when {
-                state.isLoading -> {
-                    item(key = "loading") { HomeLoading(columns, photoMax, Modifier.skeletonRow(this).pageColumn(columnWidth)) }
-                }
-
-                columns != null -> {
-                    item(key = "columns") {
-                        Row(Modifier.width(columns.total)) {
-                            // Today's dish and the newest recipe, the photos, at the start; the week, the list, the pantry, the
-                            // rating and quick recipes at the end.
-                            StartColumn(state, shown, inspiration, actions, photoMax, Modifier.width(columns.start))
-                            EndColumn(state, shown, inspiration, actions, Modifier.width(columns.end))
-                        }
-                    }
-                    ideas(state, inspiration, actions, columnWidth)
-                }
-
-                else -> {
-                    if (shown.today) {
-                        item(key = "today") {
-                            TodayBox(
-                                state = state,
-                                suggestions = inspiration.forToday,
-                                actions = actions,
-                                photoMax = photoMax,
-                                modifier =
-                                    Modifier
-                                        .animateRow(this)
-                                        .pageColumn()
-                                        .boxAfter(false),
-                            )
-                        }
-                    }
-                    if (shown.firstUse) {
-                        item(key = "first") {
-                            FirstRecipe(
-                                actions = actions,
-                                modifier =
-                                    Modifier
-                                        .animateRow(this)
-                                        .pageColumn()
-                                        .boxAfter(shown.today),
-                            )
-                        }
-                    }
-                    if (shown.week) {
-                        item(key = "week") {
-                            WeekBox(
-                                state = state,
-                                onOpenPlan = actions.onOpenPlan,
-                                modifier =
-                                    Modifier
-                                        .animateRow(this)
-                                        .pageColumn()
-                                        .boxAfter(shown.startBox),
-                            )
-                        }
-                    }
-                    if (shown.shopping) {
-                        item(key = "shopping") {
-                            ShoppingBox(
-                                open = state.openItems,
-                                onOpen = actions.onOpenShopping,
-                                modifier =
-                                    Modifier
-                                        .animateRow(this)
-                                        .pageColumn()
-                                        .boxAfter(shown.startBox || shown.week),
-                            )
-                        }
-                    }
-                    if (shown.pantry) {
-                        item(key = "pantry") {
-                            PantryBox(
-                                have = state.pantry,
-                                onOpen = actions.onOpenPantry,
-                                modifier =
-                                    Modifier
-                                        .animateRow(this)
-                                        .pageColumn()
-                                        .boxAfter(shown.startBox || shown.week || shown.shopping),
-                            )
-                        }
-                    }
-                    item(key = "rate") {
-                        RatePromptSlot(
-                            state.toRate,
-                            actions,
-                            afterBox = shown.startBox || shown.endBox,
-                            modifier =
-                                Modifier
-                                    .animateRow(this)
-                                    .pageColumn(),
-                        )
-                    }
-                    ideas(state, inspiration, actions, columnWidth)
-                    if (inspiration.quick.isNotEmpty()) {
-                        item(key = "quick") {
-                            Quick(
-                                inspiration.quick,
-                                actions,
-                                Modifier
-                                    .animateRow(this)
-                                    .pageColumn(),
-                            )
-                        }
-                    }
-                    inspiration.newest?.let { newest ->
-                        item(key = "newest") {
-                            Newest(
-                                newest,
-                                actions,
-                                Modifier
-                                    .animateRow(this)
-                                    .pageColumn(),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        StatusBarEdge(scrolled = listState::scrolledBeneath)
-    }
-}
-
-/** Which boxes Home shows, as the settings choose and as far as there is something to show. */
-private class HomeBoxes(state: HomeUiState, inspiration: Inspiration) {
-    val firstUse = !state.hasRecipes
-
-    // Before the first recipe, today shows only what is planned, and the first box takes its place.
-    val today = HomeSection.Today in state.sections && (!firstUse || state.todays.isNotEmpty())
-    val week = HomeSection.Week in state.sections
-    val shopping = HomeSection.Shopping in state.sections && state.openItems > 0
-
-    // Only useful once there are a few recipes to match.
-    val pantry = HomeSection.Pantry in state.sections && state.recent.size >= SECTION_LEAST
-
-    /** Whether the start column opens with a box, today's or the first recipe's. */
-    val startBox = today || firstUse
-
-    /** Whether the end column opens with a box, the week, the list or the pantry; one column sets them after the start's. */
-    val endBox = week || shopping || pantry
-
-    /** What the start of two columns holds: its box and the newest recipe. */
-    val start = startBox || inspiration.newest != null
-
-    /** What the end holds: its boxes, the rating and quick recipes. */
-    val end = endBox || state.toRate != null || inspiration.quick.isNotEmpty()
-}
-
-@Composable
-private fun StartColumn(
-    state: HomeUiState,
-    shown: HomeBoxes,
-    inspiration: Inspiration,
-    actions: HomeActions,
-    photoMax: Dp,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier) {
-        AnimatedVisibility(shown.today, enter = RoomOpens, exit = RoomCloses) {
-            TodayBox(state, inspiration.forToday, actions, photoMax, Modifier.boxAfter(false))
-        }
-        AnimatedVisibility(shown.firstUse, enter = RoomOpens, exit = RoomCloses) {
-            FirstRecipe(actions, Modifier.boxAfter(shown.today))
-        }
-        inspiration.newest?.let { newest ->
-            Newest(newest, actions, top = if (shown.startBox) SectionGap else 0.dp)
-        }
-    }
-}
-
-@Composable
-private fun EndColumn(
-    state: HomeUiState,
-    shown: HomeBoxes,
-    inspiration: Inspiration,
-    actions: HomeActions,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier) {
-        AnimatedVisibility(shown.week, enter = RoomOpens, exit = RoomCloses) {
-            WeekBox(state, actions.onOpenPlan, Modifier.boxAfter(false))
-        }
-        AnimatedVisibility(shown.shopping, enter = RoomOpens, exit = RoomCloses) {
-            ShoppingBox(state.openItems, actions.onOpenShopping, Modifier.boxAfter(shown.week))
-        }
-        AnimatedVisibility(shown.pantry, enter = RoomOpens, exit = RoomCloses) {
-            PantryBox(state.pantry, actions.onOpenPantry, Modifier.boxAfter(shown.week || shown.shopping))
-        }
-        RatePromptSlot(state.toRate, actions, afterBox = shown.endBox)
-        if (inspiration.quick.isNotEmpty()) {
-            Quick(inspiration.quick, actions, top = if (shown.endBox || state.toRate != null) SectionGap else 0.dp)
-        }
-    }
-}
-
-/** The day's ideas, their row running on to the page's edges, its first card on the margin of the [columnWidth]. */
-private fun LazyListScope.ideas(state: HomeUiState, inspiration: Inspiration, actions: HomeActions, columnWidth: Dp) {
-    if (inspiration.ideas.isEmpty()) return
-    item(key = "ideas") {
-        val mealName = mealLabel(state.meal)
-        Ideas(
-            recipes = inspiration.ideas,
-            actions = actions,
-            onShowAll =
-                if (state.suggestionsForMeal) {
-                    { actions.onShowMeal(state.meal, mealName) }
-                } else {
-                    actions.onShowAllRecipes
-                },
-            columnWidth = columnWidth,
-            modifier =
-                Modifier
-                    .animateRow(this)
-                    .fillMaxWidth(),
-        )
-    }
-}
-
-/** A box on the page margin, [BoxGap] under the box before it; the first relies on the header's own spacing. */
-private fun Modifier.boxAfter(another: Boolean): Modifier =
-    padding(start = PageMargin, end = PageMargin, top = if (another) BoxGap else 0.dp)
-
-/** Recipes per section, with no recipe in more than one. */
-internal data class Inspiration(
-    val forToday: List<RecipeSummary>,
-    val ideas: List<RecipeSummary>,
-    val quick: List<RecipeSummary>,
-    val newest: RecipeSummary?,
-)
-
-/**
- * Fills sections top-down without repeats, starting after today's planned meals.
- * Ideas and quick are dropped when they cannot show [SECTION_LEAST] recipes.
- */
-internal fun HomeUiState.inspiration(): Inspiration {
-    val seen = if (HomeSection.Today in sections) todays.mapNotNull { it.recipe?.id }.toMutableSet() else mutableSetOf()
-
-    fun pick(from: List<RecipeSummary>, most: Int, least: Int): List<RecipeSummary> {
-        val picked = from.filter { it.id !in seen }.distinctBy { it.id }.take(most)
-        if (picked.size < least) return emptyList()
-        seen += picked.map { it.id }
-        return picked
-    }
-    // Hidden sections pick nothing, leaving their recipes to the rest.
-    val forToday = if (HomeSection.Today in sections && todays.isEmpty()) pick(suggestions, TODAY_SUGGESTIONS, 1) else emptyList()
-    val ideas = if (HomeSection.Ideas in sections) pick(suggestions, IDEAS, SECTION_LEAST) else emptyList()
-    val quick = if (HomeSection.Quick in sections) pick(quick, QUICK_ROWS, SECTION_LEAST) else emptyList()
-    val newest = if (HomeSection.Newest in sections) pick(recent, 1, 1).firstOrNull() else null
-    return Inspiration(forToday, ideas, quick, newest)
-}
-
-private const val TODAY_SUGGESTIONS = 3
-private const val IDEAS = 8
-private const val QUICK_ROWS = 3
-private const val SECTION_LEAST = 3
-
-/** Greeting and date beside search and settings; [greetingOf] picks the greeting. */
-@Composable
-private fun HomeHeader(state: HomeUiState, actions: HomeActions, modifier: Modifier = Modifier) {
-    val (plain, asking) =
-        when (state.greeting) {
-            Greeting.Morning -> R.array.greeting_morning to R.array.greeting_morning_ask
-            Greeting.Midday -> R.array.greeting_midday to R.array.greeting_midday_ask
-            Greeting.Afternoon -> R.array.greeting_afternoon to R.array.greeting_afternoon_ask
-            Greeting.Evening -> R.array.greeting_evening to R.array.greeting_evening_ask
-            Greeting.Night -> R.array.greeting_night to null
-        }
-    // Before the first recipe Home welcomes; its usual greetings would ask about meals it cannot help with yet.
-    val greeting =
-        addressed(
-            if (!state.isLoading && !state.hasRecipes) {
-                stringResource(R.string.home_welcome)
-            } else {
-                greetingOf(
-                    plain = stringArrayResource(plain).toList(),
-                    asking = asking?.let { stringArrayResource(it).toList() }.orEmpty(),
-                    date = state.date,
-                    mayAsk = state.mayAsk,
-                )
-            },
-            state.name,
-        )
-    val locale = currentLocale()
-    val date = remember(state.date, locale) { longDate(state.date, locale) }
-    // Search comes with the first recipe to find.
-    val withSearch = state.hasRecipes
-    val buttons: @Composable () -> Unit = {
-        if (withSearch) {
-            IconButton(R.drawable.ic_search, stringResource(R.string.search_recipes_hint), actions.onSearch, place = IconButtonPlace.Header)
-        }
-        ProfileButton(state.name, stringResource(R.string.settings_title), actions.onOpenSettings)
-    }
-    Column(modifier.padding(bottom = HeaderGap)) {
-        // The greeting stays beside the buttons, as large as it can be in as few lines as it can take there.
-        BoxWithConstraints {
-            val measurer = rememberTextMeasurer()
-            val type = AromaTheme.type
-            val sizes = remember(type) { listOf(type.display, type.recipeTitle) }
-            val beside = maxWidth - PageMargin - (PageMargin - IconButtonReach) - Space.s8 - TouchTarget * (if (withSearch) 2 else 1)
-            val style =
-                with(LocalDensity.current) {
-                    remember(greeting, sizes, beside) { greetingStyle(measurer, greeting, sizes, beside.roundToPx()) }
-                }
-            LargeHeader(title = greeting, titleStyle = style, subtitle = { Subtitle(date) }) { buttons() }
-        }
-    }
-}
-
-/**
- * Of [sizes], the page title's and the next on the scale, the largest at which [greeting] takes the fewest lines in
- * [width] with every word whole, as titles are set without hyphens; the smallest if a word is too wide even there.
- */
-private fun greetingStyle(measurer: TextMeasurer, greeting: String, sizes: List<TextStyle>, width: Int): TextStyle {
-    val whole = sizes.map { it.copy(hyphens = Hyphens.None) }.filter { measurer.longestWord(greeting, it) <= width }
-    if (whole.isEmpty()) return sizes.last()
-    val lines = whole.map { it to measurer.measure(greeting.breakable(), it, constraints = Constraints(maxWidth = width)).lineCount }
-    val fewest = lines.minOf { it.second }
-    return lines.first { it.second == fewest }.first
-}
-
-/** "Dienstag, 24. November" in German, "Tuesday, November 24" in English. */
-private fun longDate(date: LocalDate, locale: Locale): String =
-    date.format(DateTimeFormatter.ofPattern(if (locale.language == "de") "EEEE, d. MMMM" else "EEEE, MMMM d", locale))
-
-/** Today's next planned meal and the rest of the day, or suggestions when nothing is planned. */
-@Composable
-private fun TodayBox(
-    state: HomeUiState,
-    suggestions: List<RecipeSummary>,
-    actions: HomeActions,
-    photoMax: Dp,
-    modifier: Modifier = Modifier,
-) {
-    val todays = state.todays
-    val next = todays.firstOrNull { it.type.hour >= state.meal.mealType.hour } ?: todays.lastOrNull()
-    AnimatedContent(
-        // Pass the whole state so the outgoing box keeps its content.
-        targetState = Today(next, if (next == null) emptyList() else todays - next, suggestions),
-        contentKey = { it.next?.id },
-        transitionSpec = { fadeIn(Motion.after()) togetherWith fadeOut(Motion.edge()) using roomAtOnce() },
-        modifier = modifier,
-        label = "today",
-    ) { today ->
-        val meal = today.next
-        if (meal == null) NothingPlanned(today.suggestions, actions) else PlannedToday(meal, today.others, actions, photoMax)
-    }
-}
-
-private data class Today(val next: MealPlanEntry?, val others: List<MealPlanEntry>, val suggestions: List<RecipeSummary>)
-
-@Composable
-private fun PlannedToday(next: MealPlanEntry, others: List<MealPlanEntry>, actions: HomeActions, photoMax: Dp) {
-    val recipe = next.recipe
-    TonalBox(contentPadding = PaddingValues()) {
-        if (recipe != null) {
-            RecipeImage(
-                image = recipe.photo,
-                size = PhotoSize.Small,
-                modifier =
-                    Modifier
-                        .photoSize(TODAY_PHOTO, photoMax)
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = stringResource(R.string.home_open_recipe),
-                        ) { actions.onOpenRecipe(recipe.id) }
-                        // The photo is a button: TalkBack names it by its recipe.
-                        .semantics { contentDescription = recipe.name },
-            )
-        }
-        // The buttons stand as far from the box's foot as from its side, measured from their pills.
-        val foot = if (recipe != null) BoxPadding - CompactButtonReach else BoxPadding
-        Column(Modifier.padding(start = BoxPadding, end = BoxPadding, top = BoxPadding, bottom = foot)) {
-            // A small line above the name, as on a card.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = LocalResources.current.todayMealLabel(next.type),
-                    style = AromaTheme.type.meta,
-                    modifier = Modifier.weight(1f),
-                )
-                if (recipe != null) recipeTime(recipe)?.let { MetaLine(listOf(it), icon = R.drawable.ic_clock) }
-            }
-            Text(
-                text = recipe?.name ?: next.title,
-                style = AromaTheme.type.section,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier =
-                    Modifier
-                        .padding(top = EyebrowGap)
-                        .semantics { heading() },
-            )
-            if (recipe == null && next.note.isNotBlank()) {
-                Text(next.note, style = AromaTheme.type.bodySmall, modifier = Modifier.padding(top = Space.s4))
-            }
-            if (recipe != null) {
-                // With large text the second button moves under the first instead of being cut short.
-                FlowRow(
-                    Modifier.padding(top = Space.s16 - CompactButtonReach),
-                    horizontalArrangement = Arrangement.spacedBy(Space.s8),
-                    verticalArrangement = Arrangement.spacedBy(Space.s8),
-                ) {
-                    PrimaryButton(
-                        stringResource(R.string.recipe_start_cooking),
-                        { actions.onCook(recipe.id) },
-                        compact = true,
-                        icon = R.drawable.ic_cooking,
-                    )
-                    SecondaryButton(stringResource(R.string.home_recipe), { actions.onOpenRecipe(recipe.id) }, compact = true)
-                }
-            }
-        }
-        if (others.isNotEmpty()) {
-            Column(
-                Modifier.padding(start = BoxPadding, end = BoxPadding, bottom = BoxPadding),
-                verticalArrangement = Arrangement.spacedBy(Space.s12),
-            ) {
-                others.forEach { entry -> PlannedRow(entry, actions) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PlannedRow(entry: MealPlanEntry, actions: HomeActions) {
-    val recipe = entry.recipe
-    RecipeRow(
-        title = recipe?.name ?: entry.title,
-        image = recipe?.photo,
-        onClick = { if (recipe != null) actions.onOpenRecipe(recipe.id) else actions.onOpenPlan(entry.date) },
-        meta = listOfNotNull(mealTypeLabel(entry.type), recipe?.let { recipeTime(it) }),
-        fallbackIcon = if (recipe == null) R.drawable.ic_notes else R.drawable.ic_plate,
-    )
-}
-
-/**
- * Before the first recipe, in the Today box's place: where recipes come from, the page's one ink button, and for
- * someone who has recipes already, the ways to bring them back.
- */
-@Composable
-private fun FirstRecipe(actions: HomeActions, modifier: Modifier = Modifier) {
-    TonalBox(modifier) {
-        Text(stringResource(R.string.first_recipe_title), style = AromaTheme.type.section, modifier = Modifier.semantics { heading() })
-        Text(
-            stringResource(R.string.home_first_sources),
-            style = AromaTheme.type.bodySmall,
-            modifier = Modifier.padding(top = Space.s4),
-        )
-        PrimaryButton(
-            stringResource(R.string.recipes_add),
-            actions.onAddRecipe,
-            compact = true,
-            icon = R.drawable.ic_add,
-            modifier = Modifier.padding(top = Space.s16 - CompactButtonReach),
-        )
-        Text(
-            stringResource(R.string.home_first_returning),
-            style = AromaTheme.type.meta,
-            modifier = Modifier.padding(top = Space.s24 - CompactButtonReach),
-        )
-        // With large text the second way moves under the first instead of being cut short.
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s16)) {
-            TextAction(stringResource(R.string.home_first_restore), actions.onRestoreBackup)
-            TextAction(stringResource(R.string.home_first_mealie), actions.onConnectMealie)
-        }
-    }
-}
-
-@Composable
-private fun NothingPlanned(suggestions: List<RecipeSummary>, actions: HomeActions) {
-    val haptics = LocalHapticFeedback.current
-    TonalBox {
-        BoxHeader(stringResource(R.string.home_today_empty))
-        if (suggestions.isEmpty()) {
-            TextAction(stringResource(R.string.home_today_plan), { actions.onOpenPlan(null) }, icon = R.drawable.ic_add)
-        } else {
-            Column(Modifier.padding(top = Space.s12), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
-                suggestions.forEach { recipe ->
-                    RecipeRow(
-                        recipe = recipe,
-                        onClick = { actions.onOpenRecipe(recipe.id) },
-                        onLongClick = { actions.onRecipeMenu(recipe, it) },
-                        trailing = {
-                            TextAction(stringResource(R.string.recipe_action_plan), {
-                                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                                actions.onPlanToday(recipe)
-                            })
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** Tapping a day opens the plan there; tapping the header opens it at today. */
-@Composable
-private fun WeekBox(state: HomeUiState, onOpenPlan: (LocalDate?) -> Unit, modifier: Modifier = Modifier) {
-    val locale = currentLocale()
-    val planned = remember(state.week) { state.week.map { it.date }.toSet() }
-    val days = remember(state.weekStart) { DayOfWeek.entries.map { state.weekStart.with(it) } }
-    // A week with nothing planned has no row of marks, so no empty row stands under its dates.
-    val marked = days.any { it in planned }
-    TonalBox(modifier, contentPadding = PaddingValues(start = BoxPadding, end = BoxPadding, bottom = Space.s12)) {
-        BoxHeader(
-            title = stringResource(R.string.home_this_week),
-            // No count of nothing: an empty week shows as much in its strip.
-            meta =
-                days.count { it in planned }.takeIf { it > 0 }?.let { count ->
-                    pluralStringResource(R.plurals.home_week_planned, count, count, days.size)
-                },
-            chevron = true,
-            modifier =
-                Modifier
-                    .heightIn(min = TouchTarget)
-                    .clickable(role = Role.Button) { onOpenPlan(null) },
-        )
-        Row(
-            Modifier
-                .padding(top = Space.s4)
-                .balancedBelow(),
-        ) {
-            days.forEach { day ->
-                WeekDay(
-                    day = day,
-                    today = state.date,
-                    planned = day in planned,
-                    marked = marked,
-                    locale = locale,
-                    onClick = { onOpenPlan(day) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-/**
- * Centred in their columns, the days stand in from the box's sides by more than its padding. The strip leaves as
- * much again below itself, so it sits as far from the box's foot as from its sides.
- */
-private fun Modifier.balancedBelow(): Modifier =
-    layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints)
-        // Rounded as the circle's place in its column is, so the two match to the pixel.
-        val inset = ((placeable.width / DayOfWeek.entries.size.toFloat() - TodayCircle.toPx()) / 2).roundToInt().coerceAtLeast(0)
-        layout(placeable.width, placeable.height + inset) { placeable.place(0, 0) }
-    }
-
-@Composable
-private fun WeekDay(
-    day: LocalDate,
-    today: LocalDate,
-    planned: Boolean,
-    marked: Boolean,
-    locale: Locale,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = AromaTheme.colors
-    val past = day.isBefore(today)
-    val isToday = day == today
-    val name = remember(day, locale) { weekdayShort(day, locale) }
-    val described = stringResource(if (planned) R.string.home_week_day_planned else R.string.home_week_day_free, name, day.dayOfMonth)
-    Column(
-        modifier
-            .clip(AromaTheme.shapes.box)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = Space.s4)
-            .semantics(mergeDescendants = true) {
-                contentDescription = described
-                selected = isToday
-            },
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(name, style = AromaTheme.type.meta, color = if (past) colors.inkTertiary else colors.inkSecondary)
-        Box(
-            Modifier
-                .padding(top = Space.s4)
-                .size(TodayCircle)
-                .then(if (isToday) Modifier.background(colors.ink, CircleShape) else Modifier),
-            contentAlignment = Alignment.Center,
-        ) {
-            val figureStyle = AromaTheme.type.cardTitle.tabular()
-            Text(
-                text = day.dayOfMonth.toString(),
-                style = figureStyle,
-                color =
-                    when {
-                        isToday -> colors.onInk
-                        past -> colors.inkTertiary
-                        else -> colors.ink
-                    },
-                textAlign = TextAlign.Center,
-                modifier = Modifier.figuresCentred(figureStyle.fontSize),
-            )
-        }
-        if (marked) {
-            Box(
-                Modifier
-                    .padding(top = Space.s4)
-                    .size(PlannedDot)
-                    .then(if (planned) Modifier.background(colors.accent, CircleShape) else Modifier),
-            )
-        }
-    }
-}
-
-private val TodayCircle = 32.dp
-private val PlannedDot = 4.dp
-
-@Composable
-private fun ShoppingBox(open: Int, onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    LinkBox(R.drawable.ic_basket, stringResource(R.string.home_shopping_list), onOpen, modifier) {
-        RollingText(pluralStringResource(R.plurals.home_shopping_open, open, open), style = AromaTheme.type.meta)
-    }
-}
-
-/** Lists today's ingredients at hand, e.g. "Mit Zucchini, Feta und Reis", or a hint when there are none. */
-@Composable
-private fun PantryBox(have: List<String>, onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    LinkBox(R.drawable.ic_pantry, stringResource(R.string.pantry_title), onOpen, modifier) {
-        Text(
-            text = if (have.isEmpty()) stringResource(R.string.pantry_hint) else stringResource(R.string.pantry_with, spokenList(have)),
-            style = AromaTheme.type.meta,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/** A box that opens a page of its own: the [icon]'s mark, the [title] over its [meta] line, and a chevron. */
-@Composable
-private fun LinkBox(
-    @DrawableRes icon: Int,
-    title: String,
-    onOpen: () -> Unit,
-    modifier: Modifier = Modifier,
-    meta: @Composable () -> Unit,
-) {
-    TonalBox(modifier, onClick = onOpen) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconCircleMark(icon)
-            Column(
-                Modifier
-                    .weight(1f)
-                    .padding(start = Space.s12),
-            ) {
-                Text(title, style = AromaTheme.type.label)
-                meta()
-            }
-            Icon(
-                painterResource(R.drawable.ic_chevron_right),
-                contentDescription = null,
-                tint = AromaTheme.colors.inkSecondary,
-                modifier = Modifier.size(Glyph.control),
-            )
-        }
-    }
-}
-
-/** The title keeps to the page's column, [columnWidth] wide, while the row runs on past it to the page's edges. */
-@Composable
-private fun Ideas(
-    recipes: List<RecipeSummary>,
-    actions: HomeActions,
-    onShowAll: () -> Unit,
-    columnWidth: Dp,
-    modifier: Modifier = Modifier,
-) {
-    BoxWithConstraints(modifier.padding(top = SectionGap)) {
-        // The first card stands on the column's margin.
-        val inset = ((maxWidth - columnWidth) / 2).coerceAtLeast(0.dp) + PageMargin
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            SectionTitle(
-                title = stringResource(R.string.home_ideas),
-                actionLabel = stringResource(R.string.action_show_all),
-                onAction = onShowAll,
-                modifier = Modifier.pageColumn(columnWidth),
-            )
-            IdeasRow(recipes, actions, inset)
-        }
-    }
-}
-
-@Composable
-private fun IdeasRow(recipes: List<RecipeSummary>, actions: HomeActions, inset: Dp) {
-    val lines = rememberTitleLines(recipes.map { it.name }, CarouselCardWidth)
-    val row = rememberLazyListState()
-    SideArrows(row, CarouselPhotoMiddle) {
-        LazyRow(
-            state = row,
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = inset),
-            horizontalArrangement = Arrangement.spacedBy(GridColumnGap),
-        ) {
-            items(recipes, key = { it.id }) { recipe ->
-                RecipeCard(
-                    recipe = recipe,
-                    onClick = { actions.onOpenRecipe(recipe.id) },
-                    onLongClick = { actions.onRecipeMenu(recipe, it) },
-                    titleLines = lines,
-                    modifier = Modifier.width(CarouselCardWidth),
-                )
-            }
-        }
-    }
-}
-
-/** [top] is the room above the section, none where it leads a column. */
-@Composable
-private fun Quick(recipes: List<RecipeSummary>, actions: HomeActions, modifier: Modifier = Modifier, top: Dp = SectionGap) {
-    Column(modifier.padding(top = top)) {
-        SectionTitle(stringResource(R.string.home_quick))
-        Column(Modifier.padding(horizontal = PageMargin), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
-            recipes.forEach { recipe ->
-                RecipeRow(
-                    recipe = recipe,
-                    onClick = { actions.onOpenRecipe(recipe.id) },
-                    onLongClick = { actions.onRecipeMenu(recipe, it) },
-                )
-            }
-        }
-    }
-}
-
-/** [top] is the room above the section, none where it leads a column. */
-@Composable
-private fun Newest(recipe: RecipeSummary, actions: HomeActions, modifier: Modifier = Modifier, top: Dp = SectionGap) {
-    Column(modifier.padding(top = top)) {
-        SectionTitle(stringResource(R.string.home_newest))
-        Column(
-            Modifier
-                .padding(horizontal = PageMargin)
-                .clickable(
-                    role = Role.Button,
-                    onClickLabel = stringResource(R.string.home_open_recipe),
-                ) { actions.onOpenRecipe(recipe.id) },
-        ) {
-            RecipeImage(
-                image = recipe.photo,
-                size = PhotoSize.Small,
-                shape = AromaTheme.shapes.cardImage,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(NEWEST_PHOTO),
-            )
-            // Meta, then name, as on a card.
-            Column(Modifier.padding(top = CardCaptionTop)) {
-                RecipeMetaLine(recipe, Modifier.padding(bottom = EyebrowGap))
-                Text(recipe.name, style = AromaTheme.type.section)
-            }
-            if (recipe.description.isNotBlank()) {
-                Text(
-                    text = recipe.description,
-                    style = AromaTheme.type.headnote,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = Space.s4),
-                )
-            }
-        }
-    }
-}
-
-/**
- * Twice as wide as tall: on a phone the week still shows under today's dish, and the photo grows with its box on
- * larger windows.
- */
-private const val TODAY_PHOTO = 2f
-
-/** Today's photo takes at most this share of the window's height. */
-private const val TODAY_PHOTO_MAX_SHARE = 0.45f
-private const val NEWEST_PHOTO = 4f / 3f
-
-/**
- * Cross-fades the rate prompt without animating its size; [roomAtOnce] times the size change. With a box above it
- * ([afterBox]), the prompt stands [BoxGap] under it.
- */
-@Composable
-private fun RatePromptSlot(toRate: RateReminder?, actions: HomeActions, afterBox: Boolean, modifier: Modifier = Modifier) {
-    AnimatedContent(
-        targetState = toRate,
-        contentKey = { it?.recipeId },
-        transitionSpec = { fadeIn(Motion.state()) togetherWith fadeOut(Motion.edge()) using roomAtOnce() },
-        modifier = modifier.fillMaxWidth(),
-        label = "ratePrompt",
-    ) { reminder ->
-        if (reminder != null) RatePrompt(reminder, actions, Modifier.boxAfter(afterBox))
-    }
-}
-
-/**
- * Snaps to the new size: at once when growing, and halfway into the fade-out when shrinking,
- * so the list closes up only over a box that has nearly faded.
- */
-private fun roomAtOnce(): SizeTransform =
-    SizeTransform(clip = false) { initial, target -> if (target.height < initial.height) snap(Motion.EDGE / 2) else snap() }
-
-/** In-app rating prompt for the last cooked recipe, instead of a notification. */
-@Composable
-private fun RatePrompt(toRate: RateReminder, actions: HomeActions, modifier: Modifier = Modifier) {
-    TonalBox(modifier, contentPadding = PaddingValues()) {
-        Box {
-            // Bottom gap matches the top once the stars' touch padding is subtracted.
-            Row(Modifier.padding(start = BoxPadding, top = Space.s12, bottom = Space.s16 - ratingTouchInset(RateStarSize))) {
-                RecipeImage(
-                    image = toRate.photo,
-                    size = PhotoSize.Small,
-                    shape = AromaTheme.shapes.thumbnail,
-                    fallbackIconSize = Glyph.control,
-                    modifier =
-                        Modifier
-                            .padding(top = Space.s4)
-                            .size(ThumbnailSize)
-                            .clip(AromaTheme.shapes.thumbnail)
-                            .clickable(onClickLabel = stringResource(R.string.home_open_recipe)) { actions.onOpenRecipe(toRate.recipeId) }
-                            .semantics { contentDescription = toRate.name },
-                )
-                Spacer(Modifier.width(Space.s16))
-                // Text clears the close button, but the stars may pass under it so five fit on small phones.
-                Column(Modifier.weight(1f)) {
-                    // A small line above the name, as in today's box.
-                    Text(
-                        text = stringResource(R.string.cook_rate_question),
-                        style = AromaTheme.type.meta,
-                        modifier = Modifier.padding(end = TouchTarget, bottom = EyebrowGap),
-                    )
-                    Text(
-                        text = toRate.name,
-                        style = AromaTheme.type.cardTitle,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(end = TouchTarget),
-                    )
-                    RatingStars(
-                        rating = toRate.stars?.toDouble(),
-                        starSize = RateStarSize,
-                        onRate = actions.onRateCooked,
-                        // Aligns the first star's glyph, not its touch area, with the text.
-                        modifier = Modifier.offset(x = -ratingTouchInset(RateStarSize)),
-                    )
-                }
-            }
-            IconButton(
-                R.drawable.ic_close,
-                stringResource(R.string.home_rate_dismiss),
-                actions.onDismissReminder,
-                modifier =
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = Space.s4, end = Space.s4),
-            )
-        }
-    }
-}
-
-private val RateStarSize = 28.dp
-
-/** Today's box and the week, in one column or side by side as the page will set them. */
-@Composable
-private fun HomeLoading(columns: Panes?, photoMax: Dp, modifier: Modifier = Modifier) {
-    if (columns == null) {
-        Column(modifier.padding(horizontal = PageMargin)) {
-            TodaySkeleton(photoMax)
-            WeekSkeleton(Modifier.padding(top = BoxGap))
-        }
-    } else {
-        Row(modifier) {
-            TodaySkeleton(
-                photoMax,
-                Modifier
-                    .width(columns.start)
-                    .padding(horizontal = PageMargin),
-            )
-            WeekSkeleton(
-                Modifier
-                    .width(columns.end)
-                    .padding(horizontal = PageMargin),
-            )
-        }
-    }
-}
-
-@Composable
-private fun TodaySkeleton(photoMax: Dp, modifier: Modifier = Modifier) {
-    Column(modifier) {
-        Skeleton(Modifier.photoSize(TODAY_PHOTO, photoMax), shape = AromaTheme.shapes.box)
-        SkeletonLine(
-            Modifier
-                .padding(top = Space.s16)
-                .fillMaxWidth(TITLE_SHARE),
-        )
-    }
-}
-
-@Composable
-private fun WeekSkeleton(modifier: Modifier = Modifier) {
-    Skeleton(
-        modifier
-            .fillMaxWidth()
-            .height(WeekSkeletonHeight),
-        shape = AromaTheme.shapes.box,
-    )
-}
-
-private const val TITLE_SHARE = 0.6f
-private val WeekSkeletonHeight = 120.dp

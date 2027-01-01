@@ -1,200 +1,123 @@
 package app.aroma.data.sync.mealie
 
-import app.aroma.core.model.MealType
-import app.aroma.core.model.enumOrNull
+import app.aroma.core.model.Meal
 import app.aroma.data.local.MealPlanEntity
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
+import app.aroma.data.local.MealieKind
+import app.aroma.data.local.MealieLink
+import app.aroma.data.local.NOT_AGREED
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Syncs the meal plan from five weeks back to six months ahead; meals outside stay untouched. Identical meals are
- * matched, and on conflict the newer version wins while the other is kept as a separate meal.
+ * Syncs the meals planned from five weeks back to half a year ahead. If both sides changed one, both versions are
+ * planned. A meal waits until the other side has its recipe.
  */
-internal class PlanSync(private val round: SyncRound) {
+internal class PlanSync(private val round: SyncRound, private val localIds: Map<String, String>) {
     private val api = round.api
+    private val links = round.links
     private val dao = round.database.mealPlan()
+    private val mealieIds = localIds.entries.associate { (mealieId, localId) -> localId to mealieId }
+
+    private val knowsEveryMeal = MealieVersion.isAtLeast(round.session.serverVersion, 3, 7)
 
     suspend fun run() {
         val today = LocalDate.now(round.clock)
         val from = today.minusDays(PAST_DAYS)
         val to = today.plusDays(AHEAD_DAYS)
-        val server = api.mealPlans(from.toString(), to.toString()).items
-        val recipes = round.links.recipeLinks()
-        val localRecipe = recipes.associate { it.mealieId to it.localId }
-        val mealieRecipe = recipes.associate { it.localId to it.mealieId }
-        val links = round.links.links(MealieKind.Plan)
-        val byMealie = links.associateBy { it.mealieId }
-        for (meal in server) {
-            currentCoroutineContext().ensureActive()
-            val id = meal.text("id") ?: continue
-            val link = byMealie[id]
-            val entity = link?.let { dao.get(it.localId) }
-            val theirs = said(meal, localRecipe)
-            when {
-                link == null -> {
-                    adopt(meal, theirs)
-                }
-
-                entity == null -> {
-                    orMissing { api.deleteMealPlanEntry(id.toInt()) }
-                    round.links.deleteLink(MealieKind.Plan, link.localId)
-                }
-
-                else -> {
-                    merge(link, entity, meal, theirs, localRecipe, mealieRecipe)
-                }
-            }
-        }
-        val listed = server.mapNotNullTo(mutableSetOf()) { it.text("id") }
-        for (link in links.filter { it.mealieId !in listed }) {
-            val entity = dao.get(link.localId)
-            // Outside the queried range, so missing doesn't mean deleted.
-            if (entity != null && LocalDate.parse(entity.day) !in from..to) continue
-            round.transaction {
-                if (entity != null && entity.updatedAt == link.localVersion) dao.delete(entity.id)
-                round.links.deleteLink(MealieKind.Plan, link.localId)
-            }
-        }
-        val linked = round.links.links(MealieKind.Plan).mapTo(mutableSetOf()) { it.localId }
-        for (entity in dao.range(from.toString(), to.toString()).filter { it.id !in linked }) make(entity, mealieRecipe)
+        // Meals of a recipe the phone deleted during this run. The next one asks whether Mealie lets the recipe go.
+        val deletedSince = links.deletedRecipes().mapNotNull { links.recipeLink(it)?.mealieId }
+        round.pass(
+            MealieKind.Plan,
+            api.mealPlans("$from", "$to").items.filter { it.text("recipeId") !in deletedSince },
+            rows = { dao.range(from, to).map { it.trimmed() } },
+            row = { dao.get(it)?.trimmed() },
+            id = MealPlanEntity::id,
+            adopt = ::adopt,
+            merge = ::merge,
+            create = { here -> if (here.isShared) agree(here, api.createMealPlanEntry(fields(here))) },
+            removeOnPhone = { link, here -> if (here.updatedAt == link.localVersion) dao.delete(here.id) },
+            deleteInMealie = { api.deleteMealPlanEntry(it.toInt()) },
+            isInReach = { it.day in from..to },
+        )
     }
 
-    /** A meal's comparable content; [recipe] is "mealie:" and Mealie's id while the phone lacks the recipe. */
-    private data class Said(
-        val day: String,
-        val meal: String,
-        val recipe: String?,
-        val title: String,
-        val note: String,
-    ) {
-        /** Names a recipe the phone doesn't have yet. */
-        val awaitsRecipe: Boolean get() = recipe?.startsWith("mealie:") == true
-    }
+    /** Before 3.7 Mealie knows no snacks, drinks and desserts. There they are side dishes, on the phone they stay what they are. */
+    private val Meal.nameInMealie: String
+        get() = if (knowsEveryMeal || this !in setOf(Meal.Snack, Meal.Drink, Meal.Dessert)) mealieName else Meal.Side.mealieName
 
-    private fun said(meal: JsonObject, localRecipe: Map<String, String>) =
-        Said(
-            day = meal.text("date").orEmpty().take(DATE_LENGTH),
-            meal = mealTypeOf(meal.text("entryType")).name,
-            recipe = meal.text("recipeId")?.let { localRecipe[it] ?: "mealie:$it" },
-            title = meal.text("title").orEmpty().trim(),
-            note = meal.text("text").orEmpty().trim(),
+    private val JsonObject.meal: Meal get() = mealOf(text("entryType"))
+
+    private val JsonObject.day: LocalDate get() = LocalDate.parse(text("date").orEmpty().take(DATE_LENGTH))
+
+    /** A recipe the phone does not have yet goes by its id in Mealie. */
+    private fun MealPlanEntity.with(theirs: JsonObject): MealPlanEntity =
+        copy(
+            day = theirs.day,
+            meal = if (theirs.meal.nameInMealie == meal.nameInMealie) meal else theirs.meal,
+            recipeId = theirs.text("recipeId")?.let { localIds[it] ?: it },
+            title = theirs.text("title").orEmpty().trim(),
+            note = theirs.text("text").orEmpty().trim(),
         )
 
-    private fun said(entity: MealPlanEntity) = Said(entity.day, entity.meal, entity.recipeId, entity.title.trim(), entity.note.trim())
+    /** Meals from Aroma 1.1 can have spaces around their words, which are no difference. */
+    private fun MealPlanEntity.trimmed(): MealPlanEntity = copy(title = title.trim(), note = note.trim())
 
-    /** Links a new Mealie meal to an identical unlinked local one, or creates it locally. */
-    private suspend fun adopt(meal: JsonObject, theirs: Said) {
-        val id = meal.text("id").orEmpty()
+    private val MealPlanEntity.isShared: Boolean get() = recipeId == null || recipeId in mealieIds
+
+    /** Joins a new one of Mealie's with the same one on the phone, or plans it there. */
+    private suspend fun adopt(meal: JsonObject) =
         round.transaction {
-            val linked = round.links.links(MealieKind.Plan).mapTo(mutableSetOf()) { it.localId }
-            val same = dao.range(theirs.day, theirs.day).firstOrNull { it.id !in linked && said(it) == theirs }
-            // Wait until the meal's recipe is on the phone; a later run adopts the meal.
-            if (same == null && theirs.awaitsRecipe) return@transaction
-            val entity = same ?: entityOf(UUID.randomUUID().toString(), theirs, round.now()).also { dao.insert(it) }
-            round.links.upsertLinks(listOf(MealieLink(MealieKind.Plan, entity.id, id, entity.updatedAt, meal.toString())))
+            val now = round.now()
+            val new = MealPlanEntity(UUID.randomUUID().toString(), meal.day, meal.meal, null, "", "", now, now).with(meal)
+            val planned = dao.range(new.day, new.day).map { it.trimmed() }
+            val same = planned.firstOrNull { it.with(meal) == it && links.link(MealieKind.Plan, it.id) == null }
+            if (same == null && !new.isShared) return@transaction
+            if (same == null) dao.upsert(new)
+            agree(same ?: new, meal)
         }
-    }
 
-    private suspend fun merge(
-        link: MealieLink,
-        entity: MealPlanEntity,
-        meal: JsonObject,
-        theirs: Said,
-        localRecipe: Map<String, String>,
-        mealieRecipe: Map<String, String>,
-    ) {
-        val agreed = link.base?.let { said(it.json(), localRecipe) }
-        val changedThere = agreed?.let { it != theirs } ?: (said(entity) != theirs)
-        val changedHere = entity.updatedAt != link.localVersion
-        when {
-            changedHere && changedThere && said(entity) != theirs -> {
-                val mealieNewer = (instantOf(meal.text("updatedAt"))?.toEpochMilli() ?: 0L) > entity.updatedAt
-                if (mealieNewer) {
-                    take(link, entity, meal, theirs, beside = said(entity))
-                } else {
-                    // Keep Mealie's version as a separate meal and as the new base before overwriting it.
-                    val agreed = link.copy(base = meal.toString())
-                    round.transaction {
-                        keepBeside(theirs)
-                        round.links.upsertLinks(listOf(agreed))
-                    }
-                    push(agreed, entity, meal, mealieRecipe)
-                }
-            }
-
-            changedHere -> {
-                push(link, entity, meal, mealieRecipe)
-            }
-
-            changedThere -> {
-                take(link, entity, meal, theirs)
-            }
-
-            link.base == null -> {
-                round.links.upsertLinks(listOf(link.copy(base = meal.toString())))
-            }
-        }
-    }
-
-    /** Applies Mealie's [meal] locally, keeping the losing local version [beside] in the same transaction. */
-    private suspend fun take(
-        link: MealieLink,
-        entity: MealPlanEntity,
-        meal: JsonObject,
-        theirs: Said,
-        beside: Said? = null,
-    ) {
-        // Keep the local meal until the recipe arrives.
-        if (theirs.awaitsRecipe) return
-        val now = round.now()
+    private suspend fun merge(link: MealieLink, here: MealPlanEntity, meal: JsonObject) {
+        val theirs = here.with(meal)
+        if (theirs == here) return agree(here, meal)
+        if (theirs == link.base?.let { here.with(it.json().withSentIn(meal)) }) return send(here, meal)
+        if (!theirs.isShared) return
         round.transaction {
-            if (dao.get(entity.id)?.updatedAt != entity.updatedAt) return@transaction
-            dao.upsert(entityOf(entity.id, theirs, now).copy(createdAt = entity.createdAt))
-            round.links.upsertLinks(listOf(link.copy(localVersion = now, base = meal.toString())))
-            beside?.let { keepBeside(it) }
+            if (dao.get(here.id)?.updatedAt != here.updatedAt) return@transaction
+            val now = round.now()
+            if (here.updatedAt != link.localVersion) {
+                dao.upsert(here.copy(id = UUID.randomUUID().toString(), createdAt = now, updatedAt = now))
+            }
+            val taken = theirs.copy(updatedAt = now)
+            dao.upsert(taken)
+            agree(taken, meal)
         }
     }
 
-    private suspend fun push(link: MealieLink, entity: MealPlanEntity, meal: JsonObject, mealieRecipe: Map<String, String>) {
-        val recipe = entity.recipeId?.let { mealieRecipe[it] ?: return }
-        val sent = api.updateMealPlanEntry(link.mealieId.toInt(), JsonObject(meal + fields(entity, recipe)))
-        round.links.upsertLinks(listOf(link.copy(localVersion = entity.updatedAt, base = sent.toString())))
+    /** If Mealie refuses a change, its meal stays as it is there and the phone's becomes one of its own. */
+    private suspend fun send(here: MealPlanEntity, meal: JsonObject) {
+        if (!here.isShared) return
+        val fields = fields(here)
+        round.agree(MealieKind.Plan, here.id, meal.sending(fields), NOT_AGREED)
+        if (round.item { agree(here, api.updateMealPlanEntry(meal.id.toInt(), JsonObject(meal + fields))) }) return
+        round.transaction {
+            links.deleteLink(MealieKind.Plan, here.id)
+            adopt(meal)
+        }
     }
 
-    /** Creates [entity] in Mealie once its recipe is linked. */
-    private suspend fun make(entity: MealPlanEntity, mealieRecipe: Map<String, String>) {
-        val recipe = entity.recipeId?.let { mealieRecipe[it] ?: return }
-        val made = api.createMealPlanEntry(CreateMealPlanDto(entity.day, entity.mealType().mealieName, entity.title, entity.note, recipe))
-        round.links.upsertLinks(
-            listOf(MealieLink(MealieKind.Plan, entity.id, made.text("id").orEmpty(), entity.updatedAt, made.toString())),
-        )
-    }
+    private suspend fun agree(here: MealPlanEntity, meal: JsonObject) = round.agree(MealieKind.Plan, here.id, meal, here.updatedAt)
 
-    /** Keeps a conflict's losing version as a separate meal. */
-    private suspend fun keepBeside(version: Said) {
-        if (version.awaitsRecipe) return
-        dao.insert(entityOf(UUID.randomUUID().toString(), version, round.now()))
-    }
-
-    private fun fields(entity: MealPlanEntity, recipe: String?): Map<String, JsonElement> =
-        mapOf(
-            "date" to JsonPrimitive(entity.day),
-            "entryType" to JsonPrimitive(entity.mealType().mealieName),
-            "title" to JsonPrimitive(entity.title),
-            "text" to JsonPrimitive(entity.note),
-            "recipeId" to (recipe?.let(::JsonPrimitive) ?: JsonNull),
-        )
-
-    private fun entityOf(id: String, said: Said, now: Long) =
-        MealPlanEntity(id, said.day, said.meal, said.recipe, said.title, said.note, now, now)
-
-    private fun MealPlanEntity.mealType(): MealType = enumOrNull<MealType>(meal) ?: MealType.Dinner
+    private fun fields(here: MealPlanEntity): JsonObject =
+        buildJsonObject {
+            put("date", "${here.day}")
+            put("entryType", here.meal.nameInMealie)
+            put("recipeId", here.recipeId?.let(mealieIds::get))
+            put("title", here.title)
+            put("text", here.note)
+        }
 
     private companion object {
         const val PAST_DAYS = 35L

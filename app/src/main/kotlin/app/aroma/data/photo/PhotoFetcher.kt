@@ -9,15 +9,14 @@ import coil3.fetch.FetchResult
 import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
 import coil3.key.Keyer
+import coil3.memory.MemoryCache
 import coil3.request.Options
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 import java.io.FileNotFoundException
 
-/** Coil model for a recipe photo; see [PhotoFetcher]. */
 data class PhotoRequest(val photo: Photo, val size: PhotoSize)
 
-/** Serves a [PhotoRequest] from [store], which downloads photos missing on the device. */
 class PhotoFetcher(private val request: PhotoRequest, private val store: PhotoStore) : Fetcher {
     override suspend fun fetch(): FetchResult {
         val file = store.load(request.photo, request.size) ?: throw FileNotFoundException("No photo ${request.photo.id}")
@@ -28,7 +27,6 @@ class PhotoFetcher(private val request: PhotoRequest, private val store: PhotoSt
         override fun create(data: PhotoRequest, options: Options, imageLoader: ImageLoader): Fetcher = PhotoFetcher(data, store)
     }
 
-    /** Keys by photo id and size; a replaced picture gets a new id, so it never hits a stale entry. */
     object Key : Keyer<PhotoRequest> {
         override fun key(data: PhotoRequest, options: Options): String = memoryKey(data.photo, data.size)
     }
@@ -36,7 +34,14 @@ class PhotoFetcher(private val request: PhotoRequest, private val store: PhotoSt
     companion object {
         private const val JPEG = "image/jpeg"
 
-        /** Lets screens show a cached smaller size as the placeholder. */
         fun memoryKey(photo: Photo, size: PhotoSize): String = "photo:${photo.id}:${size.name}"
     }
 }
+
+/** The [photo] as large as it is in memory. It stands in while a larger one loads, so that its place is never empty. */
+internal fun MemoryCache.largest(photo: Photo): MemoryCache.Key? =
+    PhotoSize.entries
+        .map { MemoryCache.Key(PhotoFetcher.memoryKey(photo, it)) }
+        .mapNotNull { key -> this[key]?.let { key to it.image.width } }
+        .maxByOrNull { (_, width) -> width }
+        ?.first

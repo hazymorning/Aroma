@@ -1,262 +1,259 @@
 package app.aroma.feature.pantry
 
+import androidx.compose.foundation.lazy.items
 import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import app.aroma.core.format.Pantry
+import app.aroma.core.model.Ingredient
 import app.aroma.core.model.Meal
-import app.aroma.core.model.Organizers
+import app.aroma.core.model.PantryMatch
 import app.aroma.core.model.PantryRecipe
 import app.aroma.core.model.PantryWord
+import app.aroma.core.model.RecipeSummary
+import app.aroma.core.model.ShoppingItem
+import app.aroma.core.model.ShoppingList
 import app.aroma.core.model.Staple
 import app.aroma.core.model.enumOrNull
-import app.aroma.data.repository.OrganizerRepository
+import app.aroma.core.model.pick
+import app.aroma.data.AromaError
 import app.aroma.data.repository.PantryIndex
 import app.aroma.data.repository.PantryRepository
+import app.aroma.data.repository.RecipeRepository
+import app.aroma.data.repository.ShoppingRepository
 import app.aroma.data.settings.SettingsRepository
+import app.aroma.ui.AromaViewModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.shareIn
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import java.time.Clock
+import kotlinx.coroutines.flow.runningFold
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 sealed interface PantryEvent {
-    /** [before] allows undo. */
     data class Cleared(val before: List<String>) : PantryEvent
+
+    data class AddedToList(val listName: String) : PantryEvent
 }
 
-/**
- * Matches the pantry against every recipe off the main thread.
- * The pantry persists until the day ends, and new or changed recipes are indexed while the page shows.
- */
+@OptIn(ExperimentalCoroutinesApi::class)
 class PantryViewModel(
     private val pantry: PantryRepository,
-    organizers: OrganizerRepository,
+    private val recipes: RecipeRepository,
+    private val shopping: ShoppingRepository,
     private val settings: SettingsRepository,
     private val saved: SavedStateHandle,
-    private val clock: Clock = Clock.systemDefaultZone(),
-) : ViewModel() {
-    private val have = MutableStateFlow(saved.get<ArrayList<String>>(HAVE)?.toList().orEmpty())
+) : AromaViewModel<PantryEvent>() {
+    /** What is at hand is forgotten the day after, but not while the cook looks at this page. */
+    @Volatile
+    private var opened = LocalDate.now()
     private val query = MutableStateFlow("")
-    private val meal = MutableStateFlow(enumOrNull<Meal>(saved.get<String>(MEAL)))
+    private val meal = saved.getStateFlow<String?>(MEAL, null).map { enumOrNull<Meal>(it) }
+    private val chosen: Flow<Chosen> =
+        settings.settings
+            .onStart { opened = LocalDate.now() }
+            .map { it.pantrySince(opened) }
+            .distinctUntilChanged()
+            .runningFold(Chosen()) { before, have -> Chosen(have, before.sinceOpened.adding(have)) }
+            .drop(1)
     private val staples = settings.settings.map { it.staples }.distinctUntilChanged()
-    private val organizers = organizers.organizers()
+    private val index = pantry.index.onEach { if (!it.isComplete) change { pantry.fill() } }
+    private val foods: StateFlow<Foods?> = combine(index, staples, ::foodsIn).flowOn(Dispatchers.Default).whileShown(null)
 
-    private val mutableState = MutableStateFlow(PantryUiState())
-    val state: StateFlow<PantryUiState> = mutableState.asStateFlow()
+    /** What is open on the shopping list that would be filled. */
+    private val toBuy: Flow<List<ShoppingItem>> =
+        combine(shopping.lists(), settings.settings.map { it.lastShoppingList }) { lists, lastUsed -> lists.pick(lastUsed)?.id }
+            .distinctUntilChanged()
+            .flatMapLatest { id -> if (id == null) flowOf(null) else shopping.list(id) }
+            .map { it.open() }
+            .distinctUntilChanged()
+    private val buying = mutableMapOf<String, Job>()
 
-    private val outbox = Channel<PantryEvent>(Channel.BUFFERED)
-    val events: Flow<PantryEvent> = outbox.receiveAsFlow()
-
-    /** Offered foods and the staples they were computed for; see [offeredOf]. */
-    @Volatile
-    private var offered: Pair<Set<Staple>, List<String>>? = null
-
-    /** Latest index, for resolving typed input in [add]. */
-    @Volatile
-    private var latest = PantryIndex()
-
-    /** Cached with its inputs, since it changes only with the recipes or the staples. */
-    @Volatile
-    private var vocabulary: Triple<List<PantryRecipe>, Set<Staple>, List<PantryWord>>? = null
-
-    /** One read of the recipes, off the main thread, for both the matches and the indexing. */
-    private val index =
-        pantry.index
-            .onEach { latest = it }
+    val state: StateFlow<PantryUiState> =
+        combine(foods, chosen, meal, ::Choice)
+            .conflate()
+            .map { it to pageOf(it) }
+            .combine(toBuy) { (choice, page), items -> choice to page.copy(onList = page.matches.allOn(items, choice.recipes)) }
+            .combine(query) { (choice, page), text -> page.typing(text, choice) }
             .flowOn(Dispatchers.Default)
-            .shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
+            .whileShown(PantryUiState())
 
-    init {
-        viewModelScope.launch {
-            if (saved.get<ArrayList<String>>(HAVE) == null) {
-                val kept = settings.settings.first().pantryOn(LocalDate.now(clock))
-                if (have.value.isEmpty()) have.value = kept
-            }
-            have.drop(1).collect { picks ->
-                saved[HAVE] = ArrayList(picks)
-                settings.setPantry(picks, LocalDate.now(clock))
-            }
-        }
-        observe()
-        // Index new or changed recipes, and run again for changes that arrive mid-fill.
-        viewModelScope.launch {
-            index
-                .filter { !it.isComplete }
-                .conflate()
-                .collect { pantry.fill() }
-        }
+    private fun foodsIn(index: PantryIndex, staples: Set<Staple>) = Foods(index, staples, before = foods.value)
+
+    private fun pageOf(choice: Choice): PantryUiState {
+        val foods = choice.foods ?: return PantryUiState()
+        val (recipes, read, total) = foods.index
+        val have = choice.chosen.now
+        val offered = foods.offered.orEmpty()
+        // The cook's other foods lead, so the offered ones keep their places.
+        val others = choice.chosen.sinceOpened.filterNot { it.isAmong(offered) }
+        val matches = Pantry.matches(recipes, have, foods.staples)
+        val meals = Meal.CHOICES.filter { meal -> matches.any { meal.suits(it.recipe) } }
+        // With one kind of meal the page offers no choice, so none may hide a recipe there.
+        val meal = choice.meal.takeIf { meals.size > 1 && it in meals }
+        return PantryUiState(
+            have = have,
+            foods = (others + offered).map { it.offered(have) },
+            isGathering = foods.offered == null,
+            meals = meals,
+            meal = meal,
+            matches = if (meal == null) matches else matches.filter { meal.suits(it.recipe) },
+            staples = foods.staples,
+            read = read,
+            total = total,
+            isLoaded = true,
+        )
     }
 
-    private fun observe() {
-        // Matching is the slow part, so typing, which changes only the words offered, never runs it again.
-        val matched =
-            combine(have, meal, staples, index, organizers.onStart { emit(Organizers()) }, ::Choices)
-                .distinctUntilChanged()
-                .map(::matchedOf)
-        viewModelScope.launch {
-            combine(matched, query, ::stateOf)
-                .flowOn(Dispatchers.Default)
-                // Keep the latest typed text so a state computed for older input never reverts the field.
-                .collect { mutableState.value = it.copy(query = query.value) }
-        }
+    /** The recipes whose missing foods are all on the list. */
+    private fun List<PantryMatch>.allOn(items: List<ShoppingItem>, recipes: List<PantryRecipe>): Set<String> {
+        val listed = Pantry.listed(flatMapTo(mutableSetOf()) { it.missing }, items, recipes)
+        return filter { it.missing.isNotEmpty() && listed.containsAll(it.missing) }.mapTo(mutableSetOf()) { it.recipe.id }
     }
 
-    /** The page with nothing typed, and the foods that typing searches. */
-    private fun matchedOf(choices: Choices): Matched {
-        val index = choices.index
-        val all = index.recipes
-        val filed =
-            Meal.entries.filter { meal ->
-                meal.namesIn(choices.organizers).let { names ->
-                    names.isNotEmpty() &&
-                        all.any { it.filedUnder(names) }
-                }
-            }
-        val names = choices.meal?.namesIn(choices.organizers)
-        val pool = if (names == null) all else all.filter { it.filedUnder(names) }
-        val saved = all.filter { it.summary.isFavorite }.mapTo(mutableSetOf()) { it.summary.id }
-        val vocabulary = vocabularyOf(all, choices.staples)
-        // Usage counts are final only once every recipe is indexed.
-        val offered = offeredOf(vocabulary, choices.staples, settled = index.isComplete)
-        // Typed extras go first so the offered words keep their positions.
-        val typed = choices.have.filter { name -> offered.orEmpty().none { Pantry.sameFood(it, name) } }
-        val words =
-            typed.map { OfferedFood(it, chosen = true) } +
-                offered.orEmpty().map { name -> OfferedFood(name, chosen = choices.have.any { Pantry.sameFood(it, name) }) }
-        val state =
-            PantryUiState(
-                have = choices.have,
-                words = words,
-                isGathering = offered == null,
-                meals = filed,
-                meal = choices.meal,
-                matches = Pantry.matches(pool, choices.have, choices.staples, saved),
-                staples = choices.staples,
-                read = index.read,
-                total = index.total,
-                isLoaded = true,
-            )
-        return Matched(state, vocabulary)
+    /** Several foods typed in a row, as in "Zucchini Feta Reis", are offered together. */
+    private fun PantryUiState.typing(text: String, choice: Choice): PantryUiState {
+        if (choice.foods == null || text.isBlank()) return copy(query = text)
+        val vocabulary = choice.foods.vocabulary
+        val found = Pantry.suggestions(vocabulary, text, limit = SUGGESTED).map { it.name }.ifEmpty { knownIn(text, vocabulary) }
+        return copy(
+            query = text,
+            foods = found.map { it.offered(have) },
+            isGathering = false,
+            isTypedStaple = found.isEmpty() && Pantry.atHand(Ingredient(id = "", note = text), have = emptyList(), staples = staples),
+        )
     }
 
-    /** While typing, the words offered are the foods that match the text. */
-    private fun stateOf(matched: Matched, query: String): PantryUiState {
-        if (query.isBlank()) return matched.state
-        val words = Pantry.suggestions(matched.vocabulary, query, matched.state.have, OFFERED).map { OfferedFood(it.name, chosen = false) }
-        return matched.state.copy(words = words, isGathering = false)
+    /** The foods that the [text] names. While its last word is still being typed, those before it. */
+    private fun knownIn(text: String, vocabulary: List<PantryWord>): List<String> {
+        fun known(words: String) = Pantry.parse(words, vocabulary).filter { name -> vocabulary.any { it.name == name } }
+        return known(text).ifEmpty { known(text.trimEnd().substringBeforeLast(' ', "")) }
     }
 
-    /**
-     * The most used foods, frozen once known so taps toggle words in place even as recipes change.
-     * Recomputed only when the staples change; null until every recipe is indexed.
-     */
-    private fun offeredOf(vocabulary: List<PantryWord>, staples: Set<Staple>, settled: Boolean): List<String>? {
-        offered?.let { (forStaples, names) -> if (forStaples == staples) return names }
-        if (!settled) return null
-        return vocabulary.take(QUICK_PICKS).map { it.name }.also { offered = staples to it }
-    }
-
-    private fun vocabularyOf(recipes: List<PantryRecipe>, staples: Set<Staple>): List<PantryWord> {
-        vocabulary?.let { (forRecipes, forStaples, words) -> if (forRecipes === recipes && forStaples == staples) return words }
-        return Pantry.vocabulary(recipes, staples).also { vocabulary = Triple(recipes, staples, it) }
-    }
-
-    private fun PantryRecipe.filedUnder(names: List<String>): Boolean = (summary.categories + summary.tags).any { it.name in names }
-
-    /** Updates the field immediately; suggestions follow asynchronously. */
     fun onQueryChange(text: String) {
         query.value = text
-        mutableState.update { it.copy(query = text) }
     }
 
-    /** A single typed food resolves to a known food, then the top suggestion, then the raw text. */
+    /** A single word that no recipe uses stands for the first food suggested for it. */
     fun add() {
         val typed = query.value.trim()
         if (typed.isEmpty()) return
-        val words = vocabularyOf(latest.recipes, state.value.staples)
-        val parts = Pantry.parse(typed, words)
-        val chosen =
-            parts
-                .singleOrNull()
-                ?.let { part ->
-                    words.firstOrNull { Pantry.sameFood(it.name, part) }?.name
-                        ?: Pantry.suggestions(words, typed, have.value, 1).firstOrNull()?.name
-                        ?: part
-                }?.let(::listOf) ?: parts
-        // Clear the field first so the added food never shows next to its own suggestions.
-        onQueryChange("")
-        have.update { current -> current + chosen.filter { name -> current.none { Pantry.sameFood(it, name) } } }
+        query.value = ""
+        keep { have ->
+            val known = vocabulary()
+            val named = Pantry.parse(typed, known)
+            val unknown = named.singleOrNull()?.takeIf { name -> known.none { it.name == name } }
+            val suggested = unknown?.let { Pantry.suggestions(known, it, limit = 1).firstOrNull() }
+            have.adding(if (suggested == null) named else listOf(suggested.name))
+        }
     }
 
-    /** Picking a word while typing completes the entry, so the field clears for the next one. */
+    /** A food picked while typing completes the entry, and what was typed before it comes along. */
     fun toggle(name: String) {
-        val taking = have.value.none { Pantry.sameFood(it, name) }
-        if (taking) onQueryChange("")
-        have.update { current -> if (taking) current + name else current.filterNot { Pantry.sameFood(it, name) } }
+        val typed = query.value
+        query.value = ""
+        keep { have ->
+            val known = vocabulary()
+            val named =
+                listOf(Pantry.parse(typed, known), knownIn(typed, known)).firstOrNull { name.isAmong(it) }
+                    ?: (Pantry.parse(Pantry.beforeLast(typed), known) + name)
+            val all = have.adding(named)
+            if (name.isAmong(have)) all.filterNot { Pantry.sameFood(it, name) } else all
+        }
     }
 
-    fun clear() {
-        val before = have.value
+    private fun vocabulary(): List<PantryWord> = foods.value?.vocabulary.orEmpty()
+
+    fun clearFoods() {
+        val before = state.value.have
         if (before.isEmpty()) return
-        have.value = emptyList()
-        viewModelScope.launch { outbox.send(PantryEvent.Cleared(before)) }
+        keep { emptyList() }
+        send(PantryEvent.Cleared(before))
     }
 
-    fun restore(before: List<String>) {
-        have.value = before
+    fun restore(before: List<String>) = keep { it.adding(before) }
+
+    private fun keep(foods: (List<String>) -> List<String>) =
+        change { withContext(Dispatchers.Default) { settings.changePantry(opened, foods) } }
+
+    /** Puts what the [recipe] needs on the list used last, without what is on it already. */
+    fun buy(recipe: RecipeSummary) {
+        if (buying[recipe.id]?.isActive == true) return
+        buying[recipe.id] =
+            change {
+                val app = settings.settings.first()
+                val whole = recipes.get(recipe.id) ?: throw AromaError.NotFound()
+                val list = shopping.listToFill(app.lastShoppingList)
+                val open = shopping.list(list.id).first().open()
+                val others =
+                    foods.value
+                        ?.index
+                        ?.recipes
+                        .orEmpty()
+                val lines =
+                    withContext(Dispatchers.Default) {
+                        val missing = Pantry.missing(whole.ingredients, app.pantrySince(opened), app.staples)
+                        val listed = Pantry.listed(missing.values.flatten(), open, others)
+                        missing.filterValues { foods -> !listed.containsAll(foods) }.keys
+                    }
+                if (lines.isEmpty()) return@change
+                shopping.addRecipe(list.id, whole, scale = 1.0, chosen = lines)
+                settings.change { it.copy(lastShoppingList = list.id) }
+                send(PantryEvent.AddedToList(list.name))
+            }
     }
 
-    /** Null shows all kinds of dish. */
     fun chooseMeal(meal: Meal?) {
-        this.meal.value = meal
         saved[MEAL] = meal?.name
     }
 
-    fun toggleStaple(staple: Staple) {
-        viewModelScope.launch { settings.toggleStaple(staple) }
+    fun toggleStaple(staple: Staple) =
+        change { settings.change { it.copy(staples = if (staple in it.staples) it.staples - staple else it.staples + staple) } }
+
+    fun resetStaples() = change { settings.change { it.copy(staples = Staple.DEFAULT) } }
+
+    private class Choice(val foods: Foods?, val chosen: Chosen, val meal: Meal?) {
+        val recipes: List<PantryRecipe> get() = foods?.index?.recipes.orEmpty()
     }
-
-    fun resetStaples() {
-        viewModelScope.launch { settings.setStaples(Staple.DEFAULT) }
-    }
-
-    /** What the matches depend on, which is never the typed text. */
-    private data class Choices(
-        val have: List<String>,
-        val meal: Meal?,
-        val staples: Set<Staple>,
-        val index: PantryIndex,
-        val organizers: Organizers,
-    )
-
-    /** [state] has the words offered with nothing typed; [vocabulary] holds every food typing can find. */
-    private class Matched(val state: PantryUiState, val vocabulary: List<PantryWord>)
 
     private companion object {
-        const val HAVE = "have"
         const val MEAL = "meal"
-
-        /** Foods offered before typing ([QUICK_PICKS]) and as suggestions while typing ([OFFERED]). */
-        const val QUICK_PICKS = 12
-        const val OFFERED = 8
+        const val SUGGESTED = 8
     }
+}
+
+/** The foods at hand [now], and all that were [sinceOpened]: a tile stays in its place when its food is taken back. */
+private class Chosen(val now: List<String> = emptyList(), val sinceOpened: List<String> = emptyList())
+
+private fun List<String>.adding(foods: List<String>): List<String> = this + foods.filterNot { it.isAmong(this) }
+
+private fun String.isAmong(foods: List<String>): Boolean = foods.any { Pantry.sameFood(it, this) }
+
+private fun String.offered(have: List<String>) = OfferedFood(this, chosen = isAmong(have))
+
+private fun ShoppingList?.open(): List<ShoppingItem> = this?.items.orEmpty().filterNot { it.checked }
+
+/** How many foods are offered, besides the cook's own. */
+private const val OFFERED_FOODS = 20
+
+/** The foods of the recipes read so far, without the [staples]. */
+private class Foods(val index: PantryIndex, val staples: Set<Staple>, before: Foods?) {
+    val vocabulary: List<PantryWord> by lazy { Pantry.vocabulary(index.recipes, staples) }
+
+    /** The foods used most, known once every recipe is read. They keep their places until the staples change. */
+    val offered: List<String>? =
+        before?.offered?.takeIf { it.isNotEmpty() && before.staples == staples }
+            ?: if (index.isComplete) vocabulary.take(OFFERED_FOODS).map { it.name } else null
 }

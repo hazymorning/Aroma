@@ -24,39 +24,34 @@ data class RecipeRoute(val id: String)
 @Serializable
 data class CookRoute(val id: String, val scale: Double)
 
-/** Full-screen shopping mode for one list, like cook mode for a recipe. */
 @Serializable
 data class ShoppingModeRoute(val listId: String)
 
-/** The pantry page: recipes that match what is at hand. */
 @Serializable
 data object PantryRoute
 
-/** Every cookbook, by its cover. */
 @Serializable
 data object CookbooksRoute
 
-/** A cookbook, meal or the saved recipes; [id] is the cookbook id or the meal's name. */
 @Serializable
 data class CollectionRoute(
     val kind: CollectionKind,
     val name: String,
     val id: String = "",
     val description: String = "",
+    /** Whether its head will have photos, which the card that leads here knows. */
+    val pictured: Boolean = false,
 )
 
-/** [sharedUrl] comes from a share, [job] from an import notification. */
 @Serializable
 data class AddRecipeRoute(val sharedUrl: String? = null, val job: String? = null)
 
-/** [fresh] marks a recipe just started by name on the add page. */
 @Serializable
-data class EditorRoute(val id: String, val fresh: Boolean = false)
+data class EditorRoute(val id: String, val newName: String = "")
 
 @Serializable
 data object SettingsRoute
 
-/** Managing categories and tags. */
 @Serializable
 data object OrganizersRoute
 
@@ -75,17 +70,11 @@ data object MealieRoute
 @Serializable
 data object PrivacyRoute
 
-enum class Tab(
-    val route: Any,
-    val label: Int,
-    val icon: Int,
-    val selectedIcon: Int,
-) {
-    Home(HomeRoute, R.string.nav_home, R.drawable.ic_home, R.drawable.ic_home_selected),
-    Recipes(RecipesRoute, R.string.nav_recipes, R.drawable.ic_recipes, R.drawable.ic_recipes_selected),
-    MealPlan(MealPlanRoute, R.string.nav_meal_plan, R.drawable.ic_plan, R.drawable.ic_plan_selected),
-    Shopping(ShoppingRoute, R.string.nav_shopping, R.drawable.ic_basket, R.drawable.ic_basket_selected),
+enum class Tab(val route: Any, val label: Int, val icon: Int) {
+    Home(HomeRoute, R.string.nav_home, R.drawable.ic_home),
+    Recipes(RecipesRoute, R.string.nav_recipes, R.drawable.ic_recipes),
+    MealPlan(MealPlanRoute, R.string.nav_meal_plan, R.drawable.ic_plan),
+    Shopping(ShoppingRoute, R.string.nav_shopping, R.drawable.ic_basket),
 }
 
-/** The tab whose own page this is, or null for a page above one. */
 internal fun NavDestination.tab(): Tab? = Tab.entries.firstOrNull { hasRoute(it.route::class) }

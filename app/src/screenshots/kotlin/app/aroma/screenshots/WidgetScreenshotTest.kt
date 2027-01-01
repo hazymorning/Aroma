@@ -1,28 +1,35 @@
 package app.aroma.screenshots
 
 import android.appwidget.AppWidgetHostView
+import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
+import android.os.LocaleList
 import android.os.Looper
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.RemoteViews
 import androidx.activity.ComponentActivity
+import androidx.annotation.LayoutRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.scale
 import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
 import androidx.glance.appwidget.GlanceRemoteViews
+import androidx.test.core.app.ApplicationProvider
+import app.aroma.R
+import app.aroma.core.model.Meal
 import app.aroma.core.model.MealPlanEntry
-import app.aroma.core.model.MealType
+import app.aroma.core.model.ShoppingItem
+import app.aroma.core.model.ShoppingList
 import app.aroma.data.settings.ThemeMode
 import app.aroma.widget.ShoppingContent
-import app.aroma.widget.ShoppingState
 import app.aroma.widget.TodayContent
 import app.aroma.widget.TodayState
 import app.aroma.widget.WidgetLook
 import app.aroma.widget.WidgetTheme
-import app.aroma.widget.cells
+import app.aroma.widget.previewShoppingList
+import app.aroma.widget.previewToday
 import app.aroma.widget.todayPlan
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.runBlocking
@@ -33,132 +40,171 @@ import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.GraphicsMode
+import java.time.LocalDateTime
+import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Widgets through RemoteViews at phone sizes, each laid out at its own size as a placed widget is. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WidgetScreenshotTest(private val look: Look) {
-    private val sample = SampleData(german = look.locale == "de")
+    private val sample = SampleData(look)
+
+    private val entries =
+        sample.mealPlan +
+            listOf(
+                MealPlanEntry("10", sample.today, Meal.Lunch, "", "", sample.recipes[2]),
+                MealPlanEntry("11", sample.today, Meal.Dessert, "", "", sample.recipes[0]),
+            )
+    private val evening = sample.today.atTime(18, 0)
+    private val afterDinner = sample.today.atTime(21, 30)
 
     @Before
     fun applyLook() {
-        RuntimeEnvironment.setQualifiers("${look.locale}-w600dp-h1000dp-${if (look.dark) "night" else "notnight"}-xxhdpi")
+        RuntimeEnvironment.setQualifiers("${look.locale}-w700dp-h1000dp-${if (look.dark) "night" else "notnight"}-xxhdpi")
+        RuntimeEnvironment.setFontScale(look.fontScale)
     }
 
     @Test
-    fun today() {
-        val entries =
-            sample.mealPlan +
-                listOf(
-                    MealPlanEntry("10", sample.today, MealType.Lunch, "", "", sample.recipes[2]),
-                    MealPlanEntry("11", sample.today, MealType.Dessert, "", "", sample.recipes[0]),
-                )
-        val plan = todayPlan(entries, sample.today.atTime(18, 0))
-        val photos = entries.mapNotNull { it.recipe }.associate { it.id to widgetPhoto(it.id, THUMBNAIL) }
-        val ready =
-            TodayState.Ready(
-                plan,
-                widgetPhoto(
-                    plan.next
-                        ?.recipe
-                        ?.id
-                        .orEmpty(),
-                    HERO,
-                ),
-                photos,
-            )
-        TODAY_SIZES.forEach { (name, size) -> today(name, size) { TodayContent(ready) } }
+    fun today() = TODAY_SIZES.forEach { (name, size) -> today(name, size, state(evening)) }
 
-        // No photo, and the brightest photo, where the scrim matters most.
-        val noPhoto = ready.copy(hero = null)
-        val bright = ready.copy(hero = brightPhoto(HERO))
-        today("tile_no_photo", TILE) { TodayContent(noPhoto) }
-        today("banner_no_photo", BANNER) { TodayContent(noPhoto) }
-        today("cover_no_photo", COVER) { TodayContent(noPhoto) }
-        today("banner_bright", BANNER) { TodayContent(bright) }
-        today("banner_landscape_bright", cells(2, 1, landscape = true)) { TodayContent(bright) }
-        today("cover_bright", COVER) { TodayContent(bright) }
-
-        // After dinner the widget shows tomorrow, whose first entry has a long name.
-        val tomorrow = ready.copy(plan = todayPlan(entries, sample.today.atTime(21, 30)), hero = widgetPhoto("pancakes", HERO))
-        today("tomorrow", WIDE) { TodayContent(tomorrow) }
-        today("banner_tomorrow", BANNER) { TodayContent(tomorrow) }
-        today("cover_tomorrow", COVER) { TodayContent(tomorrow) }
-
-        // A note entry has no photo.
-        val note = ready.copy(plan = todayPlan(entries, sample.today.plusDays(3).atTime(18, 0)), hero = null)
-        today("tile_note", TILE) { TodayContent(note) }
-        today("cover_note", COVER) { TodayContent(note) }
-
-        val nothingToday = ready.copy(plan = todayPlan(entries.filter { it.date != sample.today }, sample.today.atTime(9, 0)), hero = null)
-        today("empty_tile", TILE) { TodayContent(nothingToday) }
-        today("empty_banner", BANNER) { TodayContent(nothingToday) }
-        today("empty_cover", COVER) { TodayContent(nothingToday) }
-        today("empty", WIDE) { TodayContent(nothingToday) }
-        today("week_empty", cells(4, 3)) { TodayContent(nothingToday) }
-        today("loading_tile", TILE) { TodayContent(TodayState.Loading) }
-        today("loading", WIDE) { TodayContent(TodayState.Loading) }
+    @Test
+    fun todayWithoutPhotos() {
+        val state = state(evening).copy(nextPhoto = null, thumbnails = emptyMap())
+        TODAY_KINDS.forEach { (name, size) -> today("${name}_no_photo", size, state) }
     }
 
     @Test
-    fun shopping() {
-        val ready = ShoppingState.Ready(sample.shoppingList)
-        SHOPPING_SIZES.forEach { (name, size) ->
-            shopping(name, size) { ShoppingContent(ready, emptySet(), onToggle = {}) }
-        }
-        val justChecked = sample.shoppingList.items[1].id
-        val items = sample.shoppingList.items.map { it.copy(checked = it.id == justChecked) }
-        val lingering = ShoppingState.Ready(sample.shoppingList.copy(items = items))
-        shopping("lingering", TALL) { ShoppingContent(lingering, setOf(justChecked), onToggle = {}) }
-        val done = ShoppingState.Ready(sample.shoppingList.copy(items = sample.shoppingList.items.map { it.copy(checked = true) }))
-        shopping("done", SQUARE) { ShoppingContent(done, emptySet(), onToggle = {}) }
-        val empty = ShoppingState.Ready(sample.shoppingList.copy(items = emptyList()))
-        shopping("empty", SQUARE) { ShoppingContent(empty, emptySet(), onToggle = {}) }
-        shopping("no_lists", BAR) { ShoppingContent(ShoppingState.NoLists, emptySet(), onToggle = {}) }
+    fun todayAfterDinner() {
+        TODAY_KINDS.forEach { (name, size) -> today("${name}_tomorrow", size, state(afterDinner)) }
+        TODAY_KINDS.forEach { (name, size) -> today("${name}_note", size, state(evening.plusDays(3))) }
     }
 
-    private fun today(name: String, size: DpSize, content: @Composable () -> Unit) = capture("today_$name", size, content)
+    @Test
+    fun todayEmpty() {
+        val state = state(sample.today.atTime(9, 0), entries.filter { it.date != sample.today })
+        TODAY_KINDS.forEach { (name, size) -> today("${name}_empty", size, state) }
+    }
 
-    private fun shopping(name: String, size: DpSize, content: @Composable () -> Unit) = capture("shopping_$name", size, content)
-
-    /** Renders [content] as a launcher shows a [size] widget, with a margin to show its corners. */
-    @OptIn(ExperimentalGlanceRemoteViewsApi::class)
-    private fun capture(name: String, size: DpSize, content: @Composable () -> Unit) {
-        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
-        val views =
-            runBlocking {
-                GlanceRemoteViews()
-                    .compose(activity, size) { WidgetTheme(WidgetLook(ThemeMode.System, wallpaperColors = false), content) }
-                    .remoteViews
+    @Test
+    fun todayLongNames() {
+        val planned =
+            Extremes.recipes.mapIndexed { day, recipe ->
+                MealPlanEntry("$day", sample.today.plusDays(day.toLong()), Meal.Dinner, "", "", recipe)
             }
+        TODAY_KINDS.forEach { (name, size) -> today("${name}_long", size, state(evening, planned)) }
+        TODAY_KINDS.forEach { (name, size) -> today("${name}_longest", size, state(evening.plusDays(1), planned)) }
+    }
+
+    @Test
+    fun todayInOtherLooks() {
+        today("tonight_wallpaper", WIDE, state(evening), wallpaperColors = true)
+        RuntimeEnvironment.setFontScale(LARGE_TYPE)
+        TODAY_KINDS.forEach { (name, size) -> today("${name}_large_type", size, state(evening)) }
+    }
+
+    @Test
+    fun shopping() = SHOPPING_SIZES.forEach { (name, size) -> shopping(name, size, sample.shoppingList) }
+
+    @Test
+    fun shoppingStates() {
+        val list = sample.shoppingList
+
+        fun checked(which: (ShoppingItem) -> Boolean) = list.copy(items = list.items.map { it.copy(checked = which(it)) })
+        val justChecked = list.items[1].id
+        listOf("square" to SQUARE, "large" to LARGE).forEach { (name, size) ->
+            shopping("${name}_lingering", size, checked { it.id == justChecked }, lingering = setOf(justChecked))
+        }
+        SHOPPING_KINDS.forEach { (name, size) ->
+            shopping("${name}_done", size, checked { true })
+            shopping("${name}_empty", size, list.copy(items = emptyList()))
+            shopping("${name}_no_list", size, list = null)
+            shopping("${name}_long", size, list.copy(name = "Einkaufen fürs lange Wochenende bei Oma"))
+        }
+    }
+
+    @Test
+    fun shoppingLongList() =
+        listOf("square" to SQUARE, "square_three" to cells(3, 2), "large" to LARGE).forEach { (name, size) ->
+            shopping("${name}_long_list", size, Extremes.longList)
+        }
+
+    @Test
+    fun shoppingInOtherLooks() {
+        shopping("large_wallpaper", LARGE, sample.shoppingList, wallpaperColors = true)
+        RuntimeEnvironment.setFontScale(LARGE_TYPE)
+        SHOPPING_KINDS.forEach { (name, size) -> shopping("${name}_large_type", size, sample.shoppingList) }
+    }
+
+    /** What the widget picker shows, in the layouts for Android 12 to 14 too. */
+    @Test
+    fun picker() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        today("picker", PICKED_TODAY, previewToday(context))
+        shopping("picker", SQUARE, previewShoppingList(context))
+        layout("today_picker_plain", PICKED_TODAY, R.layout.widget_today_preview)
+        layout("shopping_picker_plain", SQUARE, R.layout.widget_shopping_preview)
+        layout("shopping_picker_plain_narrow", DpSize(121.dp, 217.dp), R.layout.widget_shopping_preview)
+    }
+
+    @Test
+    fun beforeThereIsAnythingToShow() {
+        listOf("tile" to TILE, "banner" to BANNER, "tonight" to WIDE).forEach { (name, size) ->
+            layout("loading_$name", size, R.layout.widget_loading)
+            layout("error_$name", size, R.layout.widget_error)
+        }
+    }
+
+    private fun state(at: LocalDateTime, planned: List<MealPlanEntry> = entries): TodayState {
+        val plan = todayPlan(planned, at)
+        val photo = plan.next?.recipe?.photo
+        return TodayState(
+            plan = plan,
+            nextPhoto = photo?.let { widgetPhoto(it.id, PHOTO) },
+            thumbnails = plan.photos.associateWith { widgetPhoto(it.id, THUMBNAIL) },
+        )
+    }
+
+    private fun widgetPhoto(seed: String, side: Int): Bitmap {
+        val photo = photo(seed, side)
+        val scale = side / min(photo.width, photo.height).toFloat()
+        return photo.scale((photo.width * scale).roundToInt(), (photo.height * scale).roundToInt())
+    }
+
+    private fun today(name: String, size: DpSize, state: TodayState, wallpaperColors: Boolean = false) =
+        capture("today_$name", size, wallpaperColors) { TodayContent(state) }
+
+    private fun shopping(
+        name: String,
+        size: DpSize,
+        list: ShoppingList?,
+        lingering: Set<String> = emptySet(),
+        wallpaperColors: Boolean = false,
+    ) = capture("shopping_$name", size, wallpaperColors) { ShoppingContent(list, lingering, onToggle = {}) }
+
+    @OptIn(ExperimentalGlanceRemoteViewsApi::class)
+    private fun capture(name: String, size: DpSize, wallpaperColors: Boolean, content: @Composable () -> Unit) =
+        capture(name, size) { activity ->
+            val shown = WidgetLook(ThemeMode.System, wallpaperColors, languages = LocaleList.forLanguageTags(look.locale))
+            runBlocking { GlanceRemoteViews().compose(activity, size) { WidgetTheme(shown, content = content) }.remoteViews }
+        }
+
+    private fun layout(
+        name: String,
+        size: DpSize,
+        @LayoutRes layout: Int,
+    ) = capture(name, size) { RemoteViews(it.packageName, layout) }
+
+    private fun capture(name: String, size: DpSize, views: (ComponentActivity) -> RemoteViews) {
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         val density = activity.resources.displayMetrics.density
         val margin = (MARGIN.value * density).roundToInt()
-        // Collection views render only inside an AppWidgetHostView.
         val host = AppWidgetHostView(activity)
-        host.addView(views.apply(activity, host))
+        host.addView(views(activity).apply(activity, host))
         val wallpaper = FrameLayout(activity).apply { setBackgroundColor(if (look.dark) DARK_WALLPAPER else LIGHT_WALLPAPER) }
         wallpaper.setPadding(margin, margin, margin, margin)
         wallpaper.addView(host, (size.width.value * density).roundToInt(), (size.height.value * density).roundToInt())
         activity.setContentView(wallpaper, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         shadowOf(Looper.getMainLooper()).idle()
-        wallpaper.captureRoboImage("build/outputs/roborazzi/widget_${name}_$look.png")
-    }
-
-    /** A recipe photo in RGB_565, as the widgets load it. */
-    private fun widgetPhoto(seed: String, size: Int) = photo(seed, size, Bitmap.Config.RGB_565)
-
-    /** The brightest plausible recipe photo: a white plate on a pale table. */
-    private fun brightPhoto(size: Int): Bitmap {
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
-        val canvas = Canvas(bitmap)
-        canvas.drawColor(0xFFF1EDE4.toInt())
-        val plate = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
-        canvas.drawCircle(size * 0.5f, size * 0.55f, size * 0.46f, plate)
-        val food = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF3D9A4.toInt() }
-        canvas.drawCircle(size * 0.5f, size * 0.42f, size * 0.16f, food)
-        return bitmap
+        wallpaper.captureRoboImage(look.file("widget_$name"))
     }
 
     companion object {
@@ -169,51 +215,93 @@ class WidgetScreenshotTest(private val look: Look) {
         private val MARGIN = 16.dp
         private const val LIGHT_WALLPAPER = 0xFF9FB3C8.toInt()
         private const val DARK_WALLPAPER = 0xFF2B3440.toInt()
-        private const val HERO = 480
-        private const val THUMBNAIL = 120
+        private const val LARGE_TYPE = 1.3f
+        private const val PHOTO = 600
+        private const val THUMBNAIL = 144
 
-        private val SQUARE = DpSize(150.dp, 190.dp)
-        private val BAR = DpSize(260.dp, 60.dp)
-        private val TALL = DpSize(300.dp, 400.dp)
+        private fun cells(columns: Int, rows: Int, landscape: Boolean = false) =
+            if (landscape) DpSize((142 * columns + 17).dp, (66 * rows + 17).dp) else DpSize((73 * columns + 16).dp, (118 * rows + 16).dp)
+
+        /** A launcher with small cells and wide gaps. */
+        private fun smallCells(columns: Int, rows: Int, landscape: Boolean = false) =
+            if (landscape) DpSize((142 * columns - 15).dp, (66 * rows - 15).dp) else DpSize((73 * columns - 16).dp, (118 * rows - 16).dp)
 
         private val TILE = cells(1, 1)
+        private val LINE = cells(3, 1, landscape = true)
         private val BANNER = cells(2, 1)
         private val COVER = cells(2, 2)
         private val WIDE = cells(4, 2)
+        private val WEEK = cells(4, 3)
+        private val SQUARE = cells(2, 2)
 
-        /** One size per distinct layout in portrait and landscape, plus a roomier grid's cells. */
-        private val TODAY_SIZES =
+        /** On a home screen with five columns. */
+        private val NARROW_SQUARE = DpSize(137.dp, 245.dp)
+        private val LARGE = cells(4, 3)
+        private val PICKED_TODAY = DpSize(308.dp, 220.dp)
+
+        private val TODAY_KINDS =
             listOf(
                 "tile" to TILE,
-                "tile_landscape" to cells(1, 1, landscape = true),
-                "tile_roomy" to DpSize(90.dp, 120.dp),
+                "line" to LINE,
                 "banner" to BANNER,
-                "banner_landscape" to cells(2, 1, landscape = true),
-                "banner_three" to cells(3, 1),
-                "banner_roomy" to DpSize(196.dp, 120.dp),
-                "row" to cells(4, 1),
-                "line" to cells(4, 1, landscape = true),
                 "cover" to COVER,
-                "cover_three" to cells(3, 2),
-                "cover_roomy" to DpSize(196.dp, 256.dp),
-                "wide" to WIDE,
-                "landscape_square" to cells(2, 2, landscape = true),
-                "landscape" to cells(4, 2, landscape = true),
-                "week" to cells(4, 3),
+                "tonight" to WIDE,
+                "week" to WEEK,
                 "week_narrow" to cells(2, 3),
             )
 
-        private val SHOPPING_SIZES =
+        private val TODAY_SIZES =
+            TODAY_KINDS +
+                listOf(
+                    "tile_landscape" to cells(1, 1, landscape = true),
+                    "tile_small" to smallCells(1, 1),
+                    "tile_landscape_small" to smallCells(1, 1, landscape = true),
+                    "line_two" to cells(2, 1, landscape = true),
+                    "line_small" to smallCells(4, 1, landscape = true),
+                    "banner_three" to cells(3, 1),
+                    "banner_small" to smallCells(2, 1),
+                    "banner_three_small" to smallCells(3, 1),
+                    "cover_three" to DpSize(235.dp, 288.dp),
+                    "cover_small" to smallCells(2, 2),
+                    "cover_three_small" to smallCells(3, 2),
+                    "cover_landscape" to cells(1, 3, landscape = true),
+                    "tonight_row" to cells(4, 1),
+                    "tonight_row_small" to smallCells(4, 1),
+                    "tonight_small" to smallCells(4, 2),
+                    "tonight_landscape" to cells(4, 2, landscape = true),
+                    "tonight_landscape_two" to cells(2, 2, landscape = true),
+                    "week_small" to smallCells(4, 3),
+                    "week_three" to cells(3, 3),
+                    "week_large" to cells(5, 4),
+                )
+
+        private val SHOPPING_KINDS =
             listOf(
-                "count" to DpSize(70.dp, 90.dp),
-                "bar" to BAR,
-                "bar_landscape" to cells(4, 1, landscape = true),
-                "small" to DpSize(150.dp, 110.dp),
-                "two_by_two" to cells(2, 2),
+                "count" to TILE,
+                "bar" to LINE,
+                "bar_narrow" to BANNER,
                 "square" to SQUARE,
-                "wide" to DpSize(300.dp, 220.dp),
-                "tall" to DpSize(150.dp, 400.dp),
-                "large" to TALL,
+                "square_narrow" to NARROW_SQUARE,
+                "wide" to WIDE,
+                "large" to LARGE,
             )
+
+        private val SHOPPING_SIZES =
+            SHOPPING_KINDS +
+                listOf(
+                    "count_landscape" to cells(1, 1, landscape = true),
+                    "count_small" to smallCells(1, 1),
+                    "count_landscape_small" to smallCells(1, 1, landscape = true),
+                    "bar_row" to cells(4, 1),
+                    "bar_two" to cells(2, 1, landscape = true),
+                    "bar_small" to smallCells(4, 1, landscape = true),
+                    "bar_low" to DpSize(260.dp, 60.dp),
+                    "bar_three" to cells(3, 1),
+                    "bar_narrow_small" to smallCells(2, 1),
+                    "bar_three_small" to smallCells(3, 1),
+                    "square_three" to cells(3, 2),
+                    "square_small" to smallCells(2, 2),
+                    "tall" to cells(2, 3),
+                )
     }
 }

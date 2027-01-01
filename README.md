@@ -14,8 +14,8 @@ Aroma is a free, open-source recipe manager for Android, with no ads, no trackin
 <br>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/aroma-screens-dark-2.webp">
-  <img src="docs/assets/aroma-screens-light.webp" alt="Home, the meal plan, the shopping list, recipes and cooking mode" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/aroma-screens-dark-3.webp">
+  <img src="docs/assets/aroma-screens-light-2.webp" alt="Home, the meal plan, the shopping list, recipes and cook mode" width="100%">
 </picture>
 
 <br>
@@ -27,8 +27,9 @@ Aroma is a free, open-source recipe manager for Android, with no ads, no trackin
 <br>
 
 - Home shows what's planned and ideas that suit the time of day
+- You can move, rename and restyle Home's sections on Home itself and pin recipes to lists of your own, such as favorite dishes
 - "What can I cook?" shows which recipes you can make with what you have
-- Cooking mode goes one step at a time in large type and shows what each step needs
+- Cook mode goes one step at a time in large type and shows what each step needs
 - Timers start from a step and ring even when the screen is off
 - Shopping mode keeps every row in place while you tick things off
 - Amounts in metric or US units, however the recipe was written

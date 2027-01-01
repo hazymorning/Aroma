@@ -1,206 +1,156 @@
 package app.aroma.ui.components
 
-import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.lerp
-import app.aroma.R
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.BoxPadding
+import app.aroma.ui.theme.BarMargin
+import app.aroma.ui.theme.CardPadding
 import app.aroma.ui.theme.Glyph
-import app.aroma.ui.theme.LocalTonalFill
-import app.aroma.ui.theme.Motion
-import app.aroma.ui.theme.Radius
+import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.PressTint
 import app.aroma.ui.theme.Space
 
-/** For states, actions or figures, not body text; controls inside get a lighter fill to stand out. */
+/** A rounded surface for things that belong together. Rows on it begin nearer to its edge than they do on a page. */
 @Composable
-fun TonalBox(
+fun Card(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    contentPadding: PaddingValues = PaddingValues(BoxPadding),
+    held: HoldAction? = null,
+    contentPadding: PaddingValues = PaddingValues(CardPadding),
+    shape: Shape = AromaTheme.shapes.card,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val colors = AromaTheme.colors
-    val fill = AromaTheme.tonalFill
     val interaction = remember { MutableInteractionSource() }
-    val tap =
-        if (onClick != null) {
-            Modifier
-                .pressScale(interaction)
-                .clip(AromaTheme.shapes.box)
-                .clickable(interactionSource = interaction, indication = PressTint, role = Role.Button, onClick = onClick)
-        } else {
-            Modifier.clip(AromaTheme.shapes.box)
-        }
     Column(
         modifier
-            .fillMaxWidth()
-            .then(tap)
-            .background(fill)
-            .padding(contentPadding),
+            .then(if (onClick != null) Modifier.pressScale(interaction) else Modifier)
+            .surface(shape)
+            .then(
+                if (onClick != null) {
+                    Modifier.combinedClickable(
+                        interactionSource = interaction,
+                        indication = PressTint,
+                        role = Role.Button,
+                        onLongClickLabel = held?.label,
+                        onLongClick = held?.onHold,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                },
+            ).padding(contentPadding),
     ) {
-        CompositionLocalProvider(LocalTonalFill provides colors.surfaceInBox) { content() }
+        CompositionLocalProvider(LocalRowInset provides CardPadding) { content() }
     }
 }
 
-/** An item's place in a box spanning several lazy-list items, which decides its rounded corners. */
-enum class BoxPart(internal val isTop: Boolean, internal val isBottom: Boolean) {
-    Whole(true, true),
-    Top(true, false),
-    Middle(false, false),
-    Bottom(false, true),
-    ;
-
-    companion object {
-        fun of(index: Int, count: Int): BoxPart =
-            when {
-                count == 1 -> Whole
-                index == 0 -> Top
-                index == count - 1 -> Bottom
-                else -> Middle
-            }
-    }
-}
-
-/**
- * One lazy-list item's slice of a box spanning several items, without padding.
- * Pass [clip] false while its row is dragged, so the lifted row is not cut off.
- */
+/** What cards and fields are made of: a little lighter than the page in the dark, a little darker by day. */
 @Composable
-fun TonalBoxPart(part: BoxPart, modifier: Modifier = Modifier, clip: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
-    val top by animateDpAsState(if (part.isTop) Radius.box else 0.dp, cornerSpec(part.isTop), label = "topCorners")
-    val bottom by animateDpAsState(if (part.isBottom) Radius.box else 0.dp, cornerSpec(part.isBottom), label = "bottomCorners")
-    val shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
-    val fill = AromaTheme.tonalFill
-    val inner = AromaTheme.colors.surfaceInBox
-    Column(
-        modifier
-            .fillMaxWidth()
-            .then(if (clip) Modifier.clip(shape).background(fill) else Modifier.background(fill, shape)),
-    ) {
-        CompositionLocalProvider(LocalTonalFill provides inner) { content() }
-    }
-}
+@ReadOnlyComposable
+internal fun Modifier.surface(shape: Shape, color: Color = AromaTheme.colors.surface, lit: () -> Float = { 1f }): Modifier =
+    clip(shape).background(color).topLight(shape, AromaTheme.colors.highlight, lit)
 
-/** Dragged row shape; corners round from the part's to a full box's as [lift] goes from 0 to 1. */
-fun BoxPart.liftedShape(lift: Float): Shape {
-    val top = if (isTop) Radius.box else lerp(0.dp, Radius.box, lift)
-    val bottom = if (isBottom) Radius.box else lerp(0.dp, Radius.box, lift)
-    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
-}
-
-/** Rounding waits until a removed neighbour starts fading, so no notch shows; squaring starts at once. */
-private fun cornerSpec(round: Boolean): FiniteAnimationSpec<Dp> = Motion.state(delayMillis = if (round) Motion.EDGE else 0)
-
-/** Numbers in [meta] roll as they change; [chevron] marks a box that navigates. */
-@Composable
-fun BoxHeader(title: String, modifier: Modifier = Modifier, meta: String? = null, chevron: Boolean = false) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = BoxHeaderHeight),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = title,
-            style = AromaTheme.type.label,
-            color = AromaTheme.colors.ink,
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .semantics { heading() },
-        )
-        if (meta != null) {
-            Spacer(Modifier.width(Space.s12))
-            RollingText(meta, style = AromaTheme.type.meta)
-        }
-        if (chevron) {
-            Spacer(Modifier.width(Space.s4))
-            Icon(
-                painterResource(R.drawable.ic_chevron_right),
-                contentDescription = null,
-                tint = AromaTheme.colors.inkSecondary,
-                modifier = Modifier.size(Glyph.control),
-            )
+/** The upper edge of a surface catches a little light. */
+private fun Modifier.topLight(shape: Shape, highlight: Color, lit: () -> Float): Modifier =
+    drawWithCache {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val light = Brush.verticalGradient(0f to highlight, 1f to highlight.copy(alpha = 0f), endY = TopLight.toPx())
+        val line = Stroke(HairLine.toPx() * 2)
+        onDrawWithContent {
+            drawContent()
+            drawOutline(outline, light, alpha = lit(), style = line)
         }
     }
-}
 
-/** Taller than the chevron, so headers with and without one are the same height. */
-private val BoxHeaderHeight = 24.dp
+private val TopLight = 20.dp
 
-/** Heading above a group's box, as in settings and the shopping list. */
+/** How far in a row begins: at the margin on a page, less on a card. */
+internal val LocalRowInset = staticCompositionLocalOf { PageMargin }
+
+/** Where the words of a row begin that has a sign in front of them. */
+internal val besideSign: Dp
+    @Composable @ReadOnlyComposable
+    get() = LocalRowInset.current + Glyph.control + Space.s16
+
 @Composable
 fun GroupHead(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = AromaTheme.type.label,
-        color = AromaTheme.colors.inkSecondary,
-        modifier = modifier.semantics { heading() },
+    Text(text = text, style = AromaTheme.type.group, modifier = modifier.semantics { heading() })
+}
+
+@Composable
+internal fun SmallNote(text: String, modifier: Modifier = Modifier) =
+    Text(text, style = AromaTheme.type.bodySmall, modifier = modifier.padding(horizontal = PageMargin))
+
+/** Rows on a card, with what they are about above it. */
+@Composable
+internal fun Group(title: String?, first: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.padding(top = if (first) 0.dp else GroupGap)) {
+        if (title != null) {
+            Text(
+                text = title,
+                style = AromaTheme.type.label,
+                color = AromaTheme.colors.inkSecondary,
+                modifier = Modifier.padding(start = BarMargin + CardPadding, end = PageMargin, bottom = Space.s8).semantics { heading() },
+            )
+        }
+        Card(Modifier.padding(horizontal = BarMargin), contentPadding = PaddingValues(vertical = Space.s4), content = content)
+    }
+}
+
+private val GroupGap = 28.dp
+
+/** The line between two rows. It begins where their words do. */
+@Composable
+fun Separator(modifier: Modifier = Modifier, start: Dp = LocalRowInset.current, end: Dp = LocalRowInset.current) {
+    val color = AromaTheme.colors.line
+    Spacer(
+        modifier
+            .fillMaxWidth()
+            .padding(start = start, end = end)
+            .height(HairLine)
+            .background(color),
     )
 }
 
-/** 1 px divider between rows in a box, inset to the row text; the app draws no other lines. */
+/** The same line, drawn at the top of a row that moves with others in a list. */
 @Composable
-fun Separator(modifier: Modifier = Modifier, start: Dp = BoxPadding) {
-    val color = AromaTheme.colors.separator
-    Canvas(
-        modifier
-            .fillMaxWidth()
-            .padding(start = start)
-            .height(1.dp),
-    ) {
-        drawLine(color, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), strokeWidth = 1f)
-    }
-}
-
-/** Decorative icon on a tonal circle showing what a box is about; not a button. */
-@Composable
-fun IconCircleMark(
-    @DrawableRes icon: Int,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier
-            .size(IconCircle)
-            .background(AromaTheme.tonalFill, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(painterResource(icon), contentDescription = null, tint = AromaTheme.colors.ink, modifier = Modifier.size(Glyph.control))
+internal fun Modifier.lineAbove(shown: Boolean, start: Dp = PageMargin, end: Dp = PageMargin): Modifier {
+    if (!shown) return this
+    val color = AromaTheme.colors.line
+    return drawBehind {
+        val from = (if (layoutDirection == LayoutDirection.Ltr) start else end).toPx()
+        val width = size.width - (start + end).toPx()
+        drawRect(color, Offset(from, 0f), Size(width, HairLine.toPx()))
     }
 }

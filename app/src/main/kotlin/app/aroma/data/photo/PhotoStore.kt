@@ -3,6 +3,8 @@ package app.aroma.data.photo
 import android.graphics.Bitmap
 import app.aroma.core.model.Photo
 import app.aroma.core.model.PhotoSize
+import app.aroma.data.AromaError
+import app.aroma.data.attempt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -14,81 +16,80 @@ import java.io.InputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-/** Source of photos missing on the device, such as a sync server. */
-fun interface RemotePhotos {
+interface RemotePhotos {
     suspend fun fetch(photo: Photo, size: PhotoSize): ByteArray?
+
+    suspend fun answers(): Boolean
 }
 
-/**
- * Recipe photos in two sizes, kept in app files rather than the cache so Android never evicts them.
- * Each is re-encoded as JPEG to strip metadata such as location, and written atomically via rename.
- */
+/** Kept until their recipe goes. Each is written anew, which leaves out what the camera noted in it, such as the place. */
 class PhotoStore(private val folder: File, private val remote: () -> RemotePhotos? = { null }) {
     private val fetching = ConcurrentHashMap<String, Mutex>()
 
-    /** The path for [photo] in [size]; the file may not exist. */
-    fun file(photo: Photo, size: PhotoSize): File = File(File(folder, photo.id), size.fileName)
+    fun file(photo: Photo, size: PhotoSize): File = File(File(folder, photo.id), size.rendition.fileName)
 
     fun has(photo: Photo, size: PhotoSize): Boolean = file(photo, size).isFile
 
-    /** Downloads a missing file from [remote] and keeps it; falls back to the other size. */
-    suspend fun load(photo: Photo, size: PhotoSize): File? {
-        val file = file(photo, size)
-        if (file.isFile) return file
-        val source = remote() ?: return other(photo, size)
-        // Concurrent requests for the same file download it only once.
-        val lock = fetching.getOrPut("${photo.id}/${size.name}") { Mutex() }
-        return lock.withLock {
-            if (file.isFile) return@withLock file
-            val bytes = source.fetch(photo, size) ?: return@withLock other(photo, size)
-            if (put(photo, size, bytes)) file else other(photo, size)
+    suspend fun canFetch(): Boolean = remote()?.answers() == true
+
+    /** A photo in the other size beats none. */
+    suspend fun load(photo: Photo, size: PhotoSize, fetch: Boolean = true): File? {
+        if (fetch) attempt { download(photo, size) }
+        return PhotoSize.entries
+            .sortedBy { it != size }
+            .map { file(photo, it) }
+            .firstOrNull { it.isFile }
+    }
+
+    /** False if the server does not have the photo or does not answer. */
+    suspend fun download(photo: Photo, size: PhotoSize): Boolean {
+        if (has(photo, size)) return true
+        val source = remote() ?: return false
+        return fetching.getOrPut("${photo.id}/${size.name}") { Mutex() }.withLock {
+            has(photo, size) || source.fetch(photo, size)?.let { put(photo, size, it) } == true
         }
     }
 
-    /** A small photo beats none, and a large one scales down. */
-    private fun other(photo: Photo, size: PhotoSize): File? =
-        PhotoSize.entries
-            .filter { it != size }
-            .map { file(photo, it) }
-            .firstOrNull { it.isFile }
-
-    /** Stores the picture as a new photo in both sizes; null if it cannot be decoded. */
     suspend fun save(open: () -> InputStream?): Photo? =
         withContext(Dispatchers.IO) {
-            val full = decodeUpright(open, PhotoSize.Full.maxEdge) ?: return@withContext null
-            val small = full.scaledTo(PhotoSize.Small.maxEdge)
+            val full = decodeUpright(open, PhotoSize.Full.rendition.maxEdge) ?: return@withContext null
+            val small = full.scaledTo(PhotoSize.Small.rendition.maxEdge)
             val photo = Photo(UUID.randomUUID().toString())
             try {
-                val written = write(photo, PhotoSize.Full, full) && write(photo, PhotoSize.Small, small)
-                if (written) photo else null.also { delete(photo) }
+                write(photo, PhotoSize.Full, full)
+                write(photo, PhotoSize.Small, small)
+                photo
+            } catch (error: AromaError.FileFailed) {
+                delete(photo)
+                throw error
             } finally {
-                if (small !== full) small.recycle()
+                small.recycle()
                 full.recycle()
             }
         }
 
     suspend fun save(bytes: ByteArray): Photo? = save { ByteArrayInputStream(bytes) }
 
-    /** Stores a downloaded picture, re-encoded like every photo; false if it cannot be decoded. */
     suspend fun put(photo: Photo, size: PhotoSize, bytes: ByteArray): Boolean =
         withContext(Dispatchers.IO) {
-            val picture = decodeUpright({ ByteArrayInputStream(bytes) }, size.maxEdge) ?: return@withContext false
+            val picture = decodeUpright({ ByteArrayInputStream(bytes) }, size.rendition.maxEdge) ?: return@withContext false
             try {
                 write(photo, size, picture)
+                true
             } finally {
                 picture.recycle()
             }
         }
 
-    private fun write(photo: Photo, size: PhotoSize, picture: Bitmap): Boolean {
+    private fun write(photo: Photo, size: PhotoSize, picture: Bitmap) {
         val target = file(photo, size)
         target.parentFile?.mkdirs()
-        val part = File(target.parentFile, "${target.name}.part")
-        return try {
-            val written = part.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, size.quality, it) }
-            written && part.renameTo(target)
-        } catch (_: IOException) {
-            false
+        val part = File(target.parentFile, "${UUID.randomUUID()}.part")
+        try {
+            val written = part.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, size.rendition.quality, it) }
+            if (!written || !part.renameTo(target)) throw AromaError.DeviceFull()
+        } catch (error: IOException) {
+            throw AromaError.DeviceFull(error)
         } finally {
             part.delete()
         }
@@ -98,13 +99,11 @@ class PhotoStore(private val folder: File, private val remote: () -> RemotePhoto
         withContext(Dispatchers.IO) { File(folder, photo.id).deleteRecursively() }
     }
 
-    /** Deletes photos not in [kept], sparing recent ones that may belong to a recipe not saved yet. */
-    suspend fun keepOnly(kept: Set<String>, now: Long = System.currentTimeMillis()) {
+    /** A photo of the last day stays in any case, since the cook may still be writing its recipe. */
+    suspend fun keepOnly(kept: Set<String>) {
         withContext(Dispatchers.IO) {
-            folder
-                .listFiles()
-                ?.filter { it.name !in kept && now - it.lastModified() > RECENT_MILLIS }
-                ?.forEach { it.deleteRecursively() }
+            val recent = System.currentTimeMillis() - DAY_MILLIS
+            folder.listFiles()?.filter { it.name !in kept && it.lastModified() < recent }?.forEach { it.deleteRecursively() }
         }
     }
 
@@ -112,30 +111,19 @@ class PhotoStore(private val folder: File, private val remote: () -> RemotePhoto
         withContext(Dispatchers.IO) { folder.deleteRecursively() }
     }
 
-    suspend fun ids(): Set<String> = withContext(Dispatchers.IO) { folder.list()?.toSet().orEmpty() }
+    private companion object {
+        const val DAY_MILLIS = 24 * 60 * 60 * 1000L
+    }
 }
 
-private val PhotoSize.fileName: String
+private class Rendition(val fileName: String, val maxEdge: Int, val quality: Int)
+
+private val PhotoSize.rendition: Rendition
     get() =
         when (this) {
-            PhotoSize.Full -> "full.jpg"
-            PhotoSize.Small -> "small.jpg"
+            PhotoSize.Full -> Full
+            PhotoSize.Small -> Small
         }
 
-/** Longest side: sharp across a phone's full width, and on cards two to a row. */
-internal val PhotoSize.maxEdge: Int
-    get() =
-        when (this) {
-            PhotoSize.Full -> 1600
-            PhotoSize.Small -> 720
-        }
-
-private val PhotoSize.quality: Int
-    get() =
-        when (this) {
-            PhotoSize.Full -> 85
-            PhotoSize.Small -> 82
-        }
-
-/** Grace period for an unreferenced photo, whose recipe may not be saved yet. */
-private const val RECENT_MILLIS = 60 * 60 * 1000L
+private val Full = Rendition("full.jpg", maxEdge = 1600, quality = 85)
+private val Small = Rendition("small.jpg", maxEdge = 720, quality = 82)

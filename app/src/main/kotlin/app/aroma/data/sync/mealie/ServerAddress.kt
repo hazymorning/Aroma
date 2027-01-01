@@ -4,24 +4,21 @@ import app.aroma.data.isPrivate
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/** Turns user input ("mealie.home", "192.168.1.5:9000/") into candidate base URLs. */
-object ServerAddress {
-    fun candidates(input: String): List<HttpUrl> {
-        val trimmed = input.trim().trimEnd('/')
-        if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return emptyList()
-        val withoutUi =
-            trimmed
-                .removeSuffix("/g/home")
-                .removeSuffix("/login")
-                .removeSuffix("/api")
-                .trimEnd('/')
-        val hasScheme = withoutUi.startsWith("http://", ignoreCase = true) || withoutUi.startsWith("https://", ignoreCase = true)
-        if (hasScheme) return listOfNotNull("$withoutUi/".toHttpUrlOrNull())
-        val secure = "https://$withoutUi/".toHttpUrlOrNull() ?: return emptyList()
-        // No http fallback for public hosts: a network blocking https could otherwise expose the password.
-        return if (isPrivate(secure.host)) listOfNotNull(secure, "http://$withoutUi/".toHttpUrlOrNull()) else listOf(secure)
-    }
-
-    /** Base URL as stored in the session: no trailing slash. */
-    fun display(url: HttpUrl): String = url.toString().trimEnd('/')
+/**
+ * What someone can mean with an address such as "mealie.home" or "192.168.1.5:9000". Outside the home plain http is only
+ * tried if it was typed, or a network that blocks https could read the password.
+ */
+internal fun serverAddresses(input: String): List<HttpUrl> {
+    val typed = input.trim().trimEnd('/')
+    if (typed.isEmpty() || typed.any { it.isWhitespace() }) return emptyList()
+    val address =
+        typed
+            .removeSuffix("/g/home")
+            .removeSuffix("/login")
+            .removeSuffix("/api")
+            .trimEnd('/')
+    val hasScheme = address.startsWith("http://", ignoreCase = true) || address.startsWith("https://", ignoreCase = true)
+    if (hasScheme) return listOfNotNull("$address/".toHttpUrlOrNull())
+    val secure = "https://$address/".toHttpUrlOrNull() ?: return emptyList()
+    return if (isPrivate(secure.host)) listOfNotNull(secure, "http://$address/".toHttpUrlOrNull()) else listOf(secure)
 }

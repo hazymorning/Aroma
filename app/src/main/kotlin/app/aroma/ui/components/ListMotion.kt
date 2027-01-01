@@ -1,9 +1,13 @@
 package app.aroma.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -13,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -24,35 +29,31 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.IntOffset
 import app.aroma.ui.theme.Motion
 
-/**
- * Needs stable keys; a removed row fades late so a multi-row box closes without a gap.
- * Set [glides] false while a row is dragged so it stays under the finger.
- */
+/** Whether the page is still coming in. What it has read by then is there with it, as a second fade would look like a flicker. */
+internal val LocalPageComes = compositionLocalOf { false }
+
+@Composable
 fun Modifier.animateRow(scope: LazyItemScope, glides: Boolean = true): Modifier =
-    with(scope) {
-        animateItem(
-            fadeInSpec = Motion.state(),
-            placementSpec = if (glides) Motion.state() else null,
-            fadeOutSpec = tween(Motion.EDGE, delayMillis = Motion.EDGE),
-        )
-    }
+    movesIn(scope, Motion.state(), if (glides) Motion.state() else null, tween(Motion.EDGE, delayMillis = Motion.EDGE))
 
-/** For rows without a background: old rows fade out before new ones fade in, so none show through. */
-fun Modifier.animateOpenRow(scope: LazyItemScope): Modifier =
-    with(scope) {
-        animateItem(
-            fadeInSpec = Motion.after(),
-            placementSpec = Motion.state(),
-            fadeOutSpec = Motion.edge(),
-        )
-    }
+@Composable
+fun Modifier.animateOpenRow(scope: LazyItemScope, glides: Boolean = true): Modifier =
+    movesIn(scope, Motion.after(), if (glides) Motion.state() else null, Motion.edge())
 
-/**
- * Column that animates rows added or removed by [key], like a lazy list; initial rows don't animate.
- * Leaving rows ignore taps, focus and TalkBack, since their data is gone.
- */
+@Composable
+private fun Modifier.movesIn(
+    scope: LazyItemScope,
+    comes: FiniteAnimationSpec<Float>,
+    glides: FiniteAnimationSpec<IntOffset>?,
+    goes: FiniteAnimationSpec<Float>,
+): Modifier {
+    val still = LocalPageComes.current
+    return with(scope) { animateItem(comes.takeUnless { still }, glides.takeUnless { still }, goes.takeUnless { still }) }
+}
+
 @Composable
 fun <T> RowsInMotion(items: List<T>, key: (T) -> Any, modifier: Modifier = Modifier, row: @Composable (T) -> Unit) {
     val rows = remember { ShownRows<T>() }.update(items, key)
@@ -77,17 +78,16 @@ private val Leaving =
             }
         }
 
-/** Enter transition for rows outside a lazy list. */
-val RoomOpens: EnterTransition = expandVertically(Motion.state(), expandFrom = Alignment.Top) + fadeIn(Motion.state())
+internal val Unfold: EnterTransition = expandVertically(Motion.state()) + fadeIn(Motion.state())
+internal val Fold: ExitTransition = shrinkVertically(Motion.state()) + fadeOut(Motion.state())
 
-/** Fades out in place before the space closes. */
+val RoomOpens: EnterTransition = expandVertically(Motion.state(), expandFrom = Alignment.Top) + fadeIn(Motion.state())
 val RoomCloses: ExitTransition = fadeOut(Motion.edge()) + shrinkVertically(Motion.state(delayMillis = Motion.EDGE / 2), Alignment.Top)
 
 private class ShownRow<T>(val key: Any, item: T, val visible: MutableTransitionState<Boolean>) {
     var item by mutableStateOf(item)
 }
 
-/** Keeps leaving rows in their old position until they finish animating out. */
 private class ShownRows<T> {
     private var rows: List<ShownRow<T>> = emptyList()
     private var last: List<T>? = null
@@ -106,7 +106,6 @@ private class ShownRows<T> {
                     row.visible.targetState = true
                     row
                 }.toMutableList()
-        // A removed row stays after the row it followed until its exit finishes.
         var after: ShownRow<T>? = null
         for (row in rows) {
             if (next.any { it === row }) {
@@ -122,3 +121,9 @@ private class ShownRows<T> {
         return next
     }
 }
+
+internal fun atOnce(): ContentTransform =
+    ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = SizeTransform(clip = false) { _, _ -> snap() })
+
+fun fadeThrough(): ContentTransform =
+    ContentTransform(fadeIn(Motion.after()), fadeOut(Motion.edge()), sizeTransform = SizeTransform(clip = false) { _, _ -> Motion.state() })

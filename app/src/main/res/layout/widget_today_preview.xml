@@ -1,179 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-    The Today widget in the picker before Android 15: its four by two layout with a sample week from a
-    Monday the 23rd. Launchers inflate it as RemoteViews, with the platform's views and fonts, so tints
-    are android:tint and the serif is the system's.
--->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
     android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_paper"
+    android:background="@drawable/widget_cover"
+    android:gravity="bottom"
     android:orientation="vertical"
     android:padding="16dp">
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:baselineAligned="false"
-        android:orientation="horizontal">
+    <TextView
+        style="@style/WidgetPreviewMeta.Cover"
+        android:text="@string/widget_preview_when" />
 
-        <FrameLayout
-            android:layout_width="84dp"
-            android:layout_height="84dp"
-            android:background="@drawable/widget_card"
-            android:backgroundTint="@color/widget_card">
-
-            <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:layout_gravity="center"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_plate"
-                android:tint="@color/widget_on_surface_variant"
-                tools:ignore="UseAppTint" />
-        </FrameLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="16dp"
-            android:orientation="vertical">
-
-            <TextView
-                style="@style/WidgetPreviewEyebrow"
-                android:text="@string/home_today_dinner" />
-
-            <TextView
-                style="@style/WidgetPreviewMealName"
-                android:layout_marginTop="4dp"
-                android:text="@string/widget_preview_dinner" />
-
-            <!-- A compound drawable would draw the clock at its vector's 24 dp, not the meta line's 16. -->
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                tools:ignore="UseCompoundDrawables">
-
-                <ImageView
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_clock"
-                    android:tint="@color/widget_on_surface_variant"
-                    tools:ignore="UseAppTint" />
-
-                <TextView
-                    style="@style/WidgetPreviewMeta"
-                    android:layout_marginStart="4dp"
-                    android:text="@string/widget_preview_time" />
-            </LinearLayout>
-        </LinearLayout>
-    </LinearLayout>
-
-    <!-- The week as in Home: the shown day on the ink circle, a dot under each day with something planned. -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:baselineAligned="false"
-        android:orientation="horizontal"
-        tools:ignore="HardcodedText">
-
-        <LinearLayout style="@style/WidgetPreviewDay">
-
-            <TextView
-                style="@style/WidgetPreviewMeta"
-                android:text="@string/widget_preview_monday" />
-
-            <TextView
-                style="@style/WidgetPreviewDate.Shown"
-                android:text="23" />
-
-            <FrameLayout style="@style/WidgetPreviewPlanned" />
-        </LinearLayout>
-
-        <LinearLayout style="@style/WidgetPreviewDay">
-
-            <TextView
-                style="@style/WidgetPreviewMeta"
-                android:text="@string/widget_preview_tuesday" />
-
-            <TextView
-                style="@style/WidgetPreviewDate"
-                android:text="24" />
-
-            <FrameLayout style="@style/WidgetPreviewPlanned" />
-        </LinearLayout>
-
-        <LinearLayout style="@style/WidgetPreviewDay">
-
-            <TextView
-                style="@style/WidgetPreviewMeta"
-                android:text="@string/widget_preview_wednesday" />
-
-            <TextView
-                style="@style/WidgetPreviewDate"
-                android:text="25" />
-
-            <FrameLayout style="@style/WidgetPreviewPlanned" />
-        </LinearLayout>
-
-        <LinearLayout style="@style/WidgetPreviewDay">
-
-            <TextView
-                style="@style/WidgetPreviewMeta"
-                android:text="@string/widget_preview_thursday" />
-
-            <TextView
-                style="@style/WidgetPreviewDate"
-                android:text="26" />
-
-            <FrameLayout style="@style/WidgetPreviewPlanned.Free" />
-        </LinearLayout>
-
-        <LinearLayout style="@style/WidgetPreviewDay">
-
-            <TextView
-                style="@style/WidgetPreviewMeta"
-                android:text="@string/widget_preview_friday" />
-
-            <TextView
-                style="@style/WidgetPreviewDate"
-                android:text="27" />
-
-            <FrameLayout style="@style/WidgetPreviewPlanned" />
-        </LinearLayout>
-
-        <LinearLayout style="@style/WidgetPreviewDay">
-
-            <TextView
-                style="@style/WidgetPreviewMeta"
-                android:text="@string/widget_preview_saturday" />
-
-            <TextView
-                style="@style/WidgetPreviewDate"
-                android:text="28" />
-
-            <FrameLayout style="@style/WidgetPreviewPlanned.Free" />
-        </LinearLayout>
-
-        <LinearLayout style="@style/WidgetPreviewDay">
-
-            <TextView
-                style="@style/WidgetPreviewMeta"
-                android:text="@string/widget_preview_sunday" />
-
-            <TextView
-                style="@style/WidgetPreviewDate"
-                android:text="29" />
-
-            <FrameLayout style="@style/WidgetPreviewPlanned.Free" />
-        </LinearLayout>
-    </LinearLayout>
+    <TextView
+        style="@style/WidgetPreviewName.Cover"
+        android:layout_marginTop="2dp"
+        android:text="@string/widget_preview_dinner" />
 </LinearLayout>

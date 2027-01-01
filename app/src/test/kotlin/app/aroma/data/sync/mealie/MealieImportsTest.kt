@@ -1,132 +1,122 @@
 package app.aroma.data.sync.mealie
 
-import android.content.Context
-import androidx.test.core.app.ApplicationProvider
-import androidx.work.Configuration
-import androidx.work.testing.SynchronousExecutor
-import androidx.work.testing.WorkManagerTestInitHelper
 import app.aroma.core.model.Recipe
-import app.aroma.core.model.RecipeQuery
+import app.aroma.data.AromaError
 import app.aroma.data.importer.ImportRequest
-import app.aroma.data.importer.ImportStep
+import app.aroma.data.local.ClaimKind
+import app.aroma.data.local.MealieClaim
+import app.aroma.data.sync.ImportStep
+import app.aroma.data.sync.ServerSource
 import app.aroma.testing.FakeMealie
-import app.aroma.testing.SteppingClock
 import app.aroma.testing.importer
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.jsonPrimitive
-import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.ParameterizedRobolectricTestRunner
-import org.robolectric.annotation.GraphicsMode
 import java.util.UUID
 
-/** Imports through Mealie; each yields exactly one recipe, even if answers are lost or the app is killed. */
-@RunWith(ParameterizedRobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-class MealieImportsTest(private val version: FakeMealie.Version) {
-    @get:Rule
-    val folder = TemporaryFolder()
-
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val mealie = FakeMealie(version)
-    private lateinit var phone: SyncPhone
-
-    /** Unreachable from the phone, like a page that shows the phone nothing but Mealie can read. */
+class MealieImportsTest(private val version: FakeMealie.Version) : MealieTest(version) {
     private val link = "http://127.0.0.1:1/linsensuppe"
+    private val id = UUID.randomUUID().toString()
 
-    /** The URL import path, streamed where the version supports it. */
-    private val importPath get() = if (version == FakeMealie.Version.V2) "/api/recipes/create/url" else "/api/recipes/create/url/stream"
+    private val asking = if (version == FakeMealie.Version.V2) "/api/recipes/create/url" else "/api/recipes/create/url/stream"
 
-    @Before
-    fun setUp() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        WorkManagerTestInitHelper.initializeTestWorkManager(context, Configuration.Builder().setExecutor(SynchronousExecutor()).build())
-        phone = SyncPhone("phone", folder.root, scope, SteppingClock())
-        phone.signIn(mealie.url, mealie.email, mealie.password)
-        mealie.page(link, FakeMealie.Made("Linsensuppe", "description" to "Aus Mealies Import"))
-    }
+    private suspend fun SyncPhone.import(onStep: (ImportStep) -> Unit = {}): Recipe =
+        data.importer(server = imports).import(id, ImportRequest(url = link), onStep)
 
-    @After
-    fun tearDown() {
-        phone.close()
-        mealie.close()
-        scope.cancel()
-        assertTrue(mealie.problems.joinToString(), mealie.problems.isEmpty())
-    }
+    @Test
+    fun `a link the phone finds no recipe in is read by Mealie, and is one recipe on both sides`() =
+        runBlocking<Unit> {
+            mealie.addPage(link, "Linsensuppe", "description" to "Aus Mealies Import")
+            val phone = phone()
+            val steps = mutableListOf<ImportStep>()
 
-    private fun import(
-        request: ImportRequest,
-        id: String = UUID.randomUUID().toString(),
-        steps: MutableList<ImportStep> = mutableListOf(),
-        aiAtServer: Boolean = false,
-    ): Recipe = runBlocking { importing(request, id, steps, aiAtServer) }
+            val recipe = phone.import(steps::add)
 
-    private suspend fun importing(
-        request: ImportRequest,
-        id: String = UUID.randomUUID().toString(),
-        steps: MutableList<ImportStep> = mutableListOf(),
-        aiAtServer: Boolean = false,
-    ): Recipe = phone.data.importer(server = phone.imports, aiAtServer = aiAtServer).import(id, request) { steps += it }
-
-    private fun phoneNames(): List<String> =
-        runBlocking {
-            phone.data.recipes
-                .read(RecipeQuery())
-                .map { it.name }
-        }
-
-    private fun linked(id: String): MealieRecipeLink? =
-        runBlocking {
-            phone.data.database
-                .mealie()
-                .recipeLink(id)
+            assertEquals("Linsensuppe", recipe.name)
+            assertEquals("Aus Mealies Import", recipe.description)
+            assertEquals(link, recipe.sourceUrl)
+            assertTrue(ImportStep.ToServer in steps)
+            assertEquals("Linsensuppe", mealie.recipe(phone.mealieId(recipe.id)).text("name"))
+            assertEquals(MealieSync.Outcome.Done, phone.run())
+            assertEquals(listOf("Linsensuppe"), mealie.recipeNames)
+            assertEquals(listOf("Linsensuppe"), phone.names())
         }
 
     @Test
-    fun `a link the phone finds no recipe in is read by Mealie, and is one recipe on both sides`() {
-        val steps = mutableListOf<ImportStep>()
-        val recipe = import(ImportRequest(url = link), steps = steps)
+    fun `a recipe Mealie made though its answer was lost is the import's all the same, once`() =
+        runBlocking<Unit> {
+            mealie.addPage(link, "Linsensuppe")
+            mealie.loseAnswer("POST", asking)
+            val phone = phone()
 
-        assertEquals("Linsensuppe", recipe.name)
-        assertEquals("Aus Mealies Import", recipe.description)
-        assertEquals(link, recipe.sourceUrl)
-        assertEquals(
-            "the phone's recipe is Mealie's",
-            mealie.recipeNamed("Linsensuppe")!!["id"]!!.jsonPrimitive.content,
-            linked(recipe.id)!!.mealieId,
-        )
-        assertTrue(ImportStep.ToServer in steps)
-        assertEquals(MealieSync.Outcome.Done, phone.run())
-        assertEquals(listOf("Linsensuppe"), mealie.recipeNames)
-        assertEquals(listOf("Linsensuppe"), phoneNames())
-    }
+            val recipe = phone.import()
+
+            assertEquals("Linsensuppe", mealie.recipe(phone.mealieId(recipe.id)).text("name"))
+            assertEquals(MealieSync.Outcome.Done, phone.run())
+            assertEquals(listOf("Linsensuppe"), mealie.recipeNames)
+            assertEquals(listOf("Linsensuppe"), phone.names())
+        }
 
     @Test
-    fun `a recipe Mealie made though its answer was lost is the import's all the same, once`() {
-        mealie.loseAnswers(importPath)
+    fun `an import stopped while Mealie works leaves nothing behind in Mealie, once Mealie is done`() =
+        runBlocking<Unit> {
+            mealie.addPage(link, "Linsensuppe")
+            val held = mealie.hold(asking)
+            val phone = phone()
+            val import = async(Dispatchers.IO) { phone.import() }
+            until { held.waiting == 1 }
 
-        val recipe = import(ImportRequest(url = link))
+            val asked = mealie.requests.size
+            import.cancelAndJoin()
+            until { mealie.requests.drop(asked).any { it.path == "/api/recipes" } }
+            held.release()
 
-        assertNotNull(linked(recipe.id))
-        assertEquals(listOf("Linsensuppe"), mealie.recipeNames)
-        assertEquals(MealieSync.Outcome.Done, phone.run())
-        assertEquals(listOf("Linsensuppe"), phoneNames())
-    }
+            until { mealie.requests.any { it.method == "DELETE" } && phone.links.claims().isEmpty() }
+            assertEquals(emptyList<String>(), mealie.recipeNames)
+            phone.run()
+            assertEquals(emptyList<String>(), phone.names())
+        }
 
-    private companion object {
-        @JvmStatic
-        @ParameterizedRobolectricTestRunner.Parameters(name = "Mealie {0}")
-        fun versions() = FakeMealie.Version.entries.map { arrayOf(it) }
-    }
+    @Test
+    fun `an import that waits for Mealie's recipe ends as soon as the phone is signed out`() =
+        runBlocking<Unit> {
+            mealie.fail(asking, 503)
+            val asked = mealie.hold(asking)
+            val phone = phone()
+            val source = ServerSource(url = link, text = "", photos = emptyList(), ai = false, translateTo = null)
+            val import = async(Dispatchers.IO) { runCatching { phone.imports.import(id, source) {} } }
+            until { asked.waiting == 1 }
+            val looking = mealie.hold("/api/recipes")
+            asked.release()
+            until { looking.waiting == 1 }
+
+            phone.connection.end()
+            looking.release()
+
+            assertTrue(import.await().exceptionOrNull() is AromaError.Unauthorized)
+        }
+
+    @Test
+    fun `run again after Android ended the app, an import takes what Mealie made, without asking again`() =
+        runBlocking<Unit> {
+            val phone = phone()
+            val asked =
+                MealieClaim(id, ClaimKind.Import, newest = null, source = link, name = null, askedAt = 0, heldUntil = Long.MAX_VALUE)
+            phone.links.upsertClaim(asked)
+            val made = mealie.addRecipe("Linsensuppe", "orgURL" to link)
+            phone.run()
+            assertEquals("the sync leaves it to the import", emptyList<String>(), phone.names())
+
+            assertEquals(id, phone.import().id)
+
+            assertEquals(made, phone.mealieId(id))
+            assertTrue(mealie.requests.none { it.path.startsWith("/api/recipes/create") })
+            phone.run()
+            assertEquals(listOf("Linsensuppe"), mealie.recipeNames)
+            assertEquals(listOf("Linsensuppe"), phone.names())
+        }
 }

@@ -1,65 +1,64 @@
 package app.aroma.feature.settings
 
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.TextObfuscationMode
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import app.aroma.R
+import app.aroma.core.format.SEPARATOR
 import app.aroma.data.sync.AfterDisconnect
+import app.aroma.data.sync.FoundServer
 import app.aroma.data.sync.SyncAccount
 import app.aroma.data.sync.SyncFailure
 import app.aroma.ui.components.AromaBottomSheet
-import app.aroma.ui.components.DetailPage
+import app.aroma.ui.components.Card
 import app.aroma.ui.components.ErrorNote
-import app.aroma.ui.components.IconButton
+import app.aroma.ui.components.Group
 import app.aroma.ui.components.LabeledSecureTextField
 import app.aroma.ui.components.LabeledTextField
 import app.aroma.ui.components.PrimaryButton
+import app.aroma.ui.components.SecondaryButton
 import app.aroma.ui.components.Separator
-import app.aroma.ui.components.SettingsRow
-import app.aroma.ui.components.SheetAction
+import app.aroma.ui.components.SheetButton
+import app.aroma.ui.components.SheetTop
 import app.aroma.ui.components.SwitchRow
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.TextAction
-import app.aroma.ui.components.TonalBox
-import app.aroma.ui.components.hideThen
-import app.aroma.ui.components.rememberFullSheetState
+import app.aroma.ui.components.announcesChanges
+import app.aroma.ui.components.scrollsInSheet
 import app.aroma.ui.theme.AromaTheme
+import app.aroma.ui.theme.CardPadding
 import app.aroma.ui.theme.PageMargin
+import app.aroma.ui.theme.RowHeight
 import app.aroma.ui.theme.SectionGap
 import app.aroma.ui.theme.Space
 
 data class MealieActions(
-    val onBack: () -> Unit = {},
+    val onBack: (() -> Unit)? = {},
     val onAddressChange: (String) -> Unit = {},
     val onFind: () -> Unit = {},
     val onChangeServer: () -> Unit = {},
     val onUsernameChange: (String) -> Unit = {},
     val onToggleToken: () -> Unit = {},
     val onConnect: (String) -> Unit = {},
-    val onConnectWithToken: (String) -> Unit = {},
     val onSyncNow: () -> Unit = {},
     val onStop: () -> Unit = {},
     val onPhotosOfflineChange: (Boolean) -> Unit = {},
@@ -68,56 +67,51 @@ data class MealieActions(
 )
 
 @Composable
-fun MealieScreen(state: MealieUiState, actions: MealieActions, modifier: Modifier = Modifier) {
-    var disconnecting by rememberSaveable { mutableStateOf(false) }
-    val account = state.status.account
-    DetailPage(title = stringResource(R.string.mealie_title), onBack = actions.onBack, modifier = modifier) {
-        Column(Modifier.padding(horizontal = PageMargin)) {
-            if (account == null) {
-                ConnectForm(state, actions)
-            } else {
-                Connected(account, state, actions) { disconnecting = true }
+internal fun MealieScreen(state: MealieUiState, actions: MealieActions) {
+    TopicPage(SettingsTopic.Mealie, actions.onBack) {
+        val account = state.status.account
+        if (account != null) {
+            Connected(account, state, actions)
+        } else {
+            Column(Modifier.padding(horizontal = PageMargin)) {
+                Text(stringResource(R.string.mealie_intro), AromaTheme.type.body)
+                if (state.server == null) FindServer(state, actions) else SignIn(state.server, state, actions)
             }
         }
-    }
-    if (disconnecting && account != null) {
-        DisconnectSheet(account.address, actions.onDisconnect) { disconnecting = false }
     }
 }
 
 @Composable
-private fun ColumnScope.ConnectForm(state: MealieUiState, actions: MealieActions) {
-    Note(stringResource(R.string.mealie_intro))
-    val server = state.server
-    if (server == null) {
-        LabeledTextField(
-            value = state.address,
-            onValueChange = actions.onAddressChange,
-            label = stringResource(R.string.mealie_address),
-            placeholder = stringResource(R.string.mealie_address_placeholder),
-            isError = state.error != null,
-            modifier = Modifier.padding(top = SectionGap),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
-            keyboardActions = KeyboardActions(onGo = { actions.onFind() }),
-        )
-        state.error?.let { ErrorNote(it, Modifier.padding(top = Space.s16)) }
-        PrimaryButton(
-            text = stringResource(R.string.mealie_find),
+private fun ColumnScope.FindServer(state: MealieUiState, actions: MealieActions) {
+    LabeledTextField(
+        value = state.address,
+        onValueChange = actions.onAddressChange,
+        label = stringResource(R.string.mealie_address),
+        placeholder = stringResource(R.string.mealie_address_placeholder),
+        isError = state.error != null,
+        modifier = Modifier.padding(top = SectionGap),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
+        onSubmit = actions.onFind,
+    )
+    state.error?.let { ErrorNote(it, Modifier.padding(top = Space.s16)) }
+    Column(Modifier.padding(top = Space.s24)) {
+        SheetButton(
+            text = stringResource(R.string.action_continue),
             onClick = actions.onFind,
             enabled = state.address.isNotBlank(),
-            loading = state.working,
-            modifier = Modifier.fillMaxWidth().padding(top = Space.s24),
-        )
-        return
-    }
-    TonalBox(Modifier.padding(top = SectionGap), contentPadding = PaddingValues()) {
-        SettingsRow(
-            title = server.address,
-            description = stringResource(R.string.mealie_server, server.version),
-            trailing = { TextAction(stringResource(R.string.mealie_change_server), actions.onChangeServer) },
+            loading = state.work != null,
+            missing = stringResource(R.string.server_address_missing),
         )
     }
-    // Typed with http:// on purpose; the password and the token would still cross the internet readable.
+}
+
+@Composable
+private fun ColumnScope.SignIn(server: FoundServer, state: MealieUiState, actions: MealieActions) {
+    Card(Modifier.fillMaxWidth().padding(top = Space.s24), contentPadding = PaddingValues(horizontal = CardPadding, vertical = Space.s12)) {
+        AddressRow(server.address, stringResource(R.string.mealie_server, server.version)) {
+            TextAction(stringResource(R.string.action_change), actions.onChangeServer)
+        }
+    }
     if (server.inTheClear) {
         ErrorNote(
             title = stringResource(R.string.mealie_in_clear_title),
@@ -125,26 +119,17 @@ private fun ColumnScope.ConnectForm(state: MealieUiState, actions: MealieActions
             modifier = Modifier.padding(top = Space.s16),
         )
     } else if (server.address.startsWith("http://", ignoreCase = true)) {
-        Note(stringResource(R.string.mealie_home_in_clear))
+        FormNote(stringResource(R.string.mealie_home_in_clear))
     }
     val secret = remember(state.useToken) { TextFieldState() }
-    var shown by remember(state.useToken) { mutableStateOf(false) }
-    val connect = {
-        val typed = secret.text.toString()
-        if (typed.isNotBlank()) {
-            if (state.useToken) {
-                actions.onConnectWithToken(typed)
-            } else {
-                actions.onConnect(typed)
-            }
-        }
-    }
+    val complete = secret.text.isNotBlank() && (state.useToken || state.username.isNotBlank())
+    val connect = { if (complete) actions.onConnect(secret.text.toString()) }
     if (!state.useToken) {
         LabeledTextField(
             value = state.username,
             onValueChange = actions.onUsernameChange,
             label = stringResource(R.string.mealie_username),
-            modifier = Modifier.padding(top = SectionGap),
+            modifier = Modifier.padding(top = Space.s32),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next, autoCorrectEnabled = false),
         )
     }
@@ -153,17 +138,8 @@ private fun ColumnScope.ConnectForm(state: MealieUiState, actions: MealieActions
         label = stringResource(if (state.useToken) R.string.mealie_token else R.string.mealie_password),
         supportingText = stringResource(R.string.mealie_token_hint).takeIf { state.useToken },
         isError = state.error != null,
-        textObfuscationMode = if (shown) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
-        trailingIcon = {
-            IconButton(
-                if (shown) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
-                stringResource(if (shown) R.string.ai_key_hide else R.string.ai_key_show),
-                { shown = !shown },
-            )
-        },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done, autoCorrectEnabled = false),
-        onKeyboardAction = { connect() },
-        modifier = Modifier.padding(top = Space.s16),
+        onDone = connect,
+        modifier = Modifier.padding(top = Space.s24),
     )
     if (server.passwordSignIn) {
         TextAction(
@@ -173,44 +149,82 @@ private fun ColumnScope.ConnectForm(state: MealieUiState, actions: MealieActions
         )
     }
     state.error?.let { ErrorNote(it, Modifier.padding(top = Space.s16)) }
-    PrimaryButton(
-        text = stringResource(R.string.mealie_connect),
-        onClick = connect,
-        enabled = state.useToken || state.username.isNotBlank(),
-        loading = state.working,
-        modifier = Modifier.fillMaxWidth().padding(top = Space.s24),
-    )
-    Note(stringResource(R.string.mealie_connect_note))
-}
-
-@Composable
-private fun ColumnScope.Connected(account: SyncAccount, state: MealieUiState, actions: MealieActions, onDisconnect: () -> Unit) {
-    val status = state.status
-    TonalBox(contentPadding = PaddingValues()) {
-        SettingsRow(
-            title = account.address,
-            description = account.user + " · " + stringResource(R.string.mealie_version, account.version),
+    Column(Modifier.padding(top = Space.s24)) {
+        SheetButton(
+            text = stringResource(R.string.mealie_connect),
+            onClick = connect,
+            enabled = complete,
+            loading = state.work != null,
+            missing =
+                stringResource(
+                    when {
+                        state.useToken -> R.string.mealie_token_missing
+                        state.username.isBlank() -> R.string.mealie_username_missing
+                        else -> R.string.mealie_password_missing
+                    },
+                ),
         )
     }
-    Group(stringResource(R.string.mealie_sync_group)) {
-        SettingsRow(
-            title = stringResource(R.string.mealie_last_sync),
-            value =
-                when {
-                    status.running -> stringResource(R.string.mealie_running)
-                    status.lastSynced != null -> dateTime(status.lastSynced)
-                    else -> stringResource(R.string.mealie_never)
+    FormNote(stringResource(R.string.mealie_connect_note))
+}
+
+/** The [action] stands across from the address, or below it where the two don't fit on one line. */
+@Composable
+private fun AddressRow(address: String, note: String, modifier: Modifier = Modifier, action: @Composable () -> Unit) {
+    FlowRow(modifier.fillMaxWidth(), horizontalArrangement = AcrossOrBelow, itemVerticalAlignment = Alignment.CenterVertically) {
+        Column {
+            Text(address.asAddress(), AromaTheme.type.body)
+            Text(note, AromaTheme.type.bodySmall)
+        }
+        action()
+    }
+}
+
+private val AcrossOrBelow =
+    object : Arrangement.Horizontal by Arrangement.SpaceBetween {
+        override val spacing = Space.s16
+    }
+
+@Composable
+private fun FormNote(text: String) = Text(text, AromaTheme.type.bodySmall, Modifier.padding(top = Space.s16))
+
+@Composable
+private fun ColumnScope.Connected(account: SyncAccount, state: MealieUiState, actions: MealieActions) {
+    var asking by rememberSaveable { mutableStateOf(false) }
+    val status = state.status
+    StatusCard(
+        title = stringResource(R.string.mealie_last_sync),
+        status =
+            when {
+                status.running -> stringResource(R.string.mealie_running)
+                status.lastSynced != null -> dateTime(status.lastSynced)
+                else -> stringResource(R.string.mealie_never)
+            },
+        problem = status.failure?.let { stringResource(it.messageRes()) },
+    ) {
+        val sync = Modifier.fillMaxWidth().padding(top = Space.s24)
+        if (status.running) {
+            SecondaryButton(stringResource(R.string.mealie_stop), actions.onStop, sync)
+        } else {
+            PrimaryButton(stringResource(R.string.mealie_sync_now), actions.onSyncNow, sync)
+        }
+    }
+    Group(stringResource(R.string.mealie_server_group)) {
+        val busy = state.work == MealieWork.Disconnecting
+        AddressRow(
+            address = account.address,
+            note =
+                if (busy) {
+                    stringResource(R.string.mealie_disconnecting)
+                } else {
+                    account.user + SEPARATOR + stringResource(R.string.mealie_server, account.version)
                 },
-            description = status.failure?.let { stringResource(it.messageRes()) },
-            modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-        )
-        Separator()
-        SettingsRow(
-            title = stringResource(if (status.running) R.string.mealie_stop else R.string.mealie_sync_now),
-            onClick = if (status.running) actions.onStop else actions.onSyncNow,
-            chevron = false,
-            titleColor = AromaTheme.colors.accent,
-        )
+            modifier =
+                Modifier
+                    .announcesChanges()
+                    .heightIn(min = RowHeight.oneLine)
+                    .padding(horizontal = CardPadding, vertical = Space.s12),
+        ) { if (!busy) TextAction(stringResource(R.string.mealie_disconnect), onClick = { asking = true }) }
         Separator()
         SwitchRow(
             title = stringResource(R.string.mealie_photos_offline),
@@ -224,49 +238,39 @@ private fun ColumnScope.Connected(account: SyncAccount, state: MealieUiState, ac
             onCheckedChange = actions.onReadLinksChange,
         )
     }
-    TonalBox(Modifier.padding(top = SectionGap), contentPadding = PaddingValues()) {
-        SettingsRow(
-            title = stringResource(R.string.mealie_disconnect),
-            onClick = onDisconnect,
-            chevron = false,
-        )
+    state.error?.let { ErrorNote(it, Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s16)) }
+    if (asking) DisconnectSheet(actions.onDisconnect, onDismiss = { asking = false })
+}
+
+/** Deleting asks nothing more here, because everything stays in Mealie. */
+@Composable
+private fun DisconnectSheet(onDisconnect: (AfterDisconnect) -> Unit, onDismiss: () -> Unit) {
+    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.mealie_disconnect_title)) { hideThen ->
+        val disconnect = { then: AfterDisconnect ->
+            hideThen {
+                onDisconnect(then)
+                onDismiss()
+            }
+        }
+        Column(Modifier.scrollsInSheet().padding(top = SheetTop, bottom = Space.s16)) {
+            Text(
+                stringResource(R.string.mealie_disconnect_text),
+                AromaTheme.type.body,
+                Modifier.padding(start = PageMargin, end = PageMargin, bottom = Space.s12),
+                color = AromaTheme.colors.inkSecondary,
+            )
+            DataChoice(R.drawable.ic_archive, R.string.mealie_keep, R.string.mealie_keep_hint) { disconnect(AfterDisconnect.KeepData) }
+            DeletingChoice(R.string.mealie_remove, R.string.mealie_remove_hint) { disconnect(AfterDisconnect.RemoveData) }
+        }
     }
 }
 
+@StringRes
 private fun SyncFailure.messageRes(): Int =
     when (this) {
         SyncFailure.Unreachable -> R.string.mealie_failed_unreachable
         SyncFailure.SignedOut -> R.string.mealie_failed_signed_out
         SyncFailure.ServerError -> R.string.mealie_failed_server
+        SyncFailure.Refused -> R.string.mealie_failed_refused
+        SyncFailure.DeviceFull -> R.string.error_full_message
     }
-
-/** Asks whether Mealie's data stays on the device after disconnecting. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun DisconnectSheet(address: String, onDisconnect: (AfterDisconnect) -> Unit, onDismiss: () -> Unit) {
-    val sheetState = rememberFullSheetState()
-    val scope = rememberCoroutineScope()
-    val choose = { data: AfterDisconnect -> scope.hideThen(sheetState) { onDisconnect(data) } }
-    AromaBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.mealie_disconnect_title), sheetState = sheetState) {
-        Text(
-            text = stringResource(R.string.mealie_disconnect_text, address),
-            style = AromaTheme.type.body,
-            color = AromaTheme.colors.inkSecondary,
-            modifier = Modifier.padding(start = PageMargin, end = PageMargin, bottom = Space.s16),
-        )
-        SheetAction(
-            icon = R.drawable.ic_check,
-            label = stringResource(R.string.mealie_keep),
-            onClick = { choose(AfterDisconnect.KeepData) },
-        )
-        Hint(stringResource(R.string.mealie_keep_hint))
-        SheetAction(
-            icon = R.drawable.ic_delete,
-            label = stringResource(R.string.mealie_remove),
-            onClick = { choose(AfterDisconnect.RemoveData) },
-            destructive = true,
-        )
-        Hint(stringResource(R.string.mealie_remove_hint))
-        Spacer(Modifier.height(Space.s16))
-    }
-}

@@ -1,7 +1,10 @@
 package app.aroma.data.importer
 
 import app.aroma.core.format.IngredientLines
+import app.aroma.core.format.onOneLine
 import app.aroma.core.format.recipeTime
+import app.aroma.core.format.toNumberOrNull
+import app.aroma.core.format.webLinkOrNull
 import app.aroma.core.model.NutritionKind
 import app.aroma.core.model.NutritionValue
 import app.aroma.core.model.Organizer
@@ -10,7 +13,6 @@ import app.aroma.core.model.Step
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -25,87 +27,45 @@ import java.io.ByteArrayInputStream
 import java.util.UUID
 
 /**
- * Extracts the schema.org Recipe from JSON-LD (alone, in a list or a @graph) or Microdata.
- * Nearly every recipe site publishes it, which is what importing without AI relies on.
+ * Reads the recipe a page describes for search engines (schema.org), written as JSON-LD or Microdata.
+ * Nearly every recipe site has it, which is what importing without AI relies on.
  */
 internal object WebRecipes {
-    private val Lenient = Json { isLenient = true }
-
     fun find(page: WebPage): FoundRecipe? = find(parse(page))
 
     /** The recipe as [find] has it, if any, and for the AI the visible text without navigation and scripts. */
     fun findWithText(page: WebPage): Pair<FoundRecipe?, String> {
         val document = parse(page)
-        // The data comes first, as taking the text removes the scripts that hold it.
         val found = find(document)
         document.select("script, style, noscript, nav, header, footer, aside, form, svg, iframe").remove()
-        return found to lines(document.selectFirst("article, main, [role=main]") ?: document.body())
+        return found to linesOf(document.selectFirst("article, main, [role=main]") ?: document.body())
     }
+
+    private fun parse(page: WebPage): Document = Jsoup.parse(ByteArrayInputStream(page.bytes), page.serverCharset?.name(), page.address)
 
     private fun find(document: Document): FoundRecipe? = jsonLd(document) ?: microdata(document)
 
-    /** One line per block element, as a browser lays it out, without blank lines. */
-    private fun lines(element: Element): String {
-        val text = StringBuilder()
-        NodeTraversor.traverse(
-            object : NodeVisitor {
-                override fun head(node: Node, depth: Int) {
-                    when {
-                        node is TextNode -> text.append(node.text())
-                        node is Element && (node.isBlock || node.normalName() == "br") -> text.append('\n')
-                    }
-                }
-
-                override fun tail(node: Node, depth: Int) {
-                    if (node is Element && node.isBlock) text.append('\n')
-                }
-            },
-            element,
-        )
-        return text
-            .lines()
-            .map { it.replace(Spaces, " ").trim() }
-            .filter { it.isNotEmpty() }
-            .joinToString("\n")
-    }
-
-    /** Uses the server's charset, else the page's own declaration. */
-    private fun parse(page: WebPage): Document = Jsoup.parse(ByteArrayInputStream(page.bytes), page.charset?.name(), page.address)
-
+    /** Data that can't be read is passed over. */
     private fun jsonLd(document: Document): FoundRecipe? =
-        document
-            .select("script[type=application/ld+json]")
-            .asSequence()
-            .mapNotNull { script -> runCatching { Lenient.parseToJsonElement(script.data().trim()) }.getOrNull() }
-            .flatMap { recipesIn(it) }
-            .mapNotNull { fromJson(it, document) }
-            .firstOrNull()
-
-    /** Recipe objects in [element], searching arrays, @graph and main entities recursively. */
-    private fun recipesIn(element: JsonElement): Sequence<JsonObject> =
-        when (element) {
-            is JsonArray -> {
-                element.asSequence().flatMap { recipesIn(it) }
-            }
-
-            is JsonObject -> {
-                val nested = listOfNotNull(element["@graph"], element["mainEntity"], element["mainEntityOfPage"] as? JsonObject)
-                (if (isRecipe(element)) sequenceOf(element) else emptySequence()) + nested.asSequence().flatMap { recipesIn(it) }
-            }
-
-            else -> {
-                emptySequence()
-            }
+        document.select("script[type=application/ld+json]").firstNotNullOfOrNull { script ->
+            runCatching {
+                recipesIn(Lenient.parseToJsonElement(script.data().trim())).firstNotNullOfOrNull { fromJson(it, document) }
+            }.getOrNull()
         }
 
-    private fun isRecipe(json: JsonObject): Boolean = strings(json["@type"]).any { typeName(it) == RECIPE }
+    private fun recipesIn(element: JsonElement?): List<JsonObject> =
+        when (element) {
+            is JsonArray -> element.flatMap(::recipesIn)
+            is JsonObject -> listOf(element).filter { isA(RECIPE, it) } + RecipeHolders.flatMap { recipesIn(element[it]) }
+            else -> emptyList()
+        }
 
     private fun fromJson(json: JsonObject, document: Document): FoundRecipe? {
         val name = text(json["name"]) ?: return null
-        val ingredients = grouped(strings(json["recipeIngredient"] ?: json["ingredients"]).mapNotNull(::clean), document)
+        val ingredients = grouped(strings(json["recipeIngredient"] ?: json["ingredients"]).mapNotNull(::plainLine), document)
         val steps = steps(json["recipeInstructions"])
         if (ingredients.isEmpty() && steps.isEmpty()) return null
-        val (servings, yieldText) = yieldOf(json["recipeYield"] ?: json["yield"])
+        val (servings, yieldText) = yieldOf(strings(json["recipeYield"] ?: json["yield"]))
         val recipe =
             Recipe(
                 id = "",
@@ -116,8 +76,8 @@ internal object WebRecipes {
                 totalTime = recipeTime(text(json["totalTime"])),
                 servings = servings,
                 yieldText = yieldText,
-                categories = strings(json["recipeCategory"]).flatMap(::listed).map(Organizer::new),
-                tags = tags(json),
+                categories = organizers(strings(json["recipeCategory"])),
+                tags = organizers(strings(json["keywords"]) + strings(json["recipeCuisine"])),
                 sourceUrl = document.location(),
                 ingredients = IngredientLines.read(ingredients),
                 steps = steps,
@@ -134,236 +94,222 @@ internal object WebRecipes {
         val groups =
             document
                 .select(".wprm-recipe-ingredients-container")
-                .map { card -> card.select(".wprm-recipe-ingredient-group").map(::ingredientGroup).filter { it.items.isNotEmpty() } }
+                .map { card -> card.select(".wprm-recipe-ingredient-group").map(::IngredientGroup).filter { it.items.isNotEmpty() } }
                 .firstOrNull { groups -> groups.sumOf { it.items.size } == ingredients.size }
-        if (groups == null || groups.size < 2 || groups.all { it.title == null }) return ingredients
-        val lines = mutableListOf<String>()
+        if (groups == null || groups.size < 2 || groups.all { it.title.isEmpty() }) return ingredients
         var next = 0
-        for (group in groups) {
+        return groups.flatMap { group ->
             val own = ingredients.subList(next, next + group.items.size)
+            next += own.size
             if (firstWord(group.items.first()) != firstWord(own.first())) return ingredients
-            group.title?.let { lines += IngredientLines.SECTION_PREFIX + it }
-            lines += own
-            next += group.items.size
+            if (group.title.isEmpty()) own else listOf(IngredientLines.SECTION_PREFIX + group.title) + own
         }
-        return lines
     }
 
-    private fun ingredientGroup(group: Element): IngredientGroup =
-        IngredientGroup(
-            title =
-                group
-                    .selectFirst(".wprm-recipe-group-name")
-                    ?.text()
-                    ?.let(::clean)
-                    ?.trimEnd(':', ' ')
-                    ?.ifEmpty { null },
-            items = group.select(".wprm-recipe-ingredient").map { it.text() },
-        )
-
-    private class IngredientGroup(val title: String?, val items: List<String>)
+    private class IngredientGroup(group: Element) {
+        val title = group.select(".wprm-recipe-group-name").text().trimEnd(':', ' ')
+        val items = group.select(".wprm-recipe-ingredient").map { it.text() }
+    }
 
     private fun firstWord(text: String): String? = Word.find(text)?.value?.lowercase()
 
-    /** Keywords and cuisines become tags, capped at [MAX_TAGS]. */
-    private fun tags(json: JsonObject): List<Organizer> =
-        (strings(json["keywords"]) + strings(json["recipeCuisine"]))
-            .flatMap(::listed)
-            .distinctBy { it.lowercase() }
-            .take(MAX_TAGS)
-            .map(Organizer::new)
+    private fun steps(element: JsonElement?): List<Step> =
+        when (element) {
+            is JsonArray -> {
+                val (empty, read) = element.map(::part).partition { it.isEmptySection }
+                read.flatMap { it.steps }.ifEmpty { empty.flatMap { it.steps } }
+            }
 
-    /** Accepts text, lists, HowToSteps and HowToSections; a section's name titles its first step. */
-    private fun steps(element: JsonElement?): List<Step> {
-        val steps = mutableListOf<Step>()
+            is JsonObject -> {
+                part(element).steps
+            }
 
-        fun add(text: String?, title: String?) {
-            val clean = text?.let(::paragraph) ?: return
-            if (clean.isNotEmpty()) steps += Step(id = UUID.randomUUID().toString(), title = title, text = clean)
-        }
-
-        fun walk(element: JsonElement?, section: String?) {
-            when (element) {
-                is JsonArray -> {
-                    var title = section
-                    element.forEach { item ->
-                        walk(item, title)
-                        if (steps.isNotEmpty()) title = null
-                    }
-                }
-
-                is JsonObject -> {
-                    val type = strings(element["@type"])
-                    when {
-                        "HowToSection" in type -> walk(element["itemListElement"], text(element["name"]))
-                        else -> add(text(element["text"]) ?: text(element["name"]), section)
-                    }
-                }
-
-                is JsonPrimitive -> {
-                    element.contentOrNull?.let { written ->
-                        splitSteps(written).forEachIndexed { index, step -> add(step, section.takeIf { index == 0 }) }
-                    }
-                }
-
-                else -> {}
+            else -> {
+                strings(element).flatMap(::splitSteps).mapNotNull(::step)
             }
         }
-        walk(element, null)
-        return steps
+
+    private fun part(element: JsonElement): MethodPart {
+        if (element !is JsonObject) return MethodPart(steps(element))
+        val text = text(element["text"])
+        val name = text(element["name"])
+        val isSection = isA(SECTION, element)
+        val steps = steps(element["itemListElement"])
+        if (steps.isNotEmpty() && (text == null || isSection)) return MethodPart(titled(steps, name))
+        return MethodPart(listOfNotNull((text ?: name)?.let(::step)), isEmptySection = isSection && text == null)
     }
+
+    /** Some sites name a section that has no steps. The name is a step only if there is nothing else. */
+    private class MethodPart(val steps: List<Step>, val isEmptySection: Boolean = false)
+
+    /** The name of a section is the title of its first step. */
+    private fun titled(steps: List<Step>, section: String?): List<Step> =
+        steps.take(1).map { it.copy(title = it.title ?: section) } + steps.drop(1)
+
+    /** One step per line, without the numbers that count them. */
+    private fun splitSteps(html: String): List<String> = plainLines(html).lines().map { it.replace(StepNumber, "") }
+
+    /** Some sites encode their texts twice, so what was decoded before is decoded again. */
+    private fun step(html: String): Step? = plainLines(html).ifEmpty { null }?.let { Step(id = UUID.randomUUID().toString(), text = it) }
 
     private fun microdata(document: Document): FoundRecipe? {
         val scope = document.select("[itemscope][itemtype]").firstOrNull { isRecipeType(it.attr("itemtype")) } ?: return null
 
-        fun props(name: String): List<Element> = scope.select("[itemprop~=(^|\\s)$name(\\s|$)]").filter { owner(it) == scope }
+        fun props(name: String): List<Element> = scope.select(property(name)).filter { owner(it) == scope }
 
-        fun value(element: Element): String =
-            when {
-                element.hasAttr("content") -> element.attr("content")
-                element.hasAttr("datetime") -> element.attr("datetime")
-                element.tagName() == "img" -> element.absUrl("src")
-                element.tagName() == "meta" -> element.attr("content")
-                else -> lines(element)
-            }
-        val name = props("name").firstOrNull()?.let(::value)?.let(::clean) ?: return null
-        val ingredients = (props("recipeIngredient") + props("ingredients")).map(::value).mapNotNull(::clean)
-        val steps =
-            props("recipeInstructions")
-                .flatMap { element ->
-                    val nested = element.select("[itemprop~=(^|\\s)text(\\s|$)]")
-                    if (nested.isNotEmpty()) nested.map(::value) else splitSteps(value(element))
-                }.mapNotNull(::paragraphOrNull)
-                .map { Step(id = UUID.randomUUID().toString(), text = it) }
+        fun first(name: String): String? = props(name).firstOrNull()?.let(::valueOf)
+
+        val name = first("name")?.let(::plainLine) ?: return null
+        val ingredients = (props("recipeIngredient") + props("ingredients")).map(::valueOf).mapNotNull(::plainLine)
+        val steps = props("recipeInstructions").flatMap(::stepTexts).mapNotNull(::step)
         if (ingredients.isEmpty() && steps.isEmpty()) return null
-        val (servings, yieldText) = yieldOf(props("recipeYield").firstOrNull()?.let { JsonPrimitive(value(it)) })
+        val (servings, yieldText) = yieldOf(listOfNotNull(first("recipeYield")))
         val recipe =
             Recipe(
                 id = "",
                 name = name,
-                description =
-                    props("description")
-                        .firstOrNull()
-                        ?.let(::value)
-                        ?.let(::paragraph)
-                        .orEmpty(),
-                prepTime = recipeTime(props("prepTime").firstOrNull()?.let(::value)),
-                cookTime = recipeTime(props("cookTime").firstOrNull()?.let(::value)),
-                totalTime = recipeTime(props("totalTime").firstOrNull()?.let(::value)),
+                description = first("description")?.let(::plainLines).orEmpty(),
+                prepTime = recipeTime(first("prepTime")),
+                cookTime = recipeTime(first("cookTime")),
+                totalTime = recipeTime(first("totalTime")),
                 servings = servings,
                 yieldText = yieldText,
-                categories = props("recipeCategory").map(::value).flatMap(::listed).map(Organizer::new),
+                categories = organizers(props("recipeCategory").map(::valueOf)),
                 sourceUrl = document.location(),
                 ingredients = IngredientLines.read(ingredients),
                 steps = steps,
             )
-        val photo =
-            props("image")
-                .firstOrNull()
-                ?.let { if (it.tagName() == "img") it.absUrl("src") else value(it) }
-                ?.takeIf { it.startsWith("http") }
-        return FoundRecipe(recipe, photo ?: sharedPhoto(document))
+        return FoundRecipe(recipe, first("image")?.webLinkOrNull() ?: sharedPhoto(document))
     }
 
-    /** The nearest enclosing itemscope, which owns the property. */
-    private fun owner(element: Element): Element? = element.parents().firstOrNull { it.hasAttr("itemscope") }
+    private fun property(name: String): String = "[itemprop~=(^|\\s)$name(\\s|$)]"
 
-    private fun isRecipeType(type: String): Boolean = type.split(' ').any { typeName(it.trimEnd('/')) == RECIPE }
-
-    /** "http://schema.org/Recipe" and "schema:Recipe" both give "Recipe". */
-    private fun typeName(type: String): String = type.substringAfterLast('/').substringAfterLast(':')
-
-    private fun yieldOf(element: JsonElement?): Pair<Double, String?> {
-        val written = strings(element).mapNotNull(::clean)
-        val count =
-            written.firstNotNullOfOrNull {
-                CountAtStart
-                    .find(it)
-                    ?.groupValues
-                    ?.get(1)
-                    ?.replace(',', '.')
-                    ?.toDoubleOrNull()
-            } ?: 0.0
-        val text =
-            written.firstOrNull { !it.all { char -> char.isDigit() || char == '.' || char == ',' } }
-                ?: written.firstOrNull()?.takeIf { count <= 0 }
-        return count to text
+    private fun stepTexts(method: Element): List<String> {
+        val texts = method.select(property("text"))
+        return if (texts.isNotEmpty()) texts.map(::valueOf) else splitSteps(valueOf(method))
     }
 
-    private fun nutrition(json: JsonObject?): List<NutritionValue> {
-        json ?: return emptyList()
-        // Some sites write zeros for unknown values.
-        return NutritionKind.entries.mapNotNull { kind ->
-            text(json[kind.schemaName])?.takeUnless(Nought::matches)?.let { NutritionValue(kind, it) }
+    /** A property belongs to the thing it stands in, so the name of a recipe's author is not the recipe's. */
+    private fun owner(property: Element): Element? = property.parents().firstOrNull { it.hasAttr("itemscope") }
+
+    private fun valueOf(property: Element): String =
+        when {
+            property.tagName() == "img" -> property.absUrl("src")
+            property.hasAttr("content") -> property.attr("content")
+            property.hasAttr("datetime") -> property.attr("datetime")
+            else -> linesOf(property)
         }
+
+    /** The count that a yield starts with, and the first yield that says more than a number. */
+    private fun yieldOf(written: List<String>): Pair<Double, String?> {
+        val yields = written.mapNotNull(::plainLine)
+        val servings = yields.firstNotNullOfOrNull { CountAtStart.find(it)?.groupValues?.get(1) }?.toNumberOrNull() ?: 0.0
+        val text = yields.firstOrNull { !NumberOnly.matches(it) } ?: yields.firstOrNull().takeIf { servings <= 0 }
+        return servings to text
     }
 
-    /** The first image URL, also from a list or an ImageObject; http(s) only. */
+    /** "Pasta, Italienisch" gives two. Whole sentences are left out, and long lists of keywords cut. */
+    private fun organizers(texts: List<String>): List<Organizer> =
+        texts
+            .flatMap { it.split(',', ';') }
+            .mapNotNull(::plainLine)
+            .filter { it.length <= MAX_NAME }
+            .distinctBy { it.lowercase() }
+            .take(MAX_ORGANIZERS)
+            .map(Organizer::new)
+
+    /** Some sites write zeros for values they don't know. */
+    private fun nutrition(json: JsonObject?): List<NutritionValue> =
+        NutritionKind.entries.mapNotNull { kind ->
+            text(json?.get(kind.schemaName))?.takeUnless(Nought::matches)?.let { NutritionValue(kind, it) }
+        }
+
     private fun image(element: JsonElement?): String? =
         when (element) {
             is JsonPrimitive -> element.contentOrNull
-            is JsonArray -> element.firstNotNullOfOrNull { image(it) }
+            is JsonArray -> element.firstNotNullOfOrNull(::image)
             is JsonObject -> text(element["url"]) ?: text(element["contentUrl"])
-            else -> null
-        }?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+            null -> null
+        }?.webLinkOrNull()
 
-    /** The og:image, for recipes whose data has no photo. */
+    /** The photo a page shows when its link is shared, for recipes whose data has none. */
     private fun sharedPhoto(document: Document): String? =
-        document.selectFirst("meta[property=og:image]")?.absUrl("content")?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+        document.selectFirst("meta[property=og:image]")?.absUrl("content")?.webLinkOrNull()
 
-    /** First text value with markup and entities decoded and whitespace collapsed; null if none. */
+    private fun isA(type: String, json: JsonObject): Boolean = strings(json["@type"]).any { typeName(it) == type }
+
+    private fun isRecipeType(types: String): Boolean = types.split(' ').any { typeName(it) == RECIPE }
+
+    /** "http://schema.org/Recipe" and "schema:Recipe" both give "Recipe". */
+    private fun typeName(type: String): String = type.trimEnd('/').substringAfterLast('/').substringAfterLast(':')
+
     private fun text(element: JsonElement?): String? =
         when (element) {
-            is JsonPrimitive -> element.contentOrNull?.let(::clean)
-            is JsonArray -> element.firstNotNullOfOrNull { text(it) }
-            is JsonObject -> text(element["@value"] ?: element["name"] ?: element["text"])
-            JsonNull, null -> null
+            is JsonPrimitive -> element.contentOrNull?.let(::plainLine)
+            is JsonArray -> element.firstNotNullOfOrNull(::text)
+            is JsonObject -> listOf("@value", "name", "text").firstNotNullOfOrNull { text(element[it]) }
+            null -> null
         }
 
     private fun strings(element: JsonElement?): List<String> =
         when (element) {
             is JsonPrimitive -> listOfNotNull(element.contentOrNull)
-            is JsonArray -> element.flatMap { strings(it) }
-            is JsonObject -> listOfNotNull(text(element["name"]) ?: text(element["text"]))
-            JsonNull, null -> emptyList()
+            is JsonArray -> element.flatMap(::strings)
+            is JsonObject -> listOfNotNull(text(element))
+            null -> emptyList()
         }
 
-    /** Splits "Pasta, Italienisch" into values, dropping any too long for a tag. */
-    private fun listed(text: String): List<String> = text.split(',', ';').mapNotNull(::clean).filter { it.length <= MAX_TAG_LENGTH }
+    /** The lines a reader of the page sees. */
+    private fun linesOf(element: Element): String {
+        val text = StringBuilder()
+        NodeTraversor.traverse(
+            object : NodeVisitor {
+                override fun head(node: Node, depth: Int) {
+                    when {
+                        node is TextNode -> text.append(node.text())
+                        node is Element && (node.isBlock || node.normalName() == "br") -> text.append('\n')
+                    }
+                }
 
-    /** One step per line, leading numbers removed. */
-    private fun splitSteps(text: String): List<String> =
-        paragraph(text).split(Lines).map { it.replace(Numbered, "").trim() }.filter { it.isNotEmpty() }
-
-    /** Decodes markup and entities onto one line; null if empty. */
-    private fun clean(text: String): String? =
-        Jsoup
-            .parse(text)
-            .text()
-            .replace(Spaces, " ")
-            .trim()
-            .takeIf { it.isNotEmpty() }
-
-    /** Decodes markup and entities, keeping line breaks. */
-    private fun paragraph(text: String): String {
-        val read = Jsoup.parse(text.replace(Breaks, "\n")).wholeText()
-        return read
-            .lines()
-            .map { it.replace(Spaces, " ").trim() }
-            .filter { it.isNotEmpty() }
-            .joinToString("\n")
+                override fun tail(node: Node, depth: Int) {
+                    if (node is Element && node.isBlock) text.append('\n')
+                }
+            },
+            element,
+        )
+        return withoutBlankLines(text.toString())
     }
 
-    private fun paragraphOrNull(text: String): String? = paragraph(text).takeIf { it.isNotEmpty() }
+    private fun plainLines(html: String): String = withoutBlankLines(Jsoup.parse(html.replace(LineEnd, "\n")).wholeText())
 
-    private val Spaces = Regex("""\s+""")
-    private val Word = Regex("""[\p{L}\p{N}]+""")
-    private val Lines = Regex("""\n+""")
-    private val Breaks = Regex("""<br\s*/?>|</p>""", RegexOption.IGNORE_CASE)
-    private val Numbered = Regex("""^\d+[.)]\s*""")
-    private val Nought = Regex("""0+([.,]0+)?\s*\p{L}*""")
-    private val CountAtStart = Regex("""^\D{0,12}?(\d+(?:[.,]\d+)?)""")
+    private fun withoutBlankLines(text: String): String =
+        text
+            .lines()
+            .map(String::onOneLine)
+            .filter(String::isNotEmpty)
+            .joinToString("\n")
+
+    private fun plainLine(html: String): String? =
+        Jsoup
+            .parse(html)
+            .text()
+            .onOneLine()
+            .ifEmpty { null }
+
+    private val Lenient = Json { isLenient = true }
+    private val RecipeHolders = listOf("@graph", "mainEntity", "mainEntityOfPage")
     private const val RECIPE = "Recipe"
-    private const val MAX_TAGS = 10
-    private const val MAX_TAG_LENGTH = 40
+    private const val SECTION = "HowToSection"
+
+    private val Word = Regex("""[\p{L}\p{N}]+""")
+    private val LineEnd = Regex("""<br\s*/?>|</(?:p|li|div|h\d)>""", RegexOption.IGNORE_CASE)
+
+    /** "1. Kochen", "2) Backen" and "3.) Servieren", but not "1.5 l Wasser aufkochen". */
+    private val StepNumber = Regex("""^\d+(?:\.?\)|\.(?!\d))\s*""")
+    private val Nought = Regex("""0+([.,]0+)?\s*\p{L}*""")
+    private val NumberOnly = Regex("""[\d.,]+""")
+    private val CountAtStart = Regex("""^\D{0,12}?(\d+(?:[.,]\d+)?)""")
+
+    private const val MAX_ORGANIZERS = 10
+    private const val MAX_NAME = 40
 }

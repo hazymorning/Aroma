@@ -1,9 +1,7 @@
 name: Prune releases
 
-# Started by hand (Actions > Prune releases > Run workflow): deletes every release but the newest
-# few, so the releases page and the update check only offer what is current. Their tags stay, so
-# an old version can still be found and published again, unless "tags" is ticked: then every tag
-# that no release stands on any more goes too.
+# Deletes every release but the newest few, so that the releases page and the app's update check only offer what is
+# current. Their tags stay, so an old version can still be found and published again, unless "tags" is ticked.
 on:
   workflow_dispatch:
     inputs:
@@ -19,9 +17,7 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: release
-  cancel-in-progress: false
+concurrency: release
 
 jobs:
   prune:

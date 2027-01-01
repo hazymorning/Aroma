@@ -3,7 +3,7 @@ package app.aroma.data.sync
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
 
-/** A server found at the typed address, before sign-in; [inTheClear] when it takes plain http outside the home network. */
+/** [inTheClear] if anyone on the way there could read the password, as the server is not at home and has no https. */
 data class FoundServer(
     val address: String,
     val version: String,
@@ -17,13 +17,17 @@ enum class SyncFailure {
     /** No answer, or not from a Mealie server. */
     Unreachable,
 
-    /** Token revoked or user removed. */
+    /** The server no longer accepts the sign-in. */
     SignedOut,
 
     ServerError,
+
+    /** All is synced except for something the server did not accept or that is too long for the phone. */
+    Refused,
+
+    DeviceFull,
 }
 
-/** Sync state as the settings show it. */
 data class SyncStatus(
     val account: SyncAccount? = null,
     val running: Boolean = false,
@@ -32,32 +36,31 @@ data class SyncStatus(
     val photosOffline: Boolean = false,
 )
 
-/** Whether synced data stays on the phone after disconnecting. */
+/** What happens on the phone to what the server has too. What only the phone has always stays. */
 enum class AfterDisconnect { KeepData, RemoveData }
 
 /**
- * Sync of recipes, plan and lists with a server, as the UI sees it. Runs in the background after changes and
- * periodically; [stop] cancels a run without losing data, as the next run resumes.
+ * Keeps recipes, plan and lists the same on the phone and on a server, after every change and every few hours. A run that
+ * is stopped loses nothing: the next one goes on.
  */
 interface ServerSync {
     val status: Flow<SyncStatus>
 
-    /** Finds the server behind input such as "mealie.home" or "192.168.1.5:9000". */
+    /** Finds the server at an address as the cook types it, such as "mealie.home" or "192.168.1.5:9000". */
     suspend fun find(address: String): FoundServer
 
-    /** Signs in and starts syncing; local data is kept and merged with the server's. */
-    suspend fun connect(server: FoundServer, username: String, password: String)
+    /**
+     * What the phone has stays, and is joined with what the server has. The [secret] is the password of the [user], or
+     * without a user a token the cook made in the server's settings.
+     */
+    suspend fun connect(server: FoundServer, user: String?, secret: String)
 
-    /** Signs in with an API token created in the server's settings. */
-    suspend fun connectWithToken(server: FoundServer, token: String)
-
-    /** Stops syncing and signs out; [data] decides whether synced data stays on the phone. */
     suspend fun disconnect(data: AfterDisconnect)
 
     fun syncNow()
 
     fun stop()
 
-    /** Downloads all photos now, or loads each one when first shown. */
+    /** Loads all photos now, so that they show without a connection. Otherwise each is loaded when it is first shown. */
     suspend fun setPhotosOffline(offline: Boolean)
 }

@@ -1,12 +1,12 @@
 package app.aroma.ui.components
 
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -26,25 +27,75 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import app.aroma.R
 import app.aroma.core.model.Photo
 import app.aroma.core.model.PhotoSize
-import app.aroma.data.photo.PhotoFetcher
 import app.aroma.data.photo.PhotoRequest
+import app.aroma.data.photo.largest
 import app.aroma.ui.theme.AromaTheme
 import app.aroma.ui.theme.Motion
+import app.aroma.ui.theme.oklch
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import kotlin.math.roundToInt
 
+/** The photo of a dish, or while it has none a soft colour that goes with its [name]. */
+@Composable
+fun DishImage(
+    photo: Photo?,
+    name: String,
+    size: PhotoSize,
+    modifier: Modifier = Modifier,
+    shape: Shape = RectangleShape,
+    lettered: Boolean = true,
+) {
+    RecipeImage(photo, size, modifier, shape) { NoPhoto(name, Modifier.fillMaxSize(), lettered) }
+}
+
+/** The colour follows from the [name], so a dish looks the same everywhere. */
+@Composable
+internal fun NoPhoto(name: String, modifier: Modifier = Modifier, lettered: Boolean = true) {
+    val isDark = AromaTheme.colors.isDark
+    val (from, to) = remember(name, isDark) { groundOf(name, isDark) }
+    BoxWithConstraints(modifier.background(Brush.linearGradient(listOf(from, to))), contentAlignment = Alignment.Center) {
+        val initial = initialOf(name) ?: return@BoxWithConstraints
+        if (!lettered) return@BoxWithConstraints
+        val letter = with(LocalDensity.current) { (minOf(maxWidth, maxHeight) * LETTER).toSp() }
+        Text(
+            text = initial,
+            style = AromaTheme.type.monogram.copy(fontSize = letter, lineHeight = letter),
+            color = AromaTheme.colors.ink.copy(alpha = if (isDark) 0.7f else 0.5f),
+            modifier = Modifier.clearAndSetSemantics {},
+        )
+    }
+}
+
+/** One of the colours that food has, from tomatoes to blueberries, always the same for a [name]. */
+internal fun hueOf(name: String): Float = FIRST_HUE + name.hashCode().mod(HUES) * NEXT_HUE
+
+internal fun groundOf(name: String, isDark: Boolean): Pair<Color, Color> {
+    val hue = hueOf(name)
+    return if (isDark) {
+        oklch(0.44f, 0.05f, hue) to oklch(0.32f, 0.04f, hue + HUE_SHIFT)
+    } else {
+        oklch(0.95f, 0.02f, hue) to oklch(0.89f, 0.036f, hue + HUE_SHIFT)
+    }
+}
+
+private const val HUES = 9
+private const val FIRST_HUE = 36f
+private const val NEXT_HUE = 26f
+private const val HUE_SHIFT = 20f
+private const val LETTER = 0.4f
+
 /**
- * Recipe photo with a hairline inner outline so light photos don't blend into the background.
- * [placeholder] is a smaller size already cached, e.g. by a card, shown until [size] loads.
+ * With [outlined] a fine line holds a photo together that is as light as the page at its edge. Until it is read, whatever size
+ * of it is in memory stands in for it. Only if that takes long, its place turns grey, since most photos are there sooner.
  */
 @Composable
 fun RecipeImage(
@@ -52,72 +103,62 @@ fun RecipeImage(
     size: PhotoSize,
     modifier: Modifier = Modifier,
     shape: Shape = RectangleShape,
-    fallbackIconSize: Dp = 28.dp,
-    @DrawableRes fallbackIcon: Int = R.drawable.ic_plate,
-    placeholder: PhotoSize? = null,
+    outlined: Boolean = true,
+    fallback: @Composable BoxScope.() -> Unit,
 ) {
     var failed by remember(image) { mutableStateOf(false) }
+    var loaded by remember(image) { mutableStateOf(false) }
+    val context = LocalContext.current
     val colors = AromaTheme.colors
     val fadeIn = (Motion.IMAGE * systemAnimationScale()).roundToInt()
-    val outline = if (colors.isDark) Color.White.copy(alpha = OUTLINE) else colors.ink.copy(alpha = OUTLINE)
-    // Without a photo the plate shows at once; after a failed load it fades in.
-    val plate = remember(image) { Animatable(if (image == null) 1f else 0f) }
-    LaunchedEffect(failed) { if (failed) plate.animateTo(1f, tween(Motion.IMAGE, easing = Motion.Decelerate)) }
+    val line = (if (colors.isDark) Color.White else Color.Black).copy(alpha = OUTLINE)
+    val shown = remember(image) { Animatable(if (image == null) 1f else 0f) }
+    LaunchedEffect(failed) { if (failed) shown.animateTo(1f, tween(Motion.IMAGE, easing = Motion.Decelerate)) }
+    val ground = remember(image) { Animatable(if (image == null) 1f else 0f) }
+    LaunchedEffect(image, loaded) { if (!loaded) ground.comeLate() }
     Box(
         modifier =
             modifier
                 .clip(shape)
-                .background(colors.surfacePressed)
                 .drawWithCache {
                     val edge = shape.createOutline(this.size, layoutDirection, this)
-                    // 2 px stroke: the clip cuts the outer half, leaving a 1 px inner line.
-                    val stroke = Stroke(width = 2f)
+                    val stroke = Stroke(HairLine.toPx() * 2)
                     onDrawWithContent {
+                        drawRect(colors.surface, alpha = ground.value)
                         drawContent()
-                        drawOutline(edge, outline, style = stroke)
+                        if (outlined && shape != RectangleShape) drawOutline(edge, line, if (loaded) 1f else ground.value, stroke)
                     }
                 },
         contentAlignment = Alignment.Center,
     ) {
         if (image == null || failed) {
-            Icon(
-                painter = painterResource(fallbackIcon),
-                contentDescription = null,
-                tint = colors.inkTertiary,
-                modifier =
-                    Modifier
-                        .size(fallbackIconSize)
-                        .graphicsLayer { alpha = plate.value },
-            )
+            Box(Modifier.matchParentSize().graphicsLayer { alpha = shown.value }, contentAlignment = Alignment.Center, content = fallback)
         }
         if (image != null) {
+            val inMemory = remember(image, size) { SingletonImageLoader.get(context).memoryCache?.largest(image) }
             AsyncImage(
                 model =
                     ImageRequest
-                        .Builder(LocalContext.current)
+                        .Builder(context)
                         .data(PhotoRequest(image, size))
-                        // Keyed by photo and size only, so the next screen can use a card's copy as placeholder.
-                        .memoryCacheKey(PhotoFetcher.memoryKey(image, size))
-                        .placeholderMemoryCacheKey(placeholder?.let { PhotoFetcher.memoryKey(image, it) })
+                        .placeholderMemoryCacheKey(inMemory)
                         .crossfade(fadeIn)
                         .build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 onError = { failed = true },
-                onSuccess = { failed = false },
+                onSuccess = {
+                    failed = false
+                    loaded = true
+                },
                 modifier = Modifier.matchParentSize(),
             )
         }
     }
 }
 
-/** Alpha of the photo's inner outline. */
 private const val OUTLINE = 0.06f
 
-/**
- * As wide as there is room for and [ratio] wide to high, but at most [maxHeight] tall: on a short window the
- * photo is cut down rather than pushing everything after it out of view.
- */
 fun Modifier.photoSize(ratio: Float, maxHeight: Dp): Modifier =
     layout { measurable, constraints ->
         val width = constraints.maxWidth

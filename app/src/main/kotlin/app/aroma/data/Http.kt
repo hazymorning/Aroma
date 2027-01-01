@@ -17,16 +17,13 @@ val JsonMediaType = "application/json".toMediaType()
 
 val JpegMediaType = "image/jpeg".toMediaType()
 
-/**
- * Executes on the IO dispatcher and closes the response after [read].
- * Cancelling the coroutine also cancels the call, even mid-body, and never surfaces as [IOException].
- */
 suspend fun <T> Call.await(read: (Response) -> T): T = abortOnCancel(::cancel) { execute().use(read) }
 
-/**
- * Runs blocking I/O on the IO dispatcher. It ignores coroutine cancellation, so cancelling calls [abort] to end it,
- * and the [IOException] that follows surfaces as the cancellation.
- */
+fun Response.bytesUpTo(limit: Long): ByteArray? {
+    val source = body.source()
+    return if (source.request(limit + 1)) null else source.buffer.readByteArray()
+}
+
 suspend fun <T> abortOnCancel(abort: () -> Unit, block: suspend CoroutineScope.() -> T): T =
     coroutineScope {
         val watch = launch { awaitCancellation() }
@@ -47,18 +44,24 @@ fun inTheClear(address: String): Boolean {
     return !url.isHttps && !isPrivate(url.host)
 }
 
-/** Hosts only reachable at home or through a private tunnel, where plain http is common. Judged without a DNS lookup. */
+/** Hosts that are only reachable at home or through a private tunnel, where plain http is common. */
 fun isPrivate(host: String): Boolean {
-    val name = host.lowercase().removeSuffix(".")
-    if (name == "localhost" || ('.' !in name && ':' !in name)) return true
-    if (PrivateSuffixes.any { name.endsWith(it) }) return true
-    val v4 = name.split('.').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 4 && name.count { c -> c == '.' } == 3 }
-    if (v4 != null) {
-        val (a, b) = v4
-        return a == 10 || a == 127 || (a == 172 && b in 16..31) || (a == 192 && b == 168) || (a == 169 && b == 254) ||
-            (a == 100 && b in 64..127)
+    val name = host.removeSuffix(".")
+    if (':' in name) return name == "::1" || PrivateV6.any(name::startsWith)
+    if ('.' !in name || PrivateSuffixes.any(name::endsWith)) return true
+    val numbers = name.split('.').map { it.toIntOrNull() }
+    if (numbers.size != 4 || null in numbers) return false
+    val (first, second) = numbers.filterNotNull()
+    return when (first) {
+        10, 127 -> true
+        172 -> second in 16..31
+        192 -> second == 168
+        169 -> second == 254
+        100 -> second in 64..127
+        else -> false
     }
-    return ':' in name && (name == "::1" || name.startsWith("fc") || name.startsWith("fd") || name.startsWith("fe80"))
 }
+
+private val PrivateV6 = listOf("fc", "fd", "fe80")
 
 private val PrivateSuffixes = listOf(".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".fritz.box", ".ts.net")

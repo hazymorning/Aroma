@@ -1,6 +1,5 @@
 package app.aroma.timer
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -12,66 +11,137 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import app.aroma.MainActivity
 import app.aroma.R
-import app.aroma.checkNotificationPermission
+import app.aroma.appContainer
+import app.aroma.createChannel
 import app.aroma.data.settings.inAppLanguage
-import app.aroma.ui.components.SEPARATOR
+import app.aroma.notification
+import app.aroma.post
+import kotlinx.coroutines.launch
 
 object TimerNotifications {
     private const val CHANNEL = "timers"
 
-    fun createChannel(context: Context) {
-        val channel =
-            NotificationChannel(CHANNEL, context.getString(R.string.timer_channel), NotificationManager.IMPORTANCE_HIGH).apply {
-                description = context.getString(R.string.timer_channel_description)
-                setSound(
-                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
-                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build(),
-                )
-                enableVibration(true)
-            }
-        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    /** Also the tag of its notifications, so that a timer's two don't get in each other's way. */
+    private const val RUNNING = "running_timers"
+
+    fun createChannels(context: Context) {
+        context.createChannel(CHANNEL, R.string.timer_channel, R.string.timer_channel_description, NotificationManager.IMPORTANCE_HIGH) {
+            setSound(
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build(),
+            )
+            enableVibration(true)
+        }
+        context.createChannel(
+            RUNNING,
+            R.string.timer_running_channel,
+            R.string.timer_running_channel_description,
+            NotificationManager.IMPORTANCE_LOW,
+        ) { setShowBadge(false) }
     }
 
-    fun showFinished(context: Context, id: Long, recipeName: String, label: String) {
-        if (!context.checkNotificationPermission()) return
-        val open =
-            PendingIntent.getActivity(
-                context,
-                0,
-                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                PendingIntent.FLAG_IMMUTABLE,
-            )
+    /** The tone comes with the notification, so without it a timer ends in silence. */
+    fun canRing(context: Context): Boolean =
+        with(NotificationManagerCompat.from(context)) {
+            areNotificationsEnabled() && getNotificationChannelCompat(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+        }
+
+    /** Counts down without a sound. Android takes it away at the end, also when Aroma is not running any more. */
+    fun showRunning(context: Context, timer: CookingTimer, remaining: Long) {
+        val localized = context.inAppLanguage()
         val notification =
-            NotificationCompat
-                .Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_timer)
+            context
+                .notification(RUNNING, R.drawable.ic_timer)
+                .setContentTitle(timer.label)
+                .setContentText(timer.recipeName)
+                .setWhen(System.currentTimeMillis() + remaining)
+                .setShowWhen(true)
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true)
+                .setTimeoutAfter(remaining)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
+                .setContentIntent(open(context))
+                .addAction(0, localized.getString(R.string.timer_pause), TimerButtonReceiver.pause(context, timer.id))
+                .addAction(0, localized.getString(R.string.cook_timer_minute), TimerButtonReceiver.minute(context, timer.id))
+                .build()
+        context.post(RUNNING, timer.id.hashCode(), notification)
+    }
+
+    fun hideRunning(context: Context, id: Long) = NotificationManagerCompat.from(context).cancel(RUNNING, id.hashCode())
+
+    /** Also stops the alarm tone. */
+    fun dismiss(context: Context, id: Long) = NotificationManagerCompat.from(context).cancel(id.hashCode())
+
+    fun showFinished(context: Context, id: Long, title: String) {
+        hideRunning(context, id)
+        val notification =
+            context
+                .notification(CHANNEL, R.drawable.ic_timer)
                 .setContentTitle(context.inAppLanguage().getString(R.string.timer_finished_title))
-                .setContentText(listOf(recipeName, label).filter { it.isNotBlank() }.joinToString(SEPARATOR))
+                .setContentText(title)
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
-                // Both the alarm and the running app may post it; only the first should ring.
                 .setOnlyAlertOnce(true)
-                .setContentIntent(open)
+                .setContentIntent(open(context))
                 .build()
-        NotificationManagerCompat.from(context).notify(id.hashCode(), notification)
+        context.post(null, id.hashCode(), notification)
     }
+
+    private fun open(context: Context): PendingIntent =
+        PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
 }
 
-/** Fires when a timer ends while Aroma is in the background. */
 class TimerAlarmReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        TimerNotifications.showFinished(
-            context,
-            intent.getLongExtra(EXTRA_ID, 0),
-            intent.getStringExtra(EXTRA_RECIPE).orEmpty(),
-            intent.getStringExtra(EXTRA_LABEL).orEmpty(),
-        )
-    }
+    override fun onReceive(context: Context, intent: Intent) =
+        TimerNotifications.showFinished(context, intent.getLongExtra(EXTRA_ID, 0), intent.getStringExtra(EXTRA_TITLE).orEmpty())
 
     companion object {
         const val EXTRA_ID = "id"
-        const val EXTRA_RECIPE = "recipe"
-        const val EXTRA_LABEL = "label"
+
+        /** Named as in 1.6.0, whose timers may still run when Aroma is updated. */
+        const val EXTRA_TITLE = "recipe"
+    }
+}
+
+/** The buttons below a countdown. Aroma may have been closed since the timer was started. */
+class TimerButtonReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val container = context.appContainer
+        val id = intent.getLongExtra(EXTRA_ID, 0)
+        val pending = goAsync()
+        container.scope.launch {
+            container.ready()
+            when (intent.action) {
+                PAUSE -> container.timers.pause(id)
+                MINUTE -> container.timers.addMinute(id)
+            }
+            pending.finish()
+        }
+    }
+
+    companion object {
+        private const val PAUSE = "app.aroma.action.PAUSE_TIMER"
+        private const val MINUTE = "app.aroma.action.ADD_MINUTE"
+        private const val EXTRA_ID = "id"
+
+        fun pause(context: Context, id: Long): PendingIntent = button(context, PAUSE, id)
+
+        fun minute(context: Context, id: Long): PendingIntent = button(context, MINUTE, id)
+
+        private fun button(context: Context, action: String, id: Long): PendingIntent =
+            PendingIntent.getBroadcast(
+                context,
+                id.hashCode(),
+                Intent(action, null, context, TimerButtonReceiver::class.java).putExtra(EXTRA_ID, id),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
     }
 }

@@ -1,6 +1,43 @@
 # Changelog
 
-## 1.5.0 – 2026-12-08
+## 1.7.0 – 2027-01-01
+
+Aroma and its widgets have a new look, with large photos of the dishes. Some things have moved. Saved recipes are now beside the cookbooks, and the field for new shopping items is at the bottom.
+
+**Cooking**
+- Cook mode opens again at the same step, even after Aroma was closed
+- Timers count down in the notifications and can be paused or extended there
+
+**Recipes**
+- Search shows where in a recipe a word was found
+- Ingredients and steps can be dragged into a new order
+- Aroma asks before unsaved changes are lost
+
+**Planning and shopping**
+- In "What can I cook?", one tap puts missing ingredients on the shopping list
+- The meal plan shows whether the week's ingredients are on the shopping list
+
+**With Mealie**
+- The first sync is faster when Mealie has many recipes
+- Fixes for recipes that showed up twice, deleted ones that came back and amounts that were rounded
+
+Plus many small improvements and fixes.
+
+## 1.6.0 – 2026-12-20
+
+**New**
+- Home's sections can be moved, renamed and shown in other ways, on Home itself
+- Recipes can be pinned to lists of their own on Home
+- More sections for Home, such as dishes not cooked in a while
+- Cookbooks and saved recipes on Home, in an order set by hand
+- Recipes can be added to an empty cookbook from its page
+
+**Better**
+- Recipes can also be sorted by how often they were cooked
+- Bolder section titles
+- A few design improvements
+
+## 1.5.0 – 2026-12-09
 
 **New**
 - Cookbooks and saved recipes on pages of their own

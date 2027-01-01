@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<lint>
-    <!-- The floating bar's height, reselection and shadow for tab pages, the theme's extra colours, and the window's layout. -->
-    <issue id="ComposeCompositionLocalUsage">
-        <option name="allowed-composition-locals" value="LocalBottomBarInset,LocalScrollToTop,LocalTabBarLift,LocalAromaColors,LocalAromaTypography,LocalAromaShadows,LocalTonalFill,LocalWindowLayout" />
-    </issue>
-</lint>

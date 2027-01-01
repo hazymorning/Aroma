@@ -1,6 +1,7 @@
 package app.aroma.ui.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -13,149 +14,117 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
-import app.aroma.core.format.DetectedDuration
-import app.aroma.core.format.DurationDetector
 import app.aroma.core.format.Markdown
+import app.aroma.core.format.NO_BREAK_SPACE
+import app.aroma.core.format.ShownStep
 import app.aroma.core.format.StepAmount
-import app.aroma.core.format.StepMention
 import app.aroma.core.format.StyledText
 import app.aroma.ui.theme.AromaTheme
+import app.aroma.ui.theme.PRESS
+import app.aroma.ui.theme.TABULAR
 
-/** Markdown text, such as a recipe's description, with tappable links but no timer links. */
 @Composable
-fun rememberRichText(markdown: String): AnnotatedString = rememberStepText(remember(markdown) { Markdown.parse(markdown) }, emptyList())
-
-/**
- * Inserts [amounts] styled like the ingredient list and turns durations into timer links.
- * With [onIngredient], tapping a word in [mentions] ticks its ingredient off; [checked] ones fade.
- */
-@Composable
-fun rememberStepText(
-    text: StyledText,
-    amounts: List<StepAmount>,
-    onDuration: ((DetectedDuration) -> Unit)? = null,
-    mentions: List<StepMention> = emptyList(),
-    checked: Set<Int> = emptySet(),
-    onIngredient: ((Int) -> Unit)? = null,
-): AnnotatedString {
-    val colors = AromaTheme.colors
-    val haptics = LocalHapticFeedback.current
-    val linkStyles =
-        TextLinkStyles(
-            style = SpanStyle(color = colors.accent, fontWeight = FontWeight.Medium, textDecoration = TextDecoration.Underline),
-        )
-    val amountStyle = SpanStyle(color = colors.accent, fontWeight = FontWeight.Medium)
-    val ingredients =
-        remember(mentions, checked, onIngredient, colors, haptics) {
-            onIngredient?.let { toggle ->
-                val pressed = SpanStyle(background = colors.ink.copy(alpha = PRESS))
-                IngredientTaps(
-                    mentions = mentions,
-                    checked = checked,
-                    open = TextLinkStyles(pressedStyle = pressed),
-                    done = TextLinkStyles(style = SpanStyle(color = colors.inkTertiary), pressedStyle = pressed),
-                    onToggle = { ingredient ->
-                        val feel = if (ingredient in checked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn
-                        haptics.performHapticFeedback(feel)
-                        toggle(ingredient)
-                    },
-                )
-            }
+fun rememberRichText(markdown: String): AnnotatedString {
+    val links = underlinedLinks()
+    return remember(markdown, links) {
+        val text = Markdown.parse(markdown)
+        buildAnnotatedString {
+            append(text.text)
+            text.spans.forEach { addSpan(it, it.start, it.end, links) }
         }
-    return remember(text, amounts, onDuration, linkStyles, amountStyle, ingredients) {
-        richText(text, amounts, onDuration, linkStyles, amountStyle, ingredients)
     }
 }
 
-private class IngredientTaps(
-    val mentions: List<StepMention>,
-    val checked: Set<Int>,
-    val open: TextLinkStyles,
-    val done: TextLinkStyles,
-    val onToggle: (Int) -> Unit,
-)
-
-private fun richText(
-    styled: StyledText,
-    amounts: List<StepAmount>,
-    onDuration: ((DetectedDuration) -> Unit)?,
-    linkStyles: TextLinkStyles,
-    amountStyle: SpanStyle,
-    ingredients: IngredientTaps?,
+/** The step for a NamingText, with its amounts written in and set in [amounts]. A tap on an ingredient ticks it off. */
+@Composable
+fun rememberStepText(
+    step: ShownStep,
+    checked: Set<Int>,
+    onIngredient: (Int) -> Unit,
+    amounts: SpanStyle = SpanStyle(AromaTheme.colors.accent, fontWeight = FontWeight.SemiBold, fontFeatureSettings = TABULAR),
 ): AnnotatedString {
-    val links = styled.spans.filterIsInstance<StyledText.Span.Link>()
-    // Never insert amounts inside link text.
-    val edits = amounts.filter { amount -> links.none { amount.start > it.start && amount.start < it.end } }.sortedBy { it.start }
-    return buildAnnotatedString {
-        // Per edit: where its inserted text starts and ends in the new text.
-        val moves = mutableListOf<Triple<StepAmount, Int, Int>>()
-        var position = 0
-        edits.forEach { edit ->
-            append(styled.text.substring(position, edit.start))
-            val start = length
-            append(edit.before)
-            withStyle(amountStyle) { append(styledMeasure(edit.line)) }
-            append(edit.then)
-            moves += Triple(edit, start, length)
-            position = edit.end
+    val links = underlinedLinks()
+    val colors = AromaTheme.colors
+    val haptics = LocalHapticFeedback.current
+    return remember(step, checked, onIngredient, links, amounts, colors, haptics) {
+        val pressed = SpanStyle(background = colors.ink.copy(alpha = PRESS))
+        stepText(step, amounts, links) { ingredient ->
+            val ticked = ingredient in checked
+            val style = if (ticked) SpanStyle(color = colors.inkSecondary) else null
+            LinkAnnotation.Clickable("ingredient", TextLinkStyles(style, pressedStyle = pressed)) {
+                haptics.performHapticFeedback(if (ticked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                onIngredient(ingredient)
+            }
         }
-        append(styled.text.substring(position))
+    }
+}
 
-        // Maps an original offset into the new text. A style starting at an inserted amount
-        // starts after it, and one ending there ends before it.
-        fun moved(offset: Int, end: Boolean): Int {
+@Composable
+@ReadOnlyComposable
+private fun underlinedLinks() =
+    TextLinkStyles(SpanStyle(AromaTheme.colors.accent, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline))
+
+private fun AnnotatedString.Builder.addSpan(span: StyledText.Span, start: Int, end: Int, links: TextLinkStyles) =
+    when (span) {
+        is StyledText.Span.Bold -> addStyle(SpanStyle(fontWeight = FontWeight.SemiBold), start, end)
+        is StyledText.Span.Italic -> addStyle(SpanStyle(fontStyle = FontStyle.Italic), start, end)
+        is StyledText.Span.Link -> addLink(LinkAnnotation.Url(span.url, links), start, end)
+    }
+
+/** The space in "2 Zwiebeln". */
+private val NumberAndWord = Regex("""(?<=[\d½¼¾⅓⅔⅛]) (?=\p{L})""")
+private const val HARD_SPACE = "$NO_BREAK_SPACE"
+
+private data class Written(val amount: StepAmount, val start: Int, val end: Int)
+
+private fun stepText(
+    step: ShownStep,
+    amountStyle: SpanStyle,
+    links: TextLinkStyles,
+    ingredient: (Int) -> LinkAnnotation.Clickable,
+): AnnotatedString =
+    buildAnnotatedString {
+        val text = step.text.text.replace(NumberAndWord, HARD_SPACE)
+        val urls = step.text.spans.filterIsInstance<StyledText.Span.Link>()
+        // A link keeps its words, so no amount goes into it.
+        val amounts = step.amounts.filter { amount -> urls.none { amount.start > it.start && amount.start < it.end } }
+        val written = mutableListOf<Written>()
+        var position = 0
+        amounts.sortedBy { it.start }.forEach { amount ->
+            append(text.substring(position, amount.start))
+            val start = length
+            append(amount.before)
+            val measure = amount.line.measure
+            withStyle(amountStyle) { append(measure) }
+            append(if (measure.lastOrNull()?.isLetter() == false) amount.then.replaceFirst(" ", HARD_SPACE) else amount.then)
+            written += Written(amount, start, length)
+            position = amount.end
+        }
+        append(text.substring(position))
+
+        fun moved(offset: Int, end: Boolean = false): Int {
             var moved = offset
-            for ((edit, start, after) in moves) {
-                if (offset < edit.start) break
-                if (offset == edit.start && (end || edit.end > edit.start)) return start
-                if (offset < edit.end) return start
-                moved = offset - edit.end + after
+            for ((amount, start, after) in written) {
+                if (offset < amount.start) break
+                if (offset < amount.end || (end && offset == amount.start)) return start
+                moved = offset - amount.end + after
             }
             return moved
         }
-        styled.spans.forEach { span ->
-            val start = moved(span.start, end = false)
-            val end = moved(span.end, end = true)
-            when (span) {
-                is StyledText.Span.Bold -> addStyle(SpanStyle(fontWeight = FontWeight.Medium), start, end)
-                is StyledText.Span.Italic -> addStyle(SpanStyle(fontStyle = FontStyle.Italic), start, end)
-                is StyledText.Span.Link -> addLink(LinkAnnotation.Url(span.url, linkStyles), start, end)
-            }
+        step.text.spans.forEach { addSpan(it, moved(it.start), moved(it.end, end = true), links) }
+
+        val taken = urls.mapTo(mutableListOf()) { moved(it.start) until moved(it.end, end = true) }
+
+        fun addTap(start: Int, end: Int, named: Int) {
+            if (start >= end || taken.any { start <= it.last && it.first < end }) return
+            taken += start until end
+            addLink(ingredient(named), start, end)
+            addStringAnnotation(NAMED, named.toString(), start, end)
         }
-        val linked = links.map { moved(it.start, end = false) until moved(it.end, end = true) }
-        val timed = mutableListOf<IntRange>()
-        if (onDuration != null) {
-            val taken = linked + moves.map { (_, start, after) -> start until after }
-            DurationDetector
-                .detect(toAnnotatedString().text)
-                .filter { duration -> taken.none { duration.start <= it.last && it.first < duration.end } }
-                .forEach { duration ->
-                    timed += duration.start until duration.end
-                    addLink(
-                        LinkAnnotation.Clickable(tag = TIMER_TAG, styles = linkStyles) { onDuration(duration) },
-                        duration.start,
-                        duration.end,
-                    )
-                }
-        }
-        ingredients?.mentions?.forEach { mention ->
-            val end = moved(mention.end, end = true)
-            // An amount inserted right before the word joins the tap target, e.g. "75 g Couscous".
-            val start =
-                moves
-                    .firstOrNull { (edit, _, after) -> edit.ingredient == mention.ingredient && after == moved(mention.start, end = false) }
-                    ?.second ?: moved(mention.start, end = false)
-            if (end > start && (linked + timed).none { start <= it.last && it.first < end }) {
-                val styles = if (mention.ingredient in ingredients.checked) ingredients.done else ingredients.open
-                addLink(
-                    LinkAnnotation.Clickable(tag = INGREDIENT_TAG, styles = styles) { ingredients.onToggle(mention.ingredient) },
-                    start,
-                    end,
-                )
-            }
+        step.mentions.forEach { mention ->
+            val word = moved(mention.start)
+            // The amount in front of a word belongs to it, as in "75 g Couscous", so a tap on either ticks the ingredient off.
+            val before = written.firstOrNull { it.amount.ingredient == mention.ingredient && it.end == word }
+            addTap(before?.start ?: word, moved(mention.end, end = true), mention.ingredient)
         }
     }
-}
-
-const val TIMER_TAG = "timer"
-const val INGREDIENT_TAG = "ingredient"

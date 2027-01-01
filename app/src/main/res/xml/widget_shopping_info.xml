@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Two by two at first; from one cell, the count, to the whole list by aisle. Which list is optional. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:configure="app.aroma.widget.ShoppingWidgetConfigActivity"

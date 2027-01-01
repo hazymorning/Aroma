@@ -10,8 +10,8 @@ import app.aroma.widget.Widgets
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.memory.MemoryCache
 
-/** The app's container, from any of its contexts. */
 val Context.appContainer: AppContainer get() = (applicationContext as AromaApplication).container
 
 open class AromaApplication :
@@ -20,26 +20,30 @@ open class AromaApplication :
     lateinit var container: AppContainer
         private set
 
-    /** Overridden by the test app to swap in fakes for device-only dependencies. */
     protected open fun createContainer(): AppContainer = AppContainer(this)
 
     override fun onCreate() {
         super.onCreate()
         container = createContainer()
         container.settings.restoreLanguage()
-        TimerNotifications.createChannel(this)
+        TimerNotifications.createChannels(this)
         ImportNotifications.createChannel(this)
         BackupNotifications.createChannel(this)
-        Widgets.follow(this, container)
+        Widgets.follow(this)
     }
 
-    /** No disk cache, as the photo store already keeps every photo on disk in the sizes shown. */
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader
             .Builder(context)
             .components {
                 add(PhotoFetcher.Factory(container.photos))
                 add(PhotoFetcher.Key)
-            }.diskCache(null)
+            }.memoryCache { MemoryCache.Builder().maxSizePercent(context, PHOTOS_IN_MEMORY).build() }
+            .diskCache(null)
             .build()
+
+    private companion object {
+        /** Room for all the photos of the tabs, so that going back and forth reads none of them again. */
+        const val PHOTOS_IN_MEMORY = 0.3
+    }
 }

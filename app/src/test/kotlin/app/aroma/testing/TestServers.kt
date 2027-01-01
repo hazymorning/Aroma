@@ -10,7 +10,6 @@ import java.net.ServerSocket
 import java.net.Socket
 import javax.net.ServerSocketFactory
 
-/** A started server that answers every request with [answer]. */
 internal fun testServer(answer: (RecordedRequest) -> MockResponse): MockWebServer =
     MockWebServer().apply {
         serverSocketFactory = SendingAtOnce
@@ -21,28 +20,6 @@ internal fun testServer(answer: (RecordedRequest) -> MockResponse): MockWebServe
         start()
     }
 
-/** Base URL without the trailing slash, as a session stores it. */
-internal val MockWebServer.address: String get() = url("/").toString().trimEnd('/')
-
-internal fun json(body: String): MockResponse =
-    MockResponse
-        .Builder()
-        .addHeader("Content-Type", "application/json")
-        .body(body)
-        .build()
-
-/** Server-sent events, as Mealie streams import progress. */
-internal fun eventStream(body: String): MockResponse =
-    MockResponse
-        .Builder()
-        .addHeader("Content-Type", "text/event-stream")
-        .body(body)
-        .build()
-
-/**
- * Sets TCP_NODELAY: MockWebServer writes headers and body apart, so Nagle would hold each body for the
- * client's 40 ms delayed ACK on every request after a connection's first.
- */
 internal object SendingAtOnce : ServerSocketFactory() {
     override fun createServerSocket(): ServerSocket =
         object : ServerSocket() {

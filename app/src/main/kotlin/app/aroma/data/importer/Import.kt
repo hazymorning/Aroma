@@ -1,16 +1,18 @@
 package app.aroma.data.importer
 
 import app.aroma.core.format.IngredientLines
-import app.aroma.core.format.SocialCaption
 import app.aroma.core.format.recipeTime
-import app.aroma.core.format.withoutPictographs
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeNote
 import app.aroma.core.model.Step
+import app.aroma.data.AromaError
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 
-/** What the user submitted for import; [photos] are JPEGs in app storage, stripped of camera metadata. */
+/** The [photos] come without what the camera wrote into them, such as where they were taken. */
 data class ImportRequest(
     val url: String,
     val text: String = "",
@@ -21,50 +23,39 @@ data class ImportRequest(
     val serverMayRead: Boolean = true,
 )
 
-/** Progress steps shown during an import. */
-enum class ImportStep {
-    ReadingPost,
+/** A recipe read but not saved yet. The AI translates while it reads, so one read [byAi] is in the wanted language already. */
+data class FoundRecipe(val recipe: Recipe, val photoUrl: String? = null, val byAi: Boolean = false)
 
-    /** The server reads and stores the recipe. */
-    ToServer,
-
-    LoadingPage,
-
-    /** Parsing the source, locally or with the AI. */
-    ReadingRecipe,
-
-    ReadingPhotos,
-
-    Translating,
-
-    Saving,
-
-    AddingPhoto,
-}
-
-/** A parsed recipe before saving; [photoUrl] is downloaded separately. */
-data class FoundRecipe(val recipe: Recipe, val photoUrl: String? = null)
+/** All pictures or none: a recipe must not come out without one of its photographed pages. */
+internal suspend fun List<File>.readPictures(): List<ByteArray> =
+    withContext(Dispatchers.IO) {
+        try {
+            map(File::readBytes)
+        } catch (error: IOException) {
+            throw AromaError.FileFailed(error)
+        }
+    }
 
 /**
- * Parses a plain-text recipe. Text without ingredients or steps becomes the description instead of failing;
+ * Text without ingredients or steps becomes the description instead of failing.
  * [untitled] names a recipe that starts with its ingredients.
  */
-fun recipeFromText(text: String, untitled: String): Recipe {
+internal fun recipeFromText(text: String, untitled: String): Recipe {
     val parsed = SocialCaption.parse(text)
-    val structured = parsed.ingredients.isNotEmpty() || parsed.steps.isNotEmpty()
+    val hasParts = parsed.ingredients.isNotEmpty() || parsed.steps.isNotEmpty()
     return Recipe(
         id = "",
         name = parsed.name.ifBlank { untitled },
-        description = if (structured) parsed.description else text.withoutPictographs().trim(),
+        description = if (hasParts) parsed.description else text,
         servings = parsed.servings ?: 0.0,
-        yieldText = parsed.yieldText,
-        prepTime = recipeTime(parsed.prepTime),
-        cookTime = recipeTime(parsed.cookTime),
-        totalTime = recipeTime(parsed.totalTime),
+        yieldText = parsed.facts?.yieldText,
+        prepTime = recipeTime(parsed.facts?.prepTime),
+        cookTime = recipeTime(parsed.facts?.cookTime),
+        totalTime = recipeTime(parsed.facts?.totalTime),
         sourceUrl = parsed.source,
         ingredients = IngredientLines.read(parsed.ingredients),
         steps = stepsOf(parsed.steps),
-        notes = parsed.notes.map { RecipeNote(title = "", text = it) },
+        notes = parsed.notes.map { RecipeNote(text = it) },
     )
 }
 

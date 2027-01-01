@@ -4,179 +4,141 @@ import app.aroma.core.model.Recipe
 import app.aroma.data.AromaError
 import app.aroma.data.AromaError.AiFailed.Reason
 import app.aroma.data.JsonMediaType
+import app.aroma.data.TolerantJson
 import app.aroma.data.await
-import kotlinx.serialization.json.JsonArray
+import app.aroma.data.bytesUpTo
+import app.aroma.data.toAromaError
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import okhttp3.HttpUrl
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
 import kotlin.io.encoding.Base64
 
-/**
- * Any OpenAI-compatible chat completions API; [key] may be null for local servers such as Ollama.
- * Redirects are not followed, so the key never reaches another host.
- */
-internal class OpenAiCompatibleAi(
-    client: OkHttpClient,
-    private val setup: AiSetup,
-    private val key: String?,
-    private val prompt: AiPrompt,
-    timeoutSeconds: Long = AiService.TIMEOUT_SECONDS,
-) : AiService {
+/** Servers at home, such as Ollama, often need no [key]. */
+internal class OpenAiCompatibleAi(client: OkHttpClient, private val setup: AiSetup, private val key: String?) : AiService {
+    /** The key goes only to the server it was entered for, so no redirect is followed. */
     private val http =
         client
             .newBuilder()
             .followRedirects(false)
-            .followSslRedirects(false)
-            .callTimeout(timeoutSeconds, TimeUnit.SECONDS)
-            .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
+            .callTimeout(AiService.TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(AiService.TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .build()
 
-    private val base: HttpUrl = setup.address.trimEnd('/').toHttpUrl()
+    private val base = setup.address.trimEnd('/').toHttpUrl()
 
     override suspend fun read(request: AiRequest): Recipe? {
-        val strict = completion(request, schema = true)
-        // Treat a 400 as missing json_schema support and fall back to plain JSON.
-        val reply = if (strict.code == BAD_REQUEST) completion(request, schema = false) else strict
-        if (!reply.isSuccessful) throw reply.failure()
-        return AiRecipe.read(reply.answer())
+        val strict = send("chat/completions", question(request, withSchema = true))
+        val reply = if (strict.code == 400) send("chat/completions", question(request, withSchema = false)) else strict
+        val choice = reply.read(Completion.serializer()).choices.firstOrNull()
+        if (choice?.finishReason == "content_filter") throw AromaError.AiFailed(Reason.Refused)
+        return AiRecipe.read(choice?.message?.content.orEmpty())
     }
 
-    override suspend fun models(): List<String> {
-        val reply = send(Request.Builder().url(base.newBuilder().addPathSegment("models").build()).get())
-        if (!reply.isSuccessful) throw reply.failure()
-        return runCatching {
-            AiRecipe.Reader
-                .parseToJsonElement(reply.body)
-                .jsonObject["data"]!!
-                .jsonArray
-                .mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }
-                .sorted()
-        }.getOrElse { throw AromaError.AiFailed(Reason.Unreadable, it) }
-    }
+    override suspend fun models(): List<String> =
+        send("models")
+            .read(Models.serializer())
+            .data
+            .mapNotNull { it.id }
+            .sorted()
 
-    /** Nothing to close: requests share the app's client and its connections. */
     override fun close() = Unit
 
-    private suspend fun completion(request: AiRequest, schema: Boolean): Reply {
-        val content =
-            buildJsonArray {
-                add(
-                    buildJsonObject {
-                        put("type", "text")
-                        put("text", prompt.user(request) + if (schema) "" else "\n\n" + prompt.shape())
-                    },
-                )
-                request.photos.forEach { photo ->
-                    add(
-                        buildJsonObject {
-                            put("type", "image_url")
-                            put("image_url", buildJsonObject { put("url", "data:image/jpeg;base64," + Base64.encode(photo)) })
-                        },
-                    )
+    private fun question(request: AiRequest, withSchema: Boolean): JsonObject =
+        buildJsonObject {
+            put("model", setup.model)
+            putJsonArray("messages") {
+                addJsonObject {
+                    put("role", "system")
+                    put("content", AiPrompt.System)
+                }
+                addJsonObject {
+                    put("role", "user")
+                    putJsonArray("content") {
+                        addJsonObject {
+                            put("type", "text")
+                            put("text", AiPrompt.user(request) + if (withSchema) "" else "\n\n" + AiPrompt.Shape)
+                        }
+                        for (photo in request.photos) {
+                            addJsonObject {
+                                put("type", "image_url")
+                                putJsonObject("image_url") { put("url", "data:image/jpeg;base64," + Base64.encode(photo)) }
+                            }
+                        }
+                    }
                 }
             }
-        val body =
-            buildJsonObject {
-                put("model", setup.model)
-                put(
-                    "messages",
-                    JsonArray(
-                        listOf(
-                            buildJsonObject {
-                                put("role", "system")
-                                put("content", prompt.system)
-                            },
-                            buildJsonObject {
-                                put("role", "user")
-                                put("content", content)
-                            },
-                        ),
-                    ),
-                )
-                put("response_format", if (schema) jsonSchema() else buildJsonObject { put("type", "json_object") })
+            putJsonObject("response_format") {
+                put("type", if (withSchema) "json_schema" else "json_object")
+                if (withSchema) {
+                    putJsonObject("json_schema") {
+                        put("name", "recipe")
+                        put("strict", true)
+                        put("schema", AiRecipeSchema)
+                    }
+                }
             }
-        val url =
-            base
-                .newBuilder()
-                .addPathSegment("chat")
-                .addPathSegment("completions")
-                .build()
-        return send(Request.Builder().url(url).post(body.toString().toRequestBody(JsonMediaType)))
-    }
-
-    private fun jsonSchema(): JsonObject =
-        buildJsonObject {
-            put("type", "json_schema")
-            put(
-                "json_schema",
-                buildJsonObject {
-                    put("name", "recipe")
-                    put("strict", true)
-                    put("schema", AiRecipe.Schema)
-                },
-            )
         }
 
-    private suspend fun send(request: Request.Builder): Reply {
-        key?.takeIf { it.isNotBlank() }?.let { request.header("Authorization", "Bearer $it") }
+    private suspend fun send(path: String, question: JsonObject? = null): Reply {
+        val request = Request.Builder().url(base.newBuilder().addPathSegments(path).build())
+        if (key != null) request.header("Authorization", "Bearer $key")
+        if (question != null) request.post(question.toString().toRequestBody(JsonMediaType))
         return try {
-            http.newCall(request.build()).await { response -> Reply(response.code, response.text()) }
+            http.newCall(request.build()).await { response ->
+                Reply(response.code, response.bytesUpTo(MAX_ANSWER_BYTES)?.decodeToString().orEmpty())
+            }
         } catch (error: InterruptedIOException) {
             throw AromaError.AiFailed(Reason.NoAnswer, error)
         } catch (error: IOException) {
-            throw AromaError.Offline(error)
+            throw error.toAromaError() as? AromaError.Certificate ?: AromaError.Offline(error)
         }
     }
 
-    /** Fails beyond [MAX_ANSWER_BYTES], far more than any recipe needs. */
-    private fun Response.text(): String {
-        val source = body.source()
-        if (source.request(MAX_ANSWER_BYTES + 1)) throw AromaError.AiFailed(Reason.Unreadable)
-        return source.buffer.readUtf8()
+    private class Reply(val code: Int, private val text: String) {
+        fun <T> read(serializer: KSerializer<T>): T {
+            if (code !in 200..299) throw AromaError.AiFailed(AiService.failure(code))
+            return try {
+                TolerantJson.decodeFromString(serializer, text)
+            } catch (error: SerializationException) {
+                // Something else answers at a wrong address, such as a web page.
+                throw AromaError.AiFailed(Reason.BadRequest, error)
+            }
+        }
     }
 
-    private class Reply(val code: Int, val body: String) {
-        val isSuccessful: Boolean get() = code in Success
+    @Serializable
+    private class Completion(val choices: List<Choice>)
 
-        fun failure(): AromaError = AromaError.AiFailed(AiService.failure(code))
+    @Serializable
+    private class Choice(
+        val message: Message? = null,
+        @SerialName("finish_reason") val finishReason: String? = null,
+    )
 
-        /** The first choice's content; a content-filter stop counts as a refusal. */
-        fun answer(): String =
-            runCatching {
-                val choice =
-                    AiRecipe.Reader
-                        .parseToJsonElement(body)
-                        .jsonObject["choices"]!!
-                        .jsonArray
-                        .first()
-                        .jsonObject
-                if ((choice["finish_reason"] as? JsonPrimitive)?.contentOrNull ==
-                    "content_filter"
-                ) {
-                    throw AromaError.AiFailed(Reason.Refused)
-                }
-                choice["message"]!!.jsonObject["content"]!!.jsonPrimitive.content
-            }.getOrElse { if (it is AromaError) throw it else throw AromaError.AiFailed(Reason.Unreadable, it) }
-    }
+    @Serializable
+    private class Message(val content: String? = null)
+
+    @Serializable
+    private class Models(val data: List<Model>)
+
+    @Serializable
+    private class Model(val id: String? = null)
 
     private companion object {
         const val MAX_ANSWER_BYTES = 2L * 1024 * 1024
-        const val BAD_REQUEST = 400
-        val Success = 200..299
     }
 }
