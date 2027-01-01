@@ -12,6 +12,7 @@ import app.aroma.ui.components.CollectionsSheet
 @Composable
 internal fun PinSheet(
     recipeId: String,
+    dish: String,
     lists: List<PinnedList>?,
     onToggle: (String) -> Unit,
     onCreate: (String) -> Unit,
@@ -20,6 +21,7 @@ internal fun PinSheet(
     val haptics = LocalHapticFeedback.current
     CollectionsSheet(
         title = stringResource(R.string.recipe_pin),
+        dish = dish,
         hint = stringResource(R.string.recipe_pin_hint),
         choices =
             lists?.map { (list, count) ->
@@ -31,7 +33,7 @@ internal fun PinSheet(
                     onToggle = { onToggle(list.id) },
                 )
             },
-        emptyText = stringResource(R.string.home_lists_none),
+        first = stringResource(R.string.home_lists_none),
         newLabel = stringResource(R.string.shopping_create_list),
         confirmLabel = stringResource(R.string.home_list_pin),
         onCreate = {

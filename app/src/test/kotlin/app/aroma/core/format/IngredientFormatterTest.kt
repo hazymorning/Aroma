@@ -24,6 +24,45 @@ class IngredientFormatterTest {
     }
 
     @Test
+    fun `the same amount in brackets is scaled with the first, the size of a can is not`() {
+        assertEquals("3 cups (376 g) flour", shown("1 1/2 cups (188 g) flour", scale = 2.0).toPlainText())
+        assertEquals("4 Dosen (400 g) Tomaten", shown("2 Dosen (400 g) Tomaten", scale = 2.0).toPlainText())
+        assertEquals("2 kg (2000 g) Mehl", shown("1 kg (1.000 g) Mehl", scale = 2.0).toPlainText())
+        assertEquals("400 g (2 Becher) Schmand", shown("200 g (1 Becher) Schmand", scale = 2.0).toPlainText())
+        assertEquals("500 ml (2 cups) milk", shown("250 ml (1 cup) milk", scale = 2.0).toPlainText())
+    }
+
+    @Test
+    fun `a unit has the form that goes with its number, and with the higher one of two`() {
+        listOf(
+            "3 Prise Salz" to "3 Prisen",
+            "½ Prisen Salz" to "½ Prise",
+            "½-1 Tassen Milch" to "½–1 Tasse",
+            "1-2 Zehe Knoblauch" to "1–2 Zehen",
+            "1/4-1/2 cups sugar" to "¼–½ cup",
+            "2 cup flour" to "2 cups",
+            "2 Tube Tomatenmark" to "2 Tuben",
+            "2 tube polenta" to "2 tubes",
+            "250 g Mehl" to "250 g",
+        ).forEach { (line, measure) -> assertEquals(line, measure, shown(line).measure.withPlainSpaces()) }
+    }
+
+    @Test
+    fun `the amount of a line is found where it was written`() {
+        listOf(
+            "250 g Mehl" to "250 g",
+            " 2 bis 3 EL  Öl" to "2 bis 3 EL",
+            "1 ½ TL Backpulver" to "1 ½ TL",
+            "3-4 Kartoffeln" to "3-4",
+            "🌾 1.000 g Mehl" to "1.000 g",
+            "250 g" to "250",
+            "2. Zucker" to null,
+            "Salz" to null,
+            "" to null,
+        ).forEach { (line, amount) -> assertEquals(line, amount, IngredientFormatter.amountIn(line)?.let(line::substring)) }
+    }
+
+    @Test
     fun `an amount as written keeps its value, a scaled one becomes the nearest fraction`() {
         listOf(
             "0,1 l Sahne" to "0,1 l Sahne",

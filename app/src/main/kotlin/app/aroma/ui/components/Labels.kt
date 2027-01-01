@@ -1,7 +1,6 @@
 package app.aroma.ui.components
 
 import android.content.res.Resources
-import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -9,10 +8,13 @@ import androidx.compose.ui.res.stringResource
 import app.aroma.R
 import app.aroma.core.format.MeasureSystem
 import app.aroma.core.model.Meal
-import app.aroma.core.model.MealPlanEntry
 import app.aroma.core.model.OrganizerKind
 import app.aroma.core.model.Staple
 import app.aroma.data.settings.IngredientsInSteps
+import java.util.Locale
+
+@StringRes
+fun cookLabelRes(isCooking: Boolean): Int = if (isCooking) R.string.recipe_keep_cooking else R.string.recipe_start_cooking
 
 @StringRes
 fun Meal.labelRes(): Int =
@@ -29,9 +31,6 @@ fun Meal.labelRes(): Int =
 @Composable
 @ReadOnlyComposable
 fun mealLabel(meal: Meal): String = stringResource(meal.labelRes())
-
-@DrawableRes
-fun MealPlanEntry.glyph(): Int = if (recipe != null) R.drawable.ic_plate else R.drawable.ic_notes
 
 @StringRes
 fun OrganizerKind.deletedRes(): Int =
@@ -82,6 +81,10 @@ fun Staple.labelRes(): Int =
         Staple.Mustard -> R.string.staple_mustard
         Staple.Honey -> R.string.staple_honey
     }
+
+/** The name of a food inside a sentence. English writes it small there, unless it begins with capitals as "BBQ sauce" does. */
+fun String.withinSentence(locale: Locale): String =
+    if (locale.language == "de" || drop(1).firstOrNull()?.isUpperCase() == true) this else replaceFirstChar { it.lowercase(locale) }
 
 @Composable
 @ReadOnlyComposable

@@ -5,7 +5,9 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -26,21 +29,30 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.IntOffset
 import app.aroma.ui.theme.Motion
 
-fun Modifier.animateRow(scope: LazyItemScope, glides: Boolean = true): Modifier =
-    with(scope) {
-        animateItem(
-            fadeInSpec = Motion.state(),
-            placementSpec = if (glides) Motion.state() else null,
-            fadeOutSpec = tween(Motion.EDGE, delayMillis = Motion.EDGE),
-        )
-    }
+/** Whether the page is still coming in. What it has read by then is there with it, as a second fade would look like a flicker. */
+internal val LocalPageComes = compositionLocalOf { false }
 
-fun Modifier.animateOpenRow(scope: LazyItemScope): Modifier =
-    with(scope) {
-        animateItem(fadeInSpec = Motion.after(), placementSpec = Motion.state(), fadeOutSpec = Motion.edge())
-    }
+@Composable
+fun Modifier.animateRow(scope: LazyItemScope, glides: Boolean = true): Modifier =
+    movesIn(scope, Motion.state(), if (glides) Motion.state() else null, tween(Motion.EDGE, delayMillis = Motion.EDGE))
+
+@Composable
+fun Modifier.animateOpenRow(scope: LazyItemScope, glides: Boolean = true): Modifier =
+    movesIn(scope, Motion.after(), if (glides) Motion.state() else null, Motion.edge())
+
+@Composable
+private fun Modifier.movesIn(
+    scope: LazyItemScope,
+    comes: FiniteAnimationSpec<Float>,
+    glides: FiniteAnimationSpec<IntOffset>?,
+    goes: FiniteAnimationSpec<Float>,
+): Modifier {
+    val still = LocalPageComes.current
+    return with(scope) { animateItem(comes.takeUnless { still }, glides.takeUnless { still }, goes.takeUnless { still }) }
+}
 
 @Composable
 fun <T> RowsInMotion(items: List<T>, key: (T) -> Any, modifier: Modifier = Modifier, row: @Composable (T) -> Unit) {
@@ -109,6 +121,9 @@ private class ShownRows<T> {
         return next
     }
 }
+
+internal fun atOnce(): ContentTransform =
+    ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = SizeTransform(clip = false) { _, _ -> snap() })
 
 fun fadeThrough(): ContentTransform =
     ContentTransform(fadeIn(Motion.after()), fadeOut(Motion.edge()), sizeTransform = SizeTransform(clip = false) { _, _ -> Motion.state() })

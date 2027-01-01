@@ -7,6 +7,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
@@ -40,7 +42,10 @@ private fun Rolling(roll: Roll, style: TextStyle, color: Color) {
         val way = roll.direction
         val gone = progress.value
         val width = lerp(old?.width ?: 0, new?.width ?: 0, (gone / OLD_FADES).coerceAtMost(1f))
-        layout(width, maxOf(old?.height ?: 0, new?.height ?: 0)) {
+        // Without this, words beside the number lose the line they stand on once it has changed.
+        val line = (new ?: old)?.get(FirstBaseline)
+        val lines: Map<AlignmentLine, Int> = if (line != null) mapOf(FirstBaseline to line) else emptyMap()
+        layout(width, maxOf(old?.height ?: 0, new?.height ?: 0), lines) {
             if (gone < 1f) {
                 old?.placeRelativeWithLayer(0, 0) {
                     val shown = progress.value

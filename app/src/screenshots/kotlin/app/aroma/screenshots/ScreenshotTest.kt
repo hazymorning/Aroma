@@ -1,6 +1,7 @@
 package app.aroma.screenshots
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -11,6 +12,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.core.graphics.scale
 import androidx.test.core.app.ApplicationProvider
 import app.aroma.data.photo.PhotoRequest
 import app.aroma.ui.theme.AromaTheme
@@ -19,7 +21,10 @@ import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
 import coil3.asImage
 import coil3.decode.DataSource
+import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import coil3.request.transformations
+import coil3.size.pxOrElse
 import coil3.test.FakeImageLoaderEngine
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +42,7 @@ data class Look(
     val width: Int = PHONE_WIDTH,
     val height: Int = PHONE_HEIGHT,
 ) {
-    val isWindow: Boolean get() = width > height || width >= TABLET_WIDTH
+    val isWindow: Boolean get() = width >= height || width >= TABLET_WIDTH
     val qualifiers: String
         get() {
             val orientation = if (width > height) "land" else "port"
@@ -63,6 +68,7 @@ data class Look(
 
         val windows =
             listOf(
+                Look("de", dark = false, width = 411, height = 411),
                 Look("de", dark = false, width = 891, height = 411),
                 Look("de", dark = false, width = 800, height = 1280),
                 Look("de", dark = false, width = 1024, height = 768),
@@ -97,7 +103,7 @@ abstract class ScreenshotTest(protected val look: Look) {
                 .Builder()
                 .intercept({ it is PhotoRequest }) { chain ->
                     val seed = (chain.request.data as PhotoRequest).photo.id
-                    SuccessResult(photo(seed).asImage(), chain.request, DataSource.DISK)
+                    SuccessResult(chain.request.changed(photo(seed)).asImage(), chain.request, DataSource.DISK)
                 }.intercept({ it is File }) { chain ->
                     SuccessResult(BitmapFactory.decodeFile((chain.request.data as File).path).asImage(), chain.request, DataSource.DISK)
                 }.build()
@@ -108,6 +114,16 @@ abstract class ScreenshotTest(protected val look: Look) {
                 .coroutineContext(Dispatchers.Unconfined)
                 .build(),
         )
+    }
+
+    /** The [photo] in the size a request wants for what it does with it. */
+    private suspend fun ImageRequest.changed(photo: Bitmap): Bitmap {
+        if (transformations.isEmpty()) return photo
+        val size = sizeResolver.size()
+        val least = minOf(size.width.pxOrElse { photo.width }, size.height.pxOrElse { photo.height })
+        val share = least / minOf(photo.width, photo.height).toFloat()
+        val small = photo.scale((photo.width * share).roundToInt(), (photo.height * share).roundToInt())
+        return transformations.fold(small) { picture, change -> change.transform(picture, size) }
     }
 
     protected fun show(content: @Composable () -> Unit) =

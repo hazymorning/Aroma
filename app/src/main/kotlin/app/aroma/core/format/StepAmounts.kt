@@ -65,14 +65,14 @@ private enum class Place {
     /** "Zwiebel (2)". */
     After,
 
-    /** With the list's words: "Knoblauch (2 Knoblauchzehen)". */
+    /** With what the list says beyond the name: "Knoblauch (2 Zehen)". */
     AfterWithName,
 }
 
 /**
  * Where the amount goes when a step names the food by [named], or null if it does not fit.
  * A count goes before its own noun in the same number ("2 Eier" fits "Eiern"), else in brackets: "Zwiebel (2)".
- * Other names take the list's words: "Knoblauch (2 Knoblauchzehen)".
+ * Other names take the list's words with it: "Schalotten (2 kleine Zwiebeln)", "Knoblauch (2 Zehen)".
  */
 private fun FoodPart.place(named: List<NamedFood>): Place? {
     // The first names in a row are what the amount measures: "olive oil", "stückige Tomaten", "instant dry yeast".
@@ -114,8 +114,6 @@ private fun FoodPart.place(named: List<NamedFood>): Place? {
         }
     }
 }
-
-private val IngredientLine.isPlural get() = (LeadingQuantityParser.amount(amount.orEmpty()) ?: 0.0) > 1
 
 private class StepNamings(private val step: StepWords, uses: List<Int>?, private val german: Boolean) {
     private val text = step.text
@@ -164,20 +162,18 @@ private class StepNamings(private val step: StepWords, uses: List<Int>?, private
         if (lead == Lead.Share || verb) return Naming(part)
         // An amount replaces the article, but German adjectives inflect for it: "50 g gehackten Walnüsse" would be wrong.
         val fits = article == null || if (german) article.key != "the" && first.isCapitalised else article.key == "the"
-        return Naming(part, amounts(food, places, (article ?: first).start.takeIf { lead == Lead.Open && fits }, first, last.end))
+        val said = step.words.filter { it.start >= first.start && it.end <= last.end }
+        return Naming(part, amounts(food, places, (article ?: first).start.takeIf { lead == Lead.Open && fits }, said))
     }
 
-    private fun amounts(
-        food: ListedFood,
-        places: List<Pair<FoodPart, Place>>,
-        start: Int?,
-        first: FoodWord,
-        end: Int,
-    ): List<StepAmount> {
+    private fun amounts(food: ListedFood, places: List<Pair<FoodPart, Place>>, start: Int?, said: List<FoodWord>): List<StepAmount> {
+        val first = said.first()
+        val end = said.last().end
         val (part, place) = places.singleOrNull() ?: return inBrackets(food, places.map { it.first }, end)
         return when {
             place == Place.AfterWithName -> {
-                inBrackets(food, listOf(part), end)
+                val more = part.shown.text.beyond(said)
+                listOf(StepAmount(end, end, food.index, part.shown, then = "$more)", before = " ("))
             }
 
             // After an adjective or a verb, the amount follows the noun: "die gehackten Walnüsse (50 g)".
@@ -196,7 +192,7 @@ private class StepNamings(private val step: StepWords, uses: List<Int>?, private
         }
     }
 
-    /** With the list's words; a word naming both foods of "2 Tomaten oder 100 g passierte Tomaten" lists both. */
+    /** A word naming both foods of "2 Tomaten oder 100 g passierte Tomaten" lists both. */
     private fun inBrackets(food: ListedFood, parts: List<FoodPart>, end: Int): List<StepAmount> {
         val at = parts.map(food.parts::indexOf)
         if (at.zipWithNext().any { (one, next) -> next != one + 1 }) return emptyList()
@@ -278,6 +274,28 @@ private class StepNamings(private val step: StepWords, uses: List<Int>?, private
     private fun wordsBefore(word: FoodWord): Sequence<FoodWord> =
         generateSequence(step.wordBefore(word.start)) { step.wordBefore(it.start) }
 }
+
+/**
+ * What these words of the list say after an amount beyond the ones the step has just [said]: the "cloves" of "garlic cloves",
+ * the "Zehen" of "Knoblauchzehen".
+ */
+private fun String.beyond(said: List<FoodWord>): String {
+    val more =
+        Word.replace(this) { match ->
+            val word = match.value.lowercase(Locale.ROOT)
+            if (said.any { it.stem == FoodWords.stem(word) }) return@replace ""
+            val pieces = said.firstNotNullOfOrNull { FoodWords.pieces(word, it.key, it.stem) }?.removePrefix("n")
+            pieces?.takeIf(FoodWords::isPieces)?.replaceFirstChar(Char::titlecase) ?: match.value
+        }
+    // Without its noun, "1 red bell pepper" would read "1 red bell". The "2 stalks" of "2 stalks celery" need none.
+    val noun = FoodWords.of(this).lastOrNull()?.stem
+    val last = FoodWords.of(more).lastOrNull()
+    if (last?.namesFood == true && !FoodWords.isPieces(last.key) && said.any { it.stem == noun }) return " $this"
+    val words = more.split(' ').filter { it.isNotEmpty() }.dropLastWhile { it == "of" }
+    return words.joinToString("") { if (it.first() == ',') it else " $it" }
+}
+
+private val Word = Regex("""\p{L}[\p{L}\p{M}-]*""")
 
 private fun StepWords.opensSentence(word: FoodWord): Boolean {
     val before = lastSignBefore(word.start) ?: return true

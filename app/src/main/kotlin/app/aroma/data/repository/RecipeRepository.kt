@@ -1,6 +1,7 @@
 package app.aroma.data.repository
 
 import androidx.room.withTransaction
+import app.aroma.core.model.FoundLine
 import app.aroma.core.model.Organizers
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeQuery
@@ -12,11 +13,13 @@ import app.aroma.data.local.CookedEntity
 import app.aroma.data.local.OrganizerType
 import app.aroma.data.local.RecipeEntity
 import app.aroma.data.local.RecipeQueries
+import app.aroma.data.local.lineWith
 import app.aroma.data.local.observe
 import app.aroma.data.local.rowsOf
 import app.aroma.data.local.toRecipe
 import app.aroma.data.local.toSummary
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.time.Clock
@@ -60,6 +63,20 @@ class RecipeRepository(private val database: AromaDatabase, private val clock: C
         }
     }
 
+    /** For each recipe that a [search] found by more than its name, the line that says why. */
+    suspend fun foundLines(ids: List<String>, search: String): Map<String, FoundLine> {
+        if (RecipeQueries.words(search).isEmpty()) return emptyMap()
+        val rows = dao.searchRows(ids)
+        return withContext(Dispatchers.Default) {
+            buildMap {
+                for (row in rows) {
+                    ensureActive()
+                    row.lineWith(search)?.let { put(row.recipeId, it) }
+                }
+            }
+        }
+    }
+
     private suspend fun inOrder(ids: List<String>, limit: Int?): List<RecipeSummary> {
         val picked = if (limit != null) ids.take(limit) else ids
         val byId = summaries(picked)
@@ -68,7 +85,9 @@ class RecipeRepository(private val database: AromaDatabase, private val clock: C
 
     suspend fun summaries(ids: Collection<String>): Map<String, RecipeSummary> = summariesOf(dao.recipes(ids)).associateBy { it.id }
 
-    fun ingredientCount(ids: Collection<String>): Flow<Int> = database.observe("ingredient") { dao.ingredientCount(ids) }
+    /** How many ingredients each recipe has. Those without any are left out. */
+    fun ingredientCounts(ids: Collection<String>): Flow<Map<String, Int>> =
+        database.observe("ingredient") { dao.ingredientCounts(ids).associate { it.recipeId to it.count } }
 
     fun count(): Flow<Int> = database.observe("recipe") { dao.count() }
 
@@ -117,10 +136,15 @@ class RecipeRepository(private val database: AromaDatabase, private val clock: C
         if (dao.setRating(id, stars.takeIf { it > 0 }?.toDouble(), clock.millis()) == 0) throw AromaError.NotFound()
     }
 
-    suspend fun cooked(id: String) {
-        if (dao.recipe(id) == null) throw AromaError.NotFound()
+    fun timesCooked(id: String): Flow<Int> = database.observe("cooked") { dao.timesCooked(id) }
+
+    /** Returns how often it has been cooked by now, or 0 if only the last of the earlier times is known. */
+    suspend fun cooked(id: String): Int {
+        val before = dao.recipe(id) ?: throw AromaError.NotFound()
         val now = clock.millis()
         dao.cook(CookedEntity(UUID.randomUUID().toString(), id, now), now)
+        val times = dao.timesCooked(id)
+        return if (times == 1 && before.lastCooked != null) 0 else times
     }
 
     suspend fun delete(id: String) = dao.delete(id)

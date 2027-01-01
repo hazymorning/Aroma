@@ -19,6 +19,8 @@ data class ShoppingItem(
     val checked: Boolean = false,
     val aisle: Aisle? = null,
     val recipeNames: List<String> = emptyList(),
+    /** Of the first of these recipes that has one. */
+    val photo: Photo? = null,
 )
 
 data class ShoppingList(

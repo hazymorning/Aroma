@@ -9,6 +9,7 @@ import coil3.fetch.FetchResult
 import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
 import coil3.key.Keyer
+import coil3.memory.MemoryCache
 import coil3.request.Options
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
@@ -36,3 +37,11 @@ class PhotoFetcher(private val request: PhotoRequest, private val store: PhotoSt
         fun memoryKey(photo: Photo, size: PhotoSize): String = "photo:${photo.id}:${size.name}"
     }
 }
+
+/** The [photo] as large as it is in memory. It stands in while a larger one loads, so that its place is never empty. */
+internal fun MemoryCache.largest(photo: Photo): MemoryCache.Key? =
+    PhotoSize.entries
+        .map { MemoryCache.Key(PhotoFetcher.memoryKey(photo, it)) }
+        .mapNotNull { key -> this[key]?.let { key to it.image.width } }
+        .maxByOrNull { (_, width) -> width }
+        ?.first

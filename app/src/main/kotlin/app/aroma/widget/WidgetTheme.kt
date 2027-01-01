@@ -1,29 +1,22 @@
 package app.aroma.widget
 
 import android.content.Context
-import android.graphics.Paint
 import android.os.LocaleList
-import android.text.TextPaint
-import android.util.TypedValue
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.glance.GlanceTheme
 import androidx.glance.LocalContext
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.provideContent
 import androidx.glance.color.ColorProviders
 import androidx.glance.material3.ColorProviders
-import androidx.glance.text.FontWeight
-import androidx.glance.text.Text
-import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
 import app.aroma.appContainer
 import app.aroma.data.settings.ThemeMode
 import app.aroma.data.settings.inAppLanguage
@@ -45,16 +38,28 @@ internal data class WidgetLook(val mode: ThemeMode, val wallpaperColors: Boolean
 
     private fun scheme(context: Context, dark: Boolean): ColorScheme {
         val colors = aromaColors(context, dark, wallpaperColors)
+
+        // A launcher mixes black into a tint that is half transparent.
+        fun Color.solid() = compositeOver(colors.sheet)
         return colors.toMaterial().copy(
-            onPrimary = colors.onInk,
-            secondaryContainer = colors.surfacePressed,
-            surfaceVariant = colors.surface,
-            outline = colors.inkTertiary,
-            inverseSurface = colors.ink,
-            inverseOnSurface = colors.onInk,
+            background = colors.sheet,
+            onSurface = colors.ink.solid(),
+            onSurfaceVariant = colors.inkSecondary.solid(),
+            outline = colors.inkTertiary.solid(),
+            surfaceVariant = colors.raised.solid(),
+            primaryContainer = colors.button,
+            onPrimaryContainer = colors.onButton,
         )
     }
 }
+
+// The app's names for its colours, in the places of Material's that a widget has for them.
+internal val ColorProviders.ink: ColorProvider get() = onSurface
+internal val ColorProviders.inkSecondary: ColorProvider get() = onSurfaceVariant
+internal val ColorProviders.inkTertiary: ColorProvider get() = outline
+internal val ColorProviders.raised: ColorProvider get() = surfaceVariant
+internal val ColorProviders.button: ColorProvider get() = primaryContainer
+internal val ColorProviders.onButton: ColorProvider get() = onPrimaryContainer
 
 internal fun Context.widgetLooks(): Flow<WidgetLook> =
     appContainer.settings.settings
@@ -63,9 +68,10 @@ internal fun Context.widgetLooks(): Flow<WidgetLook> =
 
 /** Words are in the language chosen in the app, not the phone's. */
 @Composable
-internal fun WidgetTheme(look: WidgetLook, content: @Composable () -> Unit) {
+internal fun WidgetTheme(look: WidgetLook, isSample: Boolean = false, content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val localized = remember(context, look.languages) { context.inAppLanguage() }
+    val localized =
+        remember(context, look.languages) { context.inAppLanguage().let { if (isSample) SampleContext(it) else it } }
     val colors = remember(look, localized) { look.colors(localized) }
     CompositionLocalProvider(LocalContext provides localized) {
         GlanceTheme(colors = colors, content = content)
@@ -77,46 +83,13 @@ internal suspend fun GlanceAppWidget.provideThemedContent(context: Context, cont
     val first = looks.first()
     provideContent {
         val look by looks.collectAsState(first)
-        WidgetTheme(look, content)
+        WidgetTheme(look, content = content)
     }
 }
 
 internal suspend fun GlanceAppWidget.provideThemedPreview(context: Context, content: @Composable () -> Unit): Nothing {
     val look = context.widgetLooks().first()
-    provideContent { WidgetTheme(look, content) }
-}
-
-internal object WidgetType {
-    val label: TextStyle
-        @Composable @ReadOnlyComposable
-        get() = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-
-    val body: TextStyle
-        @Composable @ReadOnlyComposable
-        get() = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 14.sp)
-
-    val small: TextStyle
-        @Composable @ReadOnlyComposable
-        get() = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 14.sp)
-
-    val meta: TextStyle
-        @Composable @ReadOnlyComposable
-        get() = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 13.sp)
+    provideContent { WidgetTheme(look, isSample = true, content) }
 }
 
 internal val Context.locale: Locale get() = resources.configuration.locales[0]
-
-internal fun Context.spToPx(sp: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics)
-
-internal fun Context.spToDp(sp: Float): Dp = (spToPx(sp) / resources.displayMetrics.density).dp
-
-@Composable
-internal fun FittingText(fullestFirst: List<String>, style: TextStyle, width: Dp) {
-    val context = LocalContext.current
-    val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = context.spToPx(checkNotNull(style.fontSize).value) }
-    val room = width.value * context.resources.displayMetrics.density
-    Text(fullestFirst.firstOrNull { paint.measureText(it) <= room } ?: fullestFirst.last(), style = style, maxLines = 1)
-}
-
-internal val WidgetPadding = 16.dp
-internal val TargetSize = 48.dp

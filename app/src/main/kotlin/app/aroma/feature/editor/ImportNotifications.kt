@@ -12,6 +12,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.work.ForegroundInfo
 import app.aroma.R
 import app.aroma.createChannel
+import app.aroma.notification
 import app.aroma.post
 import java.util.UUID
 
@@ -68,9 +69,8 @@ object ImportNotifications {
 
     private fun notification(context: Context, job: QueuedJob<*, *>, notice: Notice): NotificationCompat.Builder {
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        return NotificationCompat
-            .Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_recipes)
+        return context
+            .notification(CHANNEL)
             .setContentTitle(context.getString(notice.title))
             .setContentText(notice.text)
             .setContentIntent(PendingIntent.getActivity(context, job.id.hashCode(), notice.page, flags))

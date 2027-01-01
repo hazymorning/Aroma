@@ -73,19 +73,25 @@ internal object FoodWords {
     fun stems(list: String): Set<String> = words(list).mapTo(mutableSetOf(), ::stem)
 
     /** Whether [name] counts pieces [of] a food, like "knoblauchzehen" of "knoblauch", unlike "tomatenmark". */
-    fun isPiece(name: String, of: String, stem: String): Boolean {
+    fun isPiece(name: String, of: String, stem: String): Boolean = pieces(name, of, stem) != null
+
+    /** The pieces that [name] counts [of] a food, like the "zehen" of "knoblauchzehen". */
+    fun pieces(name: String, of: String, stem: String): String? {
         val whole = if (name.startsWith(of)) of else stem
-        if (whole.length <= MIN_NAME || !name.startsWith(whole)) return false
-        val rest = stem(name.substring(whole.length))
-        return Pieces.any { rest.endsWith(it) }
+        if (whole.length <= MIN_NAME || !name.startsWith(whole)) return null
+        val rest = name.substring(whole.length)
+        return rest.takeIf { Pieces.any(stem(rest)::endsWith) }
     }
 
-    /** German piece words at the end of compounds: "Knoblauchzehen", "Vanilleschote", "Hähnchenbrustfilets". */
+    /** Whether [rest] is made of pieces only, like the "brustfilets" of a chicken, unlike the "erfilets" of "Rinderfilets". */
+    fun isPieces(rest: String): Boolean = stem(rest) in Pieces || Pieces.any { rest.startsWith(it) && isPieces(rest.drop(it.length)) }
+
+    /** What foods are counted in, as in "3 Stiele Petersilie" and "6 leaves basil". German compounds end with it: "Knoblauchzehen". */
     private val Pieces =
         stems(
             """
-            zehe schote stange stängel zweig blatt blätter scheibe würfel ring filet stück knolle kolben staude keule schenkel
-            brust brüste kopf köpfe
+            zehe schote stange stängel stiel zweig blatt blätter scheibe würfel ring filet stück knolle kolben staude keule schenkel
+            brust brüste kopf köpfe stalk rib leaf leaves sheet fillet ear knob block link
             """,
         )
 

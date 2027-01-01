@@ -13,7 +13,9 @@ data class DetectedDuration(
 object DurationDetector {
     private val Words: Map<String, Double> =
         mapOf(
-            0.5 to listOf("halbe", "halben", "halber", "half a", "half an"),
+            0.25 to listOf("viertel", "a quarter of an", "quarter of an"),
+            0.5 to listOf("halbe", "halben", "halber", "half a", "half an", "a half of an"),
+            0.75 to listOf("dreiviertel", "drei viertel", "3 viertel", "three quarters of an", "three-quarters of an"),
             1.0 to listOf("ein", "eine", "einer", "einen", "one", "a", "an"),
             1.5 to listOf("eineinhalb", "anderthalb"),
             2.0 to listOf("zwei", "two"),
@@ -38,7 +40,8 @@ object DurationDetector {
 
     private val Single =
         Regex(
-            """(?<![\p{L}\d]|\d:)$NOT_A_TEMPERATURE($NUMBER)\s*(?:(?:-|–|bis|to)\s*($NUMBER)\s*)?($UNIT)(?!\p{L})""",
+            """(?<![\p{L}\d]|\d:)$NOT_A_TEMPERATURE($NUMBER)\s*(?:(?:-|–|bis|to)\s*($NUMBER)\s*)?(?:of an\s+)?($UNIT)(?!\p{L})""" +
+                """(?:\s+and (a half|a quarter|three quarters)(?!\p{L}))?""",
             RegexOption.IGNORE_CASE,
         )
     private val Joiner = Regex("""\s*(?:,|und|and)?\s*""", RegexOption.IGNORE_CASE)
@@ -63,8 +66,8 @@ object DurationDetector {
     }
 
     private fun duration(match: MatchResult): DetectedDuration {
-        val (from, to, unit) = match.destructured
-        val seconds = seconds(from, unit)
+        val (from, to, unit, more) = match.destructured
+        val seconds = seconds(from, unit) + if (more.isEmpty()) 0 else seconds("$more of an", unit)
         val upTo = if (to.isEmpty()) null else seconds(to, unit).takeIf { it > seconds }
         return DetectedDuration(match.range.first, match.range.last + 1, seconds, upTo)
     }

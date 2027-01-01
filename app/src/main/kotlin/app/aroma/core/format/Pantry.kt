@@ -6,6 +6,7 @@ import app.aroma.core.model.PantryMatch
 import app.aroma.core.model.PantryNeed
 import app.aroma.core.model.PantryRecipe
 import app.aroma.core.model.PantryWord
+import app.aroma.core.model.ShoppingItem
 import app.aroma.core.model.Staple
 import java.text.Collator
 import java.util.Locale
@@ -71,6 +72,36 @@ object Pantry {
         return needs.isNotEmpty() && needs.all { need -> need.answeredBy(staples) || need.options.any { it.isAmong(picks) } }
     }
 
+    /** What each of the [ingredients] still lacks, by its place. A line that lacks nothing or names no food is left out. */
+    fun missing(ingredients: List<Ingredient>, have: List<String>, staples: Set<Staple>): Map<Int, List<String>> {
+        val picks = picks(have)
+        return ingredients
+            .mapIndexed { index, ingredient ->
+                val open = needs(ingredient).filterNot { it.optional || it.answeredBy(staples) }
+                index to open.filter { need -> need.options.none { it.isAmong(picks) } }.map { it.label }
+            }.filter { (_, foods) -> foods.isNotEmpty() }
+            .toMap()
+    }
+
+    /** Those of the [foods] that the [items] of a shopping list name. An item may be for some of the [recipes]. */
+    fun listed(foods: Collection<String>, items: List<ShoppingItem>, recipes: List<PantryRecipe>): Set<String> {
+        val named =
+            items.flatMap { item ->
+                val line = Ingredient(id = item.id, quantity = item.quantity, unit = item.unit, food = item.food, note = item.note)
+                needs(line).map { it.label } + listOfNotNull(item.foodOf(recipes))
+            }
+        val there = named.mapTo(mutableSetOf()) { key(Pick(it).identity) }
+        return foods.filterTo(mutableSetOf()) { key(Pick(it).identity) in there }
+    }
+
+    /** An item from Mealie is one text, "Feta zerbröselt". Its recipe tells the food, the longest one, as "Butter beans" are no butter. */
+    private fun ShoppingItem.foodOf(recipes: List<PantryRecipe>): String? {
+        if (food != null || recipeNames.isEmpty()) return null
+        val text = "${IngredientFormatter.format(this, Locale.ROOT).text} "
+        val needs = recipes.filter { it.summary.name in recipeNames }.flatMap { it.needs }
+        return needs.map { it.label }.filter { text.startsWith("$it ") }.maxByOrNull { it.length }
+    }
+
     private fun PantryNeed.answeredBy(staples: Set<Staple>): Boolean = options.any { food -> food.staples.any { it in staples } }
 
     /** Non-staple foods of [recipes] for the user to pick, named as most often written, most used first. */
@@ -89,16 +120,24 @@ object Pantry {
                 PantryWord(name, recipes = uses.distinctBy { (recipe) -> recipe }.size, key = key)
             }.sortedWith(compareByDescending<PantryWord> { it.recipes }.thenBy(Collator.getInstance()) { it.name })
 
-    /** The words that start with [query], then those that hold it ("tomat" in "Kirschtomaten"), then one-letter typos, skipping [has]. */
-    fun suggestions(vocabulary: List<PantryWord>, query: String, has: List<String>, limit: Int): List<PantryWord> {
-        val had = has.mapTo(mutableSetOf()) { key(Pick(it).identity) }
-        val typed = fold(query.trim().lowercase(Locale.ROOT))
-        val open = vocabulary.filter { it.key !in had }.map { it to fold(it.name.lowercase(Locale.ROOT)) }
-        val starts = open.filter { (_, name) -> name.split(' ').any { it.startsWith(typed) } }
-        val holds = open.filter { (_, name) -> typed in name }
-        val mistyped = if (typed.length < TYPO_FROM) emptyList() else open.filter { (_, name) -> name.split(' ').any { typo(it, typed) } }
+    /**
+     * The words that start with the last food of the [query], then those that hold it ("tomat" in "Kirschtomaten"), then
+     * one-letter typos.
+     */
+    fun suggestions(vocabulary: List<PantryWord>, query: String, limit: Int): List<PantryWord> {
+        val typed = fold(lastFood(query).trim().lowercase(Locale.ROOT))
+        val words = vocabulary.map { it to fold(it.name.lowercase(Locale.ROOT)) }
+        val starts = words.filter { (_, name) -> name.split(' ').any { it.startsWith(typed) } }
+        val holds = words.filter { (_, name) -> typed in name }
+        val mistyped = if (typed.length < TYPO_FROM) emptyList() else words.filter { (_, name) -> name.split(' ').any { typo(it, typed) } }
         return (starts + holds + mistyped).map { it.first }.distinct().take(limit)
     }
+
+    /** The food that is still being typed. Behind a comma there is none yet. */
+    private fun lastFood(query: String): String = query.split(Separators).last()
+
+    /** What was typed before that food: the "Zucchini, " of "Zucchini, fe". */
+    fun beforeLast(query: String): String = query.dropLast(lastFood(query).length)
 
     /** Whether [typed] is the [word] or its beginning with one mistake: "zuchi" for "Zucchini". */
     private fun typo(word: String, typed: String): Boolean =

@@ -23,24 +23,26 @@ class SettingsViewModel(
     sync: ServerSync,
     recipes: RecipeRepository,
     private val deleteEverything: suspend () -> Unit,
+    known: AppSettings?,
 ) : AromaViewModel<Nothing>() {
+    private val start =
+        SettingsUiState(
+            app = known ?: AppSettings(),
+            dynamicColorAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+            version = BuildConfig.VERSION_NAME,
+        )
+
     val state: StateFlow<SettingsUiState> =
         combine(
             combine(settings.settings, settings.language, recipes.count()) { app, language, count ->
-                SettingsUiState(
-                    app = app,
-                    recipeCount = count,
-                    dynamicColorAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
-                    language = language,
-                    version = BuildConfig.VERSION_NAME,
-                )
+                start.copy(app = app, recipeCount = count, language = language)
             },
             updates.state,
             ai.state,
             backups.status,
             sync.status,
         ) { state, update, ai, backup, sync -> state.copy(update = update, ai = ai, backup = backup, sync = sync) }
-            .whileShown(SettingsUiState())
+            .whileShown(start)
 
     fun changeSettings(change: (AppSettings) -> AppSettings) = change { settings.change(change) }
 

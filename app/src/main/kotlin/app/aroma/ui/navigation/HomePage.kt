@@ -32,6 +32,7 @@ import app.aroma.feature.home.titleIn
 import app.aroma.feature.recipes.CollectionKind
 import app.aroma.feature.recipes.cookbookTarget
 import app.aroma.feature.recipes.homeListTarget
+import app.aroma.ui.appContainer
 import app.aroma.ui.aromaViewModel
 import app.aroma.ui.components.mealLabel
 
@@ -85,12 +86,16 @@ class HomeEditing {
 
 @Composable
 internal fun HomeDestination(nav: NavController, snackbar: SnackbarHostState, requests: PageRequests) {
-    val vm = aromaViewModel { HomeViewModel(recipes, organizers, cookbooks, mealPlans, shopping, settings, ratingReminder) }
+    val vm =
+        aromaViewModel {
+            HomeViewModel(recipes, organizers, cookbooks, mealPlans, shopping, settings, ratingReminder, cooking, appSettings.value)
+        }
     val layout = aromaViewModel { HomeLayoutViewModel(settings, recipes, cookbooks) }
     val state by vm.state.collectAsStateWithLifecycle()
     val editing = requests.home
     val messages = rememberMessages(snackbar)
     val menu = rememberRecipeMenu(nav, messages)
+    val cooking = appContainer().cooking
     val resources = LocalResources.current
     val mealName = mealLabel(state.meal)
     DisposableEffect(vm, editing) {
@@ -127,7 +132,7 @@ internal fun HomeDestination(nav: NavController, snackbar: SnackbarHostState, re
             HomeActions(
                 onSearch = { requests.open(LaunchRequest.Search) },
                 onOpenRecipe = { nav.navigate(RecipeRoute(it)) },
-                onCook = { nav.navigate(CookRoute(it, 1.0)) },
+                onCook = { nav.cook(it, cooking.scaleOf(it)) },
                 onRecipeMenu = menu::open,
                 onOpenSettings = { nav.navigate(SettingsRoute) },
                 onShowAll = { block, title ->
@@ -139,6 +144,7 @@ internal fun HomeDestination(nav: NavController, snackbar: SnackbarHostState, re
                 },
                 onOpenRecipes = { requests.open(LaunchRequest.AllRecipes) },
                 onOpenPlan = { day -> requests.open(LaunchRequest.MealPlan(day)) },
+                onAddToPlan = requests::addToPlan,
                 onPlanToday = vm::planToday,
                 onOpenShopping = { list -> requests.open(LaunchRequest.Shopping(list)) },
                 onToggleItem = vm::toggleItem,

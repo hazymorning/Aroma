@@ -32,9 +32,11 @@ enum class WindowWidth {
 data class WindowLayout(val width: WindowWidth, val shortHeight: Boolean) {
     val tabsAtSide: Boolean get() = width >= WindowWidth.Medium
     val anchoredMenus: Boolean get() = width >= WindowWidth.Medium
-    val floatingActions: Boolean get() = width >= WindowWidth.Medium
     val twoPanes: Boolean get() = width >= WindowWidth.Expanded
     val listBesideDetail: Boolean get() = twoPanes && !shortHeight
+
+    /** Whether the actions of a page stand in its head row. Everywhere else they have a bar at the bottom. */
+    val actionsInHead: Boolean get() = twoPanes || (shortHeight && width >= WindowWidth.Medium)
     val wide: Boolean get() = width >= WindowWidth.Large
 
     companion object {

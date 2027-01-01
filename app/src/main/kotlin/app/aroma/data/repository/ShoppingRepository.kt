@@ -6,8 +6,10 @@ import app.aroma.core.format.LeadingQuantityParser
 import app.aroma.core.format.Quantities
 import app.aroma.core.format.canBeBought
 import app.aroma.core.format.onOneLine
+import app.aroma.core.format.withoutPictographs
 import app.aroma.core.model.Aisle
 import app.aroma.core.model.Ingredient
+import app.aroma.core.model.Photo
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.ShoppingItem
 import app.aroma.core.model.ShoppingList
@@ -26,6 +28,8 @@ import app.aroma.data.local.nameKey
 import app.aroma.data.local.observe
 import kotlinx.coroutines.flow.Flow
 import java.time.Clock
+import java.time.Duration
+import java.time.LocalDate
 import java.util.Locale
 import java.util.UUID
 
@@ -55,6 +59,20 @@ class ShoppingRepository(
     fun list(listId: String): Flow<ShoppingList?> = database.observe(*LIST) { dao.rows(listId)?.toList() }
 
     fun openCounts(): Flow<Map<String, Int>> = database.observe("shopping_item") { dao.openCounts().associate { it.listId to it.open } }
+
+    /** True while something for the recipe is still open on any list. */
+    fun isToBuy(recipeId: String): Flow<Boolean> = database.observe("shopping_item", "shopping_item_recipe") { dao.isToBuy(recipeId) }
+
+    /**
+     * The recipes whose ingredients are on a list for the week from [weekStart] on, each with the id of that list. What was
+     * bought within the last seven days counts, too, unless the dish was planned for a day before that week. What has been open
+     * for more than two weeks is left over from another time.
+     */
+    fun recipesOnLists(weekStart: LocalDate): Flow<Map<String, String>> =
+        database.observe("shopping_item", "shopping_item_recipe", "meal_plan") {
+            val now = clock.millis()
+            dao.recipesOnLists(since = now - WEEK, openSince = now - 2 * WEEK, weekStart).associate { it.recipeId to it.listId }
+        }
 
     suspend fun listToFill(preferred: String?): ShoppingListInfo =
         database.withTransaction {
@@ -97,7 +115,7 @@ class ShoppingRepository(
                         listId = listId,
                         position = first + index,
                         note = text,
-                        aisleId = dao.rememberedAisle(aisleKey(text)),
+                        aisleId = rememberedAisle(text),
                         createdAt = now,
                         updatedAt = now,
                     )
@@ -153,9 +171,9 @@ class ShoppingRepository(
             val item = dao.item(itemId)?.takeIf { it.listId == listId } ?: throw AromaError.NotFound()
             val aisleId = aisle?.id?.takeIf { dao.aisle(it) != null }
             val edited = (if (text != null) item.renamed(text) else item).copy(aisleId = aisleId)
-            val key = aisleKey(edited.itemText())
-            if (aisleId != item.aisleId && key.isNotEmpty()) {
-                if (aisleId != null) dao.remember(AisleMemoryEntity(key, aisleId)) else dao.forget(key)
+            val keys = aisleKeys(edited.itemText())
+            if (aisleId != item.aisleId && keys.first().isNotEmpty()) {
+                if (aisleId != null) dao.remember(AisleMemoryEntity(keys.first(), aisleId)) else keys.forEach { dao.forget(it) }
             }
             if (edited != item) dao.upsertItems(listOf(edited.copy(updatedAt = clock.millis())))
         }
@@ -203,7 +221,7 @@ class ShoppingRepository(
                 if (!ingredient.canBeBought || (chosen != null && index !in chosen)) return@forEachIndexed
                 val wanted = itemOf(ingredient, scale, listId, now)
                 val key = wanted.key()
-                val aisleId = ingredient.food?.aisle?.let { aisles[nameKey(it)] } ?: dao.rememberedAisle(aisleKey(wanted.itemText()))
+                val aisleId = ingredient.food?.aisle?.let { aisles[nameKey(it)] } ?: rememberedAisle(wanted.itemText())
                 val item = open[key]?.plus(wanted) ?: wanted.copy(position = position++, aisleId = aisleId)
                 if (key != null) open[key] = item
                 changed[item.id] = item
@@ -241,18 +259,22 @@ class ShoppingRepository(
     /** Its items stay, without an aisle. */
     suspend fun deleteAisle(id: String) = dao.deleteAisle(id)
 
+    private suspend fun rememberedAisle(text: String): String? = aisleKeys(text).firstNotNullOfOrNull { dao.rememberedAisle(it) }
+
     private suspend fun requireList(listId: String) {
         dao.list(listId) ?: throw AromaError.NotFound()
     }
 
     private fun ShoppingListRows.toList(): ShoppingList {
         val byId = aisles.associate { it.id to Aisle(it.id, it.name) }
-        val names = recipes.groupBy({ it.itemId }, { it.name })
+        val dishes = recipes.groupBy { it.itemId }
+        val photoOf = photos.associate { it.recipeId to Photo(it.photoId) }
         return ShoppingList(
             id = list.id,
             name = list.name,
             items =
                 items.map { item ->
+                    val its = dishes[item.id].orEmpty()
                     ShoppingItem(
                         id = item.id,
                         listId = item.listId,
@@ -262,7 +284,8 @@ class ShoppingRepository(
                         note = item.note,
                         checked = item.checked,
                         aisle = item.aisleId?.let(byId::get),
-                        recipeNames = names[item.id].orEmpty().filter { it.isNotBlank() }.distinct(),
+                        recipeNames = its.map { it.name }.filter { it.isNotBlank() }.distinct(),
+                        photo = its.firstNotNullOfOrNull { photoOf[it.recipeId] },
                     )
                 },
             aisles = byId.values.toList(),
@@ -270,7 +293,8 @@ class ShoppingRepository(
     }
 
     private companion object {
-        val LIST = arrayOf("shopping_list", "shopping_item", "shopping_item_recipe", "shopping_list_aisle", "aisle")
+        val LIST = arrayOf("shopping_list", "shopping_item", "shopping_item_recipe", "shopping_list_aisle", "aisle", "recipe")
+        val WEEK = Duration.ofDays(7).toMillis()
     }
 }
 
@@ -304,14 +328,14 @@ private fun ShoppingItemEntity.key(): ItemKey? {
         return ItemKey(nameKey(food?.name.orEmpty()), nameKey(unit?.name.orEmpty()), quantity > 0, nameKey(note))
     }
     val amount = amountOf(note)
-    return if (amount?.upTo != null) null else ItemKey(null, "", amount != null, nameKey(amount?.rest ?: note))
+    return if (amount?.upTo != null) null else ItemKey(null, "", amount != null, nameKey(amount?.let { wordsAt(1 / it.value) } ?: note))
 }
 
 private operator fun ShoppingItemEntity.plus(other: ShoppingItemEntity): ShoppingItemEntity {
     val sum =
         amountOf(note)?.takeIf { food == null && unit == null }?.let { mine ->
             val amount = mine.value + (amountOf(other.note)?.value ?: 0.0)
-            Quantities.display(amount, preferFraction = true, Locale.ROOT, asWritten = true)?.let { "$it ${mine.rest}" }
+            Quantities.display(amount, preferFraction = true, Locale.ROOT, asWritten = true)?.let { "$it ${wordsAt(amount / mine.value)}" }
         }
     val both = if (sum == null) copy(quantity = quantity + other.quantity) else copy(note = sum)
     return both.copy(updatedAt = other.updatedAt)
@@ -323,14 +347,20 @@ internal fun ShoppingItemEntity.times(count: Int): ShoppingItemEntity? =
 
 private fun amountOf(text: String) = LeadingQuantityParser.parse(text)?.takeIf { it.value > 0 }
 
+/** What follows the amount of a line, for [scale] times as much: twice "1 cup (240 ml) milk" has 480 ml in its brackets. */
+private fun ShoppingItemEntity.wordsAt(scale: Double): String =
+    IngredientFormatter.freeText(note, 0.0, scale, Locale.ROOT).let { listOfNotNull(it.unit, it.text).joinToString(" ") }
+
 private fun ShoppingItemEntity.itemText(): String = food?.name?.takeIf { it.isNotBlank() } ?: note
 
 private fun ShoppingItemEntity.renamed(text: String) = copy(note = text, quantity = 0.0, unit = null, food = null)
 
-/** Without the amount, so "2 Avocados" and "avocados" share an aisle. */
-private fun aisleKey(text: String): String =
-    IngredientFormatter
-        .freeText(text, 0.0, 1.0, Locale.ROOT)
-        .text
-        .lowercase(Locale.ROOT)
-        .onOneLine()
+/**
+ * What the aisle of an item is remembered by, without the amount, so that "2 Avocados" and "avocados" share one. The second is
+ * from Aroma 1.6, which knew fewer units: it kept "1 Kugel Mozzarella" as "kugel mozzarella".
+ */
+private fun aisleKeys(text: String): List<String> {
+    val line = text.withoutPictographs().trim()
+    val food = IngredientFormatter.freeText(text, 0.0, 1.0, Locale.ROOT).text
+    return listOf(food, LeadingQuantityParser.parse(line)?.rest ?: line).map { it.lowercase(Locale.ROOT).onOneLine() }.distinct()
+}

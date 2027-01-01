@@ -60,7 +60,7 @@ class EditorViewModel(
             attempt { unsaved() ?: stored().let { it to it } }
                 .onSuccess { (before, form) ->
                     opened = before
-                    mutableState.update { it.copy(form = form, isLoading = false) }
+                    mutableState.update { it.copy(form = form, isChanged = form.written() != before.written(), isLoading = false) }
                 }.onError { error -> mutableState.update { it.copy(isLoading = false, loadError = error) } }
         }
     }
@@ -73,7 +73,12 @@ class EditorViewModel(
 
     fun update(change: (EditorForm) -> EditorForm) {
         val before = opened ?: return
-        val form = mutableState.updateAndGet { it.copy(form = change(it.form), saveError = null) }.form
+        val form =
+            mutableState
+                .updateAndGet { state ->
+                    val changed = change(state.form)
+                    state.copy(form = changed, isChanged = changed.written() != before.written(), saveError = null)
+                }.form
         saved[FORMS] = TolerantJson.encodeToString(before to form).takeIf { it.length <= 2 * MAX_RECIPE }
     }
 

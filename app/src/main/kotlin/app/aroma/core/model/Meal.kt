@@ -65,6 +65,9 @@ data class MealPlanEntry(
     val createdAt: Instant = Instant.EPOCH,
 ) {
     val name: String get() = recipe?.name ?: title.ifBlank { note }
+
+    /** The note, unless there is none or it is the name already. */
+    val remark: String? get() = note.takeIf { it.isNotBlank() && it != name }
 }
 
 /** One day's dishes as the day goes, so the afternoon's cake stands before dinner. */

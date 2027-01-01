@@ -14,6 +14,7 @@ import app.aroma.ui.components.deletedRes
 /** A cookbook that Aroma cannot file into says why. */
 @Composable
 internal fun CookbookSheet(
+    dish: String,
     choices: List<CookbookChoice>?,
     onFile: (Organizers) -> Unit,
     onCreate: (String) -> Unit,
@@ -21,6 +22,7 @@ internal fun CookbookSheet(
 ) {
     CollectionsSheet(
         title = stringResource(R.string.recipe_add_to_cookbook),
+        dish = dish,
         choices =
             choices?.map { choice ->
                 val reason =
@@ -41,7 +43,7 @@ internal fun CookbookSheet(
                     onToggle = choice.change?.let { { onFile(it) } },
                 )
             },
-        emptyText = stringResource(R.string.cookbooks_none),
+        first = stringResource(R.string.recipe_cookbook_first),
         newLabel = stringResource(R.string.cookbook_new),
         confirmLabel = stringResource(R.string.action_add),
         onCreate = onCreate,

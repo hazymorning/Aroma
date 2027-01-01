@@ -19,6 +19,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import app.aroma.data.attempt
+import app.aroma.feature.welcome.Welcome
 import app.aroma.ui.navigation.AromaNavHost
 import app.aroma.ui.navigation.Tab
 import app.aroma.ui.theme.AromaActivityTheme
@@ -62,11 +63,20 @@ class MainActivity : AppCompatActivity() {
             AromaActivityTheme(settings) {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     if (ready) {
+                        val welcomes = container.welcomes.collectAsStateWithLifecycle().value == true
                         key(generation) {
                             CompositionLocalProvider(LocalViewModelStoreOwner provides rememberViewModelStoreOwner()) {
-                                AromaNavHost(openedFor)
+                                if (!welcomes) AromaNavHost(openedFor)
                             }
                         }
+                        Welcome(
+                            visible = welcomes,
+                            onBegin = container::begin,
+                            onRestore = {
+                                container.begin()
+                                launches.trySend(LaunchRequest.Backup)
+                            },
+                        )
                     }
                 }
             }
@@ -95,6 +105,7 @@ class MainActivity : AppCompatActivity() {
                 in TAB_KEYS -> LaunchRequest.ShowTab(Tab.entries[TAB_KEYS.indexOf(keyCode)])
                 else -> return super.onKeyShortcut(keyCode, event)
             }
+        appContainer.begin()
         launches.trySend(request)
         return true
     }
@@ -109,6 +120,17 @@ class MainActivity : AppCompatActivity() {
                     KeyboardShortcutInfo(getString(R.string.search_recipes_hint), KeyEvent.KEYCODE_F, ctrl),
                     KeyboardShortcutInfo(getString(R.string.recipes_add), KeyEvent.KEYCODE_N, ctrl),
                 ) + Tab.entries.mapIndexed { index, tab -> KeyboardShortcutInfo(getString(tab.label), TAB_KEYS[index], ctrl) },
+            )
+        val alt = KeyEvent.META_ALT_ON
+        data +=
+            KeyboardShortcutGroup(
+                getString(R.string.shortcuts_lists),
+                listOf(
+                    KeyboardShortcutInfo(getString(R.string.action_move_up), KeyEvent.KEYCODE_DPAD_UP, alt),
+                    KeyboardShortcutInfo(getString(R.string.action_move_down), KeyEvent.KEYCODE_DPAD_DOWN, alt),
+                    KeyboardShortcutInfo(getString(R.string.shopping_edit_item), KeyEvent.KEYCODE_F2, 0),
+                    KeyboardShortcutInfo(getString(R.string.action_delete), KeyEvent.KEYCODE_FORWARD_DEL, 0),
+                ),
             )
         data +=
             KeyboardShortcutGroup(
@@ -128,7 +150,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun open(intent: Intent) {
-        LaunchRequest.from(intent)?.let(launches::trySend)
+        val request = LaunchRequest.from(intent) ?: return
+        appContainer.begin()
+        launches.trySend(request)
     }
 
     private companion object {

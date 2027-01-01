@@ -36,8 +36,8 @@ class ShownStepsTest {
     @Test
     fun `a food behind a bracket or a comma is linked and gets its amount`() {
         assertReads("Stir in 2 cups flour.", "Stir in the flour.", "2 cups (250 g) flour", locale = Locale.US)
-        assertReads("Add the beans (1 can beans).", "Add the beans.", "1 (14 oz) can beans", locale = Locale.US)
-        assertReads("Salz (1 TL, gestr. Salz) zugeben.", "Salz zugeben.", "1 TL, gestr. Salz")
+        assertReads("Add the beans (1 can).", "Add the beans.", "1 (14 oz) can beans", locale = Locale.US)
+        assertReads("Salz (1 TL, gestr.) zugeben.", "Salz zugeben.", "1 TL, gestr. Salz")
         val chicken = arrayOf("4 boneless, skinless chicken breasts", "6 bone-in, skin-on chicken thighs", "1 cup chicken broth")
         assertReads("Brown 4 chicken breasts.", "Brown the chicken breasts.", *chicken, locale = Locale.US)
         assertReads("Brown 6 chicken thighs.", "Brown the chicken thighs.", *chicken, locale = Locale.US)
@@ -58,10 +58,23 @@ class ShownStepsTest {
 
     @Test
     fun `an adjective hides neither the amount nor its unit`() {
-        assertReads("Die Tomaten (1 große Dose Tomaten) zugeben.", "Die Tomaten zugeben.", "1 große Dose Tomaten")
+        assertReads("Die Tomaten (1 große Dose) zugeben.", "Die Tomaten zugeben.", "1 große Dose Tomaten")
         assertReads("2 Zwiebeln hacken.", "Zwiebeln hacken.", "2 große Zwiebeln")
         assertReads("Add 1 tablespoon yeast.", "Add the yeast.", "1 tablespoon instant dry yeast", locale = Locale.US)
         assertReads("Add 2 cups cheddar.", "Add the cheddar.", "2 cups shredded sharp cheddar", locale = Locale.US)
+    }
+
+    @Test
+    fun `an amount in brackets leaves out what the word before it says`() {
+        assertReads("Den Knoblauch (2 Zehen) hacken.", "Den Knoblauch hacken.", "2 Knoblauchzehen")
+        assertReads("Die Paprika (2 rote Schoten) würfeln.", "Die Paprika würfeln.", "2 rote Paprikaschoten")
+        assertReads("Add the garlic (2 cloves).", "Add the garlic.", "2 garlic cloves", locale = Locale.US)
+        assertReads("Rote Paprika (2 Schoten) würfeln.", "Rote Paprika würfeln.", "2 rote Paprikaschoten")
+        assertReads("Add the tomato (1 large can).", "Add the tomato.", "1 large can of tomatoes", locale = Locale.US)
+        assertReads("Das Schwein (4 Schweinefilets) anbraten.", "Das Schwein anbraten.", "4 Schweinefilets")
+        assertReads("Fry the pepper (1 red bell pepper).", "Fry the pepper.", "1 red bell pepper", locale = Locale.US)
+        assertReads("Basilikum (2 Stängel) hacken.", "Basilikum hacken.", "2 Stängel Basilikum")
+        assertReads("Chop the celery (2 stalks).", "Chop the celery.", "2 stalks celery", locale = Locale.US)
     }
 
     @Test
@@ -96,6 +109,49 @@ class ShownStepsTest {
         val cake = Recipe(id = "r", name = "r", steps = listOf(Step(id = "s", text = "Bei 180 °C 25 Minuten backen.")))
         val step = cake.shownSteps(MeasureSystem.US, Locale.GERMANY, amountsAt = null).single()
         val time = step.durations.single()
-        assertEquals("25${NARROW_NO_BREAK_SPACE}Minuten", step.text.text.substring(time.start, time.end))
+        assertEquals("25${NO_BREAK_SPACE}Minuten", step.text.text.substring(time.start, time.end))
+    }
+
+    @Test
+    fun `a food in two parts of the list is the one of the part the step works on`() {
+        val dough = listOf("250 g Mehl", "125 g Butter", "80 g Zucker", "1 Ei", "1 Prise Salz").map(::line)
+        val cream = listOf("150 g Zucker", "3 Eigelb", "120 ml Zitronensaft", "2 EL Speisestärke", "60 g Butter").map(::line)
+        val topping = listOf("3 Eiweiß", "100 g Puderzucker").map(::line)
+        val finish = listOf("1 EL Puderzucker").map(::line)
+        val parts = listOf("Teig" to dough, "Creme" to cream, "Baiser" to topping, "Zum Bestreuen" to finish)
+        val recipe =
+            Recipe(
+                id = "r",
+                name = "r",
+                ingredients = parts.flatMap { (name, lines) -> listOf(lines.first().copy(section = name)) + lines.drop(1) },
+                steps =
+                    listOf(
+                        "Mehl, Butter, Zucker, Ei und Salz verkneten.",
+                        "Zucker, Eigelb, Zitronensaft und Stärke aufkochen, die Butter unterrühren.",
+                        "Eiweiß steif schlagen und den Puderzucker einrieseln lassen.",
+                        "Mit Puderzucker bestäuben.",
+                    ).mapIndexed { index, text -> Step(id = "s$index", text = text) },
+            )
+        val uses =
+            recipe.shownSteps(MeasureSystem.AsWritten, Locale.GERMANY, amountsAt = null).map { step ->
+                step.uses.map { recipe.ingredients[it].note }
+            }
+        assertEquals(parts.map { (_, lines) -> lines.map { it.note } }, uses)
+    }
+
+    @Test
+    fun `a timer is named after the one food its sentence cooks`() {
+        fun timer(step: String, vararg lines: String, locale: Locale = Locale.GERMANY) =
+            shown(lines.map(::line), step, locale).let { it.foodFor(it.durations.single()) }
+        assertEquals("Nudeln", timer("Wasser aufkochen. Die Nudeln ca. 10 Minuten kochen. Reis abgießen.", "500 g Nudeln", "200 g Reis"))
+        assertEquals("Reis", timer("20 Minuten den Reis quellen lassen.", "200 g Reis"))
+        assertEquals("Reis", timer("Den Reis waschen und 20 Minuten kochen.", "200 g Reis"))
+        assertEquals(null, timer("Zwiebeln in Öl 5 Minuten dünsten.", "2 Zwiebeln", "2 EL Öl"))
+        assertEquals(null, timer("Den Teig 30 Minuten kalt stellen.", "250 g Mehl"))
+        assertEquals(null, timer("Den Kuchen 45 Minuten backen und mit Puderzucker bestäuben.", "1 EL Puderzucker"))
+        assertEquals(null, timer("Eine halbe Stunde köcheln lassen.", "1 halbe Zitrone"))
+        assertEquals(null, timer("Mit Rotwein ablöschen und 2 Stunden schmoren.", "200 ml Rotwein"))
+        assertEquals(null, timer("Den Speck herausnehmen und die Soße 5 Minuten einkochen.", "100 g Speck"))
+        assertEquals("sweet potatoes", timer("Roast the sweet potatoes for 30 minutes.", "2 sweet potatoes", locale = Locale.US))
     }
 }

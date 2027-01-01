@@ -22,14 +22,13 @@ data class Panes(val start: Dp, val end: Dp) {
         private val StartMin = 320.dp
         private val StartMax = 480.dp
 
+        /** Less than this beside the panes would look like a mistake, so the second one takes it. */
+        private val LeastRest = 128.dp
+
         fun of(room: Dp): Panes {
             val start = (room * START_SHARE).coerceIn(StartMin, StartMax)
-            return Panes(start, (room - start).coerceAtMost(ReadingWidth))
-        }
-
-        fun even(room: Dp): Panes {
-            val each = (room / 2).coerceAtMost(ReadingWidth)
-            return Panes(each, each)
+            val rest = room - start
+            return Panes(start, if (rest - ReadingWidth < LeastRest) rest else ReadingWidth)
         }
     }
 }

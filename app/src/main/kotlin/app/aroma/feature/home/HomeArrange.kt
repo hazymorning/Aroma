@@ -1,5 +1,6 @@
 package app.aroma.feature.home
 
+import app.aroma.core.model.Photo
 import app.aroma.core.model.RecipeSummary
 import app.aroma.core.model.pick
 import app.aroma.data.settings.HomeBlock
@@ -8,22 +9,24 @@ import app.aroma.data.settings.HomeLook
 
 internal sealed interface HomePart {
     val key: String
-    val box: Boolean
+
+    /** A card that needs only half a phone. Two of them in a row stand side by side. */
+    val tile: Boolean
     val wide: Boolean
 }
 
 internal data object FirstRecipePart : HomePart {
     override val key = "first"
-    override val box = true
-    override val wide = false
+    override val tile = false
+    override val wide = true
 }
 
 internal data class BlockPart(val block: HomeBlock, val recipes: List<RecipeSummary> = emptyList()) : HomePart {
     override val key get() = block.id
-    override val box get() = block.kind.boxed
+    override val tile get() = block.kind == HomeKind.Pantry || block.look == HomeLook.Count
     override val wide get() =
-        (recipes.isNotEmpty() && (block.look == HomeLook.Row || block.look == HomeLook.Grid)) ||
-            block.kind == HomeKind.Cookbooks
+        block.kind == HomeKind.Today || block.kind == HomeKind.Cookbooks ||
+            (recipes.isNotEmpty() && (block.look == HomeLook.Row || block.look == HomeLook.Grid))
 }
 
 /**
@@ -58,7 +61,7 @@ internal fun HomeUiState.arrange(columns: Int): List<HomePart> {
             }
 
             HomeKind.Week -> {
-                BlockPart(block)
+                BlockPart(block).takeIf { hasRecipes || week.isNotEmpty() }
             }
 
             HomeKind.Shopping -> {
@@ -93,9 +96,10 @@ internal fun HomeUiState.arrange(columns: Int): List<HomePart> {
                 suggested(block, suggestions)
             }
 
-            // Another one turns the day's pick on by a whole section.
+            // Another one turns the day's pick on by a whole section. What is planned these days comes last.
             HomeKind.Random -> {
-                val pool = feeds[block.id].orEmpty().filter { it.id !in seen }
+                val planned = week.mapNotNullTo(mutableSetOf()) { it.recipe?.id }
+                val pool = feeds[block.id].orEmpty().filter { it.id !in seen }.sortedBy { it.id in planned }
                 val turned = (rolls[block.id] ?: 0) * block.look.most(columns, chosen = false)
                 val start = if (pool.isEmpty()) 0 else turned % pool.size
                 suggested(block, pool.drop(start) + pool.take(start))
@@ -107,6 +111,40 @@ internal fun HomeUiState.arrange(columns: Int): List<HomePart> {
         }
     return listOfNotNull(FirstRecipePart.takeUnless { hasRecipes }) + sections.mapNotNull(::partOf)
 }
+
+/** Parts in one line: two cards that are only half as wide as a phone, and otherwise one. */
+internal data class HomeRow(val parts: List<HomePart>) {
+    val key: String get() = parts.joinToString("+") { it.key }
+    val wide: Boolean get() = parts.first().wide
+}
+
+internal fun rowsOf(parts: List<HomePart>): List<HomeRow> {
+    val rows = mutableListOf<HomeRow>()
+    for (part in parts) {
+        val before = rows.lastOrNull()?.parts?.singleOrNull()
+        if (part.tile && before?.tile == true) rows[rows.lastIndex] = HomeRow(listOf(before, part)) else rows += HomeRow(listOf(part))
+    }
+    return rows
+}
+
+/** In a wide window rows that need only half of it stand together. */
+internal fun bandsOf(rows: List<HomeRow>): List<List<HomeRow>> {
+    val bands = mutableListOf<MutableList<HomeRow>>()
+    for (row in rows) {
+        val last = bands.lastOrNull()
+        if (row.wide || last == null || last.first().wide) bands += mutableListOf(row) else last += row
+    }
+    return bands
+}
+
+/** Photos for the card that asks what can be cooked. They are not the ones of today. */
+internal fun HomeUiState.tilePhotos(): List<Photo> {
+    val today = todays.mapNotNull { it.recipe?.id }.ifEmpty { suggestions.take(TODAY_SUGGESTIONS).map { it.id } }
+    val others = (suggestions + feeds.values.flatten()).filter { it.id !in today }
+    return others.mapNotNull { it.photo }.distinct().take(TILE_PHOTOS)
+}
+
+private const val TILE_PHOTOS = 3
 
 /** The list a shopping section shows: its own while it is there, else the current one. */
 internal fun HomeUiState.listIdOf(block: HomeBlock): String? = sources.lists.pick(block.source, currentList)?.id

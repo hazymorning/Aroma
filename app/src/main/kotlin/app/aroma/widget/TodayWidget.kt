@@ -22,10 +22,10 @@ import app.aroma.core.model.Photo
 import app.aroma.core.model.PhotoSize
 import app.aroma.data.photo.PhotoRequest
 import coil3.SingletonImageLoader
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
-import coil3.request.bitmapConfig
 import coil3.size.Precision
 import coil3.size.Scale
 import coil3.toBitmap
@@ -46,12 +46,17 @@ import java.time.ZoneId
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
 
-internal data class TodayState(val plan: TodayPlan, val nextPhoto: Bitmap?, val thumbnails: Map<Photo, Bitmap?>)
+internal data class TodayState(val plan: TodayPlan, val nextPhoto: Bitmap?, val thumbnails: Map<Photo, Bitmap?>) {
+    private val drawn = HashMap<Any, Bitmap>()
 
-/** The next planned meal, the rest of its day and, given the room, the week. */
+    /** What looks the same in every size of the widget is drawn once, because the system counts each picture only once. */
+    fun drawOnce(key: Any, draw: () -> Bitmap): Bitmap = drawn.getOrPut(key, draw)
+}
+
+/** The next planned meal and, given the room, the rest of the week. */
 class TodayWidget : GlanceAppWidget(errorUiLayout = R.layout.widget_error) {
     override val sizeMode = SizeMode.Exact
-    override val previewSizeMode = SizeMode.Responsive(TodayLayout.smallestSizes)
+    override val previewSizeMode = SizeMode.Responsive(TodayLayout.previewSizes)
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val states = context.todayStates()
@@ -118,27 +123,29 @@ private fun LocalDateTime.millis(): Long = atZone(ZoneId.systemDefault()).toInst
 private suspend fun Context.withPhotos(plan: TodayPlan): TodayState =
     coroutineScope {
         val next = plan.next?.recipe?.photo
-        val nextPhoto = next?.let { async { load(it, NextPhotoSize) } }
-        val thumbnails = plan.photos.associateWith { async { load(it, WidgetThumbnailSize) } }
+        val nextPhoto = next?.let { async { load(it, PhotoSize.Full, NextPhotoSize) } }
+        val thumbnails = plan.photos.associateWith { async { load(it, PhotoSize.Small, WidgetThumbnailSize) } }
         TodayState(plan, nextPhoto?.await(), thumbnails.mapValues { (_, photo) -> photo.await() })
     }
 
-private suspend fun Context.load(photo: Photo, size: Dp): Bitmap? =
+private suspend fun Context.load(photo: Photo, rendition: PhotoSize, size: Dp): Bitmap? =
     withTimeoutOrNull(PHOTO_PATIENCE) {
         val request =
             ImageRequest
                 .Builder(this@load)
-                .data(PhotoRequest(photo, PhotoSize.Small))
+                .data(PhotoRequest(photo, rendition))
                 .size((size.value * resources.displayMetrics.density).roundToInt())
                 .scale(Scale.FILL)
                 .precision(Precision.INEXACT)
-                .bitmapConfig(Bitmap.Config.RGB_565)
                 .allowHardware(false)
+                // The app shows the same photos larger.
+                .memoryCachePolicy(CachePolicy.READ_ONLY)
                 .build()
         (SingletonImageLoader.get(this@load).execute(request) as? SuccessResult)?.image?.toBitmap()
     }
 
-/** A photo that takes longer is left out, and the meal's glyph shows instead. */
+/** A photo that takes longer is left out, and the dish has a colour instead. */
 private val PHOTO_PATIENCE = 5.seconds
 
-private val NextPhotoSize = 200.dp
+/** As wide as the widget on most phones. */
+private val NextPhotoSize = 360.dp

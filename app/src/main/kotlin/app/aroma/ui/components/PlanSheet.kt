@@ -4,11 +4,13 @@ import android.content.res.Resources
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -19,8 +21,10 @@ import app.aroma.core.format.SEPARATOR
 import app.aroma.core.model.Meal
 import app.aroma.core.model.MealPlanEntry
 import app.aroma.ui.theme.AromaTheme
+import app.aroma.ui.theme.LocalWindowLayout
 import app.aroma.ui.theme.Motion
 import app.aroma.ui.theme.currentLocale
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.util.Locale
 
@@ -35,6 +39,7 @@ sealed interface Planning {
 /** With an [offer], such as to put the ingredients on a list, the sheet stays open until the plan is saved and then shows it. */
 @Composable
 internal fun PlanSheet(
+    dish: String,
     today: LocalDate,
     onPlan: (LocalDate, Meal) -> Unit,
     onDismiss: () -> Unit,
@@ -51,14 +56,11 @@ internal fun PlanSheet(
             moved != null -> R.string.plan_move
             else -> R.string.recipe_add_to_plan
         }
-    val skip: @Composable (HideThen) -> Unit = { hideThen ->
-        TextAction(stringResource(R.string.plan_offer_skip), onClick = { hideThen(onDismiss) })
-    }
     AromaBottomSheet(
         onDismiss = onDismiss,
-        title = stringResource(title),
+        title = dish,
+        eyebrow = stringResource(title),
         meta = { if (planned != null) PlannedNote(planned, today) else PlanChoice(day, meal, today) },
-        titleAction = skip.takeIf { planned != null },
     ) { hideThen ->
         LaunchedEffect(planning, onDismiss) { if (planning == Planning.Over) hideThen(onDismiss) }
         Column(Modifier.weight(1f, fill = false).animateContentSize(Motion.state())) {
@@ -72,19 +74,36 @@ internal fun PlanSheet(
                         SheetButton(label, onClick = { if (offer != null) plan() else hideThen(plan) }, loading = planning != null)
                     },
                 ) {
-                    SheetGroup(stringResource(R.string.plan_day)) { DayPicker(today, day, onSelect = { day = it }) }
-                    MealGroup(meal, onSelect = { meal = it })
+                    DayGroup(today, day, onSelect = { day = it })
+                    SheetGroup(stringResource(R.string.plan_meal)) { MealChoice(meal, onSelect = { meal = it }) }
                 }
             }
         }
     }
 }
 
+/** A low window shows one of the two weeks, so that the meals below stay in view. */
 @Composable
-internal fun MealGroup(meal: Meal, onSelect: (Meal) -> Unit) {
-    SheetGroup(stringResource(R.string.plan_meal)) {
-        ChoicePills(Meal.entries.map { mealLabel(it) }, selectedIndex = meal.ordinal, onSelect = { onSelect(Meal.entries[it]) })
+private fun DayGroup(today: LocalDate, day: LocalDate, onSelect: (LocalDate) -> Unit) {
+    val title = stringResource(R.string.plan_day)
+    if (!LocalWindowLayout.current.shortHeight) {
+        SheetGroup(title) { DayPicker(today, day, onSelect) }
+        return
     }
+    val weeks = rememberPagerState(if (day < today.plusWeeks(1)) 0 else 1) { DAY_PICKER_WEEKS }
+    val scope = rememberCoroutineScope()
+    val later = weeks.targetPage == 0
+    SheetGroup(
+        title,
+        actionLabel = stringResource(if (later) R.string.plan_week_later else R.string.plan_week_earlier),
+        onAction = { scope.launch { weeks.animateScrollToPage(if (later) 1 else 0) } },
+    ) { DayPicker(today, day, onSelect, weeks = weeks) }
+}
+
+@Composable
+internal fun MealChoice(meal: Meal, onSelect: (Meal) -> Unit) {
+    val meals = Meal.CHOICES
+    ChoicePills(meals.map { mealLabel(it) }, selectedIndex = meals.indexOf(meal), onSelect = { onSelect(meals[it]) })
 }
 
 /** For example "Morgen · Abendessen". It names the month, which the calendar below leaves out. */

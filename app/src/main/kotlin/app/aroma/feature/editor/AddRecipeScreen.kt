@@ -4,21 +4,15 @@ import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,41 +21,49 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import app.aroma.R
 import app.aroma.core.format.ImportInput
 import app.aroma.data.AromaError
+import app.aroma.data.AromaError.ImportFailed.Reason
 import app.aroma.data.ai.AiSetup
 import app.aroma.ui.components.AromaAlertDialog
+import app.aroma.ui.components.BusyRing
 import app.aroma.ui.components.ButtonHeight
+import app.aroma.ui.components.Card
 import app.aroma.ui.components.DetailPage
 import app.aroma.ui.components.ErrorNote
-import app.aroma.ui.components.FieldInset
 import app.aroma.ui.components.Fold
 import app.aroma.ui.components.Group
 import app.aroma.ui.components.IconButton
-import app.aroma.ui.components.LabeledTextField
 import app.aroma.ui.components.NameDialog
-import app.aroma.ui.components.PillGap
 import app.aroma.ui.components.PrimaryButton
-import app.aroma.ui.components.Segment
+import app.aroma.ui.components.SecondaryButton
 import app.aroma.ui.components.Separator
 import app.aroma.ui.components.SettingsRow
-import app.aroma.ui.components.SettingsTextEdge
+import app.aroma.ui.components.SwitchRow
 import app.aroma.ui.components.Text
 import app.aroma.ui.components.TextAction
+import app.aroma.ui.components.TextBox
 import app.aroma.ui.components.Unfold
-import app.aroma.ui.components.WorkProgress
+import app.aroma.ui.components.WorkSteps
 import app.aroma.ui.components.aiDisclosure
 import app.aroma.ui.components.announcesChanges
+import app.aroma.ui.components.fadeThrough
+import app.aroma.ui.components.onEndMargin
 import app.aroma.ui.components.shareTip
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.Motion
+import app.aroma.ui.theme.BarMargin
+import app.aroma.ui.theme.CardPadding
+import app.aroma.ui.theme.Glyph
+import app.aroma.ui.theme.LocalWindowLayout
 import app.aroma.ui.theme.PageMargin
 import app.aroma.ui.theme.Space
+import app.aroma.ui.theme.TouchTarget
 import java.io.File
 import java.util.UUID
 
@@ -101,6 +103,28 @@ data class AddRecipeUiState(
             return copied?.takeIf { if (it == PasteOffer.Link) held.link == null else held.text.isEmpty() }
         }
 
+    /** Photos were shared that only an AI could have read, and nothing else is there to import. */
+    val photosNeedAi: Boolean get() = photosNote == PhotosNote.Unreadable && !photosAvailable && input.isBlank()
+
+    /** One tap takes a copied link in and reads it, as long as nothing else is there. */
+    val importsCopied: Boolean get() = pasteOffer == PasteOffer.Link && input.isBlank() && photos.isEmpty() && !photosNeedAi
+
+    /** Where no recipe was found, an AI may find one, or the cook adds the text to the link. */
+    val nextStep: NextStep?
+        get() {
+            val error = importError ?: return null
+            val reason = (error as? AromaError.ImportFailed)?.reason
+            val held = ImportInput.of(input)
+            return when {
+                reason != Reason.NoRecipe && reason != Reason.PostUnreadable -> NextStep.Retry
+                reason == Reason.NoRecipe && aiAvailable && !useAi -> NextStep.AskAi
+                held.link == null || held.text.isNotEmpty() -> NextStep.Retry
+                pasteOffer == PasteOffer.Text -> NextStep.ReadCopied
+                reason == Reason.PostUnreadable -> NextStep.OpenPost
+                else -> NextStep.OpenPage
+            }
+        }
+
     fun with(photo: ImportPhoto): AddRecipeUiState = copy(photos = photos.map { if (it.id == photo.id) photo else it })
 
     fun without(photo: ImportPhoto): AddRecipeUiState = copy(photos = photos.filter { it.id != photo.id })
@@ -114,6 +138,18 @@ const val MAX_IMPORT_PHOTOS = 4
 
 enum class PasteOffer { Link, Text }
 
+/** What is most likely to help after an import that failed. */
+enum class NextStep(
+    @param:StringRes val label: Int,
+    @param:StringRes val hint: Int? = null,
+) {
+    Retry(R.string.action_retry),
+    AskAi(R.string.add_ai_title, R.string.add_next_ai),
+    ReadCopied(R.string.add_import_copied_text, R.string.add_next_copied),
+    OpenPost(R.string.add_open_post, R.string.add_next_post),
+    OpenPage(R.string.add_open_page, R.string.add_next_text),
+}
+
 /** Of shared photos, only the first few are taken, and none without an AI that reads photos. */
 enum class PhotosNote { Unreadable, FirstOnly }
 
@@ -121,12 +157,15 @@ data class AddRecipeActions(
     val onBack: () -> Unit = {},
     val onInputChange: (String) -> Unit = {},
     val onPaste: () -> Unit = {},
+    val onImportCopied: () -> Unit = {},
     val onOpenApp: (open: () -> Unit) -> Unit = { it() },
     val onAddPhotos: (List<Uri>) -> Unit = {},
     val onRemovePhoto: (ImportPhoto) -> Unit = {},
     val onUseAiChange: (Boolean) -> Unit = {},
     val onTranslateChange: (Boolean) -> Unit = {},
     val onImport: () -> Unit = {},
+    val onImportWithAi: () -> Unit = {},
+    val onOpenPage: (url: String) -> Unit = {},
     val onCancelImport: () -> Unit = {},
     val onAiDisclosed: () -> Unit = {},
     val onAiDeclined: () -> Unit = {},
@@ -142,13 +181,18 @@ internal fun AddRecipeScreen(state: AddRecipeUiState, actions: AddRecipeActions)
         title = stringResource(R.string.recipes_add),
         onBack = actions.onBack,
         modifier = if (state.isImporting) Modifier.keepScreenOn() else Modifier,
+        titleInBar = LocalWindowLayout.current.shortHeight,
     ) {
-        Source(state, actions, photoSources)
-        Spacer(Modifier.height(Space.s24))
-        ImportAction(state, actions.onImport)
-        ImportNote(state, actions.onCancelImport)
-        AnimatedVisibility(visible = !state.isImporting, enter = Unfold, exit = Fold) {
-            OtherWays(state, photoSources, onWrite = { naming = true }, onSetUpAi = actions.onSetUpAi)
+        AnimatedContent(state.isImporting, transitionSpec = { fadeThrough() }, label = "importing") { importing ->
+            if (importing) {
+                Importing(state, actions.onCancelImport)
+            } else {
+                Column {
+                    Source(state, actions, photoSources)
+                    ImportAction(state, actions)
+                    OtherWays(state, photoSources, onWrite = { naming = true }, onSetUpAi = actions.onSetUpAi)
+                }
+            }
         }
     }
     state.sendsTo?.let { setup ->
@@ -179,33 +223,25 @@ internal fun AddRecipeScreen(state: AddRecipeUiState, actions: AddRecipeActions)
 /** What the recipe is read from: a link, a text, photos or some of each. */
 @Composable
 private fun Source(state: AddRecipeUiState, actions: AddRecipeActions, photoSources: PhotoSources) {
-    val editable = !state.isImporting
-    val alpha by animateFloatAsState(if (editable) 1f else RESTING, Motion.state(), label = "importInput")
-    Column(Modifier.alpha(alpha)) {
-        LabeledTextField(
+    Column {
+        TextBox(
             value = state.input,
             onValueChange = actions.onInputChange,
-            label = null,
             placeholder = stringResource(R.string.add_input_hint),
-            singleLine = false,
-            enabled = editable,
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
-            modifier = Modifier.padding(horizontal = PageMargin),
-        )
-        PasteAction(state.pasteOffer, actions.onPaste)
-        if (state.photos.isNotEmpty()) {
-            PhotoStrip(
-                photos = state.photos,
-                editable = editable,
-                sources = photoSources,
-                onRemove = actions.onRemovePhoto,
-                modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s16),
-            )
+            modifier = Modifier.padding(horizontal = BarMargin),
+        ) {
+            if (state.photos.isNotEmpty()) {
+                PhotoStrip(
+                    photos = state.photos,
+                    sources = photoSources,
+                    onRemove = actions.onRemovePhoto,
+                    modifier = Modifier.padding(start = CardPadding, end = CardPadding, bottom = CardPadding),
+                )
+            }
+            PasteAction(state.pasteOffer.takeUnless { state.importsCopied || state.nextStep == NextStep.ReadCopied }, actions.onPaste)
         }
-        if (editable) PhotosNotes(state)
-        if (state.aiAvailable) {
-            AnimatedVisibility(visible = editable, enter = Unfold, exit = Fold) { AiOptions(state, actions) }
-        }
+        PhotosNotes(state)
+        if (state.aiAvailable) AiOptions(state, actions)
     }
 }
 
@@ -213,9 +249,7 @@ private fun Source(state: AddRecipeUiState, actions: AddRecipeActions, photoSour
 private fun PasteAction(offer: PasteOffer?, onPaste: () -> Unit) {
     AnimatedContent(
         targetState = offer,
-        transitionSpec = {
-            fadeIn(Motion.state()) togetherWith fadeOut(Motion.edge()) using SizeTransform { _, _ -> Motion.state() }
-        },
+        transitionSpec = { fadeThrough() },
         contentAlignment = Alignment.TopStart,
         label = "pasteOffer",
     ) { shown ->
@@ -224,7 +258,7 @@ private fun PasteAction(offer: PasteOffer?, onPaste: () -> Unit) {
                 text = stringResource(if (shown == PasteOffer.Link) R.string.add_paste_link else R.string.add_paste_text),
                 onClick = onPaste,
                 icon = R.drawable.ic_content_paste,
-                modifier = Modifier.padding(horizontal = NoteEdge),
+                modifier = Modifier.padding(start = CardPadding, end = CardPadding, bottom = Space.s8),
             )
         }
     }
@@ -232,16 +266,18 @@ private fun PasteAction(offer: PasteOffer?, onPaste: () -> Unit) {
 
 @Composable
 private fun PhotosNotes(state: AddRecipeUiState) {
+    val note =
+        when (state.photosNote) {
+            PhotosNote.Unreadable -> stringResource(R.string.add_photos_unreadable).takeUnless { state.input.isBlank() }
+            PhotosNote.FirstOnly -> pluralStringResource(R.plurals.add_photos_first, MAX_IMPORT_PHOTOS, MAX_IMPORT_PHOTOS)
+            null -> null
+        }
     Column {
-        state.photosNote?.let { note ->
+        if (note != null) {
             Text(
-                text =
-                    when (note) {
-                        PhotosNote.Unreadable -> stringResource(R.string.add_photos_unreadable)
-                        PhotosNote.FirstOnly -> pluralStringResource(R.plurals.add_photos_first, MAX_IMPORT_PHOTOS, MAX_IMPORT_PHOTOS)
-                    },
+                note,
                 style = AromaTheme.type.bodySmall,
-                modifier = Modifier.padding(start = NoteEdge, end = NoteEdge, top = Space.s8).announcesChanges(),
+                modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s12).announcesChanges(),
             )
         }
         state.photoError?.let { ErrorNote(it, Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s16)) }
@@ -251,132 +287,153 @@ private fun PhotosNotes(state: AddRecipeUiState) {
 /** Without an AI nothing can be translated, and whether to read with one is no question for photos. */
 @Composable
 private fun AiOptions(state: AddRecipeUiState, actions: AddRecipeActions) {
-    FlowRow(
-        Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s12),
-        horizontalArrangement = Arrangement.spacedBy(PillGap),
-    ) {
+    Card(Modifier.padding(start = BarMargin, end = BarMargin, top = Space.s12), contentPadding = PaddingValues(vertical = Space.s4)) {
         if (state.photos.isEmpty()) {
-            Segment(
-                text = stringResource(R.string.add_ai_title),
-                selected = state.useAi,
-                onClick = { actions.onUseAiChange(!state.useAi) },
-            )
+            SwitchRow(stringResource(R.string.add_ai_title), state.useAi, actions.onUseAiChange)
         }
-        AnimatedVisibility(visible = state.usesAi, enter = fadeIn(Motion.state()), exit = fadeOut(Motion.edge())) {
-            Segment(
-                text = stringResource(R.string.add_ai_translate),
-                selected = state.translate,
-                onClick = { actions.onTranslateChange(!state.translate) },
-            )
+        AnimatedVisibility(visible = state.usesAi, enter = Unfold, exit = Fold) {
+            Column {
+                if (state.photos.isEmpty()) Separator()
+                SwitchRow(stringResource(R.string.add_ai_translate), state.translate, actions.onTranslateChange)
+            }
         }
     }
 }
 
-private enum class Action { Tip, Import, Progress }
-
 /** As long as there is nothing to import, a tip stands here: most recipes come in by sharing them from another app. */
 @Composable
-private fun ImportAction(state: AddRecipeUiState, onImport: () -> Unit) {
-    val action =
-        when {
-            state.isImporting -> Action.Progress
-            state.input.isBlank() && state.photos.isEmpty() -> Action.Tip
-            else -> Action.Import
+private fun ImportAction(state: AddRecipeUiState, actions: AddRecipeActions) {
+    val error = state.importError
+    val next = state.nextStep
+    Column(Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s24), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (error != null) {
+            val saysWhy = (error as? AromaError.ImportFailed)?.detail != null
+            ErrorNote(error, Modifier.padding(bottom = Space.s24), hint = next?.hint?.takeUnless { saysWhy }?.let { stringResource(it) })
         }
-    Crossfade(action, Modifier.padding(horizontal = PageMargin), Motion.state(), label = "importAction") { shown ->
-        when (shown) {
-            Action.Tip -> {
-                Text(
-                    shareTip(),
-                    style = AromaTheme.type.bodySmall,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = ButtonHeight),
-                )
+        when {
+            next != null && next != NextStep.Retry -> {
+                PrimaryButton(stringResource(next.label), onClick = { actions.take(next, state.input) }, Modifier.fillMaxWidth())
+                TextAction(stringResource(R.string.action_retry), actions.onImport, Modifier.padding(top = Space.s8))
             }
 
-            Action.Import -> {
+            state.photosNeedAi -> {
+                Column(
+                    Modifier.fillMaxWidth().padding(bottom = Space.s24).announcesChanges(),
+                    verticalArrangement = Arrangement.spacedBy(Space.s4),
+                ) {
+                    Text(stringResource(R.string.add_photos_unreadable), AromaTheme.type.label)
+                    Text(stringResource(R.string.add_photos_share_again), AromaTheme.type.bodySmall)
+                }
+                PrimaryButton(stringResource(R.string.add_ai_set_up), actions.onSetUpAi, Modifier.fillMaxWidth())
+            }
+
+            state.importsCopied -> {
                 PrimaryButton(
-                    text = stringResource(R.string.add_import),
-                    onClick = onImport,
-                    enabled = state.canImport,
+                    text = stringResource(R.string.add_import_copied),
+                    onClick = actions.onImportCopied,
+                    icon = R.drawable.ic_content_paste,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
 
-            Action.Progress -> {
-                WorkProgress(
-                    state.import?.steps.orEmpty(),
-                    state.import?.startedAt,
-                    stringResource(R.string.import_running),
-                    Modifier.fillMaxWidth(),
+            state.input.isBlank() && state.photos.isEmpty() -> {
+                Text(shareTip(), AromaTheme.type.bodySmall, Modifier.fillMaxWidth().heightIn(min = ButtonHeight))
+            }
+
+            else -> {
+                PrimaryButton(
+                    text = stringResource(next?.label ?: R.string.add_import),
+                    onClick = actions.onImport,
+                    enabled = state.canImport,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
     }
 }
 
+private fun AddRecipeActions.take(step: NextStep, input: String) =
+    when (step) {
+        NextStep.Retry -> onImport()
+        NextStep.AskAi -> onImportWithAi()
+        NextStep.ReadCopied -> onImportCopied()
+        NextStep.OpenPost, NextStep.OpenPage -> ImportInput.of(input).link?.let(onOpenPage) ?: onImport()
+    }
+
+/** While a recipe is read. In a low window the ring stands beside the words. */
 @Composable
-private fun ImportNote(state: AddRecipeUiState, onCancel: () -> Unit) {
-    val import = state.import
-    val error = state.importError
-    if (state.isImporting) {
-        Column(Modifier.padding(horizontal = NoteEdge)) {
-            val withAi = state.usesAi || import?.request?.photos?.isNotEmpty() == true
-            Text(
-                text = stringResource(if (withAi) R.string.add_progress_ai_hint else R.string.add_progress_hint),
-                style = AromaTheme.type.bodySmall,
-                modifier = Modifier.padding(top = Space.s12),
-            )
-            if (import != null) TextAction(stringResource(R.string.add_cancel), onCancel, Modifier.padding(top = Space.s4))
+private fun Importing(state: AddRecipeUiState, onCancel: () -> Unit) {
+    if (LocalWindowLayout.current.shortHeight) {
+        Row(
+            Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s8),
+            horizontalArrangement = Arrangement.spacedBy(Space.s20),
+        ) {
+            BusyRing(56.dp)
+            ImportWords(state, beside = true, onCancel)
         }
-    } else if (error != null) {
-        ErrorNote(
-            error,
-            Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s16),
-            hint = state.nextStep(error)?.let { stringResource(it) },
-        )
+    } else {
+        Column(
+            Modifier.padding(start = PageMargin, end = PageMargin, top = Space.s24),
+            verticalArrangement = Arrangement.spacedBy(Space.s24),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            BusyRing(160.dp)
+            ImportWords(state, beside = false, onCancel)
+        }
     }
 }
 
-/** Where no recipe was found, an AI may find one, or the cook adds the text to the link. */
-@StringRes
-private fun AddRecipeUiState.nextStep(error: AromaError): Int? {
-    if (error !is AromaError.ImportFailed || error.reason != AromaError.ImportFailed.Reason.NoRecipe || error.detail != null) return null
-    val held = ImportInput.of(input)
-    return when {
-        aiAvailable && !useAi -> R.string.add_retry_with_ai
-        held.link != null && held.text.isEmpty() -> R.string.add_retry_with_text
-        else -> null
+@Composable
+private fun ImportWords(state: AddRecipeUiState, beside: Boolean, onCancel: () -> Unit) {
+    val import = state.import
+    Column(horizontalAlignment = if (beside) Alignment.Start else Alignment.CenterHorizontally) {
+        WorkSteps(import?.steps.orEmpty(), import?.startedAt, stringResource(R.string.import_running), beside)
+        val withAi = state.usesAi || import?.request?.photos?.isNotEmpty() == true
+        Text(
+            text = stringResource(if (withAi) R.string.add_progress_ai_hint else R.string.add_progress_hint),
+            style = AromaTheme.type.bodySmall,
+            textAlign = if (beside) TextAlign.Start else TextAlign.Center,
+            modifier = Modifier.widthIn(max = HintWidth).padding(top = Space.s24),
+        )
+        if (import != null) SecondaryButton(stringResource(R.string.add_cancel), onCancel, Modifier.padding(top = Space.s24))
     }
 }
+
+private val HintWidth = 320.dp
 
 /** Without an AI that reads photos, the row for them leads to its settings. */
 @Composable
 private fun OtherWays(state: AddRecipeUiState, photoSources: PhotoSources, onWrite: () -> Unit, onSetUpAi: () -> Unit) {
-    Column(Modifier.padding(horizontal = PageMargin)) {
-        Group(stringResource(R.string.add_other_ways)) {
-            if (state.photos.isEmpty()) {
-                val take = photoSources.take.takeIf { state.photosAvailable }
-                SettingsRow(
-                    title = stringResource(R.string.add_photos),
-                    icon = R.drawable.ic_add_photo_alternate,
-                    description = stringResource(if (state.photosAvailable) R.string.add_photos_hint else R.string.add_photos_needs_ai),
-                    onClick = if (state.photosAvailable) photoSources.pick else onSetUpAi,
-                    trailing = take?.let { { IconButton(R.drawable.ic_photo_camera, stringResource(R.string.add_photos_take), it) } },
-                )
-                Separator(start = SettingsTextEdge)
-            }
+    Group(stringResource(R.string.add_other_ways)) {
+        if (state.photos.isEmpty()) {
+            val take = photoSources.take.takeIf { state.photosAvailable }
+            val saysMore = !state.photosAvailable && !state.photosNeedAi
             SettingsRow(
-                title = stringResource(R.string.add_manual),
-                icon = R.drawable.ic_edit,
-                description = stringResource(R.string.add_manual_hint),
-                onClick = onWrite,
+                title = stringResource(R.string.add_photos),
+                icon = R.drawable.ic_add_photo_alternate,
+                description = stringResource(if (saysMore) R.string.add_photos_needs_ai else R.string.add_photos_hint),
+                onClick = if (state.photosAvailable) photoSources.pick else onSetUpAi,
+                trailing =
+                    take?.let {
+                        {
+                            IconButton(
+                                R.drawable.ic_photo_camera,
+                                stringResource(R.string.add_photos_take),
+                                onClick = it,
+                                modifier = Modifier.onEndMargin(R.drawable.ic_photo_camera).offset(x = (TouchTarget - Glyph.control) / 2),
+                            )
+                        }
+                    },
             )
+            Separator()
         }
+        SettingsRow(
+            title = stringResource(R.string.add_manual),
+            icon = R.drawable.ic_edit,
+            description = stringResource(R.string.add_manual_hint),
+            onClick = onWrite,
+        )
     }
 }
 
 private const val NAME = "name"
-
-private const val RESTING = 0.6f
-
-private val NoteEdge = PageMargin + FieldInset

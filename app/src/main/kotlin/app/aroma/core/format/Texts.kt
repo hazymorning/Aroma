@@ -3,7 +3,8 @@ package app.aroma.core.format
 import java.text.Normalizer
 import java.util.Locale
 
-fun String.withoutAccents(): String = Normalizer.normalize(this, Normalizer.Form.NFKD).replace(Marks, "")
+fun String.withoutAccents(): String =
+    if (all { it < FIRST_ACCENT }) this else Normalizer.normalize(this, Normalizer.Form.NFKD).replace(Marks, "")
 
 /** As Mealie makes its slugs: "Crème brûlée" is "creme-brulee". */
 fun slug(text: String): String =
@@ -42,5 +43,6 @@ internal fun <T> List<T>.pairedWith(before: List<T>, reading: (T) -> Any?): List
 
 internal val AnySpace = Regex("""[\s\p{Z}]+""")
 private val BlankLines = Regex("""\n{3,}""")
+private const val FIRST_ACCENT = '\u0080'
 private val Marks = Regex("""\p{Mn}+""")
 private val NotInSlug = Regex("""[^a-z0-9]+""")

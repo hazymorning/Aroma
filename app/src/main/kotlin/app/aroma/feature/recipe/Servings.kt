@@ -7,8 +7,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import app.aroma.R
-import app.aroma.core.format.NARROW_NO_BREAK_SPACE
 import app.aroma.core.format.Quantities
+import app.aroma.core.format.UnitSpacing
 import app.aroma.core.model.Recipe
 import app.aroma.ui.components.Stepper
 import app.aroma.ui.theme.currentLocale
@@ -51,5 +51,5 @@ private const val ROUNDING = 1e-6
 /** "4 Portionen", or in the yield's own [unit], as in "1 Blech". */
 internal fun Resources.servingsText(servings: Double, locale: Locale, unit: String? = null): String {
     val count = Quantities.display(servings, preferFraction = false, locale = locale).orEmpty()
-    return if (unit != null) "$count$NARROW_NO_BREAK_SPACE$unit" else getQuantityString(R.plurals.servings, servings.roundToInt(), count)
+    return if (unit != null) UnitSpacing.join(count, unit) else getQuantityString(R.plurals.servings, servings.roundToInt(), count)
 }

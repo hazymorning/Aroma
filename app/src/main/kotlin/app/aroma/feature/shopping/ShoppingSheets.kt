@@ -1,11 +1,9 @@
 package app.aroma.feature.shopping
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -19,14 +17,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import app.aroma.R
 import app.aroma.core.format.IngredientFormatter
+import app.aroma.core.format.withPlainSpaces
 import app.aroma.core.model.Aisle
 import app.aroma.core.model.ShoppingItem
 import app.aroma.core.model.ShoppingSection
+import app.aroma.ui.components.AddRow
 import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.AromaDropdownMenu
 import app.aroma.ui.components.ChoicePills
@@ -34,7 +33,6 @@ import app.aroma.ui.components.Edit
 import app.aroma.ui.components.EditDialog
 import app.aroma.ui.components.LabeledTextField
 import app.aroma.ui.components.ReorderSheet
-import app.aroma.ui.components.SecondaryButton
 import app.aroma.ui.components.SheetButton
 import app.aroma.ui.components.SheetGroup
 import app.aroma.ui.components.SheetGroups
@@ -101,25 +99,17 @@ internal fun AislesSheet(aisles: List<Aisle>, actions: ShoppingActions, onDismis
         key = { it.id },
         onOrder = actions.onOrderAisles,
         onDismiss = onDismiss,
-        footer = {
-            SecondaryButton(
-                stringResource(R.string.shopping_add_aisle),
-                onClick = { dialog = Edit(Edit.Kind.Create) },
-                icon = R.drawable.ic_add,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(Space.s12))
+        onTap = { menuFor = it.id },
+        last = {
+            val add = { dialog = Edit(Edit.Kind.Create) }
+            AddRow(stringResource(R.string.shopping_add_aisle), add)
         },
     ) { aisle, modifier, handle ->
         Row(
-            modifier
-                .clickable(role = Role.Button) { menuFor = aisle.id }
-                .fillMaxWidth()
-                .heightIn(min = RowHeight.oneLine)
-                .padding(start = Space.s12),
+            modifier.fillMaxWidth().heightIn(min = RowHeight.oneLine).padding(start = Space.s20),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.weight(1f)) {
+            Box(Modifier.weight(1f).padding(vertical = Space.s12)) {
                 Text(aisle.name, style = AromaTheme.type.body)
                 AromaDropdownMenu(
                     expanded = menuFor == aisle.id,
@@ -158,6 +148,6 @@ internal fun shareText(name: String, open: List<ShoppingSection>, other: String,
         append(name)
         open.forEach { section ->
             append("\n\n").append(section.aisle?.name ?: other)
-            section.items.forEach { item -> append("\n• ").append(IngredientFormatter.format(item, locale).readable()) }
+            section.items.forEach { append("\n• ").append(IngredientFormatter.format(it, locale).shown().withPlainSpaces()) }
         }
     }

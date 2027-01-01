@@ -8,6 +8,7 @@ import app.aroma.core.model.FilingChoice
 import app.aroma.core.model.Organizer
 import app.aroma.core.model.Photo
 import app.aroma.core.model.RecipeQuery
+import app.aroma.core.model.SavedCover
 import app.aroma.data.AromaError
 import app.aroma.data.local.AromaDatabase
 import app.aroma.data.local.CookbookEntity
@@ -25,15 +26,26 @@ class CookbookRepository(private val database: AromaDatabase, private val clock:
 
     fun cookbooks(): Flow<List<Cookbook>> = database.observe("cookbook") { dao.all().map { it.toCookbook() } }
 
-    /** The cover is the photo of the newest recipe that has one. */
     fun covers(): Flow<List<CookbookCover>> =
         database.observe(*COVERS) {
             dao.all().map { row ->
                 val book = row.toCookbook()
-                val photos = recipes.findPhotos(RecipeQueries.of(RecipeQuery(cookbook = book.id), book.rule, "r.photoId"))
-                CookbookCover(book, photos.size, photos.firstNotNullOfOrNull { it.photoId }?.let(::Photo))
+                val found = photosOf(RecipeQuery(cookbook = book.id), book.rule)
+                CookbookCover(book, found.size, found.onCover())
             }
         }
+
+    fun savedCover(): Flow<SavedCover> =
+        database.observe(*COVERS) {
+            val found = photosOf(RecipeQuery(favoritesOnly = true))
+            SavedCover(found.size, found.onCover())
+        }
+
+    /** Of every recipe that is found, with null for one that has no photo. */
+    private suspend fun photosOf(query: RecipeQuery, rule: CookbookRule? = null): List<String?> =
+        recipes.findPhotos(RecipeQueries.of(query, rule, "r.photoId")).map { it.photoId }
+
+    private fun List<String?>.onCover(): List<Photo> = filterNotNull().take(PHOTOS_ON_COVER).map(::Photo)
 
     fun holding(recipeId: String): Flow<Set<String>> = database.observe("cookbook_recipe") { dao.holding(recipeId).toSet() }
 
@@ -76,6 +88,7 @@ class CookbookRepository(private val database: AromaDatabase, private val clock:
     suspend fun delete(id: String) = dao.delete(id)
 
     private companion object {
+        const val PHOTOS_ON_COVER = 3
         val COVERS = arrayOf("cookbook", "cookbook_recipe", "recipe", "recipe_organizer", "organizer")
     }
 }

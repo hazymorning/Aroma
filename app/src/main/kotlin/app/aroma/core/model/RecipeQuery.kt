@@ -29,3 +29,6 @@ data class RecipeQuery(
     val first: List<String> = emptyList(),
     val seed: String? = null,
 )
+
+/** The [text] a search found a recipe by, and where in it the [words] stand. */
+data class FoundLine(val text: String, val words: List<IntRange>)

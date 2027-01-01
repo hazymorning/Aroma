@@ -17,7 +17,13 @@ import app.aroma.ui.components.SheetGroups
 
 /** Files a recipe. Each choice is saved at once, and a name still in its field when the sheet closes. */
 @Composable
-internal fun OrganizerSheet(filed: Organizers, all: Organizers?, onFile: (Organizers) -> Unit, onDismiss: () -> Unit) {
+internal fun OrganizerSheet(
+    dish: String,
+    filed: Organizers,
+    all: Organizers?,
+    onFile: (Organizers) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val categories = all?.categories.orEmpty()
     var newCategory by rememberSaveable { mutableStateOf("") }
     var newTag by rememberSaveable { mutableStateOf("") }
@@ -27,7 +33,8 @@ internal fun OrganizerSheet(filed: Organizers, all: Organizers?, onFile: (Organi
             if (typed != filed) onFile(typed)
             onDismiss()
         },
-        title = stringResource(R.string.organizers_title),
+        title = dish,
+        eyebrow = stringResource(R.string.organizers_title),
     ) {
         SheetGroups {
             SheetGroup(stringResource(R.string.organizers_meal)) {

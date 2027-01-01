@@ -11,22 +11,28 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import app.aroma.AppContainer
+import app.aroma.LaunchRequest
 import app.aroma.R
 import app.aroma.core.model.Cookbook
+import app.aroma.core.model.CookbookCover
 import app.aroma.core.model.CookbookRule
 import app.aroma.core.model.Meal
 import app.aroma.core.model.RecipeQuery
+import app.aroma.core.model.SavedCover
 import app.aroma.core.model.enumOrNull
 import app.aroma.data.settings.HomeKind
 import app.aroma.data.settings.has
@@ -34,6 +40,7 @@ import app.aroma.feature.home.HomeLayoutEvent
 import app.aroma.feature.home.HomeLayoutViewModel
 import app.aroma.feature.home.recipeQuery
 import app.aroma.feature.pantry.PantryActions
+import app.aroma.feature.pantry.PantryEvent
 import app.aroma.feature.pantry.PantryScreen
 import app.aroma.feature.pantry.PantryViewModel
 import app.aroma.feature.recipe.RecipeMenuState
@@ -42,7 +49,6 @@ import app.aroma.feature.recipes.CollectionKind
 import app.aroma.feature.recipes.CollectionScreen
 import app.aroma.feature.recipes.CollectionViewModel
 import app.aroma.feature.recipes.CollectionsPane
-import app.aroma.feature.recipes.CollectionsWidth
 import app.aroma.feature.recipes.CookbookEditorSheet
 import app.aroma.feature.recipes.CookbookEditorViewModel
 import app.aroma.feature.recipes.CookbooksActions
@@ -57,6 +63,7 @@ import app.aroma.feature.recipes.RecipesViewModel
 import app.aroma.feature.recipes.cookbookTarget
 import app.aroma.feature.recipes.recipesIn
 import app.aroma.ui.aromaViewModel
+import app.aroma.ui.components.SidePaneWidth
 import app.aroma.ui.theme.LocalWindowLayout
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -67,9 +74,13 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 
-private fun routeOf(cookbook: Cookbook) = CollectionRoute(CollectionKind.Cookbook, cookbook.name, cookbook.id, cookbook.description)
+private fun routeOf(cover: CookbookCover) =
+    cover.cookbook.let { CollectionRoute(CollectionKind.Cookbook, it.name, it.id, it.description, cover.photos.isNotEmpty()) }
 
-fun NavController.openCookbook(cookbook: Cookbook) = navigate(routeOf(cookbook))
+private fun routeOf(saved: SavedCover?, name: String) =
+    CollectionRoute(CollectionKind.Saved, name, pictured = saved?.photos?.isNotEmpty() == true)
+
+fun NavController.openCookbook(cover: CookbookCover) = navigate(routeOf(cover))
 
 @Composable
 internal fun RecipesDestination(nav: NavController, snackbar: SnackbarHostState, requests: PageRequests) {
@@ -103,33 +114,28 @@ internal fun RecipesDestination(nav: NavController, snackbar: SnackbarHostState,
             onToggleOrganizer = vm::toggleOrganizer,
             onSortChange = vm::setSort,
             onClearFilters = vm::clearFilters,
-            onResetFilters = vm::resetFilters,
             onOpenRecipe = { nav.navigate(RecipeRoute(it.id)) },
             onRecipeMenu = menu::open,
             onOpenCookbook = nav::openCookbook,
             onNewCookbook = { newCookbook = true },
             onOpenCookbooks = { nav.navigate(CookbooksRoute) },
-            onOpenSaved = { nav.navigate(CollectionRoute(CollectionKind.Saved, savedName)) },
+            onOpenSaved = { nav.navigate(routeOf(state.saved, savedName)) },
             onAddRecipe = { nav.navigate(AddRecipeRoute()) },
+            onWriteRecipe = { name -> nav.navigate(EditorRoute(UUID.randomUUID().toString(), newName = name)) },
         )
     BackHandler(enabled = beside != null) { beside = null }
     Row(Modifier.fillMaxSize()) {
         if (wide) {
             CollectionsPane(
                 cookbooks = state.cookbooks,
-                cookbook = beside?.id,
-                favoritesShown = state.filter.favoritesOnly,
-                onShowAll = {
-                    beside = null
-                    vm.setFavoritesOnly(false)
-                },
-                onShowFavorites = {
-                    beside = null
-                    vm.setFavoritesOnly(true)
-                },
+                saved = state.saved,
+                cookbook = beside?.id?.takeIf { beside?.kind == CollectionKind.Cookbook },
+                favoritesShown = beside?.kind == CollectionKind.Saved,
+                onShowAll = { beside = null },
+                onShowFavorites = { beside = routeOf(state.saved, savedName) },
                 onShowCookbook = { beside = routeOf(it) },
                 onNewCookbook = { newCookbook = true },
-                modifier = Modifier.width(CollectionsWidth),
+                modifier = Modifier.width(SidePaneWidth),
             )
         }
         Box(Modifier.weight(1f)) {
@@ -143,7 +149,8 @@ internal fun RecipesDestination(nav: NavController, snackbar: SnackbarHostState,
                     shelf = !wide,
                 )
             } else {
-                key(route.id) { CollectionPage(route, nav, messages, menu, onClose = { beside = null }, beside = true) }
+                val close = { beside = null }
+                key(route.id) { CollectionPage(route, nav, messages, menu, onClose = close, beside = true, onBrowse = close) }
             }
         }
     }
@@ -151,10 +158,17 @@ internal fun RecipesDestination(nav: NavController, snackbar: SnackbarHostState,
 }
 
 @Composable
-internal fun CollectionDestination(route: CollectionRoute, nav: NavController, snackbar: SnackbarHostState) {
+internal fun CollectionDestination(route: CollectionRoute, nav: NavController, snackbar: SnackbarHostState, requests: PageRequests) {
     val messages = rememberMessages(snackbar)
     val menu = rememberRecipeMenu(nav, messages)
-    CollectionPage(route, nav, messages, menu, onClose = { nav.popBackStack() })
+    CollectionPage(
+        route = route,
+        nav = nav,
+        messages = messages,
+        menu = menu,
+        onClose = { nav.popBackStack() },
+        onBrowse = { requests.open(LaunchRequest.AllRecipes) },
+    )
 }
 
 @Composable
@@ -165,6 +179,7 @@ private fun CollectionPage(
     menu: RecipeMenuState,
     onClose: () -> Unit,
     beside: Boolean = false,
+    onBrowse: (() -> Unit)? = null,
 ) {
     val vm = aromaViewModel(key = route.id) { collection(route) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -200,6 +215,7 @@ private fun CollectionPage(
         description = cookbook?.description ?: route.description,
         state = state,
         onHome = section?.let { blocks?.has(it, source) },
+        photosCome = route.pictured,
         actions =
             CollectionActions(
                 onBack = onClose.takeUnless { beside },
@@ -208,6 +224,7 @@ private fun CollectionPage(
                 onEdit = if (route.kind == CollectionKind.Cookbook) ({ editing = true }) else null,
                 onToggleHome = { section?.let { home.togglePin(it, source) } },
                 onAddRecipes = if (cookbook?.rule is CookbookRule.Filed) ({ filling = true }) else null,
+                onBrowse = onBrowse,
             ),
     )
     if (editing && cookbook != null) CookbookEditor(cookbook, onClose = { editing = false })
@@ -248,13 +265,17 @@ private fun AppContainer.collection(route: CollectionRoute): CollectionViewModel
 internal fun CookbooksDestination(nav: NavController) {
     val vm = aromaViewModel { CookbooksViewModel(cookbooks) }
     val covers by vm.covers.collectAsStateWithLifecycle()
+    val saved by vm.saved.collectAsStateWithLifecycle()
+    val savedName = stringResource(R.string.recipes_saved)
     var newCookbook by rememberSaveable { mutableStateOf(false) }
     CookbooksScreen(
         cookbooks = covers,
+        saved = saved,
         actions =
             CookbooksActions(
                 onBack = { nav.popBackStack() },
                 onOpen = nav::openCookbook,
+                onOpenSaved = { nav.navigate(routeOf(saved, savedName)) },
                 onNew = { newCookbook = true },
             ),
     )
@@ -280,15 +301,29 @@ fun PickRecipes(id: String, messages: Messages, onClose: () -> Unit, target: App
 }
 
 @Composable
-internal fun PantryDestination(nav: NavController, snackbar: SnackbarHostState) {
-    val vm = aromaViewModel { PantryViewModel(pantry, settings, it) }
+internal fun PantryDestination(nav: NavController) {
+    val vm = aromaViewModel { PantryViewModel(pantry, recipes, shopping, settings, it) }
     val state by vm.state.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
     val messages = rememberMessages(snackbar)
     val menu = rememberRecipeMenu(nav, messages)
+    val haptics = LocalHapticFeedback.current
     EventEffect(vm.failures, messages::show)
-    EventEffect(vm.events) { cleared -> messages.offerUndo(R.string.pantry_cleared) { vm.restore(cleared.before) } }
+    EventEffect(vm.events) { event ->
+        when (event) {
+            is PantryEvent.Cleared -> {
+                messages.offerUndo(R.string.pantry_cleared) { vm.restore(event.before) }
+            }
+
+            is PantryEvent.AddedToList -> {
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                messages.addedToList(event.listName)
+            }
+        }
+    }
     PantryScreen(
         state = state,
+        snackbar = snackbar,
         actions =
             PantryActions(
                 onBack = { nav.popBackStack() },
@@ -299,8 +334,10 @@ internal fun PantryDestination(nav: NavController, snackbar: SnackbarHostState) 
                 onChooseMeal = vm::chooseMeal,
                 onOpenRecipe = { nav.navigate(RecipeRoute(it.id)) },
                 onRecipeMenu = menu::open,
+                onBuy = vm::buy,
                 onToggleStaple = vm::toggleStaple,
                 onResetStaples = vm::resetStaples,
+                onAddRecipe = { nav.navigate(AddRecipeRoute()) },
             ),
     )
 }

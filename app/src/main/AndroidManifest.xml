@@ -53,6 +53,10 @@
             android:name=".timer.TimerAlarmReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".timer.TimerButtonReceiver"
+            android:exported="false" />
+
         <!-- Which meal is next depends on the time, so the Today widget also follows the clock. -->
         <receiver
             android:name=".widget.TodayWidgetReceiver"

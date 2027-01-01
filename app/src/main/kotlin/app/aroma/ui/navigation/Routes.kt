@@ -39,6 +39,8 @@ data class CollectionRoute(
     val name: String,
     val id: String = "",
     val description: String = "",
+    /** Whether its head will have photos, which the card that leads here knows. */
+    val pictured: Boolean = false,
 )
 
 @Serializable
@@ -68,16 +70,11 @@ data object MealieRoute
 @Serializable
 data object PrivacyRoute
 
-enum class Tab(
-    val route: Any,
-    val label: Int,
-    val icon: Int,
-    val selectedIcon: Int,
-) {
-    Home(HomeRoute, R.string.nav_home, R.drawable.ic_home, R.drawable.ic_home_selected),
-    Recipes(RecipesRoute, R.string.nav_recipes, R.drawable.ic_recipes, R.drawable.ic_recipes_selected),
-    MealPlan(MealPlanRoute, R.string.nav_meal_plan, R.drawable.ic_plan, R.drawable.ic_plan_selected),
-    Shopping(ShoppingRoute, R.string.nav_shopping, R.drawable.ic_basket, R.drawable.ic_basket_selected),
+enum class Tab(val route: Any, val label: Int, val icon: Int) {
+    Home(HomeRoute, R.string.nav_home, R.drawable.ic_home),
+    Recipes(RecipesRoute, R.string.nav_recipes, R.drawable.ic_recipes),
+    MealPlan(MealPlanRoute, R.string.nav_meal_plan, R.drawable.ic_plan),
+    Shopping(ShoppingRoute, R.string.nav_shopping, R.drawable.ic_basket),
 }
 
 internal fun NavDestination.tab(): Tab? = Tab.entries.firstOrNull { hasRoute(it.route::class) }

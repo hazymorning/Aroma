@@ -9,14 +9,15 @@ import app.aroma.core.model.ShoppingItem
 import app.aroma.core.model.pick
 import app.aroma.core.model.shoppingAisles
 import app.aroma.data.attempt
+import app.aroma.data.cooking.CurrentCooking
 import app.aroma.data.reminder.RatingReminder
 import app.aroma.data.repository.CookbookRepository
 import app.aroma.data.repository.MealPlanRepository
 import app.aroma.data.repository.OrganizerRepository
 import app.aroma.data.repository.RecipeRepository
 import app.aroma.data.repository.ShoppingRepository
+import app.aroma.data.settings.AppSettings
 import app.aroma.data.settings.HomeKind
-import app.aroma.data.settings.HomeLook
 import app.aroma.data.settings.SettingsRepository
 import app.aroma.ui.AromaViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -54,10 +55,15 @@ class HomeViewModel(
     private val shopping: ShoppingRepository,
     private val settings: SettingsRepository,
     private val reminder: RatingReminder,
+    cooking: CurrentCooking,
+    known: AppSettings?,
 ) : AromaViewModel<HomeEvent>() {
     /** The greeting and the meal go by the hour, the plan and the daily picks by the day, also while Home stays open. */
     private val now = everyMinute(::thisHour).whileShown(thisHour())
-    private val mutableState = MutableStateFlow(HomeUiState(Greeting.at(now.value.hour), now.value.toLocalDate()))
+    private val mutableState =
+        MutableStateFlow(
+            HomeUiState(Greeting.at(now.value.hour), now.value.toLocalDate()).let { if (known != null) it.setBy(known, it.date) else it },
+        )
 
     /** Items ticked off on Home stay in view, struck through, until Home is left. */
     private val ticked = MutableStateFlow(emptySet<String>())
@@ -68,22 +74,17 @@ class HomeViewModel(
 
     val state: StateFlow<HomeUiState> =
         mutableState.fedBy(
-            combine(app, now) { app, now ->
-                mutableState.update {
-                    it.copy(
-                        name = app.name,
-                        blocks = app.home,
-                        currentList = app.lastShoppingList,
-                        pantry = app.pantrySince(now.toLocalDate()),
-                    )
-                }
-            },
+            combine(app, now) { app, now -> mutableState.update { it.setBy(app, now.toLocalDate()) } },
             now.flatMapLatest(::day),
             cookbooks.covers().onlyFor(HomeKind.Cookbooks, otherwise = emptyList()).into { copy(covers = it) },
             shopping.openCounts().onlyFor(HomeKind.Shopping, otherwise = emptyMap()).into { copy(openItems = it) },
             items().into { copy(items = it) },
             toRate().into { copy(toRate = it) },
+            cooking.current.into { copy(cooking = it?.recipeId) },
         )
+
+    private fun HomeUiState.setBy(app: AppSettings, today: LocalDate): HomeUiState =
+        copy(name = app.name, blocks = app.home, currentList = app.lastShoppingList, pantry = app.pantrySince(today))
 
     private fun <T> Flow<T>.into(change: HomeUiState.(T) -> HomeUiState): Flow<T> =
         onEach { value -> mutableState.update { it.change(value) } }
@@ -141,7 +142,7 @@ class HomeViewModel(
 
     private fun items(): Flow<Map<String, List<ShoppingItem>>> =
         combine(app, shopping.lists()) { app, lists ->
-            app.home.filter { it.look == HomeLook.Items }.mapNotNull { lists.pick(it.source, app.lastShoppingList)?.id }
+            app.home.filter { it.kind == HomeKind.Shopping }.mapNotNull { lists.pick(it.source, app.lastShoppingList)?.id }
         }.distinctUntilChanged()
             .flatMapLatest { ids -> together(ids.associateWith(shopping::list)) }
             .combine(ticked) { lists, ticked ->

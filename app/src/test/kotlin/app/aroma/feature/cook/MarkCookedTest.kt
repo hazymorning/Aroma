@@ -28,14 +28,14 @@ class MarkCookedTest {
         val id = screen.addRecipe("Linsensuppe").id
         val cooking =
             with(screen.container) {
-                CookViewModel(id, 1.0, Locale.GERMANY, recipes, timers, settings, ratingReminder, SavedStateHandle())
+                CookViewModel(id, 1.0, Locale.GERMANY, recipes, cooking, timers, settings, ratingReminder, SavedStateHandle())
             }
         cooking.viewModelScope.launch { cooking.state.collect {} }
         until { cooking.state.value.recipe != null }
 
         repeat(2) { cooking.markCooked() }
 
-        until { cooking.state.value.markedCooked }
+        until { cooking.state.value.timesCooked == 1 }
         assertEquals(listOf(1, 0), listOf(1, 2).map { times -> cookedAtLeast(times) })
         cooking.viewModelScope.cancel()
     }

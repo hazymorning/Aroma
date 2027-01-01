@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import app.aroma.R
 import app.aroma.core.format.MeasureSystem
+import app.aroma.feature.cook.AlarmHint
 import app.aroma.feature.cook.CookActions
 import app.aroma.feature.cook.CookScreen
 import app.aroma.feature.cook.CookViewModel
@@ -44,6 +45,7 @@ import app.aroma.feature.recipe.RecipeUiState
 import app.aroma.feature.recipe.RecipeViewModel
 import app.aroma.feature.recipe.ReworkSheet
 import app.aroma.feature.recipe.shareText
+import app.aroma.ui.appContainer
 import app.aroma.ui.aromaViewModel
 import app.aroma.ui.components.AromaBottomSheet
 import app.aroma.ui.components.ChoiceSheet
@@ -53,13 +55,16 @@ import app.aroma.ui.components.PlanSheet
 import app.aroma.ui.components.labelRes
 import app.aroma.ui.components.messageRes
 import app.aroma.ui.components.plannedText
+import app.aroma.ui.theme.DishAccent
 import app.aroma.ui.theme.currentLocale
 
 @Composable
 private fun recipeViewModel(id: String): RecipeViewModel {
     val locale = currentLocale()
     val vm =
-        aromaViewModel { RecipeViewModel(id, locale, recipes, organizers, cookbooks, shopping, mealPlans, settings, reworks, aiSettings) }
+        aromaViewModel {
+            RecipeViewModel(id, locale, recipes, organizers, cookbooks, shopping, mealPlans, settings, cooking, reworks, aiSettings, sync)
+        }
     LaunchedEffect(vm, id, locale) { vm.show(id, locale) }
     return vm
 }
@@ -85,7 +90,7 @@ internal fun RecipeDestination(id: String, nav: NavController, snackbar: Snackba
                 onToggleFavorite = vm::toggleFavorite,
                 onScaleChange = vm::setScale,
                 onToggleIngredient = vm::toggleIngredient,
-                onStartCooking = { nav.navigate(CookRoute(id, vm.state.value.scale)) },
+                onStartCooking = { nav.cook(id, vm.state.value.scale) },
                 onEdit = { nav.navigate(EditorRoute(id)) },
                 onShare = { recipe?.let { context.share(shareText(it, resources)) } },
                 onOpenUrl = context::openWebPage,
@@ -111,6 +116,7 @@ private fun RecipeMenu(menu: RecipeMenuState, nav: NavController, messages: Mess
     val recipe = state.recipe?.takeIf { it.id == target.id }
     val context = LocalContext.current
     val resources = LocalResources.current
+    val cooking = appContainer().cooking
     RecipeFeedback(vm, messages, menu)
     RecipeActionsMenu(
         open = menu.sheet == RecipeMenuSheet.Actions,
@@ -120,11 +126,13 @@ private fun RecipeMenu(menu: RecipeMenuState, nav: NavController, messages: Mess
         actions =
             RecipeActions(
                 onToggleFavorite = vm::toggleFavorite,
-                onStartCooking = { nav.navigate(CookRoute(target.id, 1.0)) },
+                onStartCooking = { nav.cook(target.id, cooking.scaleOf(target.id)) },
+                onEdit = { nav.navigate(EditorRoute(target.id)) },
                 onShare = { recipe?.let { context.share(shareText(it, resources)) } },
                 onOpen = menu::show,
             ),
         onDismiss = { if (menu.sheet == RecipeMenuSheet.Actions) menu.close() },
+        isCooking = state.isCooking && state.id == target.id,
     )
     if (recipe != null) RecipeMenuSheets(menu, vm, state, messages)
 }
@@ -148,76 +156,85 @@ private fun RecipeMenuSheets(menu: RecipeMenuState, vm: RecipeViewModel, state: 
             },
         )
     }
-    when (menu.sheet) {
-        RecipeMenuSheet.Plan -> {
-            PlanSheet(
-                today = state.today,
-                onPlan = { day, meal ->
-                    menu.awaitPlan()
-                    vm.plan(day, meal)
-                },
-                onDismiss = menu::close,
-                planning = menu.planning,
-                offer = toBuy,
-            )
-        }
+    // They are about the dish and have its colour, too.
+    DishAccent(recipe.photo) {
+        when (menu.sheet) {
+            RecipeMenuSheet.Plan -> {
+                PlanSheet(
+                    dish = recipe.name,
+                    today = state.today,
+                    onPlan = { day, meal ->
+                        menu.awaitPlan()
+                        vm.plan(day, meal)
+                    },
+                    onDismiss = menu::close,
+                    planning = menu.planning,
+                    offer = toBuy,
+                )
+            }
 
-        RecipeMenuSheet.Shop -> {
-            AromaBottomSheet(onDismiss = menu::close, title = stringResource(R.string.recipe_add_to_list), content = toBuy)
-        }
+            RecipeMenuSheet.Shop -> {
+                AromaBottomSheet(menu::close, title = recipe.name, eyebrow = stringResource(R.string.recipe_add_to_list), content = toBuy)
+            }
 
-        RecipeMenuSheet.Pins -> {
-            val home = aromaViewModel { HomeLayoutViewModel(settings, recipes, cookbooks) }
-            val pinned by home.lists.collectAsStateWithLifecycle()
-            EventEffect(home.failures, messages::show)
-            PinSheet(
-                recipeId = recipe.id,
-                lists = pinned,
-                onToggle = { home.toggleRecipe(it, recipe.id) },
-                onCreate = { home.addListHolding(it, recipe.id) },
-                onDismiss = menu::close,
-            )
-        }
+            RecipeMenuSheet.Pins -> {
+                val home = aromaViewModel { HomeLayoutViewModel(settings, recipes, cookbooks) }
+                val pinned by home.lists.collectAsStateWithLifecycle()
+                EventEffect(home.failures, messages::show)
+                PinSheet(
+                    recipeId = recipe.id,
+                    dish = recipe.name,
+                    lists = pinned,
+                    onToggle = { home.toggleRecipe(it, recipe.id) },
+                    onCreate = { home.addListHolding(it, recipe.id) },
+                    onDismiss = menu::close,
+                )
+            }
 
-        RecipeMenuSheet.Cookbooks -> {
-            val cookbooks by vm.cookbooksByRecipe.collectAsStateWithLifecycle()
-            CookbookSheet(cookbooks[recipe.id], onFile = vm::file, onCreate = vm::addToNewCookbook, onDismiss = menu::close)
-        }
+            RecipeMenuSheet.Cookbooks -> {
+                val cookbooks by vm.cookbooksByRecipe.collectAsStateWithLifecycle()
+                CookbookSheet(recipe.name, cookbooks[recipe.id], vm::file, onCreate = vm::addToNewCookbook, onDismiss = menu::close)
+            }
 
-        RecipeMenuSheet.Organizers -> {
-            val organizers by vm.organizers.collectAsStateWithLifecycle()
-            OrganizerSheet(recipe.organizers, organizers, onFile = vm::file, onDismiss = menu::close)
-        }
+            RecipeMenuSheet.Organizers -> {
+                val organizers by vm.organizers.collectAsStateWithLifecycle()
+                OrganizerSheet(recipe.name, recipe.organizers, organizers, onFile = vm::file, onDismiss = menu::close)
+            }
 
-        RecipeMenuSheet.Measures -> {
-            ChoiceSheet(
-                title = stringResource(R.string.measures_title),
-                options = MeasureSystem.entries,
-                selected = state.measures,
-                optionLabel = { stringResource(it.labelRes()) },
-                onSelect = vm::setMeasures,
-                onDismiss = menu::close,
-            )
-        }
+            RecipeMenuSheet.Measures -> {
+                ChoiceSheet(
+                    title = stringResource(R.string.measures_title),
+                    options = MeasureSystem.entries,
+                    selected = state.measures,
+                    optionLabel = { stringResource(it.labelRes()) },
+                    onSelect = vm::setMeasures,
+                    onDismiss = menu::close,
+                )
+            }
 
-        RecipeMenuSheet.Rating -> {
-            RatingSheet(recipe.rating, onRate = vm::rate, onDismiss = menu::close)
-        }
+            RecipeMenuSheet.Rating -> {
+                RatingSheet(recipe.name, recipe.rating, onRate = vm::rate, onDismiss = menu::close)
+            }
 
-        RecipeMenuSheet.Rework -> {
-            ReworkSheet(state.translate, state.sendsTo, onRework = vm::rework, onDismiss = menu::close)
-        }
+            RecipeMenuSheet.Rework -> {
+                ReworkSheet(recipe.name, state.translate, state.sendsTo, onRework = vm::rework, onDismiss = menu::close)
+            }
 
-        RecipeMenuSheet.Delete -> {
-            DeleteDialog(
-                title = stringResource(R.string.recipe_delete_title),
-                text = stringResource(R.string.recipe_delete_message, recipe.name),
-                onDelete = vm::delete,
-                onDismiss = menu::close,
-            )
-        }
+            RecipeMenuSheet.Delete -> {
+                DeleteDialog(
+                    title = stringResource(R.string.recipe_delete_title),
+                    text =
+                        stringResource(
+                            if (state.isSynced) R.string.recipe_delete_synced else R.string.recipe_delete_message,
+                            recipe.name,
+                        ),
+                    onDelete = vm::delete,
+                    onDismiss = menu::close,
+                )
+            }
 
-        RecipeMenuSheet.Actions, null -> {}
+            RecipeMenuSheet.Actions, null -> {}
+        }
     }
 }
 
@@ -277,7 +294,7 @@ private fun RecipeFeedback(vm: RecipeViewModel, messages: Messages, menu: Recipe
 @Composable
 internal fun CookDestination(route: CookRoute, nav: NavController, snackbar: SnackbarHostState) {
     val locale = currentLocale()
-    val vm = aromaViewModel { CookViewModel(route.id, route.scale, locale, recipes, timers, settings, ratingReminder, it) }
+    val vm = aromaViewModel { CookViewModel(route.id, route.scale, locale, recipes, cooking, timers, settings, ratingReminder, it) }
     LaunchedEffect(vm, locale) { vm.readIn(locale) }
     val state by vm.state.collectAsStateWithLifecycle()
     val ticking by vm.ticking.collectAsStateWithLifecycle()
@@ -286,33 +303,43 @@ internal fun CookDestination(route: CookRoute, nav: NavController, snackbar: Sna
     EventEffect(vm.failures, messages::show)
     val askForNotifications = rememberNotificationPermissionRequest()
     LifecycleResumeEffect(vm) {
-        vm.useExactAlarms()
+        vm.followPermissions()
         onPauseOrDispose { }
     }
     CookScreen(
         modifier = if (state.keepScreenOn) Modifier.keepScreenOn() else Modifier,
         state = state,
         timers = { ticking },
+        initialPage = vm.firstStep,
         actions =
             CookActions(
                 onClose = { nav.popBackStack() },
-                onStartTimer = { seconds, label ->
+                onStartTimer = { step, seconds, label ->
                     askForNotifications()
-                    vm.startTimer(seconds, label)
+                    vm.startTimer(step, seconds, label)
                 },
                 onToggleIngredient = vm::toggleIngredient,
                 onIngredientsInStepsChange = vm::setIngredientsInSteps,
                 onToggleTimer = vm::toggleTimer,
-                onDismissTimer = vm::dismissTimer,
-                onRate = vm::rate,
-                onMarkCooked = vm::markCooked,
-                onFinished = vm::finished,
-                onAllowExactAlarms = {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        val request = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:${context.packageName}".toUri())
-                        messages.opening { context.startActivity(request) }
+                onAddMinute = vm::addMinute,
+                onDismissTimer = { id ->
+                    // One that has rung is done with, one that still runs may have been stopped by mistake.
+                    vm.dismissTimer(id)?.takeIf { timer -> timer.isRunning || timer.remainingMillis > 0 }?.let { stopped ->
+                        messages.offerUndo(R.string.cook_timer_stopped) { vm.restoreTimer(stopped) }
                     }
                 },
+                onRate = vm::rate,
+                onMarkCooked = vm::markCooked,
+                onTurned = vm::turnedTo,
+                onAllowAlarms = { hint -> messages.opening { context.startActivity(settingsFor(hint, context.packageName)) } },
             ),
     )
 }
+
+/** Where Android lets the cook allow what a timer lacks. Before Android 12 nobody has to allow exact alarms. */
+private fun settingsFor(hint: AlarmHint, app: String): Intent =
+    if (hint == AlarmHint.Late && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:$app".toUri())
+    } else {
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, app)
+    }

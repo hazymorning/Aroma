@@ -5,10 +5,11 @@ internal const val DIGIT = """[\p{Nd}&&[\u0000-\uFFFF]]"""
 private const val NUMBER = """$DIGIT{1,9}(?!\p{Nd})"""
 private const val FRACTION = """(?:$NUMBER[/⁄]$NUMBER|[½⅓⅔¼¾⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚])"""
 private const val SPACE = """[\s\p{Z}]"""
-private const val RANGE_SIGN = """$SPACE*(?:[-–]|bis |to )$SPACE*"""
+private const val RANGE_SIGN = """$SPACE*(?:[-–]|bis |to |oder |or )$SPACE*"""
+private const val AND = """$SPACE+(?:and|und|&)$SPACE+"""
 
-/** An amount in a recipe: "1", "1.5", "1,5", "1/2", "½", "1 1/2", "1-1/2" or "1½". "0-1/2" is a range. */
-internal const val AMOUNT = """(?:(?:(?!0[-–])$NUMBER(?:$SPACE*|[-–]))?$FRACTION|$NUMBER(?:[.,]$DIGIT+)?)"""
+/** An amount in a recipe: "1", "1.5", "1,5", "1/2", "½", "1 1/2", "1-1/2", "1 and 1/2" or "1½". "0-1/2" is a range. */
+internal const val AMOUNT = """(?:(?:(?!0[-–])$NUMBER(?:$AND|$SPACE*|[-–]))?$FRACTION|$NUMBER(?:[.,]$DIGIT+)?)"""
 
 /** What servings are called behind their number: "4 Portionen", "4 Pers.", "serves 4 people". */
 internal const val SERVINGS = "portion|portionen|person|personen|pers|serving|servings|persons|people"
@@ -28,8 +29,8 @@ object LeadingQuantityParser {
             RegexOption.IGNORE_CASE,
         )
 
-    /** The numbers of "1. Mehl" and "2) Zucker" only count the lines, and the one of "6er-Pack Eier" is part of a name. */
-    private val NoAmount = Regex("""[.)]|er(?!\p{L})""")
+    /** The numbers of "1. Mehl" and "2) Zucker" only count the lines, and those of "6er-Pack Eier" and "2-inch piece" belong to a word. */
+    private val NoAmount = Regex("""[.)]|er(?!\p{L})|-(?=\p{L})""")
 
     fun parse(text: String): LeadingQuantity? = read(text)?.takeUnless { it.rest.isEmpty() || NoAmount.matchesAt(it.rest, 0) }
 

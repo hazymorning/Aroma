@@ -59,7 +59,7 @@ class PantryRepository(private val database: AromaDatabase, private val recipes:
     }
 
     private companion object {
-        const val FORMAT = 2
+        const val FORMAT = 3
         const val CHUNK = 100
     }
 }

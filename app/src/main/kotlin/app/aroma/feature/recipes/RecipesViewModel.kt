@@ -33,17 +33,30 @@ class RecipesViewModel(private val recipes: RecipeRepository, organizers: Organi
     private val filters = mutableState.map { it.filter }.distinctUntilChanged()
     private val typed = filters.map { it.query }.distinctUntilChanged().settled()
     private val known = organizers.organizers().onEach { all -> mutableState.update { it.copy(organizers = all) } }
+    private val covers =
+        combine(cookbooks.covers(), cookbooks.savedCover()) { all, saved ->
+            mutableState.update { it.copy(cookbooks = all, saved = saved) }
+        }
 
     val state: StateFlow<RecipesUiState> =
         mutableState.fedBy(
-            cookbooks.covers().onEach { covers -> mutableState.update { it.copy(cookbooks = covers) } },
-            combine(filters, typed, known, days()) { filter, text, known, today ->
+            // The recipes wait for the covers, since those decide where the shelf stands among them.
+            combine(filters, typed, known, days(), covers) { filter, text, known, today, _ ->
                 val settled = filter.copy(query = text)
                 settled.narrows to queryOf(settled, known, today)
             }.distinctUntilChanged()
                 .flatMapLatest { (narrows, query) ->
                     recipes.recipes(query).onEach { found ->
-                        mutableState.update { it.copy(recipes = found, isLoading = false, isEmptyLibrary = found.isEmpty() && !narrows) }
+                        val lines = recipes.foundLines(found.map { it.id }, query.search)
+                        mutableState.update {
+                            it.copy(
+                                recipes = found,
+                                foundBy = lines,
+                                isLoading = false,
+                                isEmptyLibrary = found.isEmpty() && !narrows,
+                                isSingleRecipe = found.size == 1 && !narrows,
+                            )
+                        }
                     }
                 },
         )
@@ -85,9 +98,6 @@ class RecipesViewModel(private val recipes: RecipeRepository, organizers: Organi
 
     /** The search and the order stay. */
     fun clearFilters() = changeFilter { RecipeFilter(query = it.query, sort = it.sort) }
-
-    /** Only the search stays. */
-    fun resetFilters() = changeFilter { RecipeFilter(query = it.query) }
 
     private fun changeFilter(change: (RecipeFilter) -> RecipeFilter) = mutableState.update { it.copy(filter = change(it.filter)) }
 }

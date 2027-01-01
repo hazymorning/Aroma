@@ -1,11 +1,19 @@
 package app.aroma.ui.components
 
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -21,19 +29,26 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import app.aroma.R
 import app.aroma.core.format.onOneLine
 import app.aroma.ui.theme.AromaColors
 import app.aroma.ui.theme.AromaTheme
-import app.aroma.ui.theme.LocalTonalFill
+import app.aroma.ui.theme.LocalGround
+import app.aroma.ui.theme.PressTint
+import app.aroma.ui.theme.PressTintOnButton
 import app.aroma.ui.theme.Space
-import app.aroma.ui.theme.TouchTarget
 
 data class Edit(val kind: Kind, val id: String = "", val name: String = "") {
     enum class Kind { Create, Rename, Delete }
@@ -82,19 +97,25 @@ internal fun EditDialog(
 }
 
 @Composable
-internal fun DeleteDialog(title: String, text: String, onDelete: () -> Unit, onDismiss: () -> Unit) =
-    AromaAlertDialog(
-        onDismiss = onDismiss,
-        title = title,
-        text = text,
-        confirmLabel = stringResource(R.string.action_delete),
-        onConfirm = {
-            onDismiss()
-            onDelete()
-        },
-        destructive = true,
-    )
+internal fun DeleteDialog(
+    title: String,
+    text: String,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+    confirmLabel: String = stringResource(R.string.action_delete),
+) = AromaAlertDialog(
+    onDismiss = onDismiss,
+    title = title,
+    text = text,
+    confirmLabel = confirmLabel,
+    onConfirm = {
+        onDismiss()
+        onDelete()
+    },
+    destructive = true,
+)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AromaAlertDialog(
     onDismiss: () -> Unit,
@@ -108,22 +129,88 @@ internal fun AromaAlertDialog(
     content: (@Composable () -> Unit)? = null,
 ) {
     val colors = AromaTheme.colors
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(scrimAlpha = colors.scrimAlpha),
-        shape = AromaTheme.shapes.box,
-        containerColor = colors.bar,
-        titleContentColor = colors.ink,
-        textContentColor = colors.inkSecondary,
-        tonalElevation = 0.dp,
-        title = { Text(title, style = AromaTheme.type.dialogTitle) },
-        text =
-            content?.let { body -> { CompositionLocalProvider(LocalTonalFill provides colors.surfaceOnBar) { body() } } }
-                ?: text?.let { { Text(it, style = AromaTheme.type.body, color = colors.inkSecondary) } },
-        confirmButton = { DialogAction(confirmLabel, onConfirm, if (destructive) colors.error else colors.accent, confirmEnabled) },
-        dismissButton = dismissLabel?.let { { DialogAction(it, onDismiss, colors.accent, enabled = true) } },
-    )
+    BasicAlertDialog(onDismiss, properties = DialogProperties(scrimAlpha = colors.scrimAlpha)) {
+        Column(
+            Modifier
+                .clip(DialogShape)
+                .background(colors.sheet)
+                .litEdge(DialogShape, colors.glassEdge, colors.highlight)
+                .padding(DialogPadding),
+        ) {
+            Text(title, AromaTheme.type.section, Modifier.padding(horizontal = TextInset, vertical = Space.s8).semantics { heading() })
+            CompositionLocalProvider(LocalGround provides colors.sheet) {
+                Box(Modifier.weight(1f, fill = false).padding(bottom = Space.s20)) {
+                    if (content != null) {
+                        Box(Modifier.padding(top = Space.s8)) { content() }
+                    } else if (text != null) {
+                        val scroll = Modifier.verticalScroll(rememberScrollState())
+                        Text(text, AromaTheme.type.body, scroll.padding(horizontal = TextInset), color = colors.inkSecondary)
+                    }
+                }
+            }
+            DialogButtons {
+                if (dismissLabel != null) DialogButton(dismissLabel, onDismiss, colors.raised, colors.ink, PressTint)
+                val fill = if (destructive) colors.error else colors.button
+                val word = if (destructive) colors.sheet else colors.onButton
+                DialogButton(confirmLabel, onConfirm, fill, word, PressTintOnButton, confirmEnabled)
+            }
+        }
+    }
 }
+
+/** Side by side in halves, or where a word is too long for that one above the other. */
+@Composable
+private fun DialogButtons(content: @Composable () -> Unit) {
+    Layout(content) { buttons, constraints ->
+        val gap = BarGap.roundToPx()
+        val part = (constraints.maxWidth - gap * (buttons.size - 1)) / buttons.size
+        val beside = buttons.all { it.maxIntrinsicWidth(constraints.maxHeight) <= part }
+        val width = if (beside) part else constraints.maxWidth
+        val placed = buttons.map { it.measure(constraints.copy(minWidth = width, maxWidth = width, minHeight = 0)) }
+        val height = if (beside) placed.maxOf { it.height } else placed.sumOf { it.height } + gap * (placed.size - 1)
+        layout(constraints.maxWidth, height) {
+            if (beside) {
+                placed.forEachIndexed { index, button -> button.placeRelative(index * (part + gap), 0) }
+            } else {
+                var y = 0
+                placed.reversed().forEach { button ->
+                    button.placeRelative(0, y)
+                    y += button.height + gap
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DialogButton(
+    text: String,
+    onClick: () -> Unit,
+    fill: Color,
+    ink: Color,
+    press: IndicationNodeFactory,
+    enabled: Boolean = true,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        Modifier
+            .pressScale(interaction)
+            .graphicsLayer { alpha = if (enabled) 1f else DISABLED }
+            .heightIn(min = DialogButtonHeight)
+            .clip(AromaTheme.shapes.round)
+            .background(fill)
+            .clickable(interaction, press, enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = Space.s16, vertical = Space.s12),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, AromaTheme.type.button, color = ink, textAlign = TextAlign.Center)
+    }
+}
+
+private val DialogShape = RoundedCornerShape(34.dp)
+private val DialogPadding = Space.s20
+private val TextInset = Space.s4
+private val DialogButtonHeight = 52.dp
 
 @Composable
 internal fun NameDialog(
@@ -169,20 +256,6 @@ internal fun NameDialog(
             if (focusOnOpen) LaunchedEffect(focus) { focus.requestFocus() }
         },
     )
-}
-
-@Composable
-private fun DialogAction(text: String, onClick: () -> Unit, color: Color, enabled: Boolean) {
-    Box(
-        Modifier
-            .heightIn(min = TouchTarget)
-            .clip(AromaTheme.shapes.round)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = Space.s12),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, style = AromaTheme.type.label, color = if (enabled) color else color.copy(alpha = DISABLED))
-    }
 }
 
 internal val AromaColors.scrimAlpha: Float get() = if (isDark) 0.6f else 0.32f

@@ -2,7 +2,7 @@ package app.aroma.data.sync.mealie
 
 import android.content.res.Resources
 import app.aroma.R
-import app.aroma.core.format.NARROW_NO_BREAK_SPACE
+import app.aroma.core.format.withPlainSpaces
 import app.aroma.data.formatDuration
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -10,8 +10,8 @@ import java.time.format.FormatStyle
 
 /** What the sync writes into Mealie and into recipes, in the app's language. */
 class SyncWords(private val resources: () -> Resources) {
-    /** "1 h 20 min". Mealie gets a plain space where the app sets a narrow one. */
-    fun duration(seconds: Int): String = resources().formatDuration(seconds).replace(NARROW_NO_BREAK_SPACE, ' ')
+    /** "1 h 20 min". Mealie gets plain spaces where the app keeps a number and its unit together. */
+    fun duration(seconds: Int): String = resources().formatDuration(seconds).withPlainSpaces()
 
     /** "Mara made this", as Mealie's own button writes it. */
     fun madeThis(user: String): String = resources().getString(R.string.sync_made_this, user)
