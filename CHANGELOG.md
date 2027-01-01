@@ -1,52 +1,27 @@
 # Changelog
 
-## 1.7.0 – 2026-12-31
+## 1.7.0 – 2027-01-01
 
-**New**
-- A new look with large photos, for the app and the widgets
-- Cook mode opens at the step where it was left, and a bar above the tabs leads back to it
+Aroma and its widgets have a new look, with large photos of the dishes. Some things have moved. Saved recipes are now beside the cookbooks, and the field for new shopping items is at the bottom.
+
+**Cooking**
+- Cook mode opens again at the same step, even after Aroma was closed
 - Timers count down in the notifications and can be paused or extended there
-- "What can I cook?" puts missing ingredients on the shopping list
-- Sorting ingredients and steps by dragging in the editor
+
+**Recipes**
 - Search shows where in a recipe a word was found
-- The meal plan shows when a week's ingredients are on the shopping list
-- Settings open beside their list on tablets
+- Ingredients and steps can be dragged into a new order
+- Aroma asks before unsaved changes are lost
 
-**Better**
-- A faster first sync with a large Mealie
-- All recipes to choose from when planning a meal
-- More amounts, units and times are recognized in recipes and steps
-- The editor asks before unsaved changes are lost
-- Cook mode says so when notifications are off and timers can't ring
-- TalkBack names text fields and can move planned dishes
-- A message when the phone is full, a photo can't be read or an app is missing
+**Planning and shopping**
+- In "What can I cook?", one tap puts missing ingredients on the shopping list
+- The meal plan shows whether the week's ingredients are on the shopping list
 
-**Fixed**
-- Photos no longer flash when a page opens
-- Changes made while the AI reworks a recipe are kept, also when the rework is undone
-- Recipes imported with AI keep their nutrition values and source
-- Text typed for a new recipe stays when Android closes Aroma in the background
-- A category or tag that was typed but not added is saved with the recipe
-- Steps show the right ingredients and amounts, and keep their titles when edited
-- Decimal amounts stay as the recipe has them, also in Mealie
-- Recipes in posts with bold letters are read correctly
-- A double tap no longer plans a dish twice or marks it as cooked twice
-- Stopping a finished timer in cook mode also stops its alarm
-- Shopping items stay checked when the page is left right away
-- Undo in the meal plan puts a dish back in its place
-- Cookbooks can be filled again after their category or tag was deleted
-- Home, the meal plan and the Today widget move on to the new day
-- Widgets and shortcuts open the right page
-- Merging a backup no longer doubles recipes, lists and aisles that are there already
-- Backups finish when Mealie is out of reach
-- One change that Mealie refuses no longer stops the sync
-- A bad connection to Mealie no longer doubles recipes, and deleted ones no longer come back
-- Changes made in Mealie while a sync runs are kept
-- Two different recipes of one name stay two when connecting to Mealie
-- Recipes stay filed when categories or tags are put together in Mealie
-- Ingredients and shopping items keep their names and amounts with Mealie
-- Planned snacks, drinks and desserts sync with older versions of Mealie
-- Signing in to another Mealie keeps the recipes on the phone
+**With Mealie**
+- The first sync is faster when Mealie has many recipes
+- Fixes for recipes that showed up twice, deleted ones that came back and amounts that were rounded
+
+Plus many small improvements and fixes.
 
 ## 1.6.0 – 2026-12-20
 
