@@ -14,10 +14,10 @@ Aroma is a free, open-source recipe manager for Android, with no ads, no trackin
 <br>
 
 <picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/aroma-screens-phone-dark-2.webp">
-  <source media="(max-width: 600px)" srcset="docs/assets/aroma-screens-phone-light-2.webp">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/aroma-screens-dark-5.webp">
-  <img src="docs/assets/aroma-screens-light-4.webp" alt="Home, What can I cook?, Shopping list and Cook mode" width="100%">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/aroma-screens-phone-dark-3.webp">
+  <source media="(max-width: 600px)" srcset="docs/assets/aroma-screens-phone-light-3.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/aroma-screens-dark-6.webp">
+  <img src="docs/assets/aroma-screens-light-5.webp" alt="Home: What’s planned today and ideas for the time of day. Recipes from Instagram: Aroma saves the recipe from a post’s caption. Widgets: Tonight’s dinner and your shopping list. Amounts in the steps: “150 g lentils” instead of “the lentils”. Customize Home: Move sections and pin your favorite dishes." width="100%">
 </picture>
 
 <br>
@@ -32,6 +32,7 @@ Aroma is a free, open-source recipe manager for Android, with no ads, no trackin
 - You can move, rename and restyle Home's sections on Home itself and pin recipes to lists of your own, such as favorite dishes
 - "What can I cook?" shows which recipes you can make with what you have
 - Cook mode goes one step at a time in large type and shows what each step needs
+- Steps can show their amounts, such as "Cook 75 g couscous"
 - Timers start from a step and ring even when the screen is off
 - Shopping mode keeps every row in place while you tick things off
 - Amounts in metric or US units, however the recipe was written
