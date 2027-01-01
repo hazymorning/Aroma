@@ -244,12 +244,13 @@ requests and the app's own words.
   sorted by aisle, a cook view that keeps the screen on, importing links (also through the share
   menu of its web app), AI imports from text and photos, categories, tags, cookbooks, a random
   recipe and app shortcuts.
-- **Voice.** Written from the reader's side: what they do and what they get, not what the app does
-  by itself. A feature goes by the name the app shows. One short example is welcome where it makes
-  a line clear, such as "basics like salt and oil", but a list of them is not.
-  - Not: Home finds what you can cook with what you have and says what each dish still needs.
-  - But: "What can I cook?" on Home: tap the ingredients you have and see which recipes you can
-    make, and what's missing for the others.
+- **Voice.** The README, its pictures, the changelog and release notes are neutral: they describe
+  Aroma and never address the reader, so no "you" and no "your". Only the app's own words do that. A
+  line says what a feature is good for, not how it works. A feature goes by the name the app shows.
+  One short example is welcome where it makes a line clear, such as "basics like salt and oil", but
+  a list of them is not.
+  - Not: "What can I cook?" on Home: tap the ingredients you have to see which recipes you can make.
+  - But: "What can I cook?" shows which recipes can be made with the ingredients at hand.
 - **Tone.** Calm, modest and plain, for readers who aren't technical. Short sentences, common words
   and one thing to a sentence. No sales tone, no lists whose every line starts with a verb, no ",
   with X and Y" tacked onto a line, no filler such as "right in", "seamless" or "only ever", no
