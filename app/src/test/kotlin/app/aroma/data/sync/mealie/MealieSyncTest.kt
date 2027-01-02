@@ -865,6 +865,25 @@ class MealieSyncTest(private val version: FakeMealie.Version) : MealieTest(versi
         }
 
     @Test
+    fun `an interrupted two-page download keeps the saved recipes and checks the server once`() =
+        runBlocking<Unit> {
+            val ids = List(101) { mealie.addRecipe("Brot $it") }
+            val phone = phone()
+            phone.runCutShort("/api/recipes/${ids.last()}", "GET")
+            val saved = phone.links.recipeLinks().map { "/api/recipes/${it.mealieId}" }.toSet()
+            assertTrue(saved.isNotEmpty())
+            val before = mealie.requests.size
+
+            assertEquals(MealieSync.Outcome.Done, phone.run())
+
+            // Before the first completed sync, isOtherMealie checks one known recipe on this server.
+            val repeated = mealie.requests.drop(before).filter { it.method == "GET" && it.path in saved }
+            assertEquals(1, repeated.size)
+            assertEquals(ids.toSet(), phone.links.recipeLinks().map { it.mealieId }.toSet())
+            assertEquals(mealie.recipeNames.sorted(), phone.names())
+        }
+
+    @Test
     fun `a run stopped in the middle loses nothing, and the next makes nothing twice`() =
         runBlocking<Unit> {
             val phone = phone()
