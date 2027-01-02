@@ -19,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -189,6 +190,12 @@ private val AcrossOrBelow =
 private fun FormNote(text: String) = Text(text, AromaTheme.type.bodySmall, Modifier.padding(top = Space.s16))
 
 @Composable
+private fun progress(count: Int): String {
+    val running = stringResource(R.string.mealie_running)
+    return if (count == 0) running else "$running ${pluralStringResource(R.plurals.recipe_count, count, count)}"
+}
+
+@Composable
 private fun ColumnScope.Connected(account: SyncAccount, state: MealieUiState, actions: MealieActions) {
     var asking by rememberSaveable { mutableStateOf(false) }
     val status = state.status
@@ -196,7 +203,7 @@ private fun ColumnScope.Connected(account: SyncAccount, state: MealieUiState, ac
         title = stringResource(R.string.mealie_last_sync),
         status =
             when {
-                status.running -> stringResource(R.string.mealie_running)
+                status.running -> progress(status.recipesRead)
                 status.lastSynced != null -> dateTime(status.lastSynced)
                 else -> stringResource(R.string.mealie_never)
             },

@@ -34,6 +34,7 @@ data class SyncStatus(
     val lastSynced: Instant? = null,
     val failure: SyncFailure? = null,
     val photosOffline: Boolean = false,
+    val recipesRead: Int = 0,
 )
 
 /** What happens on the phone to what the server has too. What only the phone has always stays. */

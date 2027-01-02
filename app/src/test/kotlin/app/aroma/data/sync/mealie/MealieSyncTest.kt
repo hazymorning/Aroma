@@ -110,6 +110,27 @@ class MealieSyncTest(private val version: FakeMealie.Version) : MealieTest(versi
         }
 
     @Test
+    fun `download progress counts committed batches and clears when sync ends`() =
+        runBlocking<Unit> {
+            val ids = List(21) { mealie.addRecipe("Brot $it") }
+            val phone = phone()
+            var count = 0
+            phone.runDuring("/api/recipes/${ids.last()}", "GET") {
+                count =
+                    phone.sync.status
+                        .first()
+                        .recipesRead
+            }
+            assertEquals(20, count)
+            assertEquals(
+                0,
+                phone.sync.status
+                    .first()
+                    .recipesRead,
+            )
+        }
+
+    @Test
     fun `two videos of one site and two different recipes of one name stay two at the first connection`() =
         runBlocking<Unit> {
             mealie.addRecipe("Tiramisu", "orgURL" to "https://example.com/watch?v=1", "recipeInstructions" to stepsInMealie("Rühren."))

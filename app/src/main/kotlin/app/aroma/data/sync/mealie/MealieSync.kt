@@ -85,6 +85,7 @@ class MealieSync(
     private val work get() = WorkManager.getInstance(context)
 
     private val running = Mutex()
+    private val recipesRead = MutableStateFlow(0)
 
     /** What changed on the phone since the last run. When Aroma starts it can't know, so everything counts as changed. */
     private val changes = MutableStateFlow(SyncedTables.toSet())
@@ -93,9 +94,10 @@ class MealieSync(
     private var refreshedAt = 0L
 
     override val status: Flow<SyncStatus> by lazy {
-        combine(connection.session, dataStore.data, work.getWorkInfosForUniqueWorkFlow(WORK)) { session, prefs, runs ->
+        combine(connection.session, dataStore.data, work.getWorkInfosForUniqueWorkFlow(WORK), recipesRead) { session, prefs, runs, count ->
             SyncStatus(
                 account = session?.let { SyncAccount(it.serverUrl, it.fullName.ifBlank { it.username }, it.serverVersion) },
+                recipesRead = count,
                 running = runs.any { it.state == WorkInfo.State.RUNNING },
                 lastSynced = prefs[Keys.lastSync]?.let(Instant::ofEpochMilli),
                 failure = enumOrNull<SyncFailure>(prefs[Keys.failure]) ?: SyncFailure.Refused.takeIf { prefs[Keys.refused] == true },
@@ -261,6 +263,7 @@ class MealieSync(
                 }
                 val overdue = (prefs[Keys.lastFull] ?: 0L) < clock.millis() - FullAfter.toMillis()
                 val round = round(full || overdue) ?: return Outcome.Done
+                round.onRecipesRead = { recipesRead.value += it }
                 val steps = Step.entries.filter { !local || round.full || it.tables.any(changed::contains) }
                 if (prefs[Keys.lastSync] == null && round.isOtherMealie()) round.links.forgetAll()
                 for (step in steps) {
@@ -286,6 +289,8 @@ class MealieSync(
                 val failure = failureOf(error)
                 attempt { dataStore.edit { it[Keys.failure] = failure.name } }
                 if (failure == SyncFailure.SignedOut) Outcome.Done else Outcome.TryAgain
+            } finally {
+                recipesRead.value = 0
             }
         }
 
