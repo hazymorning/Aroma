@@ -94,7 +94,7 @@ AI is one of the tools behind Aroma.
 
 <br>
 
-Missing a feature, or want to build one? Both are more than welcome. **Please start a [discussion](https://github.com/hazymorning/Aroma/discussions) before writing any code, even for a small fix.** Otherwise the pull request would have to be closed, and that would be a shame after all the work. Questions are welcome in the discussions too.
+Missing a feature, or want to build one? Both are more than welcome. **Please start a [discussion](https://github.com/hazymorning/Aroma/discussions) before writing any code, even for a small fix.** Questions are welcome in the discussions too.
 
 </details>
 <details>
