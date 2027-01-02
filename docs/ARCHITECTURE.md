@@ -125,10 +125,11 @@ Cookbook layout that Mealie can import, plus `.aroma.json` for everything else. 
 or on a schedule into a folder picked through the system file picker; the last five are kept.
 `BackupLog` notes every backup written in full, of either kind, and a scheduled one that failed;
 the settings and the backup page both show what it holds. Restore merges or replaces in one
-transaction. Two phones that sync with one Mealie have the same recipes under different ids, so a
-merge also finds them by their words, and lists by their name. Backup files are untrusted input:
-entries, sizes and paths are limited, and a damaged or foreign file changes nothing. Keys and tokens
-are never included.
+transaction. It reads the file twice, first to check all of it and then to store one recipe after
+the other, because those of a large collection may not fit into memory together. Two phones that
+sync with one Mealie have the same recipes under different ids, so a merge also finds them by their
+words, and lists by their name. Backup files are untrusted input: entries, sizes and paths are
+limited, and a damaged or foreign file changes nothing. Keys and tokens are never included.
 
 Device-to-device transfer copies the database and photos from Android 12 on; Google cloud backup is
 off. Encrypted keys stay behind because the Keystore key cannot leave the device.

@@ -41,6 +41,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import okio.ByteString
+import okio.ByteString.Companion.encodeUtf8
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.Clock
@@ -98,11 +100,12 @@ class Backups(
     suspend fun restore(open: () -> InputStream, mode: RestoreMode) =
         withContext(Dispatchers.IO) {
             val saved = mutableMapOf<String, Photo>()
+            val new = mutableListOf<Traits>()
             try {
-                val backup = open().use { read(it, mode, saved) }
+                val backup = open().use { read(it, mode, saved, new) }
                 withContext(NonCancellable) {
                     if (mode == RestoreMode.Merge) {
-                        takeIn(backup, saved)
+                        takeIn(open, backup, saved, new)
                     } else {
                         withoutSync { replace(open, backup, saved) }
                         photos.keepOnly(recipes.photoIds())
@@ -117,13 +120,27 @@ class Backups(
             }
         }
 
-    private suspend fun read(input: InputStream, mode: RestoreMode, saved: MutableMap<String, Photo>): ReadBackup {
-        val here = if (mode == RestoreMode.Merge) database.recipes().versions().associate { it.id to it.updatedAt } else emptyMap()
-        return BackupReader.read(input, limits, keepRecipes = mode == RestoreMode.Merge) { folder, recipe, bytes ->
-            if (recipe == null || isNewer(recipe.updatedAt, here[recipe.id])) {
-                withContext(NonCancellable) { photos.save(bytes)?.let { saved[folder] = it } }
-            }
-        }
+    /** Checks the whole backup and saves the photos of what is newer in it. For a merge, [new] gets the recipes whose ids are not here. */
+    private suspend fun read(
+        input: InputStream,
+        mode: RestoreMode,
+        saved: MutableMap<String, Photo>,
+        new: MutableList<Traits>,
+    ): ReadBackup {
+        val merging = mode == RestoreMode.Merge
+        val here = if (merging) database.recipes().versions().associate { it.id to it.updatedAt } else emptyMap()
+        val older = mutableSetOf<String>()
+        return BackupReader.read(
+            input,
+            limits,
+            onPhoto = { folder, bytes ->
+                if (folder !in older) withContext(NonCancellable) { photos.save(bytes)?.let { saved[folder] = it } }
+            },
+            onRecipe = { folder, recipe ->
+                if (!isNewer(recipe.updatedAt, here[recipe.id])) older += folder
+                if (merging && recipe.id !in here) new += Traits(recipeOf(recipe, null), recipe.photo)
+            },
+        )
     }
 
     /** A sync that ran meanwhile, or found the old links later, would delete in Mealie what was only replaced here. */
@@ -131,57 +148,55 @@ class Backups(
         database.withTransaction {
             dao.clearContent()
             database.mealie().forgetAll()
-            // Reopen only for replacement. A changed archive must roll back the entire transaction.
-            val organizers = takeInOrganizers(backup.index.organizers)
-            val second =
-                open().use { input ->
-                    BackupReader.read(input, limits, onRecipe = { folder, recipe ->
-                        takeIn(recipe, null, saved[folder], organizers)
-                    })
-                }
-            if (!backup.digest.contentEquals(second.digest)) throw AromaError.BackupUnreadable(AromaError.BackupUnreadable.Reason.Damaged)
-            takeInRest(backup, organizers, emptyMap())
+            takeIn(open, backup, saved, new = emptyList())
         }
 
-    private suspend fun takeIn(backup: ReadBackup, saved: Map<String, Photo>) =
+    /** Reads the recipes a second time, now one by one into the database. If the file is another one by now, nothing changes. */
+    private suspend fun takeIn(open: () -> InputStream, backup: ReadBackup, saved: Map<String, Photo>, new: List<Traits>) =
         database.withTransaction {
             val organizers = takeInOrganizers(backup.index.organizers)
-            val same = sameHere(backup.recipes.values)
-            for ((folder, recipe) in backup.recipes) takeIn(recipe, same[recipe.id], saved[folder], organizers)
-            takeInRest(backup, organizers, same)
+            val same = sameHere(new)
+            val again =
+                open().use { input ->
+                    BackupReader.read(input, limits) { folder, recipe -> takeIn(recipe, same[recipe.id], saved[folder], organizers) }
+                }
+            if (!again.digest.contentEquals(backup.digest)) throw AromaError.BackupUnreadable(AromaError.BackupUnreadable.Reason.Damaged)
+            val recipeIds = database.recipes().ids().associateWith { it } + same
+            takeInCookbooks(backup.index.cookbooks, organizers, recipeIds)
+            takeInPlan(backup.index.plan, recipeIds)
+            takeInShopping(backup.index, recipeIds)
         }
-
-    private suspend fun takeInRest(backup: ReadBackup, organizers: OrganizerNames, same: Map<String, String>) {
-        val recipeIds = database.recipes().ids().associateWith { it } + same
-        takeInCookbooks(backup.index.cookbooks, organizers, recipeIds)
-        takeInPlan(backup.index.plan, recipeIds)
-        takeInShopping(backup.index, recipeIds)
-    }
 
     /**
      * The ids here of recipes that the phone did not get from this backup but has in the same words, such as from the same
      * Mealie. One whose photo is missing here does not count.
      */
-    private suspend fun sameHere(backup: Collection<BackupRecipe>): Map<String, String> {
-        val ids = database.recipes().ids().toSet()
-        val new = backup.filter { it.id !in ids }
-        val names = new.mapTo(mutableSetOf()) { nameKey(it.name) }
+    private suspend fun sameHere(new: List<Traits>): Map<String, String> {
+        val names = new.mapTo(mutableSetOf()) { it.name }
         val here =
             dao
                 .recipes()
                 .filter { nameKey(it.name) in names }
-                .mapNotNull { recipes.get(it.id) }
-                .associateBy { it.words() }
+                .mapNotNull { row -> recipes.get(row.id)?.let { Traits(it, it.photo != null) } }
+                .associateBy { it.words }
         return new
             .mapNotNull { recipe ->
-                val same = here[recipeOf(recipe, null).words()]?.takeIf { it.photo != null || !recipe.photo }
+                val same = here[recipe.words]?.takeIf { it.hasPhoto || !recipe.hasPhoto }
                 same?.let { recipe.id to it.id }
             }.toMap()
     }
 
-    private fun Recipe.words(): Set<String> {
-        val row = searchRow(copy(categories = emptyList(), tags = emptyList(), tools = emptyList()))
-        return (row.body.lines() + row.name + sourceUrl.orEmpty()).mapTo(mutableSetOf(), ::nameKey)
+    /** What tells whether two recipes are the same. Of their [words] only a digest, as those of all recipes may not fit into memory. */
+    private class Traits(recipe: Recipe, val hasPhoto: Boolean) {
+        val id = recipe.id
+        val name = nameKey(recipe.name)
+        val words: ByteString
+
+        init {
+            val row = searchRow(recipe.copy(categories = emptyList(), tags = emptyList(), tools = emptyList()))
+            val lines = (row.body.lines() + row.name + recipe.sourceUrl.orEmpty()).mapTo(sortedSetOf(), ::nameKey)
+            words = lines.joinToString("\n").encodeUtf8().sha256()
+        }
     }
 
     /**

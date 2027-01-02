@@ -78,6 +78,7 @@ import org.robolectric.RobolectricTestRunner
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.time.Instant
 import java.time.LocalDate
 import java.util.zip.ZipEntry
@@ -116,8 +117,10 @@ class BackupsTest {
 
         fun export(): ByteArray = ByteArrayOutputStream().also { runBlocking { backups.export(it) } }.toByteArray()
 
-        fun restore(backup: ByteArray, mode: RestoreMode) {
-            val restoring = scope.async { backups.restore({ ByteArrayInputStream(backup) }, mode) }
+        fun restore(backup: ByteArray, mode: RestoreMode) = restore({ ByteArrayInputStream(backup) }, mode)
+
+        fun restore(open: () -> InputStream, mode: RestoreMode) {
+            val restoring = scope.async { backups.restore(open, mode) }
             until { restoring.isCompleted }
             runBlocking { restoring.await() }
         }
@@ -255,20 +258,33 @@ class BackupsTest {
         }
 
     @Test
-    fun `preview validates recipes without keeping them and replacement refuses a changed file`() {
+    fun `a file that is another one when it is read again changes nothing`() {
         phone.fill()
         val first = phone.export()
         other.fill()
         val second = other.export()
         val before = other.content()
-        val read = runBlocking { BackupReader.read(ByteArrayInputStream(first), BackupLimits()) }
-        assertTrue(read.count > 0)
-        assertTrue(read.recipes.isEmpty())
-        val files = listOf(first, second).iterator()
-        assertThrows(BackupUnreadable::class.java) {
-            runBlocking { other.backups.restore({ ByteArrayInputStream(files.next()) }, RestoreMode.Replace) }
+
+        for (mode in RestoreMode.entries) {
+            val files = listOf(first, second).iterator()
+            assertThrows(BackupUnreadable::class.java) { other.restore({ ByteArrayInputStream(files.next()) }, mode) }
+            assertEquals(before, other.content())
         }
-        assertEquals(before, other.content())
+    }
+
+    @Test
+    fun `recipes come back however much text they have together`() {
+        val text = "Mehl, Wasser und Salz verrühren. ".repeat(100)
+        runBlocking { repeat(50) { phone.recipes.add(Recipe(id = "", name = "Brot $it", description = text)) } }
+        val backup = phone.export()
+
+        Phone("small", BackupLimits(kept = 64 * 1024L)).use { small ->
+            assertEquals(50, runBlocking { small.backups.preview { ByteArrayInputStream(backup) } }.recipes)
+            for (mode in listOf(RestoreMode.Merge, RestoreMode.Replace)) {
+                small.restore(backup, mode)
+                assertEquals(phone.content(), small.content())
+            }
+        }
     }
 
     @Test
@@ -461,13 +477,14 @@ class BackupsTest {
     fun `what unpacks to more than a backup holds stops it, also what is passed over, and so does too much to keep`() {
         phone.fill()
         val entries = entries(phone.export())
-        Phone("small", BackupLimits(total = 512 * 1024L, json = 64 * 1024L)).use { small ->
+        Phone("small", BackupLimits(total = 512 * 1024L, kept = 64 * 1024L)).use { small ->
             val bomb = zip(entries + ("notes/readme.txt" to ByteArray(1024 * 1024)))
             assertTrue("a megabyte of nothing packs small", bomb.size < 256 * 1024)
             assertEquals(Reason.Damaged, small.refusal(bomb))
 
-            val recipe = entries.getValue(entries.keys.first(::isRecipe))
-            assertEquals(Reason.Damaged, small.refusal(zip(entries + (1..40).associate { "copy$it/recipe.json" to recipe })))
+            val longNames = zip(entries + (1..40).associate { "${"x".repeat(2_000)}$it/recipe.json" to "{}".toByteArray() })
+            assertEquals(Reason.Damaged, small.refusal(longNames))
+            other.restore(longNames, RestoreMode.Merge)
 
             assertEquals(emptyList<Any>(), small.content().flatten())
         }

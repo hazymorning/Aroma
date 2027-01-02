@@ -18,25 +18,20 @@ import java.time.format.DateTimeParseException
 import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 
-internal class ReadBackup(
-    val index: BackupIndex,
-    val count: Int,
-    val recipes: Map<String, BackupRecipe>,
-    val digest: ByteArray,
-)
+internal class ReadBackup(val index: BackupIndex, val count: Int, val digest: ByteArray)
 
 /**
- * A backup can come from anyone, so nothing in it may be larger than this. [total] is for all that is unpacked, [json] for
- * its texts and [row] for the text of one database row.
+ * A backup can come from anyone, so nothing in it may be larger than this. [total] is for all that is unpacked, [kept] for
+ * the texts that stay in memory and [row] for the text of one database row.
  */
 data class BackupLimits(
-    val entries: Int = 50_000,
+    val entries: Int = 200_000,
     val index: Int = 16 * MB,
     val recipe: Int = 4 * MB,
     val row: Int = MAX_ROW,
     val photo: Int = 24 * MB,
-    val json: Long = 64L * MB,
-    val total: Long = 4L * 1024 * MB,
+    val kept: Long = 64L * MB,
+    val total: Long = 64L * 1024 * MB,
 ) {
     private companion object {
         const val MB = 1024 * 1024
@@ -44,30 +39,32 @@ data class BackupLimits(
 }
 
 internal object BackupReader {
+    /** Passes the recipes on one by one, as all of them may not fit into memory. In a backup of Aroma each comes before its photo. */
     suspend fun read(
         input: InputStream,
         limits: BackupLimits,
-        keepRecipes: Boolean = false,
-        onRecipe: (suspend (String, BackupRecipe) -> Unit)? = null,
-        onPhoto: (suspend (folder: String, recipe: BackupRecipe?, bytes: ByteArray) -> Unit)? = null,
+        onPhoto: (suspend (folder: String, bytes: ByteArray) -> Unit)? = null,
+        onRecipe: suspend (folder: String, recipe: BackupRecipe) -> Unit = { _, _ -> },
     ): ReadBackup {
         var index: BackupIndex? = null
         val digest = MessageDigest.getInstance("SHA-256")
         val ids = mutableSetOf<String>()
         val valid = mutableSetOf<String>()
-        val recipes = mutableMapOf<String, BackupRecipe>()
         val recipeFolders = mutableSetOf<String>()
         val photoFolders = mutableSetOf<String>()
         var entries = 0
-        var json = 0L
+        var kept = 0L
+
+        fun keep(length: Int) {
+            kept += length
+            if (kept > limits.kept) throw damaged()
+        }
 
         fun ZipInputStream.json(max: Int, folder: String = ""): ByteArray =
             bounded(max).also {
                 // Only JSON and its folder are used on the second pass. ZIP read-ahead can vary between streams.
                 digest.update("${folder.length}:$folder:${it.size}:".toByteArray())
                 digest.update(it)
-                json += it.size
-                if (json > limits.json) throw damaged()
             }
         try {
             BoundedZip(input.buffered(), limits.total).use { zip ->
@@ -75,6 +72,7 @@ internal object BackupReader {
                     val entry = zip.nextEntry ?: break
                     currentCoroutineContext().ensureActive()
                     if (++entries > limits.entries) throw damaged()
+                    keep(entry.name.length)
                     if (entry.isDirectory) continue
                     val parts =
                         entry.name
@@ -86,7 +84,7 @@ internal object BackupReader {
                     when {
                         parts.size == 1 && file == BackupFiles.INDEX -> {
                             if (index != null) throw damaged()
-                            index = parseIndex(zip.json(limits.index))
+                            index = parseIndex(zip.json(limits.index).also { keep(it.size) })
                         }
 
                         folder != null && file == BackupFiles.RECIPE -> {
@@ -95,15 +93,15 @@ internal object BackupReader {
                             parseRecipe(zip.json(limits.recipe, folder))?.let { recipe ->
                                 if (recipe.id.isBlank() || !ids.add(recipe.id)) throw damaged()
                                 if (recipe.toString().toByteArray().size > limits.row) throw damaged()
+                                keep(recipe.id.length + recipe.name.length)
                                 valid += folder
-                                if (keepRecipes) recipes[folder] = recipe
-                                onRecipe?.invoke(folder, recipe)
+                                onRecipe(folder, recipe)
                             }
                         }
 
                         folder != null && file == BackupFiles.PHOTO && onPhoto != null -> {
                             if (!photoFolders.add(folder)) throw damaged()
-                            onPhoto(folder, recipes[folder], zip.bounded(limits.photo))
+                            onPhoto(folder, zip.bounded(limits.photo))
                         }
                     }
                 }
@@ -119,7 +117,7 @@ internal object BackupReader {
         val found = index ?: throw if (valid.isEmpty()) AromaError.BackupUnreadable(Reason.NotABackup) else damaged()
         if (found.recipes.any { it !in valid }) throw damaged()
         check(found, limits.row)
-        return ReadBackup(found, valid.size, recipes, digest.digest())
+        return ReadBackup(found, valid.size, digest.digest())
     }
 
     private fun parseIndex(bytes: ByteArray): BackupIndex {
