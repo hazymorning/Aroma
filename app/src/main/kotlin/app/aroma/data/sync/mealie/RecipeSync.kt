@@ -62,12 +62,14 @@ internal class RecipeSync(private val round: SyncRound, private var organizers: 
         // From the oldest change on: a run that is cut short leaves the newest, and those are what the next one looks for.
         val changed = listed.filter { !it.isCurrent(known) }.map { it.id }.asReversed()
         val incomplete = known.values.filter { !it.complete }.map { it.mealieId }
-        var left = (changed + incomplete).distinct()
-        while (left.isNotEmpty()) {
-            val id = left.first()
-            val unknown = left.take(AT_ONCE).takeWhile { it !in known && it !in claims }
+        val pending = (changed + incomplete).distinct()
+        var start = 0
+        while (start < pending.size) {
+            val id = pending[start]
+            val batch = pending.subList(start, minOf(start + AT_ONCE, pending.size))
+            val unknown = batch.takeWhile { it !in known && it !in claims }
             if (unknown.isEmpty()) round.item { takeIn(id, claims[id]) } else addNew(unknown)
-            left = left.drop(unknown.size.coerceAtLeast(1))
+            start += unknown.size.coerceAtLeast(1)
         }
         if (full) {
             val ids = listed.mapTo(mutableSetOf()) { it.id }
