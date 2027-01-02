@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.IOException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -76,6 +77,7 @@ class MealieSync(
     RemotePhotos {
     private object Keys {
         val lastSync = longPreferencesKey("mealie_last_sync")
+        val retryStep = stringPreferencesKey("mealie_retry_step")
         val lastFull = longPreferencesKey("mealie_last_full")
         val failure = stringPreferencesKey("mealie_failure")
         val refused = booleanPreferencesKey("mealie_refused")
@@ -109,7 +111,7 @@ class MealieSync(
     override suspend fun connect(server: FoundServer, user: String?, secret: String) {
         if (user == null) connection.signInWithToken(server, secret) else connection.signIn(server, user, secret)
         refreshedAt = 0L
-        dataStore.edit { prefs -> listOf(Keys.lastSync, Keys.lastFull, Keys.failure).forEach { prefs.remove(it) } }
+        dataStore.edit { prefs -> listOf(Keys.lastSync, Keys.lastFull, Keys.failure, Keys.retryStep).forEach { prefs.remove(it) } }
         schedule()
         syncNow()
     }
@@ -134,7 +136,14 @@ class MealieSync(
                     }.onFailure { schedule() }.getOrThrow()
                 if (data == AfterDisconnect.RemoveData) photos.keepOnly(recipes.photoIds())
                 dataStore.edit { prefs ->
-                    listOf(Keys.lastSync, Keys.lastFull, Keys.failure, Keys.refused, Keys.photosOffline).forEach { prefs.remove(it) }
+                    listOf(
+                        Keys.lastSync,
+                        Keys.lastFull,
+                        Keys.failure,
+                        Keys.retryStep,
+                        Keys.refused,
+                        Keys.photosOffline,
+                    ).forEach { prefs.remove(it) }
                 }
                 if (!revoked) revokeLater()
             }.await()
@@ -248,10 +257,11 @@ class MealieSync(
     private fun online() = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
     /** A [local] run syncs only what changed on the phone, unless a full one is asked for or overdue. */
-    suspend fun run(full: Boolean, local: Boolean = false): Outcome =
+    suspend fun run(full: Boolean, local: Boolean = false, workId: String? = null, retry: Boolean = false): Outcome =
         running.withLock {
             if (connection.session.value == null) return Outcome.Done
             val prefs = dataStore.data.first()
+            var retryStep: String? = null
             val changed = changes.getAndUpdate { emptySet() }
             try {
                 // Mealie may have a new version or a new AI, and the account a new name.
@@ -262,8 +272,20 @@ class MealieSync(
                 val overdue = (prefs[Keys.lastFull] ?: 0L) < clock.millis() - FullAfter.toMillis()
                 val round = round(full || overdue) ?: return Outcome.Done
                 val steps = Step.entries.filter { !local || round.full || it.tables.any(changed::contains) }
-                if (prefs[Keys.lastSync] == null && round.isOtherMealie()) round.links.forgetAll()
+                val other = prefs[Keys.lastSync] == null && round.isOtherMealie()
+                if (other) round.links.forgetAll()
+                // Only the first retry of this same full run can skip completed steps.
+                val start =
+                    if (retry && round.full && workId != null && !other) {
+                        steps.firstOrNull { prefs[Keys.retryStep] == "$workId:$it" }
+                    } else {
+                        null
+                    }
+                // Keep edits made while waiting available to the queued local run.
+                if (start != null) changes.update { it + changed }
                 for (step in steps) {
+                    if (start != null && step < start) continue
+                    if (round.full && workId != null && step >= Step.History) retryStep = "$workId:$step"
                     when (step) {
                         Step.Organizers -> OrganizerType.entries.forEach { OrganizerSync(round, it).run() }
                         Step.Recipes -> RecipeSync(round, OrganizerLinks.read(database)).run()
@@ -271,20 +293,28 @@ class MealieSync(
                         Step.Cookbooks -> CookbookSync(round, OrganizerLinks.read(database)).run()
                         Step.Plan -> PlanSync(round, round.links.sharedRecipes()).run()
                         Step.Shopping -> ShoppingSync(round, AisleSync(round).run(), round.links.sharedRecipes()).run()
+                        Step.Photos -> if (prefs[Keys.photosOffline] == true) loadAllPhotos(retryOffline = true)
                     }
                 }
-                if (Step.Recipes in steps && prefs[Keys.photosOffline] == true) loadAllPhotos()
+                retryStep = null
                 val now = clock.millis()
                 dataStore.edit {
                     it[Keys.lastSync] = now
                     if (round.full) it[Keys.lastFull] = now
+                    it.remove(Keys.retryStep)
                     it.remove(Keys.failure)
                 }
                 Outcome.Done
             } catch (error: Throwable) {
                 changes.update { it + changed }
                 val failure = failureOf(error)
-                attempt { dataStore.edit { it[Keys.failure] = failure.name } }
+                attempt {
+                    dataStore.edit { prefs ->
+                        prefs[Keys.failure] = failure.name
+                        prefs.remove(Keys.retryStep)
+                        retryStep?.let { prefs[Keys.retryStep] = it }
+                    }
+                }
                 if (failure == SyncFailure.SignedOut) Outcome.Done else Outcome.TryAgain
             }
         }
@@ -303,6 +333,7 @@ class MealieSync(
         Cookbooks("cookbook"),
         Plan("meal_plan"),
         Shopping("shopping_list", "shopping_list_aisle", "shopping_item", "aisle"),
+        Photos(*Recipes.tables),
     }
 
     enum class Outcome { Done, TryAgain }
@@ -332,11 +363,14 @@ class MealieSync(
             else -> SyncFailure.ServerError
         }
 
-    private suspend fun loadAllPhotos() {
+    private suspend fun loadAllPhotos(retryOffline: Boolean = false) {
         val ids = database.mealie().recipeLinks().mapNotNull { it.photoId }
         for (photo in (ids intersect recipes.photoIds()).map(::Photo)) {
             for (size in PhotoSize.entries) {
-                if (!photos.download(photo, size) && !answers()) return
+                if (!photos.download(photo, size) && !answers()) {
+                    if (retryOffline) throw AromaError.Offline(IOException())
+                    return
+                }
             }
         }
     }
@@ -372,7 +406,7 @@ class MealieSync(
         private val FullAfter: Duration = Duration.ofHours(6)
         private val RefreshEvery: Duration = Duration.ofHours(1)
 
-        private val SyncedTables = Step.entries.flatMap { it.tables.asList() }
+        private val SyncedTables = Step.entries.flatMap { it.tables.asList() }.distinct()
     }
 }
 
@@ -383,7 +417,7 @@ class MealieSyncWorker(context: Context, params: WorkerParameters) : CoroutineWo
         // The last try may have failed because of a recipe deleted in Mealie, which only a full run notices.
         val full = runAttemptCount > 0 || inputData.getBoolean(MealieSync.FULL, false)
         val local = inputData.getBoolean(MealieSync.LOCAL, false)
-        return when (container.mealieSync.run(full, local)) {
+        return when (container.mealieSync.run(full, local, id.toString(), retry = runAttemptCount == 1)) {
             MealieSync.Outcome.Done -> Result.success()
             MealieSync.Outcome.TryAgain -> Result.retry()
         }

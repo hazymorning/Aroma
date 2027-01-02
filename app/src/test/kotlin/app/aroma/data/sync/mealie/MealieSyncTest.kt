@@ -1455,6 +1455,44 @@ class MealieSyncTest(private val version: FakeMealie.Version) : MealieTest(versi
         }
 
     @Test
+    fun `offline photos retry without repeating a completed catalog`() =
+        runBlocking<Unit> {
+            val phone = phone()
+            val id = mealie.addRecipe("Brot")
+            mealie.setPhoto(id, jpeg())
+            phone.run()
+            phone.sync.setPhotosOffline(true)
+            mealie.fail(photo(id), 503)
+            mealie.fail("/api/app/about", 503)
+            assertEquals(MealieSync.Outcome.TryAgain, phone.sync.run(full = true, workId = "one"))
+            mealie.recover(photo(id))
+            mealie.recover("/api/app/about")
+            val before = mealie.requests.size
+            assertEquals(MealieSync.Outcome.Done, phone.sync.run(full = true, workId = "one", retry = true))
+            assertTrue(phone.data.photos.has(phone.recipe("Brot").photo!!, PhotoSize.Full))
+            assertFalse(mealie.requests.drop(before).any { it.path == "/api/recipes" })
+        }
+
+    @Test
+    fun `a failed shopping sync can retry without downloading the recipe catalog again`() =
+        runBlocking<Unit> {
+            val phone = phone()
+            mealie.addRecipe("Brot")
+            val path = "/api/households/shopping/lists"
+            mealie.fail(path, 503)
+            assertEquals(MealieSync.Outcome.TryAgain, phone.sync.run(full = true, workId = "one"))
+            mealie.recover(path)
+            val before = mealie.requests.size
+            assertEquals(MealieSync.Outcome.Done, phone.sync.run(full = true, workId = "one", retry = true))
+            val paths = mealie.requests.drop(before).map { it.path }
+            assertTrue(path in paths)
+            assertFalse("/api/recipes" in paths)
+            val after = mealie.requests.size
+            phone.sync.run(full = true, workId = "two", retry = true)
+            assertTrue(mealie.requests.drop(after).any { it.path == "/api/recipes" })
+        }
+
+    @Test
     fun `a planned meal this account may not change in Mealie stays as it is there, with the phone's beside it`() =
         runBlocking<Unit> {
             val day = LocalDate.parse("2026-11-24")
