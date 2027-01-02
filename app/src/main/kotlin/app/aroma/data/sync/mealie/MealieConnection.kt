@@ -35,6 +35,10 @@ class MealieConnection(private val store: SessionStore, userAgent: String, priva
         current.value = store.load()
     }
 
+    internal suspend fun download() = store.download()
+
+    internal suspend fun remember(download: FirstDownload?) = store.remember(download)
+
     fun credentials(): Credentials? = current.value?.let { Credentials(baseUrl(it.serverUrl), it.token) }
 
     fun api(): MealieApi {

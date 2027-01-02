@@ -56,6 +56,32 @@ import kotlin.time.Duration.Companion.milliseconds
 
 class MealieSyncTest(private val version: FakeMealie.Version) : MealieTest(version) {
     @Test
+    fun `an interrupted first download continues without listing every page again`() =
+        runBlocking<Unit> {
+            val ids = List(101) { mealie.addRecipe("Brot $it") }
+            val phone = phone()
+            phone.runCutShort("/api/recipes/${ids.last()}", "GET")
+            val before = mealie.requests.size
+            assertEquals(MealieSync.Outcome.Done, phone.run())
+            val requests = mealie.requests.drop(before)
+            assertTrue(requests.none { it.method == "GET" && it.path == "/api/recipes" })
+            assertEquals(mealie.recipeNames.sorted(), phone.names())
+        }
+
+    @Test
+    fun `local additions during a first download need a fresh list for matching`() =
+        runBlocking<Unit> {
+            val ids = List(101) { mealie.addRecipe("Brot $it") }
+            val phone = phone()
+            phone.runCutShort("/api/recipes/${ids.last()}", "GET")
+            phone.recipes.add(Recipe(id = "", name = "Suppe"))
+            val before = mealie.requests.size
+            assertEquals(MealieSync.Outcome.Done, phone.run())
+            assertTrue(mealie.requests.drop(before).any { it.method == "GET" && it.path == "/api/recipes" })
+            assertTrue("Suppe" in mealie.recipeNames)
+        }
+
+    @Test
     fun `the first connection joins both sides and makes nothing twice`() =
         runBlocking<Unit> {
             val soups = mealie.addOrganizer("categories", "Suppen")

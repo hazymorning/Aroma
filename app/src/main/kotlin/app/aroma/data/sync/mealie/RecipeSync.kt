@@ -20,6 +20,7 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -38,7 +39,7 @@ internal class RecipeSync(private val round: SyncRound, private var organizers: 
 
     private var newestMade: Instant? = null
 
-    suspend fun run() {
+    suspend fun run(saved: FirstDownload? = null, remember: (suspend (FirstDownload?) -> Unit)? = null) {
         links.forgetOldClaims(round.now())
         round.transaction {
             val nameless = links.recipesWithNamelessLines()
@@ -49,9 +50,23 @@ internal class RecipeSync(private val round: SyncRound, private var organizers: 
         val known = links.recipeLinks().associateBy { it.mealieId }
         val new = links.unlinkedRecipes()
         val full = round.full || new.isNotEmpty()
+        val pendingClaims = links.claims()
+        val first = remember != null && full && new.isEmpty() && pendingClaims.isEmpty()
+        if (first && saved != null && resume(saved, known)) {
+            rate(api.ratings().ratings.associateBy { it.recipeId })
+            return
+        }
+        if (saved != null) remember?.invoke(null)
         val listed = listed(known, full)
+        if (first && known.isEmpty() && listed.size > PAGE_SIZE) {
+            val ids = listed.map { it.id }.distinct().asReversed()
+            // Bound the encrypted preference to about 1.5 MiB for UUIDs. Larger catalogs use the normal listing.
+            if (ids.size <= 30_000 && ids.all { it.length == 36 }) {
+                remember(FirstDownload(round.session.serverUrl, round.session.userId, round.now(), ids))
+            }
+        }
         newestMade = listed.mapNotNull { instantOf(it.createdAt) }.maxOrNull()
-        val claims = claimed(links.claims(), listed.filter { it.id !in known }, round.session.userId)
+        val claims = claimed(pendingClaims, listed.filter { it.id !in known }, round.session.userId)
         val asked = claims.values.map { it.id }
         pairs =
             sameRecipes(
@@ -82,6 +97,18 @@ internal class RecipeSync(private val round: SyncRound, private var organizers: 
             round.item { createInMealie(recipe.id, recipe.name) }
         }
         rate(ratings)
+    }
+
+    /** Only finish an initial import. A saved list must never be used to infer deletions or match local additions. */
+    private suspend fun resume(download: FirstDownload, known: Map<String, RecipeLinkState>): Boolean {
+        if (download.server != round.session.serverUrl || download.user != round.session.userId) return false
+        if (round.now() - download.started !in 0L..Duration.ofHours(6).toMillis()) return false
+        if (known.isEmpty() || known.values.any { !it.complete } || !download.ids.toSet().containsAll(known.keys)) return false
+        if (links.deletedRecipes().isNotEmpty() || links.changedRecipes().isNotEmpty()) return false
+        val remaining = download.ids.filterNot(known::containsKey)
+        if (remaining.isEmpty()) return false
+        for (batch in remaining.chunked(AT_ONCE)) addNew(batch)
+        return true
     }
 
     /** Mealie's recipes, the last changed first. Unless [full], only as far as those that did not change. */

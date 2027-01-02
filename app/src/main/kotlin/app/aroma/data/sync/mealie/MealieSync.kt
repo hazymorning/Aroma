@@ -266,7 +266,7 @@ class MealieSync(
                 for (step in steps) {
                     when (step) {
                         Step.Organizers -> OrganizerType.entries.forEach { OrganizerSync(round, it).run() }
-                        Step.Recipes -> RecipeSync(round, OrganizerLinks.read(database)).run()
+                        Step.Recipes -> syncRecipes(round, prefs[Keys.lastSync] == null)
                         Step.History -> HistorySync(round).run()
                         Step.Cookbooks -> CookbookSync(round, OrganizerLinks.read(database)).run()
                         Step.Plan -> PlanSync(round, round.links.sharedRecipes()).run()
@@ -288,6 +288,13 @@ class MealieSync(
                 if (failure == SyncFailure.SignedOut) Outcome.Done else Outcome.TryAgain
             }
         }
+
+    private suspend fun syncRecipes(round: SyncRound, first: Boolean) {
+        val recipes = RecipeSync(round, OrganizerLinks.read(database))
+        if (!first) return recipes.run()
+        recipes.run(connection.download()) { connection.remember(it) }
+        connection.remember(null)
+    }
 
     /** After moving to a new phone, the cook may sign in to another Mealie. What that one does not have was not deleted there. */
     private suspend fun SyncRound.isOtherMealie(): Boolean {

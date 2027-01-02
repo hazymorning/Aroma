@@ -12,6 +12,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 
 @Serializable
+internal data class FirstDownload(
+    val server: String,
+    val user: String,
+    val started: Long,
+    val ids: List<String>,
+)
+
+@Serializable
 data class Session(
     val serverUrl: String,
     val token: String,
@@ -30,8 +38,19 @@ data class Revocation(val serverUrl: String, val tokenId: Int, val token: String
 
 /** Every token is stored encrypted. */
 class SessionStore(private val dataStore: DataStore<Preferences>, private val cipher: SecretCipher) {
+    private val firstDownload = stringPreferencesKey("mealie_first_download")
     private val key = stringPreferencesKey("session")
     private val revocationsKey = stringSetPreferencesKey("revocations")
+
+    internal suspend fun download(): FirstDownload? =
+        dataStore.data.first()[firstDownload]?.let { cipher.open(it, FirstDownload.serializer()) }
+
+    internal suspend fun remember(download: FirstDownload?) {
+        val saved = download?.let { cipher.seal(it, FirstDownload.serializer()) }
+        dataStore.edit {
+            if (saved == null) it.remove(firstDownload) else it[firstDownload] = saved
+        }
+    }
 
     suspend fun load(): Session? {
         val stored = dataStore.data.first()[key] ?: return null
@@ -47,6 +66,7 @@ class SessionStore(private val dataStore: DataStore<Preferences>, private val ci
     suspend fun clear(revoke: Revocation?) {
         val kept = revoke?.let { cipher.seal(it, Revocation.serializer()) }
         dataStore.edit {
+            it.remove(firstDownload)
             it.remove(key)
             if (kept != null) it[revocationsKey] = it[revocationsKey].orEmpty() + kept
         }
