@@ -20,6 +20,8 @@ import app.aroma.data.local.CookbookEntity
 import app.aroma.data.local.CookedEntity
 import app.aroma.data.local.ItemRecipeEntity
 import app.aroma.data.local.MealPlanEntity
+import app.aroma.data.local.MealieKind
+import app.aroma.data.local.MealieLink
 import app.aroma.data.local.OrganizerEntity
 import app.aroma.data.local.OrganizerType
 import app.aroma.data.local.ShoppingItemEntity
@@ -36,6 +38,7 @@ import app.aroma.data.settings.HomeLayout
 import app.aroma.data.settings.IngredientsInSteps
 import app.aroma.data.settings.SettingsRepository
 import app.aroma.data.settings.ThemeMode
+import app.aroma.data.sync.mealie.Session
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
@@ -70,10 +73,11 @@ class Backups(
     private val clock: Clock,
     private val withoutSync: suspend (replace: suspend () -> Unit) -> Unit,
     private val limits: BackupLimits = BackupLimits(),
+    session: () -> Session? = { null },
 ) {
     private val dao = database.backup()
     private val shopping = database.shopping()
-    private val writer = BackupWriter(database, photos, ::settingsOf, appVersion)
+    private val writer = BackupWriter(database, photos, ::settingsOf, appVersion, session)
 
     suspend fun export(out: OutputStream, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): Int =
         withContext(Dispatchers.IO) {
@@ -194,6 +198,10 @@ class Backups(
                 content.copy(rating = rating, isFavorite = favorite, lastCooked = lastCooked?.let(Instant::ofEpochMilli)),
                 userUpdatedAt,
             )
+            val hint = recipe.mealieHint
+            if (local == null && hint != null && hint.length == 36) {
+                database.mealie().addHint(MealieLink(MealieKind.RecipeHint, id, hint, 0, null))
+            }
         } else {
             rows.setRating(id, rating, userUpdatedAt)
             rows.setFavorite(id, favorite, userUpdatedAt)

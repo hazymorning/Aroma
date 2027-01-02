@@ -201,6 +201,7 @@ internal data class BackupRecipe(
     val createdAt: String,
     val updatedAt: String,
     val userUpdatedAt: String,
+    val mealieHint: String? = null,
 )
 
 @Serializable

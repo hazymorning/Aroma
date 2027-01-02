@@ -11,8 +11,11 @@ import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeTime
 import app.aroma.data.local.AromaDatabase
 import app.aroma.data.local.OrganizerEntity
+import app.aroma.data.local.RecipeName
 import app.aroma.data.local.toRecipe
 import app.aroma.data.photo.PhotoStore
+import app.aroma.data.sync.mealie.Session
+import app.aroma.data.sync.mealie.recipeHint
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonUnquotedLiteral
 import kotlinx.serialization.json.add
@@ -37,11 +40,13 @@ internal class BackupWriter(
     private val photos: PhotoStore,
     private val settings: suspend () -> BackupSettings,
     private val appVersion: String,
+    private val session: () -> Session?,
 ) {
     private val dao = database.backup()
 
     suspend fun write(out: OutputStream, now: Long, onProgress: (Int, Int) -> Unit): Int {
-        val (rows, index) = database.withTransaction { dao.recipes().map { it.id to it.name } to index(now) }
+        val (rows, index) = database.withTransaction { dao.recipes() to index(now) }
+        val account = session()
         val folders = folders(rows)
         var serverAnswers = true
         val load: suspend (Photo) -> ByteArray? = { photo ->
@@ -51,9 +56,10 @@ internal class BackupWriter(
         }
         val written = mutableListOf<String>()
         ZipOutputStream(out.buffered()).use { zip ->
-            rows.forEachIndexed { done, (id, _) ->
+            rows.forEachIndexed { done, (id, _, mealieId) ->
                 val folder = folders.getValue(id)
-                if (zip.recipe(id, folder, load)) written += folder
+                val hint = mealieId?.let { account?.recipeHint(it) }
+                if (zip.recipe(id, folder, hint, load)) written += folder
                 onProgress(done + 1, rows.size)
             }
             val complete = index.copy(recipes = written, settings = settings())
@@ -62,13 +68,13 @@ internal class BackupWriter(
         return written.size
     }
 
-    private suspend fun ZipOutputStream.recipe(id: String, folder: String, load: suspend (Photo) -> ByteArray?): Boolean {
+    private suspend fun ZipOutputStream.recipe(id: String, folder: String, hint: String?, load: suspend (Photo) -> ByteArray?): Boolean {
         val dao = database.recipes()
         val (rows, cooked) = database.withTransaction { dao.rows(id) to dao.cooked(id) }
         val recipe = rows?.toRecipe() ?: return false
         val backup = backupOf(recipe, cooked.map { BackupCooked(it.id, it.cookedAt.iso()) }, rows.recipe.userUpdatedAt)
         val photo = recipe.photo?.let { load(it) }
-        json("$folder/${BackupFiles.RECIPE}", recipeJson(recipe, backup, photo != null).toString())
+        json("$folder/${BackupFiles.RECIPE}", recipeJson(recipe, backup.copy(mealieHint = hint), photo != null).toString())
         photo?.let { stored("$folder/${BackupFiles.PHOTO}", it) }
         return true
     }
@@ -234,7 +240,7 @@ internal class BackupWriter(
         val Comma = Regex("""\s*,\s*""")
 
         /** Recipes may share a name, so the folder's name ends with a part of the id. */
-        fun folders(recipes: List<Pair<String, String>>): Map<String, String> {
+        fun folders(recipes: List<RecipeName>): Map<String, String> {
             val taken = mutableSetOf<String>()
             return recipes.associate { (id, name) ->
                 val plain = slug(name).take(MAX_FOLDER).trimEnd('-').ifEmpty { "recipe" }

@@ -154,6 +154,7 @@ class AppContainer(
             BuildConfig.VERSION_NAME,
             clock,
             withoutSync = mealieSync::whileStopped,
+            session = { mealieConnection.session.value },
         )
     val autoBackups = AutoBackups(appContext, dataStore, database, backups, backupLog)
     val documents = Documents(appContext.contentResolver)

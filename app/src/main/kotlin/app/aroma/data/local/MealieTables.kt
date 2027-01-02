@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.MapColumn
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RewriteQueriesToDropUnusedColumns
@@ -62,7 +63,7 @@ data class RecipeRating(
     val agreedFavorite: Boolean,
 )
 
-enum class MealieKind { Category, Tag, Tool, Cookbook, Plan, List, Aisle, Cooked }
+enum class MealieKind { Category, Tag, Tool, Cookbook, Plan, List, Aisle, Cooked, RecipeHint }
 
 @Entity(
     tableName = "mealie_link",
@@ -136,6 +137,12 @@ data class MealieClaim(
 abstract class MealieDao {
     @Upsert
     abstract suspend fun upsertRecipeLink(link: MealieRecipeLink)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract suspend fun addHint(hint: MealieLink)
+
+    @Query("DELETE FROM mealie_link WHERE kind = 'RecipeHint'")
+    abstract suspend fun clearRecipeHints()
 
     @Upsert
     abstract suspend fun upsertLink(link: MealieLink)

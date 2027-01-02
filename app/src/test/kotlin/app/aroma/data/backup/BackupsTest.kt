@@ -32,8 +32,10 @@ import app.aroma.data.ai.AiSettings
 import app.aroma.data.ai.AiSetup
 import app.aroma.data.ai.ServerReading
 import app.aroma.data.local.CookbookEntity
+import app.aroma.data.local.MealieKind
 import app.aroma.data.local.MealieQueuedChange
 import app.aroma.data.local.MealieRecipeLink
+import app.aroma.data.local.RecipeHead
 import app.aroma.data.photo.RemotePhotos
 import app.aroma.data.settings.AppSettings
 import app.aroma.data.settings.HomeKind
@@ -45,6 +47,9 @@ import app.aroma.data.settings.ThemeMode
 import app.aroma.data.settings.adding
 import app.aroma.data.settings.changing
 import app.aroma.data.settings.inOrder
+import app.aroma.data.sync.mealie.Session
+import app.aroma.data.sync.mealie.recipeHint
+import app.aroma.data.sync.mealie.sameRecipes
 import app.aroma.testing.LocalData
 import app.aroma.testing.PlainCipher
 import app.aroma.testing.SteppingClock
@@ -112,7 +117,8 @@ class BackupsTest {
             syncsStopped++
             replace()
         }
-        val backups = Backups(database, recipes, photos, settings, ai, log, "1.2.0", clock, withoutSync, limits)
+        var session: Session? = null
+        val backups = Backups(database, recipes, photos, settings, ai, log, "1.2.0", clock, withoutSync, limits) { session }
 
         fun export(): ByteArray = ByteArrayOutputStream().also { runBlocking { backups.export(it) } }.toByteArray()
 
@@ -294,6 +300,29 @@ class BackupsTest {
         assertNull(runBlocking { other.recipes.get(old) })
         assertFalse(other.photos.has(oldPhoto, PhotoSize.Full))
         assertEquals(phone.content(), other.content())
+    }
+
+    @Test
+    fun `a restored Mealie hint breaks ties on the original account without creating an active link`() {
+        val soup = phone.fill()
+        val session = Session("https://example.org", "secret", userId = "user", username = "cook")
+        phone.session = session
+        runBlocking {
+            val link = MealieRecipeLink(soup, "remote", "soup", "1", 0, "{}", true, null, null, null, false)
+            phone.database.mealie().upsertRecipeLink(link)
+        }
+        other.restore(phone.export(), RestoreMode.Replace)
+        val links = other.database.mealie()
+        val hint = runBlocking { links.links(MealieKind.RecipeHint).single() }
+        assertTrue(runBlocking { links.recipeLinks().isEmpty() })
+        assertEquals(soup, hint.localId)
+        assertEquals(session.recipeHint("remote"), hint.mealieId)
+        assertFalse(session.copy(userId = "other").recipeHint("remote") == hint.mealieId)
+        val card = RecipeHead("remote", "Suppe", null)
+        val ours = listOf(card.copy(id = "other"), card.copy(id = soup))
+        val hints = mapOf(card.id to hint.localId)
+        assertEquals(soup, sameRecipes(listOf(card), ours, hints)[card.id])
+        assertTrue(sameRecipes(listOf(card.copy(name = "Brot")), ours, hints).isEmpty())
     }
 
     @Test

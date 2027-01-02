@@ -9,6 +9,7 @@ import app.aroma.data.JpegMediaType
 import app.aroma.data.local.ClaimKind
 import app.aroma.data.local.MAX_ROW
 import app.aroma.data.local.MealieClaim
+import app.aroma.data.local.MealieKind
 import app.aroma.data.local.MealieRecipeLink
 import app.aroma.data.local.NOT_AGREED
 import app.aroma.data.local.RecipeHead
@@ -53,10 +54,17 @@ internal class RecipeSync(private val round: SyncRound, private var organizers: 
         newestMade = listed.mapNotNull { instantOf(it.createdAt) }.maxOrNull()
         val claims = claimed(links.claims(), listed.filter { it.id !in known }, round.session.userId)
         val asked = claims.values.map { it.id }
+        val hints = if (new.isEmpty()) emptyMap() else links.links(MealieKind.RecipeHint).associate { it.mealieId to it.localId }
         pairs =
             sameRecipes(
                 theirs = listed.filter { it.id !in known && it.id !in claims }.map { RecipeHead(it.id, it.name, it.orgURL) },
                 ours = new.filter { it.id !in asked },
+                hints =
+                    if (hints.isEmpty()) {
+                        emptyMap()
+                    } else {
+                        listed.mapNotNull { card -> hints[round.session.recipeHint(card.id)]?.let { card.id to it } }.toMap()
+                    },
             )
 
         // From the oldest change on: a run that is cut short leaves the newest, and those are what the next one looks for.
@@ -82,6 +90,7 @@ internal class RecipeSync(private val round: SyncRound, private var organizers: 
             round.item { createInMealie(recipe.id, recipe.name) }
         }
         rate(ratings)
+        if (hints.isNotEmpty()) links.clearRecipeHints()
     }
 
     /** Mealie's recipes, the last changed first. Unless [full], only as far as those that did not change. */

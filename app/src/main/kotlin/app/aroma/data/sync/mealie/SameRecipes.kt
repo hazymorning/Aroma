@@ -6,19 +6,30 @@ import app.aroma.core.model.Recipe
 import app.aroma.data.local.RecipeHead
 import app.aroma.data.local.nameKey
 import java.util.Locale
+import java.util.UUID
+
+/** A backup can suggest a match, never establish a link. Keep server and user out of the archive. */
+internal fun Session.recipeHint(id: String): String = UUID.nameUUIDFromBytes("$serverUrl\n$userId\n$id".toByteArray()).toString()
 
 /**
  * Which of [ours] each of Mealie's recipes may be, by their ids. Those that share source and name come first, then those
  * that share one of them. [isSameAs] tells if it is the same recipe.
  */
-internal fun sameRecipes(theirs: List<RecipeHead>, ours: List<RecipeHead>): Map<String, String> {
-    val left = ours.mapTo(mutableListOf(), ::Compared)
+internal fun sameRecipes(theirs: List<RecipeHead>, ours: List<RecipeHead>, hints: Map<String, String> = emptyMap()): Map<String, String> {
+    val left = ours.map(::Compared).associateByTo(mutableMapOf()) { it.id }
     val pairs = mutableMapOf<String, String>()
     val recipes = theirs.map(::Compared)
+    for (recipe in recipes) {
+        val hint = hints[recipe.id]?.let(left::get) ?: continue
+        if (recipe.hasNameOf(hint) && recipe.source == hint.source) {
+            pairs[recipe.id] = hint.id
+            left.remove(hint.id)
+        }
+    }
     for (isSame in listOf<Compared.(Compared) -> Boolean>({ hasSourceOf(it) && hasNameOf(it) }, { hasSourceOf(it) }, { hasNameOf(it) })) {
         for (recipe in recipes.filter { it.id !in pairs }) {
-            val our = left.firstOrNull { recipe.isSame(it) } ?: continue
-            left -= our
+            val our = left.values.firstOrNull { recipe.isSame(it) } ?: continue
+            left.remove(our.id)
             pairs[recipe.id] = our.id
         }
     }
@@ -28,7 +39,7 @@ internal fun sameRecipes(theirs: List<RecipeHead>, ours: List<RecipeHead>): Map<
 private class Compared(recipe: RecipeHead) {
     val id = recipe.id
     private val name = nameKey(recipe.name)
-    private val source = recipe.sourceUrl?.let(::sourceKey)
+    val source = recipe.sourceUrl?.let(::sourceKey)
 
     fun hasSourceOf(other: Compared) = source != null && source == other.source
 

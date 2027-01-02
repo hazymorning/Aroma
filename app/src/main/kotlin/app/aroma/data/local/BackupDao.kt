@@ -4,11 +4,14 @@ import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Upsert
 
-data class RecipeName(val id: String, val name: String)
+data class RecipeName(val id: String, val name: String, val mealieId: String?)
 
 @Dao
 abstract class BackupDao {
-    @Query("SELECT id, name FROM recipe ORDER BY name")
+    @Query(
+        """SELECT r.id, r.name, m.mealieId FROM recipe r
+        LEFT JOIN mealie_recipe m ON m.localId = r.id AND m.complete = 1 ORDER BY r.name""",
+    )
     abstract suspend fun recipes(): List<RecipeName>
 
     @Query(
