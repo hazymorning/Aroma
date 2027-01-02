@@ -1,7 +1,3 @@
-# No pull requests without a discussion first
+Thanks for wanting to help with Aroma! If I already said yes to this in a discussion, please add the link here:
 
-This goes for every change, including bug fixes, tests and single lines. A pull request we haven't agreed on in a discussion is closed without a review, however good it is.
-
-Nothing agreed on yet? Please start a discussion instead: https://github.com/hazymorning/Aroma/discussions
-
-Link to the discussion where we agreed on it:
+If not, please don't open this pull request yet. I'd have to close it, and that would be a shame after all your work. You can start a discussion here: https://github.com/hazymorning/Aroma/discussions
