@@ -12,12 +12,18 @@ import kotlinx.serialization.json.jsonObject
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.InputStream
+import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 
-internal class ReadBackup(val index: BackupIndex, val recipes: Map<String, BackupRecipe>)
+internal class ReadBackup(
+    val index: BackupIndex,
+    val count: Int,
+    val recipes: Map<String, BackupRecipe>,
+    val digest: ByteArray,
+)
 
 /**
  * A backup can come from anyone, so nothing in it may be larger than this. [total] is for all that is unpacked, [json] for
@@ -41,17 +47,25 @@ internal object BackupReader {
     suspend fun read(
         input: InputStream,
         limits: BackupLimits,
+        keepRecipes: Boolean = false,
+        onRecipe: (suspend (String, BackupRecipe) -> Unit)? = null,
         onPhoto: (suspend (folder: String, recipe: BackupRecipe?, bytes: ByteArray) -> Unit)? = null,
     ): ReadBackup {
         var index: BackupIndex? = null
+        val digest = MessageDigest.getInstance("SHA-256")
+        val ids = mutableSetOf<String>()
+        val valid = mutableSetOf<String>()
         val recipes = mutableMapOf<String, BackupRecipe>()
         val recipeFolders = mutableSetOf<String>()
         val photoFolders = mutableSetOf<String>()
         var entries = 0
         var json = 0L
 
-        fun ZipInputStream.json(max: Int): ByteArray =
+        fun ZipInputStream.json(max: Int, folder: String = ""): ByteArray =
             bounded(max).also {
+                // Only JSON and its folder are used on the second pass. ZIP read-ahead can vary between streams.
+                digest.update("${folder.length}:$folder:${it.size}:".toByteArray())
+                digest.update(it)
                 json += it.size
                 if (json > limits.json) throw damaged()
             }
@@ -78,7 +92,13 @@ internal object BackupReader {
                         folder != null && file == BackupFiles.RECIPE -> {
                             // A second recipe in one folder would make it unclear whose photo it holds.
                             if (!recipeFolders.add(folder)) throw damaged()
-                            parseRecipe(zip.json(limits.recipe))?.let { recipes[folder] = it }
+                            parseRecipe(zip.json(limits.recipe, folder))?.let { recipe ->
+                                if (recipe.id.isBlank() || !ids.add(recipe.id)) throw damaged()
+                                if (recipe.toString().toByteArray().size > limits.row) throw damaged()
+                                valid += folder
+                                if (keepRecipes) recipes[folder] = recipe
+                                onRecipe?.invoke(folder, recipe)
+                            }
                         }
 
                         folder != null && file == BackupFiles.PHOTO && onPhoto != null -> {
@@ -96,10 +116,10 @@ internal object BackupReader {
             throw damaged(error)
         }
         // The index is written last, so a backup of Aroma without one was cut short.
-        val found = index ?: throw if (recipes.isEmpty()) AromaError.BackupUnreadable(Reason.NotABackup) else damaged()
-        if (found.recipes.any { it !in recipes }) throw damaged()
-        check(found, recipes.values, limits.row)
-        return ReadBackup(found, recipes)
+        val found = index ?: throw if (valid.isEmpty()) AromaError.BackupUnreadable(Reason.NotABackup) else damaged()
+        if (found.recipes.any { it !in valid }) throw damaged()
+        check(found, limits.row)
+        return ReadBackup(found, valid.size, recipes, digest.digest())
     }
 
     private fun parseIndex(bytes: ByteArray): BackupIndex {
@@ -134,11 +154,10 @@ internal object BackupReader {
         }
 
     /** Only a broken backup, or one that was tampered with, has such ids, days and texts. */
-    private fun check(index: BackupIndex, recipes: Collection<BackupRecipe>, longest: Int) {
+    private fun check(index: BackupIndex, longest: Int) {
         fun unique(ids: List<String>) {
             if (ids.any { it.isBlank() } || ids.toSet().size != ids.size) throw damaged()
         }
-        unique(recipes.map { it.id })
         unique(index.organizers.map { it.id })
         unique(index.cookbooks.map { it.id })
         unique(index.plan.map { it.id })
@@ -146,7 +165,7 @@ internal object BackupReader {
         unique(index.shoppingLists.map { it.id })
         unique(index.shoppingLists.flatMap { list -> list.items.map { it.id } })
         val lists = index.shoppingLists.flatMap { list -> list.items + list.copy(items = emptyList()) }
-        val rows = recipes + index.organizers + index.cookbooks + index.plan + index.aisles + index.aisleMemory + lists
+        val rows = index.organizers + index.cookbooks + index.plan + index.aisles + index.aisleMemory + lists
         if (rows.any { it.toString().toByteArray().size > longest }) throw damaged()
         for (meal in index.plan) {
             try {

@@ -10,6 +10,7 @@ import app.aroma.core.model.OrganizerKind
 import app.aroma.core.model.Photo
 import app.aroma.core.model.Recipe
 import app.aroma.core.model.Staple
+import app.aroma.data.AromaError
 import app.aroma.data.ai.AiProvider
 import app.aroma.data.ai.AiSettings
 import app.aroma.data.ai.AiSetup
@@ -87,7 +88,7 @@ class Backups(
             val index = backup.index
             BackupPreview(
                 createdAt = millisOf(index.createdAt)?.let(Instant::ofEpochMilli),
-                recipes = backup.recipes.size,
+                recipes = backup.count,
                 cookbooks = index.cookbooks.size,
                 meals = index.plan.size,
                 shoppingLists = index.shoppingLists.size,
@@ -103,7 +104,7 @@ class Backups(
                     if (mode == RestoreMode.Merge) {
                         takeIn(backup, saved)
                     } else {
-                        withoutSync { replace(backup, saved) }
+                        withoutSync { replace(open, backup, saved) }
                         photos.keepOnly(recipes.photoIds())
                         restoreSettings(backup.index.settings)
                     }
@@ -118,7 +119,7 @@ class Backups(
 
     private suspend fun read(input: InputStream, mode: RestoreMode, saved: MutableMap<String, Photo>): ReadBackup {
         val here = if (mode == RestoreMode.Merge) database.recipes().versions().associate { it.id to it.updatedAt } else emptyMap()
-        return BackupReader.read(input, limits) { folder, recipe, bytes ->
+        return BackupReader.read(input, limits, keepRecipes = mode == RestoreMode.Merge) { folder, recipe, bytes ->
             if (recipe == null || isNewer(recipe.updatedAt, here[recipe.id])) {
                 withContext(NonCancellable) { photos.save(bytes)?.let { saved[folder] = it } }
             }
@@ -126,11 +127,20 @@ class Backups(
     }
 
     /** A sync that ran meanwhile, or found the old links later, would delete in Mealie what was only replaced here. */
-    private suspend fun replace(backup: ReadBackup, saved: Map<String, Photo>) =
+    private suspend fun replace(open: () -> InputStream, backup: ReadBackup, saved: Map<String, Photo>) =
         database.withTransaction {
             dao.clearContent()
             database.mealie().forgetAll()
-            takeIn(backup, saved)
+            // Reopen only for replacement. A changed archive must roll back the entire transaction.
+            val organizers = takeInOrganizers(backup.index.organizers)
+            val second =
+                open().use { input ->
+                    BackupReader.read(input, limits, onRecipe = { folder, recipe ->
+                        takeIn(recipe, null, saved[folder], organizers)
+                    })
+                }
+            if (!backup.digest.contentEquals(second.digest)) throw AromaError.BackupUnreadable(AromaError.BackupUnreadable.Reason.Damaged)
+            takeInRest(backup, organizers, emptyMap())
         }
 
     private suspend fun takeIn(backup: ReadBackup, saved: Map<String, Photo>) =
@@ -138,11 +148,15 @@ class Backups(
             val organizers = takeInOrganizers(backup.index.organizers)
             val same = sameHere(backup.recipes.values)
             for ((folder, recipe) in backup.recipes) takeIn(recipe, same[recipe.id], saved[folder], organizers)
-            val recipeIds = database.recipes().ids().associateWith { it } + same
-            takeInCookbooks(backup.index.cookbooks, organizers, recipeIds)
-            takeInPlan(backup.index.plan, recipeIds)
-            takeInShopping(backup.index, recipeIds)
+            takeInRest(backup, organizers, same)
         }
+
+    private suspend fun takeInRest(backup: ReadBackup, organizers: OrganizerNames, same: Map<String, String>) {
+        val recipeIds = database.recipes().ids().associateWith { it } + same
+        takeInCookbooks(backup.index.cookbooks, organizers, recipeIds)
+        takeInPlan(backup.index.plan, recipeIds)
+        takeInShopping(backup.index, recipeIds)
+    }
 
     /**
      * The ids here of recipes that the phone did not get from this backup but has in the same words, such as from the same

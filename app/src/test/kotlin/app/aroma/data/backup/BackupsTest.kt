@@ -255,6 +255,23 @@ class BackupsTest {
         }
 
     @Test
+    fun `preview validates recipes without keeping them and replacement refuses a changed file`() {
+        phone.fill()
+        val first = phone.export()
+        other.fill()
+        val second = other.export()
+        val before = other.content()
+        val read = runBlocking { BackupReader.read(ByteArrayInputStream(first), BackupLimits()) }
+        assertTrue(read.count > 0)
+        assertTrue(read.recipes.isEmpty())
+        val files = listOf(first, second).iterator()
+        assertThrows(BackupUnreadable::class.java) {
+            runBlocking { other.backups.restore({ ByteArrayInputStream(files.next()) }, RestoreMode.Replace) }
+        }
+        assertEquals(before, other.content())
+    }
+
+    @Test
     fun `a backup brings everything back as it was, on another phone`() {
         val soup = phone.fill()
 
