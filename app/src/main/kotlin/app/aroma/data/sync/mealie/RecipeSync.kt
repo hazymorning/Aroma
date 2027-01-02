@@ -122,7 +122,7 @@ internal class RecipeSync(private val round: SyncRound, private var organizers: 
     }
 
     private suspend fun load(mealieId: String): JsonObject? {
-        val server = orMissing { api.recipeJson(mealieId) } ?: return null
+        val server = orMissing { api.recipeById(mealieId) } ?: return null
         if (server.isTooLong) {
             links.setIncomplete(mealieId)
             throw TooLong()
@@ -248,7 +248,7 @@ internal class RecipeSync(private val round: SyncRound, private var organizers: 
         val link = links.recipeLink(localId)?.takeIf { it.complete } ?: return
         val here = round.recipes.get(localId) ?: return
         val base = link.base.json().withoutSent()
-        var server = if (links.claim(localId) != null) base else api.recipeJson(link.mealieId)
+        var server = if (links.claim(localId) != null) base else api.recipeById(link.mealieId)
         if (!sameVersion(server.text("updatedAt"), link.serverVersion)) {
             merge(link, server)
             return send(localId)
@@ -262,12 +262,13 @@ internal class RecipeSync(private val round: SyncRound, private var organizers: 
             if (!noted.isTooLong) links.upsertRecipeLink(link.copy(base = "$noted"))
             // Mealie 2.0 gives a recipe the address that goes with its name only if it gets the whole recipe.
             server = if (renamed) api.updateRecipe(server.id, JsonObject(server + changes)) else api.patchRecipe(server.id, changes)
+            require(server.id == link.mealieId)
         }
         settle(here, server, link.photoId)
         if (here.photo?.id != link.photoId) {
             links.recipeLink(localId)?.let { links.upsertRecipeLink(it.copy(photoVersion = PHOTO_SENT, photoId = PHOTO_SENT)) }
             sendPhoto(server.text("slug").orEmpty(), here.photo)
-            settle(here, api.recipeJson(link.mealieId), here.photo?.id)
+            settle(here, api.recipeById(link.mealieId), here.photo?.id)
         }
     }
 
@@ -313,7 +314,7 @@ internal class RecipeSync(private val round: SyncRound, private var organizers: 
             links.forgetUses(link.mealieId)
             return links.deleteRecipeLink(localId)
         }
-        val server = orMissing { api.recipeJson(link.mealieId) } ?: return deletedInMealie(localId)
+        val server = orMissing { api.recipeById(link.mealieId) } ?: return deletedInMealie(localId)
         round.transaction {
             val here = round.recipes.get(localId) ?: return@transaction
             val theirs = read(server, localId)
@@ -354,7 +355,7 @@ internal class RecipeSync(private val round: SyncRound, private var organizers: 
     /** Deletes in Mealie what the phone deleted. If it changed there since, or Mealie refuses, it comes back to the phone. */
     private suspend fun deletedOnPhone(localId: String, ratings: Map<String, RatingDto>) {
         val link = links.recipeLink(localId) ?: return
-        val server = orMissing { api.recipeJson(link.mealieId) } ?: return links.deleteRecipeLink(localId)
+        val server = orMissing { api.recipeById(link.mealieId) } ?: return links.deleteRecipeLink(localId)
         if (isAsAgreed(server, link) && deleteInMealie(link.mealieId, ratings[link.mealieId])) return links.deleteRecipeLink(localId)
         round.transaction {
             links.deleteRecipeLink(localId)
@@ -384,7 +385,7 @@ internal class RecipeSync(private val round: SyncRound, private var organizers: 
      */
     private suspend fun deletedInMealie(localId: String) {
         val link = links.recipeLink(localId) ?: return
-        if (orMissing { api.recipeJson(link.mealieId) } != null) return
+        if (orMissing { api.recipeById(link.mealieId) } != null) return
         round.transaction {
             val here = recipeDao.recipe(localId)
             if (here != null && here.updatedAt == link.localVersion && here.photoId == link.photoId) round.recipes.delete(localId)
@@ -505,6 +506,9 @@ internal class RecipeSync(private val round: SyncRound, private var organizers: 
         const val PHOTO_SENT = "on its way"
     }
 }
+
+/** The same endpoint also accepts slugs, which can look like another recipe’s id. */
+internal suspend fun MealieApi.recipeById(id: String): JsonObject = recipeJson(id).also { require(it.id == id) }
 
 /** Mealie writes the same time differently in its list and in the recipe. */
 private fun sameVersion(one: String?, other: String?): Boolean = instantOf(one) == instantOf(other)

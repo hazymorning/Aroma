@@ -97,6 +97,18 @@ class MealieSyncTest(private val version: FakeMealie.Version) : MealieTest(versi
         }
 
     @Test
+    fun `a slug matching another recipe id cannot link the wrong recipe`() =
+        runBlocking<Unit> {
+            val id = UUID.randomUUID().toString()
+            mealie.addRecipe("Brot", "slug" to id)
+            mealie.addRecipe("Suppe", id = id)
+            val phone = phone()
+            assertEquals(MealieSync.Outcome.TryAgain, phone.run())
+            assertTrue(phone.links.recipeLinkOf(id) == null)
+            assertTrue(phone.names().count { it == "Brot" } <= 1)
+        }
+
+    @Test
     fun `recipes of one name from different sources stay two at the first connection`() =
         runBlocking<Unit> {
             mealie.addRecipe("Pizza", "orgURL" to "https://example.com/pizza")

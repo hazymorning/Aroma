@@ -292,7 +292,7 @@ class MealieSync(
     /** After moving to a new phone, the cook may sign in to another Mealie. What that one does not have was not deleted there. */
     private suspend fun SyncRound.isOtherMealie(): Boolean {
         val some = links.recipeLinks().take(3)
-        return some.isNotEmpty() && some.all { unlessRefused { orMissing { api.recipeJson(it.mealieId) } == null } == true }
+        return some.isNotEmpty() && some.all { unlessRefused { orMissing { api.recipeById(it.mealieId) } == null } == true }
     }
 
     /** What a run syncs, in this order, as each refers to what comes before it. */
