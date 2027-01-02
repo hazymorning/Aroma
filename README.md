@@ -89,10 +89,12 @@ The Mealie password is only used for connecting. Tokens and AI keys are kept enc
 AI is one of the tools behind Aroma.
 
 </details>
-<details>
+<details open>
 <summary><b>Contributing</b></summary>
 
 <br>
+
+**No pull requests without a discussion first.** This goes for every change, including bug fixes, tests and single lines. A pull request we haven't agreed on in a discussion is closed without a review, however good it is.
 
 Missing a feature, or want to build one? Both are more than welcome. Please start a [discussion](https://github.com/hazymorning/Aroma/discussions) first, so we can talk it through together before any code is written. Questions are welcome there too.
 
@@ -107,4 +109,4 @@ Aroma is free and open source (GPL-3.0).
 </details>
 
 
-<sub>Ideas in the [discussions](https://github.com/hazymorning/Aroma/discussions), pull requests and stars are all very much appreciated ❤️</sub>
+<sub>Ideas in the [discussions](https://github.com/hazymorning/Aroma/discussions) and stars are very much appreciated ❤️</sub>
