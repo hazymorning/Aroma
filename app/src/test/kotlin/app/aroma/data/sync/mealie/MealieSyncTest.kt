@@ -502,6 +502,22 @@ class MealieSyncTest(private val version: FakeMealie.Version) : MealieTest(versi
         }
 
     @Test
+    fun `a recipe that never reached Mealie is sent on the next run`() =
+        runBlocking<Unit> {
+            val phone = phone()
+            phone.recipes.add(Recipe(id = "", name = "Brot"))
+            mealie.loseRequest("POST", "/api/recipes")
+
+            assertEquals(MealieSync.Outcome.TryAgain, phone.run())
+            assertTrue(mealie.recipeNames.isEmpty())
+            assertEquals(listOf("Brot"), phone.names())
+
+            assertEquals(MealieSync.Outcome.Done, phone.run())
+            assertEquals(listOf("Brot"), mealie.recipeNames)
+            assertEquals(listOf("Brot"), phone.names())
+        }
+
+    @Test
     fun `what Mealie made or deleted without an answer is not made twice, and does not come back`() =
         runBlocking<Unit> {
             val old = mealie.addOrganizer("tags", "alt")

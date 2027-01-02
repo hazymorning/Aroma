@@ -61,6 +61,7 @@ class FakeMealie(private val version: Version = Version.Latest) : Closeable {
     private val log = CopyOnWriteArrayList<Request>()
     private val holds = CopyOnWriteArrayList<Hold>()
     private val failures = mutableMapOf<String, Refusal>()
+    private val lostRequests = mutableSetOf<String>()
     private val lostAnswers = mutableSetOf<String>()
 
     val requests: List<Request> get() = log
@@ -124,6 +125,8 @@ class FakeMealie(private val version: Version = Version.Latest) : Closeable {
         synchronized(this) { failures[path] = Refusal(code, obj("detail" to obj("exception" to reason))) }
 
     fun recover(path: String): Unit = synchronized(this) { failures -= path }
+
+    fun loseRequest(method: String, path: String) = synchronized(this) { lostRequests += "$method $path" }
 
     /** Does what it is asked for next, but the connection breaks before the answer. */
     fun loseAnswer(method: String, path: String) = synchronized(this) { lostAnswers += "$method $path" }
@@ -284,6 +287,7 @@ class FakeMealie(private val version: Version = Version.Latest) : Closeable {
             val held = holds.filter { it.matches(call) }.onEach { it.await() }
             return synchronized(this@FakeMealie) {
                 held.forEach { it.isAnswered = true }
+                if (lostRequests.remove("${call.method} ${call.path}")) return dropped()
                 val answer =
                     try {
                         answer(call, request)
