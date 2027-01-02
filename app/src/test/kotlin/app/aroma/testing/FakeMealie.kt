@@ -35,7 +35,14 @@ class FakeMealie(private val version: Version = Version.Latest) : Closeable {
 
     private val server = MockWebServer()
     private val recorded = Recorded(version.name.lowercase())
-    private val user = recorded.load("user")
+
+    @Volatile
+    private var user = recorded.load("user")
+
+    fun changeAccount(field: String) {
+        user = user.with(field to UUID.randomUUID().toString())
+    }
+
     private val tokens = mutableSetOf<String>()
     private val apiTokens = mutableMapOf<String, String>()
     private val nameTaken = if (version == Version.V2) BAD_REQUEST else CONFLICT

@@ -100,9 +100,14 @@ class MealieConnection(private val store: SessionStore, userAgent: String, priva
                 null
             }
         changes.withLock {
-            val session = current.value?.takeIf { it.userId == user.id } ?: return
+            val session = current.value ?: return
+            // A different account or group may have a completely different set of recipes.
+            if (session.userId != user.id || (session.groupId != null && session.groupId != user.groupId)) {
+                throw AromaError.Unauthorized()
+            }
             val changed =
                 session.copy(
+                    groupId = user.groupId,
                     username = user.username,
                     fullName = user.fullName.orEmpty(),
                     serverVersion = version.ifBlank { session.serverVersion },
@@ -156,6 +161,7 @@ class MealieConnection(private val store: SessionStore, userAgent: String, priva
                     token = token,
                     tokenId = tokenId,
                     userId = user.id,
+                    groupId = user.groupId,
                     username = user.username,
                     fullName = user.fullName.orEmpty(),
                     serverVersion = server.version,

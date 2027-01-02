@@ -1834,6 +1834,20 @@ class MealieSyncTest(private val version: FakeMealie.Version) : MealieTest(versi
         }
 
     @Test
+    fun `a changed account or group stops sync before sending local recipes`() =
+        runBlocking<Unit> {
+            for (field in listOf("id", "groupId")) {
+                val phone = phone()
+                phone.recipes.add(Recipe(id = "", name = "Brot"))
+                mealie.changeAccount(field)
+                assertEquals(MealieSync.Outcome.Done, phone.run())
+                assertEquals(SyncFailure.SignedOut, phone.failure())
+                assertTrue(mealie.recipeNames.isEmpty())
+                assertEquals(listOf("Brot"), phone.names())
+            }
+        }
+
+    @Test
     fun `Sync now starts at once, although a failed run waits to be tried again`() =
         runBlocking<Unit> {
             val failing =

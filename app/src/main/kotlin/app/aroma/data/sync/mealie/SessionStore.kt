@@ -22,6 +22,7 @@ data class Session(
     val serverVersion: String = "",
     val ai: Boolean = false,
     val aiPhotos: Boolean = false,
+    val groupId: String? = null,
 )
 
 /** A token Aroma made for a session that ended. Mealie still has to take it back. */

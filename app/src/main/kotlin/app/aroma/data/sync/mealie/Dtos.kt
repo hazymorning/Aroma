@@ -14,7 +14,12 @@ data class TokenDto(
 )
 
 @Serializable
-data class UserDto(val id: String, val username: String = "", val fullName: String? = null)
+data class UserDto(
+    val id: String,
+    val username: String = "",
+    val fullName: String? = null,
+    val groupId: String? = null,
+)
 
 @Serializable
 data class ApiTokenDto(val id: Int, val token: String)
