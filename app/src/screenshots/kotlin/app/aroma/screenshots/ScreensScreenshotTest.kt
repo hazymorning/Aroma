@@ -84,6 +84,7 @@ import app.aroma.data.settings.pinning
 import app.aroma.data.sync.FoundServer
 import app.aroma.data.sync.ImportStep
 import app.aroma.data.sync.SyncAccount
+import app.aroma.data.sync.SyncProgress
 import app.aroma.data.sync.SyncStatus
 import app.aroma.data.update.UpdateState
 import app.aroma.feature.cook.AlarmHint
@@ -1529,6 +1530,13 @@ class ScreensScreenshotTest(look: Look) : ScreenshotTest(look) {
 
     @Test
     fun mealieConnected() = shoot("mealie_connected") { MealiePage(connectedMealie) }
+
+    @Test
+    fun mealieSyncing() =
+        shoot("mealie_syncing") {
+            val status = connectedMealie.status.copy(running = true, progress = SyncProgress(done = 120, total = 20_800))
+            MealiePage(connectedMealie.copy(status = status))
+        }
 
     @Composable
     private fun BackupPage(preview: BackupPreview? = null) =

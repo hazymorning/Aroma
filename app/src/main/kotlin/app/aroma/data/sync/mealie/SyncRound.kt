@@ -6,7 +6,9 @@ import app.aroma.data.local.MealieKind
 import app.aroma.data.local.MealieLink
 import app.aroma.data.photo.PhotoStore
 import app.aroma.data.repository.RecipeRepository
+import app.aroma.data.sync.SyncProgress
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -23,10 +25,10 @@ internal class SyncRound(
     val words: SyncWords,
     val clock: Clock,
     val full: Boolean,
+    val progress: MutableStateFlow<SyncProgress?>,
     /** For something that can't be synced, for instance a change this account may not make in Mealie. */
     val noteRefusal: suspend () -> Unit,
 ) {
-    var onRecipesRead: (Int) -> Unit = {}
     val links = database.mealie()
     val recipeDao = database.recipes()
 

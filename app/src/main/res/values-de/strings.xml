@@ -765,7 +765,7 @@
     <string name="privacy_photos_text">Werden ohne Standort und Kameradaten gespeichert.</string>
     <string name="privacy_backups_text">Nur in den Ordner, den du auswählst. Schlüssel und Passwörter sind nie dabei.</string>
     <string name="backup_export">Jetzt sichern</string>
-    <string name="backup_exporting">Rezept %1$d von %2$d wird gesichert …</string>
+    <string name="backup_exporting">Rezept %1$,d von %2$,d wird gesichert …</string>
     <plurals name="backup_exported">
         <item quantity="one">%d Rezept gesichert.</item>
         <item quantity="other">%d Rezepte gesichert.</item>
@@ -967,6 +967,7 @@
     <string name="mealie_last_sync">Zuletzt abgeglichen</string>
     <string name="mealie_never">Noch nicht</string>
     <string name="mealie_running">Läuft …</string>
+    <string name="mealie_loading">Rezept %1$,d von %2$,d wird geladen …</string>
     <string name="mealie_failed_unreachable">Mealie war nicht erreichbar. Aroma versucht es später automatisch noch einmal.</string>
     <string name="mealie_failed_signed_out">Mealie lehnt die Anmeldung ab, vielleicht wurde das Token widerrufen. Trenne die Verbindung und verbinde dich neu.</string>
     <string name="mealie_failed_server">Mealie hat einen Fehler gemeldet. Aroma versucht es später automatisch noch einmal.</string>

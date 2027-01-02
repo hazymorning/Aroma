@@ -34,8 +34,11 @@ data class SyncStatus(
     val lastSynced: Instant? = null,
     val failure: SyncFailure? = null,
     val photosOffline: Boolean = false,
-    val recipesRead: Int = 0,
+    val progress: SyncProgress? = null,
 )
+
+/** How many of the recipes a run loads are on the phone by now. */
+data class SyncProgress(val done: Int, val total: Int)
 
 /** What happens on the phone to what the server has too. What only the phone has always stays. */
 enum class AfterDisconnect { KeepData, RemoveData }

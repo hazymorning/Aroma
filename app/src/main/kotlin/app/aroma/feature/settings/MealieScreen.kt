@@ -19,7 +19,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -36,6 +35,7 @@ import app.aroma.ui.components.Group
 import app.aroma.ui.components.LabeledSecureTextField
 import app.aroma.ui.components.LabeledTextField
 import app.aroma.ui.components.PrimaryButton
+import app.aroma.ui.components.ProgressLine
 import app.aroma.ui.components.SecondaryButton
 import app.aroma.ui.components.Separator
 import app.aroma.ui.components.SheetButton
@@ -190,12 +190,6 @@ private val AcrossOrBelow =
 private fun FormNote(text: String) = Text(text, AromaTheme.type.bodySmall, Modifier.padding(top = Space.s16))
 
 @Composable
-private fun progress(count: Int): String {
-    val running = stringResource(R.string.mealie_running)
-    return if (count == 0) running else "$running ${pluralStringResource(R.plurals.recipe_count, count, count)}"
-}
-
-@Composable
 private fun ColumnScope.Connected(account: SyncAccount, state: MealieUiState, actions: MealieActions) {
     var asking by rememberSaveable { mutableStateOf(false) }
     val status = state.status
@@ -203,7 +197,7 @@ private fun ColumnScope.Connected(account: SyncAccount, state: MealieUiState, ac
         title = stringResource(R.string.mealie_last_sync),
         status =
             when {
-                status.running -> progress(status.recipesRead)
+                status.running -> stringResource(R.string.mealie_running)
                 status.lastSynced != null -> dateTime(status.lastSynced)
                 else -> stringResource(R.string.mealie_never)
             },
@@ -211,6 +205,11 @@ private fun ColumnScope.Connected(account: SyncAccount, state: MealieUiState, ac
     ) {
         val sync = Modifier.fillMaxWidth().padding(top = Space.s24)
         if (status.running) {
+            status.progress?.let { (done, total) ->
+                ProgressLine({ done / total.toFloat() }, Modifier.fillMaxWidth().padding(top = Space.s24))
+                // Not read aloud by itself, as it changes every few seconds for as long as the sync takes.
+                Text(stringResource(R.string.mealie_loading, done, total), AromaTheme.type.meta, Modifier.padding(top = Space.s8))
+            }
             SecondaryButton(stringResource(R.string.mealie_stop), actions.onStop, sync)
         } else {
             PrimaryButton(stringResource(R.string.mealie_sync_now), actions.onSyncNow, sync)

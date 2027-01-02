@@ -8,6 +8,7 @@ import app.aroma.core.model.Recipe
 import app.aroma.core.model.RecipeQuery
 import app.aroma.core.model.ShoppingItem
 import app.aroma.data.sync.SyncFailure
+import app.aroma.data.sync.SyncProgress
 import app.aroma.testing.LocalData
 import app.aroma.testing.PlainCipher
 import kotlinx.coroutines.CoroutineScope
@@ -54,6 +55,8 @@ class SyncPhone(name: String, folder: File, clock: Clock) : Closeable {
     suspend fun run(full: Boolean = true): MealieSync.Outcome = sync.run(full)
 
     suspend fun failure(): SyncFailure? = sync.status.first().failure
+
+    suspend fun progress(): SyncProgress? = sync.status.first().progress
 
     suspend fun names(): List<String> = recipes.read(RecipeQuery()).map { it.name }.sorted()
 

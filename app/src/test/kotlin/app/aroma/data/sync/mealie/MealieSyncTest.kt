@@ -29,6 +29,7 @@ import app.aroma.data.local.MealieKind
 import app.aroma.data.local.RecipeLinkState
 import app.aroma.data.sync.AfterDisconnect
 import app.aroma.data.sync.SyncFailure
+import app.aroma.data.sync.SyncProgress
 import app.aroma.testing.FakeMealie
 import app.aroma.testing.LocalData
 import app.aroma.testing.jpeg
@@ -114,20 +115,15 @@ class MealieSyncTest(private val version: FakeMealie.Version) : MealieTest(versi
         runBlocking<Unit> {
             val ids = List(21) { mealie.addRecipe("Brot $it") }
             val phone = phone()
-            var count = 0
-            phone.runDuring("/api/recipes/${ids.last()}", "GET") {
-                count =
-                    phone.sync.status
-                        .first()
-                        .recipesRead
-            }
-            assertEquals(20, count)
-            assertEquals(
-                0,
-                phone.sync.status
-                    .first()
-                    .recipesRead,
-            )
+            var seen: SyncProgress? = null
+            phone.runDuring("/api/recipes/${ids.last()}", "GET") { seen = phone.progress() }
+            assertEquals(SyncProgress(20, 21), seen)
+            assertNull(phone.progress())
+
+            val other = phone()
+            mealie.fail("/api/recipes/${ids.last()}", 503)
+            assertEquals(MealieSync.Outcome.TryAgain, other.run())
+            assertNull(other.progress())
         }
 
     @Test

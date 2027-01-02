@@ -13,6 +13,7 @@ import app.aroma.data.local.MealieRecipeLink
 import app.aroma.data.local.NOT_AGREED
 import app.aroma.data.local.RecipeHead
 import app.aroma.data.local.RecipeLinkState
+import app.aroma.data.sync.SyncProgress
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.transformWhile
@@ -63,12 +64,16 @@ internal class RecipeSync(private val round: SyncRound, private var organizers: 
         val changed = listed.filter { !it.isCurrent(known) }.map { it.id }.asReversed()
         val incomplete = known.values.filter { !it.complete }.map { it.mealieId }
         var left = (changed + incomplete).distinct()
+        val total = left.size
         while (left.isNotEmpty()) {
             val id = left.first()
             val unknown = left.take(AT_ONCE).takeWhile { it !in known && it !in claims }
             if (unknown.isEmpty()) round.item { takeIn(id, claims[id]) } else addNew(unknown)
             left = left.drop(unknown.size.coerceAtLeast(1))
+            // With only a few there is no time to read it.
+            if (total > AT_ONCE) round.progress.value = SyncProgress(total - left.size, total)
         }
+        round.progress.value = null
         if (full) {
             val ids = listed.mapTo(mutableSetOf()) { it.id }
             for (link in known.values.filter { it.mealieId !in ids }) round.item { deletedInMealie(link.localId) }
@@ -106,7 +111,6 @@ internal class RecipeSync(private val round: SyncRound, private var organizers: 
             }
         } finally {
             round.transaction { loaded.forEach { take -> take() } }
-            round.onRecipesRead(loaded.size)
         }
     }
 

@@ -38,6 +38,7 @@ import app.aroma.data.sync.FoundServer
 import app.aroma.data.sync.ServerSync
 import app.aroma.data.sync.SyncAccount
 import app.aroma.data.sync.SyncFailure
+import app.aroma.data.sync.SyncProgress
 import app.aroma.data.sync.SyncStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
@@ -86,7 +87,8 @@ class MealieSync(
     private val work get() = WorkManager.getInstance(context)
 
     private val running = Mutex()
-    private val recipesRead = MutableStateFlow(0)
+
+    private val progress = MutableStateFlow<SyncProgress?>(null)
 
     /** What changed on the phone since the last run. When Aroma starts it can't know, so everything counts as changed. */
     private val changes = MutableStateFlow(SyncedTables.toSet())
@@ -95,14 +97,14 @@ class MealieSync(
     private var refreshedAt = 0L
 
     override val status: Flow<SyncStatus> by lazy {
-        combine(connection.session, dataStore.data, work.getWorkInfosForUniqueWorkFlow(WORK), recipesRead) { session, prefs, runs, count ->
+        combine(connection.session, dataStore.data, work.getWorkInfosForUniqueWorkFlow(WORK), progress) { session, prefs, runs, progress ->
             SyncStatus(
                 account = session?.let { SyncAccount(it.serverUrl, it.fullName.ifBlank { it.username }, it.serverVersion) },
-                recipesRead = count,
                 running = runs.any { it.state == WorkInfo.State.RUNNING },
                 lastSynced = prefs[Keys.lastSync]?.let(Instant::ofEpochMilli),
                 failure = enumOrNull<SyncFailure>(prefs[Keys.failure]) ?: SyncFailure.Refused.takeIf { prefs[Keys.refused] == true },
                 photosOffline = prefs[Keys.photosOffline] == true,
+                progress = progress,
             )
         }
     }
@@ -264,7 +266,6 @@ class MealieSync(
                 }
                 val overdue = (prefs[Keys.lastFull] ?: 0L) < clock.millis() - FullAfter.toMillis()
                 val round = round(full || overdue) ?: return Outcome.Done
-                round.onRecipesRead = { recipesRead.value += it }
                 val steps = Step.entries.filter { !local || round.full || it.tables.any(changed::contains) }
                 if (prefs[Keys.lastSync] == null && round.isOtherMealie()) round.links.forgetAll()
                 for (step in steps) {
@@ -293,7 +294,7 @@ class MealieSync(
                 attempt { dataStore.edit { it[Keys.failure] = failure.name } }
                 if (failure == SyncFailure.SignedOut) Outcome.Done else Outcome.TryAgain
             } finally {
-                recipesRead.value = 0
+                progress.value = null
             }
         }
 
@@ -327,7 +328,7 @@ class MealieSync(
 
     private fun round(full: Boolean): SyncRound? =
         connection.session.value?.let { session ->
-            SyncRound(connection.api(), session, database, recipes, photos, words, clock, full) {
+            SyncRound(connection.api(), session, database, recipes, photos, words, clock, full, progress) {
                 dataStore.edit { it[Keys.refused] = true }
             }
         }
