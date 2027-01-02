@@ -870,7 +870,7 @@ class MealieSyncTest(private val version: FakeMealie.Version) : MealieTest(versi
             val ids = List(101) { mealie.addRecipe("Brot $it") }
             val phone = phone()
             phone.runCutShort("/api/recipes/${ids.last()}", "GET")
-            val saved = phone.links.recipeLinks().map { "/api/recipes/${it.mealieId}" }.toSet()
+            val saved = phone.links.recipeLinks().map { "/api/recipes/${it.mealieId}" }
             assertTrue(saved.isNotEmpty())
             val before = mealie.requests.size
 
@@ -879,7 +879,7 @@ class MealieSyncTest(private val version: FakeMealie.Version) : MealieTest(versi
             // Before the first completed sync, isOtherMealie checks one known recipe on this server.
             val repeated = mealie.requests.drop(before).filter { it.method == "GET" && it.path in saved }
             assertEquals(1, repeated.size)
-            assertEquals(ids.toSet(), phone.links.recipeLinks().map { it.mealieId }.toSet())
+            assertEquals(ids.toSet(), phone.links.recipeLinks().mapTo(mutableSetOf()) { it.mealieId })
             assertEquals(mealie.recipeNames.sorted(), phone.names())
         }
 
