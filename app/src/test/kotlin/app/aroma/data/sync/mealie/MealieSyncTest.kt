@@ -677,6 +677,27 @@ class MealieSyncTest(private val version: FakeMealie.Version) : MealieTest(versi
         }
 
     @Test
+    fun `a run that loses Mealie while it loads the offline photos is tried again, and then they are all there`() =
+        runBlocking<Unit> {
+            val ids = listOf("Brot", "Kuchen").map { mealie.addRecipe(it) }
+            ids.forEach { mealie.setPhoto(it, jpeg()) }
+            val phone = phone()
+            phone.run()
+            phone.sync.setPhotosOffline(true)
+            val away = ids.map(::photo) + "/api/app/about"
+            away.forEach { mealie.fail(it, 503) }
+
+            assertEquals(MealieSync.Outcome.TryAgain, phone.run())
+            assertEquals(SyncFailure.Unreachable, phone.failure())
+            away.forEach { mealie.recover(it) }
+            assertEquals(MealieSync.Outcome.Done, phone.run())
+
+            assertNull(phone.failure())
+            val photos = phone.names().map { phone.recipe(it).photo!! }
+            assertTrue(photos.all { phone.data.photos.has(it, PhotoSize.Full) })
+        }
+
+    @Test
     fun `a conflict ends although Mealie has lost the photo of the recipe`() =
         runBlocking<Unit> {
             val phone = phone()

@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.IOException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -276,7 +277,9 @@ class MealieSync(
                         Step.Shopping -> ShoppingSync(round, AisleSync(round).run(), round.links.sharedRecipes()).run()
                     }
                 }
-                if (Step.Recipes in steps && prefs[Keys.photosOffline] == true) loadAllPhotos()
+                if (Step.Recipes in steps && prefs[Keys.photosOffline] == true && !loadAllPhotos()) {
+                    throw AromaError.Offline(IOException())
+                }
                 val now = clock.millis()
                 dataStore.edit {
                     it[Keys.lastSync] = now
@@ -337,13 +340,15 @@ class MealieSync(
             else -> SyncFailure.ServerError
         }
 
-    private suspend fun loadAllPhotos() {
+    /** False if Mealie was out of reach before all of them were there. */
+    private suspend fun loadAllPhotos(): Boolean {
         val ids = database.mealie().recipeLinks().mapNotNull { it.photoId }
         for (photo in (ids intersect recipes.photoIds()).map(::Photo)) {
             for (size in PhotoSize.entries) {
-                if (!photos.download(photo, size) && !answers()) return
+                if (!photos.download(photo, size) && !answers()) return false
             }
         }
+        return true
     }
 
     /** Mealie also says that a recipe has a photo where it could not load the one of a web page. The phone then drops it. */
