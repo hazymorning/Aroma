@@ -332,7 +332,11 @@ class FakeMealie(private val version: Version = Version.Latest) : Closeable {
             asks("PUT", "recipes/*/image") -> json(obj("image" to uploadPhoto(parts[1], request)))
             asks("DELETE", "recipes/*/image") && version == Version.V2 -> refuse(METHOD_NOT_ALLOWED)
             asks("DELETE", "recipes/*/image") -> deleted { save(recipeBy(parts[1]).with("image" to null)) }
-            asks("GET", "organizers/*") -> json(page(organizers.getValue(parts[1])))
+            asks("GET", "organizers/*") -> {
+                val items = organizers.getValue(parts[1])
+                // Mealie 2 returns groupId on individual categories and tags but omits it from lists.
+                json(page(if (version == Version.V2) items.map { JsonObject(it - "groupId") } else items))
+            }
             asks("POST", "organizers/*") -> json(newOrganizer(parts[1], call.json().string("name")), CREATED)
             asks("PUT", "organizers/*/*") -> json(renameOrganizer(parts[1], parts[2], call.json().string("name")))
             asks("DELETE", "organizers/*/*") -> deleted { removeOrganizer(parts[1], parts[2]) }
