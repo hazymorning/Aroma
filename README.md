@@ -89,7 +89,7 @@ The Mealie password is only used for connecting. Tokens and AI keys are kept enc
 AI is one of the tools behind Aroma.
 
 </details>
-<details open>
+<details>
 <summary><b>Contributing</b></summary>
 
 <br>
