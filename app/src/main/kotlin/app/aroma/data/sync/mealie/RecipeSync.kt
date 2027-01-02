@@ -106,6 +106,7 @@ internal class RecipeSync(private val round: SyncRound, private var organizers: 
             }
         } finally {
             round.transaction { loaded.forEach { take -> take() } }
+            round.onRecipesRead(loaded.size)
         }
     }
 

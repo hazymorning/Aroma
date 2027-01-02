@@ -26,6 +26,7 @@ internal class SyncRound(
     /** For something that can't be synced, for instance a change this account may not make in Mealie. */
     val noteRefusal: suspend () -> Unit,
 ) {
+    var onRecipesRead: (Int) -> Unit = {}
     val links = database.mealie()
     val recipeDao = database.recipes()
 
