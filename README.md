@@ -14,8 +14,8 @@ Aroma is a free, open-source recipe manager for Android, with no ads, no trackin
 <br>
 
 <picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/aroma-screens-phone-dark-5.webp">
-  <source media="(max-width: 600px)" srcset="docs/assets/aroma-screens-phone-light-5.webp">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/aroma-screens-phone-dark-6.webp">
+  <source media="(max-width: 600px)" srcset="docs/assets/aroma-screens-phone-light-6.webp">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/aroma-screens-dark-8.webp">
   <img src="docs/assets/aroma-screens-light-7.webp" alt="Aroma on a phone. Ideas for today: Recipes that suit the time of day. Customize Home: A section is moved up. Widgets: Tonight’s dinner and the shopping list. Recipes from Instagram: A shared post becomes a recipe. Metric or US units: 2 cups of flour become 240 g. Amounts in the steps: “Mix 240 g flour, 50 g sugar and 1 tbsp baking powder.”" width="100%">
 </picture>
@@ -86,7 +86,7 @@ The Mealie password is only used for connecting. Tokens and AI keys are kept enc
 
 <br>
 
-AI is one of the tools behind Aroma, mostly used for research and to write code faster.
+AI is one of the tools behind Aroma.
 
 </details>
 <details>
