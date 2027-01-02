@@ -332,7 +332,7 @@ class FakeMealie(private val version: Version = Version.Latest) : Closeable {
             asks("PUT", "recipes/*/image") -> json(obj("image" to uploadPhoto(parts[1], request)))
             asks("DELETE", "recipes/*/image") && version == Version.V2 -> refuse(METHOD_NOT_ALLOWED)
             asks("DELETE", "recipes/*/image") -> deleted { save(recipeBy(parts[1]).with("image" to null)) }
-            asks("GET", "organizers/*") -> json(page(organizers.getValue(parts[1])))
+            asks("GET", "organizers/*") -> json(organizerPage(parts[1]))
             asks("POST", "organizers/*") -> json(newOrganizer(parts[1], call.json().string("name")), CREATED)
             asks("PUT", "organizers/*/*") -> json(renameOrganizer(parts[1], parts[2], call.json().string("name")))
             asks("DELETE", "organizers/*/*") -> deleted { removeOrganizer(parts[1], parts[2]) }
@@ -484,6 +484,12 @@ class FakeMealie(private val version: Version = Version.Latest) : Closeable {
         form.skip(form.indexOf("name=\"$name\"".encodeUtf8()))
         form.skip(form.indexOf("\r\n\r\n".encodeUtf8()) + 4)
         return form.readByteArray(form.indexOf(boundary.encodeUtf8()))
+    }
+
+    private fun organizerPage(kind: String): JsonObject {
+        val items = organizers.getValue(kind)
+        // Mealie 2 omits groupId from lists but includes it on individual categories and tags.
+        return page(if (version == Version.V2) items.map { JsonObject(it - "groupId") } else items)
     }
 
     private fun recipesPage(url: HttpUrl): MockResponse {
